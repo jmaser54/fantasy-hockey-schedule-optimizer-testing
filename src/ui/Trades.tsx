@@ -91,7 +91,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const perPlayer = (id: string, which: 'before' | 'after') => (which === 'before' ? selRow.before : selRow.after).players.find((p) => p.playerId === id);
 
   return (
-    <div className="stack">
+    <div className="stack trade-lab">
       <section className="panel">
         <div className="panel-head">
           <h2>Games in Your Lineup: Current vs Proposed</h2>
@@ -130,8 +130,6 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         </div>
         <div className="panel-body small muted" style={{ borderTop: '1px solid var(--border)' }}>
           Test a trade or pickup before you make it and see how it changes your lineup.
-          <br />
-          Compares the number of games players can start in your lineup based on your league’s roster positions and eligibility.
         </div>
       </section>
 

@@ -884,3 +884,46 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 /* On the Lineup tab the period tiles (with each round's totals) already select the round, so the period
    bar's round selector isn't repeated there; the date range stays. Other tabs keep the selector. */
 .periodbar:has(~ .stack > .cards-compact) .period-controls > [aria-label='Date range'] { display: none; }
+
+/* Positioned descendants can't widen the page (2026-11-28): the scrollers of StickyHeadTable are containing blocks,
+   so absolutely positioned content inside a table (e.g. screen-reader labels in far-right header cells) is clipped
+   by the scroller instead of extending the document. Without this, iOS Safari widened the layout viewport to the
+   grid's full width and zoomed out (gray space on the right in Playoffs and Custom). */
+.sh-scroll, .sh-clip { position: relative; }
+
+/* Trade Lab, compact (2026-11-28): one-line "In Lineup / Scheduled · <period>" label, tighter panels and rows
+   (40px rows keep the ✕ and checkboxes at the 40px touch minimum). */
+.trade-lab .panel-head { padding: 8px 14px; }
+.trade-lab .usable-label-text { flex-direction: row; align-items: baseline; gap: 4px; }
+.trade-lab .usable-label-text > span::after { content: ' ·'; }
+.trade-lab .trade-grid .panel-body { padding: 8px 14px; }
+.trade-lab .search input { padding-top: 6px; padding-bottom: 6px; }
+.trade-lab .check-row { padding: 3px 0; }
+@media (pointer: coarse) { .trade-lab .check-row { padding: 0; min-height: 40px; } }
+.trade-lab .table-wrap th, .trade-lab .table-wrap td { padding-top: 6px; padding-bottom: 6px; }
+.trade-lab > .panel > .panel-body { padding: 8px 14px; }
+
+/* Player Normalizer header, compact (2026-11-28). */
+.evaluator { gap: 10px; }
+.eval-title { font-size: 17px; line-height: 1.2; }
+.eval-sub { margin-top: 1px; font-size: 12px; }
+.bench-pick { display: inline-flex; align-items: center; gap: 8px; }
+.evaluator .panel-head { padding: 8px 12px; gap: 6px 10px; }
+.evaluator .panel-head.no-rule { padding-bottom: 2px; }
+.evaluator .panel-head.no-rule + .rank-controls { padding-top: 6px; }
+.evaluator .rank-controls { padding: 6px 12px 8px; }
+.field.min-gp { display: flex; align-items: center; gap: 6px; }
+.evaluator .segmented { padding: 2px; }
+.evaluator .segmented button { padding: 4px 11px; min-height: 32px; line-height: 1.2; }
+@media (max-width: 600px) {
+  .bench { padding: 8px 12px; gap: 6px; }
+  .bench-value { font-size: 14px; }
+  .bench-value b { font-size: 16px; }
+  /* Benchmark and Season side by side, each with its label above. */
+  .bench-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 10px; width: 100%; }
+  .bench-pick, .bench-season { display: grid; gap: 2px; flex: none; min-width: 0; }
+  .bench-controls .bench-pick label, .bench-season label { min-width: 0; font-size: 11px; }
+  .bench-controls select { width: 100%; padding: 4px 8px; font-size: 16px; }
+  .bench-custom { grid-column: 1 / -1; }
+  .evaluator .segmented button { padding: 4px 10px; }
+}

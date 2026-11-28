@@ -326,6 +326,8 @@ function BenchmarkBar(props: {
         )}
       </div>
       <div className="bench-controls">
+        {/* Label and select stay together (2026-11-28), like Season; on phones the two sit side by side. */}
+        <span className="bench-pick">
         <label className="small muted" htmlFor="bench-select">
           Benchmark
         </label>
@@ -349,6 +351,7 @@ function BenchmarkBar(props: {
             <option value="custom">Custom…</option>
           </select>
         )}
+        </span>
         {!historical && choice.kind === 'custom' && (
           <span className="bench-custom">
             <input
