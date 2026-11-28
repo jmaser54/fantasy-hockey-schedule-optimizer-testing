@@ -140,7 +140,6 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
             <ScheduleGrid
               window={selected}
               active={sheetAt ?? undefined}
-              selectedDate={date}
               onCell={(playerId, d, el) => {
                 opener.current = el;
                 setSheetAt({ playerId, date: d });
@@ -230,8 +229,6 @@ function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: W
   const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), lineupPlayers, seats), [w.dates, days, lineupPlayers, seats]);
   const byDate = new Map(perDay.map((d) => [d.date, d]));
   const manualDates = perDay.filter((d) => d.manual).map((d) => d.date);
-  const openDays = perDay.filter((d) => d.opportunities.length > 0);
-  const missed = summary.scheduled - summary.usable;
   // Calendar rows Monday–Sunday covering the period; dates outside it stay blank (e.g. gaps between rounds).
   const weeks: (ISODate | null)[][] = [];
   if (w.dates.length) {
@@ -269,22 +266,11 @@ function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: W
         </div>
         <p className="lu-facts small">
           Skaters {t.skaters.inLineup}/{t.skaters.scheduled} · Goalies {t.goalies.inLineup}/{t.goalies.scheduled}
-          {missed > 0 && <> · {missed} not in your lineup</>}
-          {openDays.length > 0 && (
-            <>
-              {' '}
-              · <span className="lu-open-text">open spots on {openDays.length} day{openDays.length === 1 ? '' : 's'}</span>
-            </>
-          )}
         </p>
       </div>
       {switcher}
       {manualDates.length > 0 && (
         <div className="lu-manual-bar">
-          <span className="badge manual" title="Days where you changed the lineup. Other days are fully optimized.">
-            Your changes on {manualDates.length} day{manualDates.length === 1 ? '' : 's'}
-            {summary.usable < summary.optimalUsable ? ` · optimal ${summary.optimalUsable}` : ''}
-          </span>
           {perDay.some((d) => d.hasIssues) && (
             <button className="badge warn" style={{ border: 0, cursor: 'pointer' }} onClick={() => onDate(perDay.find((d) => d.hasIssues)!.date)}>
               {perDay.filter((d) => d.hasIssues).length} day{perDay.filter((d) => d.hasIssues).length === 1 ? ' has' : 's have'} changes that no longer apply
@@ -322,8 +308,8 @@ function DayTile({ s, selected, onClick }: { s: DaySummary; selected: boolean; o
       <span className="lu-day-bar">
         <span style={{ width: `${pct}%` }} />
       </span>
-      {/* Crimson dot + bar: an avoidable benching; pale yellow tile (no dot): games that don't fit (2026-11-26). */}
-      {s.attention === 'avoidable' && <span className="lu-dot lu-day-dot" aria-hidden="true" />}
+      {/* Crimson dot + bar: an avoidable benching; yellow dot + bar (2026-11-28; was a pale yellow tile): games that don't fit. */}
+      {s.attention && <span className={`lu-dot lu-day-dot ${s.attention === 'capacity' ? 'lu-dot-capacity' : ''}`} aria-hidden="true" />}
     </button>
   );
 }
@@ -695,16 +681,29 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
                 Replace with <b>{name(o.inId)}</b>
               </span>
               <span className="small">
-                {o.gain ? <span className="gain-text">Gain {matchupOf(day, o.inId).text}</span> : <span className="muted">No game gained</span>} ·{' '}
+                {/* The consequence only (2026-11-28: "No game gained" removed). */}
+                {o.gain && (
+                  <>
+                    <span className="gain-text">Gain {matchupOf(day, o.inId).text}</span> ·{' '}
+                  </>
+                )}
                 {o.lose ? <span className="lose-text">Give up {m.text}</span> : <span className="muted">no game given up</span>}
                 {o.net !== 0 && <b className={o.net > 0 ? 'gain-text' : 'lose-text'}> ({o.net > 0 ? '+1' : '−1'} game)</b>}
               </span>
             </button>
           ))}
           {bench && (
-            <button className="option-btn lose" onClick={() => act(bench.next)}>
-              <span>
-                Remove from lineup <span className="small muted">· {m.game ? 'gives up this game' : 'no game'}</span>
+            <button className="option-btn" onClick={() => act(bench.next)}>
+              {/* Same layout as the replacement actions (2026-11-28): the action, then the game consequence. */}
+              <span>Move to Bench</span>
+              <span className="small">
+                {m.game ? (
+                  <>
+                    <span className="lose-text">Give up {m.text}</span> <b className="lose-text">(−1 game)</b>
+                  </>
+                ) : (
+                  <span className="muted">no game given up</span>
+                )}
               </span>
             </button>
           )}

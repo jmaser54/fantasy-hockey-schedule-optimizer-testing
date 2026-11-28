@@ -25,13 +25,10 @@ const isGoalie = (p: LineupPlayer) => p.positions.length > 0 && p.positions.ever
 export function ScheduleGrid({
   window: w,
   active,
-  selectedDate,
   onCell,
 }: {
   window: Window;
   active?: { playerId: string; date: ISODate };
-  /** The day selected in the Lineup tab: its header is highlighted. */
-  selectedDate?: ISODate;
   onCell: (playerId: string, date: ISODate, el: HTMLElement) => void;
 }) {
   const { days, lineupPlayers, state } = useApp();
@@ -84,16 +81,13 @@ export function ScheduleGrid({
               </th>
               {list.map((d, i) => {
                 const showMonth = i === 0 || d.date.slice(8) === '01';
-                const sel = d.date === selectedDate;
                 return (
                   <th
                     key={d.date}
-                    className={`sg-date ${sel ? 'sel' : ''}`}
-                    aria-current={sel ? 'date' : undefined}
+                    className="sg-date"
                     title={`${weekday(d.date)} ${formatShort(d.date)}: ${d.usable} of ${d.scheduled} games fit your lineup`}
                   >
-                    {/* A plain grid header (2026-11-28: tapping no longer opens Set Lineup); the day picked in Set
-                        Lineup is still highlighted. Three lines: the month on the first column and each 1st (the
+                    {/* A plain grid header (2026-11-28: tapping no longer opens Set Lineup, and no day is highlighted). Three lines: the month on the first column and each 1st (the
                         weekday otherwise), the day, and the fit count. Screen readers get the full date and count. */}
                     <span className="sr-only">{`${weekday(d.date)} ${formatShort(d.date)}, ${d.usable} of ${d.scheduled} games fit`}</span>
                     <span aria-hidden="true">

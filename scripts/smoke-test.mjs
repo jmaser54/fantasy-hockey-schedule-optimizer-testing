@@ -347,9 +347,8 @@ try {
   const heading = await page.locator('.panel-head h2').first().innerText();
   if (!/of \d+ scheduled games fit your lineup/.test(heading)) fail(`lineup heading unexpected: ${heading}`);
   console.log(`lineup OK: "${heading}"`);
-  // Team Schedule ↔ Set Lineup (2026-11-26; date headers are plain grid headers since 2026-11-28): one shared
-  // period summary; tapping a date header stays in Team Schedule; the day picked in Set Lineup is highlighted
-  // in Team Schedule.
+  // Team Schedule ↔ Set Lineup (2026-11-26; date headers are plain grid headers since 2026-11-28, with no
+  // highlighted day): one shared period summary; tapping a date header stays in Team Schedule.
   if ((await page.locator('.lu-summary').count()) !== 1) fail('Team Schedule: the period summary is not shown exactly once');
   const dateHeads = page.locator('.sh-head th.sg-date');
   const headBox = await dateHeads.nth(2).boundingBox();
@@ -359,11 +358,8 @@ try {
   if ((await page.locator('.sheet').count()) !== 0) fail('tapping a Team Schedule date header opened a sheet');
   await page.getByRole('button', { name: 'Set Lineup', exact: true }).click();
   if ((await page.locator('.lu-summary').count()) !== 1) fail('Set Lineup: the period summary is not shown exactly once');
-  await page.locator('.lu-day').nth(4).click();
   await page.getByRole('button', { name: 'Team Schedule', exact: true }).click();
-  const current = await page.locator('.sh-head th.sg-date[aria-current="date"]').count();
-  if (current !== 1 || (await dateHeads.nth(4).getAttribute('aria-current')) !== 'date') fail('the day picked in Set Lineup is not highlighted in Team Schedule');
-  console.log('lineup days OK: shared summary once; date headers stay in Team Schedule; picked day highlighted in Team Schedule');
+  console.log('lineup days OK: shared summary once; date headers stay in Team Schedule');
 
   // gtag can keep the network busy, so don't wait for network idle; wait for the
   // reloaded Lineup page (#lineup) to render its heading instead.
@@ -443,7 +439,7 @@ try {
   const benchMcDavid = async (p) => {
     await mcStarter(p).locator('.lu-main').click();
     // The sheet lists its actions directly and closes itself once the change is saved (2026-11-26).
-    await p.locator('.sheet').getByRole('button', { name: /^Remove from lineup/ }).click();
+    await p.locator('.sheet').getByRole('button', { name: /^Move to Bench/ }).click();
     await p.locator('.sheet').waitFor({ state: 'detached', timeout: 10_000 });
   };
   const resetPeriod = (p) => p.getByRole('button', { name: /^Reset (?!Day ).+ to Optimal$/ }).click();
@@ -484,7 +480,7 @@ try {
     const assigned = page.locator('.sg-scroll .sg-row', { hasText: 'Connor McDavid' }).locator('.sg-cell.on').first();
     if (!(await assigned.count())) fail('Schedule view shows no in-lineup game for Connor McDavid');
     await assigned.click();
-    await page.locator('.sheet').getByRole('button', { name: /^Remove from lineup/ }).click();
+    await page.locator('.sheet').getByRole('button', { name: /^Move to Bench/ }).click();
     await page.locator('.sheet').waitFor({ state: 'detached', timeout: 10_000 });
     await until(async () => (await savedDays(page)) === 1 && (await page.locator('.sg-scroll .sg-row', { hasText: 'Connor McDavid' }).locator('.sg-cell.off').count()) > 0, 'a change from the Schedule view was not saved');
     await page.getByRole('button', { name: 'Set Lineup', exact: true }).click();

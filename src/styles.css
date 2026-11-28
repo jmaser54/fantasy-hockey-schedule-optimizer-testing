@@ -287,7 +287,6 @@ th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
 /* Lineup (rebuild 2026-11-23): period overview calendar, then the daily lineup. */
 .lu-overview-body, .lu-daily-body { display: flex; flex-direction: column; gap: 10px; }
 .lu-facts { margin: 0; color: var(--muted); }
-.lu-open-text { color: #be123c; font-weight: 600; }
 .lu-manual-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .lu-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .lu-cal-head { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); }
@@ -303,9 +302,11 @@ th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
 .lu-day-bar span { display: block; height: 100%; background: var(--accent); }
 /* Red alert dot (2026-11-25): a genuine open lineup spot that needs attention. */
 .lu-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #be123c; vertical-align: middle; }
-/* Day indicators (2026-11-26): crimson dot and bar = an avoidable benching; pale yellow tile = games that don't fit. */
+/* Day indicators: crimson dot and bar = an avoidable benching (2026-11-26); yellow dot and bar = games that don't fit
+   (2026-11-28, the same gold as Team Schedule's yellow counts; was a pale yellow tile). */
 .lu-day.att-avoidable .lu-day-bar span { background: #be123c; }
-.lu-day.att-capacity { background: #fdf6d3; }
+.lu-day.att-capacity .lu-day-bar span { background: #996e00; }
+.lu-dot.lu-dot-capacity { background: #996e00; }
 /* Bench rows: a thin crimson edge for a game that fits; a muted "No room" note for one that doesn't. */
 .lu-row.lu-avoid { box-shadow: inset 3px 0 0 #be123c; }
 .lu-noroom { color: var(--muted); font-size: 12px; }
@@ -382,8 +383,6 @@ button.lu-fill:hover .lu-empty { color: var(--accent); }
 .sg-fit.att-avoidable { color: #be123c; text-decoration: underline 2px #be123c; text-underline-offset: 3px; }
 .sg-fit.att-capacity { color: #996e00; text-decoration: underline 2px #996e00; text-underline-offset: 3px; }
 /* Date headers open that day in Set Lineup; the selected day is highlighted (2026-11-26). */
-.sg-date.sel { background: var(--accent-soft); box-shadow: inset 0 -3px 0 var(--accent); }
-.sg-date.sel .sg-dn { color: var(--accent); }
 .sg-row > * { border-bottom: 1px solid var(--border); }
 /* Section breaks: Skaters, Goalies, IR. The label stays pinned with the player column. */
 .sg-group-row > * { background: var(--surface-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
@@ -825,8 +824,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .lu-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; padding: 10px 14px; }
 .lu-summary-text { min-width: 0; }
 .lu-summary .panel-head.lu-summary-head { padding: 0; border-bottom: 0; }
-/* Only the numbers ("49 of 56") are large and bold; the rest of the headline is regular weight. */
-.lu-summary-head h2 { font-size: 14px; font-weight: 400; line-height: 1.3; }
+/* The numbers ("49 of 56") are large and bold; the rest of the headline is bold at the normal size (2026-11-28). */
+.lu-summary-head h2 { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .lu-big { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .lu-summary .lu-facts { margin-top: 2px; }
 .lu-summary .plan-views { justify-self: end; }
