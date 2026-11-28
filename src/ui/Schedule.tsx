@@ -26,15 +26,12 @@ export function ScheduleGrid({
   window: w,
   active,
   selectedDate,
-  onDate,
   onCell,
 }: {
   window: Window;
   active?: { playerId: string; date: ISODate };
   /** The day selected in the Lineup tab: its header is highlighted. */
   selectedDate?: ISODate;
-  /** A date header was tapped (opens that day in Set Lineup). */
-  onDate: (date: ISODate) => void;
   onCell: (playerId: string, date: ISODate, el: HTMLElement) => void;
 }) {
   const { days, lineupPlayers, state } = useApp();
@@ -60,6 +57,7 @@ export function ScheduleGrid({
         tableClass="sg-table"
         scrollClass="sg-scroll"
         fixedLayout
+        passThrough
         colgroup={
           <colgroup>
             <col className="sg-col-name" />
@@ -88,21 +86,21 @@ export function ScheduleGrid({
                 const showMonth = i === 0 || d.date.slice(8) === '01';
                 const sel = d.date === selectedDate;
                 return (
-                  <th key={d.date} className={`sg-date ${sel ? 'sel' : ''}`} title={`${weekday(d.date)} ${formatShort(d.date)}: ${d.usable} of ${d.scheduled} games fit your lineup`}>
-                    {/* Tapping a date opens that day in Set Lineup (2026-11-26); the selected day is highlighted. */}
-                    <button
-                      type="button"
-                      className="sg-date-btn"
-                      aria-current={sel ? 'date' : undefined}
-                      aria-label={`${weekday(d.date)} ${formatShort(d.date)}, ${d.usable} of ${d.scheduled} games fit: open in Set Lineup`}
-                      onClick={() => onDate(d.date)}
-                    >
-                      {/* Three lines (2026-11-28): the month on the first column and each 1st, the weekday
-                          otherwise (both stay in the button's label), the day, and the larger fit count. */}
+                  <th
+                    key={d.date}
+                    className={`sg-date ${sel ? 'sel' : ''}`}
+                    aria-current={sel ? 'date' : undefined}
+                    title={`${weekday(d.date)} ${formatShort(d.date)}: ${d.usable} of ${d.scheduled} games fit your lineup`}
+                  >
+                    {/* A plain grid header (2026-11-28: tapping no longer opens Set Lineup); the day picked in Set
+                        Lineup is still highlighted. Three lines: the month on the first column and each 1st (the
+                        weekday otherwise), the day, and the fit count. Screen readers get the full date and count. */}
+                    <span className="sr-only">{`${weekday(d.date)} ${formatShort(d.date)}, ${d.usable} of ${d.scheduled} games fit`}</span>
+                    <span aria-hidden="true">
                       {showMonth ? <span className="sg-month">{MONTHS[Number(d.date.slice(5, 7)) - 1]}</span> : <span className="sg-wd">{weekday(d.date).slice(0, 2)}</span>}
                       <span className="sg-dn">{Number(d.date.slice(8))}</span>
                       <span className={`sg-fit ${d.manual ? 'man' : ''} ${attention.get(d.date) ? `att-${attention.get(d.date)}` : ''}`}>{d.scheduled ? `${d.usable}/${d.scheduled}` : '–'}</span>
-                    </button>
+                    </span>
                   </th>
                 );
               })}

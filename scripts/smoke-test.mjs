@@ -347,19 +347,23 @@ try {
   const heading = await page.locator('.panel-head h2').first().innerText();
   if (!/of \d+ scheduled games fit your lineup/.test(heading)) fail(`lineup heading unexpected: ${heading}`);
   console.log(`lineup OK: "${heading}"`);
-  // Team Schedule ↔ Set Lineup by day (2026-11-26): one shared period summary above the switcher; a date
-  // header opens that day in Set Lineup; the day picked there is highlighted back in Team Schedule.
+  // Team Schedule ↔ Set Lineup (2026-11-26; date headers are plain grid headers since 2026-11-28): one shared
+  // period summary; tapping a date header stays in Team Schedule; the day picked in Set Lineup is highlighted
+  // in Team Schedule.
   if ((await page.locator('.lu-summary').count()) !== 1) fail('Team Schedule: the period summary is not shown exactly once');
-  const dateHeads = page.locator('.sh-head .sg-date-btn');
-  await dateHeads.nth(2).click();
-  if ((await page.getByRole('button', { name: 'Set Lineup', exact: true }).getAttribute('aria-pressed')) !== 'true') fail('a Team Schedule date did not open Set Lineup');
+  const dateHeads = page.locator('.sh-head th.sg-date');
+  const headBox = await dateHeads.nth(2).boundingBox();
+  if (!headBox) fail('Team Schedule: no date headers');
+  await page.mouse.click(headBox.x + headBox.width / 2, headBox.y + headBox.height / 2);
+  if ((await page.getByRole('button', { name: 'Team Schedule', exact: true }).getAttribute('aria-pressed')) !== 'true') fail('tapping a Team Schedule date header left Team Schedule');
+  if ((await page.locator('.sheet').count()) !== 0) fail('tapping a Team Schedule date header opened a sheet');
+  await page.getByRole('button', { name: 'Set Lineup', exact: true }).click();
   if ((await page.locator('.lu-summary').count()) !== 1) fail('Set Lineup: the period summary is not shown exactly once');
-  if (!(await page.locator('.lu-day').nth(2).getAttribute('aria-pressed'))?.includes('true')) fail('Set Lineup did not select the tapped date');
   await page.locator('.lu-day').nth(4).click();
   await page.getByRole('button', { name: 'Team Schedule', exact: true }).click();
-  const current = await page.locator('.sh-head .sg-date-btn[aria-current="date"]').count();
+  const current = await page.locator('.sh-head th.sg-date[aria-current="date"]').count();
   if (current !== 1 || (await dateHeads.nth(4).getAttribute('aria-current')) !== 'date') fail('the day picked in Set Lineup is not highlighted in Team Schedule');
-  console.log('lineup days OK: shared summary once; date header → Set Lineup on that day; picked day highlighted back in Team Schedule');
+  console.log('lineup days OK: shared summary once; date headers stay in Team Schedule; picked day highlighted in Team Schedule');
 
   // gtag can keep the network busy, so don't wait for network idle; wait for the
   // reloaded Lineup page (#lineup) to render its heading instead.

@@ -375,14 +375,13 @@ button.lu-fill:hover .lu-empty { color: var(--accent); }
 /* The day's fit count (2026-11-28: 13px bold, was 10px muted). */
 .sg-fit { font-size: 13px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 3px; letter-spacing: -0.01em; }
 /* Opportunity colors (2026-11-28, site-wide): red = an avoidable benching (a game fits an open eligible slot),
-   yellow = games with no room in the lineup; the same two as Set Lineup's day tiles and bench rows. Edited days
-   are blue unless red applies (red is listed last so it wins). */
+   yellow = games with no room in the lineup; the same two as Set Lineup's day tiles and bench rows. Both are bold
+   colored text with a matching underline (yellow in a darker gold so it reads on white). Edited days are blue
+   unless red or yellow applies (listed last so they win). */
 .sg-fit.man { color: var(--accent); }
 .sg-fit.att-avoidable { color: #be123c; text-decoration: underline 2px #be123c; text-underline-offset: 3px; }
-.sg-fit.att-capacity { background: #fdf6d3; box-shadow: inset 0 0 0 1px #ecd88a; border-radius: 4px; padding: 0 3px; }
+.sg-fit.att-capacity { color: #996e00; text-decoration: underline 2px #996e00; text-underline-offset: 3px; }
 /* Date headers open that day in Set Lineup; the selected day is highlighted (2026-11-26). */
-.sg-date-btn { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; line-height: inherit; cursor: pointer; }
-.sg-date-btn:hover .sg-dn { color: var(--accent); }
 .sg-date.sel { background: var(--accent-soft); box-shadow: inset 0 -3px 0 var(--accent); }
 .sg-date.sel .sg-dn { color: var(--accent); }
 .sg-row > * { border-bottom: 1px solid var(--border); }
@@ -775,6 +774,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
    scrolls only sideways; a page-sticky copy of the header follows it with a scroll-driven animation. */
 .sh { position: relative; }
 .sh-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: none; }
+/* A header without controls passes touches and the wheel to the scroller under it (Schedule, 2026-11-28). */
+.sh-pass .sh-head { pointer-events: none; }
 .sh-head { display: none; }
 @supports (animation-timeline: scroll()) {
   .sh-head { display: block; position: sticky; top: var(--sh-top, 0px); height: var(--sh-h, 0px); margin-bottom: calc(-1 * var(--sh-h, 0px)); z-index: 6; }
@@ -829,6 +830,10 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .lu-big { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .lu-summary .lu-facts { margin-top: 2px; }
 .lu-summary .plan-views { justify-self: end; }
+/* A shorter Team Schedule / Set Lineup switcher (2026-11-28): 32px buttons (the general touch minimum is 40px),
+   still full-width halves on phones. */
+.lu-summary .plan-views { padding: 2px; }
+.lu-summary .plan-views button { padding: 4px 14px; min-height: 32px; line-height: 1.2; }
 .lu-summary .lu-manual-bar { grid-column: 1 / -1; }
 /* Period choices (e.g. playoff rounds) as one row of compact tiles. */
 .cards-compact { grid-template-columns: repeat(auto-fit, minmax(120px, 170px)); gap: 8px; }

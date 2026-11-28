@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 
 /**
  * A table with a persistent header and natural scrolling (2026-11-24), shared by the Schedule grid,
@@ -28,6 +28,13 @@ export function StickyHeadTable(props: {
   /** Columns have fixed widths from CSS (Schedule): no width measuring needed. */
   fixedLayout?: boolean;
   scrollClass?: string;
+  /**
+   * The header has no controls (Schedule, 2026-11-28): it lets touches and the mouse wheel through to the
+   * table's own scroller underneath, so a sideways swipe on the header scrolls the grid natively, as one
+   * gesture with the rows (still no scroll syncing). A tap on the header is dropped, so it can't reach a
+   * row hidden under it.
+   */
+  passThrough?: boolean;
 }) {
   const name = `--sh-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const root = useRef<HTMLDivElement>(null);
@@ -73,8 +80,17 @@ export function StickyHeadTable(props: {
     };
   });
 
+  // With passThrough, clicks land on whatever is under the header; drop those inside the visible header.
+  const dropHeaderClicks = (e: MouseEvent) => {
+    const r = strip.current?.parentElement?.getBoundingClientRect();
+    if (r && r.height > 0 && e.clientY >= r.top && e.clientY <= r.bottom && e.clientX >= r.left && e.clientX <= r.right) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
   return (
-    <div className="sh" ref={root} style={{ timelineScope: name, '--sh-tl': name } as CSSProperties}>
+    <div className={`sh ${props.passThrough ? 'sh-pass' : ''}`} ref={root} style={{ timelineScope: name, '--sh-tl': name } as CSSProperties}>
       <div className="sh-head">
         <div className="sh-clip">
           <table ref={strip} className={`${props.tableClass} sh-strip`}>
@@ -83,7 +99,7 @@ export function StickyHeadTable(props: {
           </table>
         </div>
       </div>
-      <div ref={scroller} className={`sh-scroll ${props.scrollClass ?? ''}`} style={{ scrollTimeline: `${name} x` } as CSSProperties}>
+      <div ref={scroller} className={`sh-scroll ${props.scrollClass ?? ''}`} onClickCapture={props.passThrough ? dropHeaderClicks : undefined} style={{ scrollTimeline: `${name} x` } as CSSProperties}>
         <table ref={table} className={props.tableClass}>
           {props.colgroup}
           <thead className="sh-under">{props.head}</thead>

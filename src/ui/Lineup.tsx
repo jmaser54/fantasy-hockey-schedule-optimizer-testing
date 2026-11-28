@@ -141,11 +141,6 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
               window={selected}
               active={sheetAt ?? undefined}
               selectedDate={date}
-              onDate={(d) => {
-                // A date header opens that day in Set Lineup (the selected day carries both ways).
-                setDate(d);
-                setView('lineup');
-              }}
               onCell={(playerId, d, el) => {
                 opener.current = el;
                 setSheetAt({ playerId, date: d });
