@@ -938,9 +938,16 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 /* Player Rater columns (2026-11-29). My Roster: the phone line is hidden on wider screens. */
 @media (min-width: 601px) { .roster-table .r-rater { display: none; } }
 .roster-table th.r-pr, .roster-table td.r-pr { font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* Player Normalizer: a divider before the Research columns. */
-.eval-table .research-first { border-left: 1px solid var(--border); }
 .rater-foot { margin: 0; padding: 8px 14px; }
 @media (max-width: 380px) {
   .roster-table .r-rater { gap: 2px 6px; font-size: 11px; }
+}
+
+/* None benchmark (2026-11-29): the raw value as one bold black number. */
+.eval-table .ev-raw b { font-weight: 700; color: var(--text); }
+/* Benchmark and Season selects: smaller text to match the surrounding controls (2026-11-29). Phones were 16px (iOS zoom guard). */
+.bench-controls select { font-size: 13px; }
+@media (pointer: coarse) { .bench-controls select { min-height: 36px; } }
+@media (max-width: 600px) {
+  .bench-controls select { font-size: 14px; }
 }

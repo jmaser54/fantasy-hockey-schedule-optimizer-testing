@@ -173,6 +173,8 @@ export type BenchmarkChoice =
   | { kind: 'per-game' }
   /** Completed seasons: actual season totals, not normalized. */
   | { kind: 'full-season' }
+  /** No benchmark (2026-11-29): the period's raw totals, shown as one bold number; resolves like full-season. */
+  | { kind: 'none' }
   | { kind: 'player'; nhlId: number }
   | { kind: 'custom'; gamesPlayed: number };
 
@@ -208,7 +210,7 @@ export function resolveBenchmark(choice: BenchmarkChoice, rosterSkaters: readonl
   if (choice.kind === 'per-game') return { available: true, gamesPlayed: 1, choice, basis: 'per-game' };
   // Full season: every player's own GP, so counting stats stay as reported. gamesPlayed is the
   // league max only for labels; evaluateSubject and rankPlayers never scale under this basis.
-  if (choice.kind === 'full-season') {
+  if (choice.kind === 'full-season' || choice.kind === 'none') {
     let leagueMax = 0;
     for (const line of stats.values()) leagueMax = Math.max(leagueMax, line.gamesPlayed);
     return leagueMax > 0 ? { available: true, gamesPlayed: leagueMax, choice, basis: 'full-season' } : { available: false, choice, reason: 'no-stats' };

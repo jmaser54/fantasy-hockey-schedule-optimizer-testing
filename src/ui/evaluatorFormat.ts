@@ -1,6 +1,7 @@
 import type { SkaterPositionCode, SkaterStatLine } from '../data/format.ts';
 import type { StatKey } from '../domain/evaluator.ts';
 import { normalizeName } from '../domain/names.ts';
+import type { ScoringSkaterCategory } from '../domain/scoring.ts';
 
 /** Player Evaluator display helpers (pure). Layout choices here are prototype defaults, easy to change. */
 
@@ -126,4 +127,44 @@ export function sortRows<T extends Row>(rows: readonly T[], key: StatKey, dir: '
     return sign * (x - y);
   });
   return [...sorted, ...rest];
+}
+
+// ---------------------------------------------------------------------------
+// League Settings categories in the Player Normalizer tables (2026-11-29)
+
+/** The scoring category behind each stat column; S% and FO% are not categories, so they are never shown. */
+export const STAT_CATEGORY: Partial<Record<StatKey, ScoringSkaterCategory>> = {
+  goals: 'g', assists: 'a', points: 'pts', ppPoints: 'ppp', shPoints: 'shp', shots: 'sog', hits: 'hit', blockedShots: 'blk',
+  penaltyMinutes: 'pim', faceoffWins: 'fow', plusMinus: 'pm', toiPerGame: 'atoi',
+};
+
+/** The stat columns whose category is selected in League Settings, in their original order. */
+export const visibleStats = (stats: readonly StatKey[], selected: readonly string[]): StatKey[] =>
+  stats.filter((k) => {
+    const c = STAT_CATEGORY[k];
+    return c !== undefined && selected.includes(c);
+  });
+
+/** Stat groups to offer: Research when available, All always, the others only if they keep a column. */
+export const availableGroups = (selected: readonly string[], research: boolean) =>
+  STAT_GROUPS.filter((g) => (g.id === 'research' ? research : g.id === 'all' || visibleStats(g.stats, selected).length > 0));
+
+/**
+ * Rank rows on one value, highest first ('desc') or lowest first ('asc'); ties share a rank and list by GP (desc) then name;
+ * rows without a value are listed last, unranked. Used by the mixed skater and goalie table in Player Rankings.
+ */
+export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows: readonly T[], valueOf: (r: T) => number | null, dir: 'desc' | 'asc'): (T & { rank: number | null })[] {
+  const sign = dir === 'desc' ? -1 : 1;
+  const keyed = rows.map((r) => ({ r, v: valueOf(r) }));
+  keyed.sort((a, b) => {
+    if (a.v === null || b.v === null) return a.v === b.v ? b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name) : a.v === null ? 1 : -1;
+    return a.v !== b.v ? sign * (a.v - b.v) : b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name);
+  });
+  let prev: { v: number; rank: number } | null = null;
+  return keyed.map(({ r, v }, i) => {
+    if (v === null) return { ...r, rank: null };
+    const rank = prev && prev.v === v ? prev.rank : i + 1;
+    prev = { v, rank };
+    return { ...r, rank };
+  });
 }

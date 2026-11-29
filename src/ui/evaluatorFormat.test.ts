@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
-import { adjustedDecimals, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
+import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
 
@@ -74,5 +74,29 @@ describe('My Players (Roster Evaluation) row order', () => {
     ];
     expect(sortRows(diverge, 'goals', 'desc', true).map((x) => x.id)).toEqual([2, 1]);
     expect(sortRows(diverge, 'goals', 'desc', false).map((x) => x.id)).toEqual([1, 2]);
+  });
+});
+
+describe('League Settings categories in the tables', () => {
+  it('shows only the selected scoring categories, never S% or FO%', () => {
+    const all = STAT_GROUPS.find((g) => g.id === 'all')!.stats;
+    expect(visibleStats(all, ['g', 'hit', 'pm'])).toEqual(['goals', 'hits', 'plusMinus']);
+    expect(visibleStats(all, ['g', 'a', 'pts', 'ppp', 'shp', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'])).not.toContain('shootingPct');
+    expect(availableGroups(['g'], true).map((g) => g.id)).toEqual(['scoring', 'research', 'all']);
+    expect(availableGroups(['g'], false).map((g) => g.id)).toEqual(['scoring', 'all']);
+  });
+});
+
+describe('rankMixed', () => {
+  const rows = [
+    { name: 'A', gamesPlayed: 10, v: 5 },
+    { name: 'G', gamesPlayed: 30, v: 5 },
+    { name: 'B', gamesPlayed: 20, v: 9 },
+    { name: 'N', gamesPlayed: 40, v: null as number | null },
+  ];
+  it('orders by value, shares ties (more GP first), puts missing values last unranked', () => {
+    const r = rankMixed(rows, (x) => x.v, 'desc');
+    expect(r.map((x) => [x.name, x.rank])).toEqual([['B', 1], ['G', 2], ['A', 2], ['N', null]]);
+    expect(rankMixed(rows, (x) => x.v, 'asc').map((x) => x.name)).toEqual(['G', 'A', 'B', 'N']);
   });
 });

@@ -6,6 +6,7 @@ import { formatShort } from '../domain/dates.ts';
 import {
   buildStatsIndex,
   DEFAULT_BENCHMARK,
+  adjustedValue,
   evaluateSubject,
   isScaledStat,
   rankPlayers,
@@ -17,11 +18,11 @@ import {
   type StatKey,
 } from '../domain/evaluator.ts';
 import type { Player } from '../domain/types.ts';
+import type { GoalieCategory } from '../domain/scoring.ts';
 import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
-import { InfoTip } from './common.tsx';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { adjustedDecimals, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
@@ -129,6 +130,8 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
     (historical && line ? line.teams.join('/') : undefined) ?? (nhlId !== undefined ? directoryByNhlId.get(nhlId)?.team : undefined) ?? line?.teams.join('/') ?? '';
   const label = seasonLabel(season);
   const totals = result?.evaluation.benchmark.available === true && result.evaluation.benchmark.basis === 'full-season';
+  // None benchmark (2026-11-29): the same raw totals, with each stat as one bold number.
+  const raw = totals && choice.kind === 'none';
 
   const fetched = Date.parse(file.fetchedAt);
   const stale = Number.isNaN(fetched) || Date.now() - fetched > STALE_AFTER_MS;
@@ -206,6 +209,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
             sortBasis={sortBasis}
             onSortBasis={setSortBasis}
             totals={totals}
+            raw={raw}
             noGames={historical ? `No NHL games in ${label}` : undefined}
             seasonText={label}
             rater={historical ? undefined : rater}
@@ -230,6 +234,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           skaters={shown!.skaters}
           benchmark={result.evaluation.benchmark}
           totals={totals}
+          raw={raw}
           rosterNhlIds={result.rosterNhlIds}
           irNhlIds={new Set(result.evaluation.roster.filter((s) => s.onIr && s.nhlId !== undefined).map((s) => s.nhlId!))}
           minGamesPlayed={prefs.minGamesPlayed}
@@ -247,27 +252,6 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
 
 // ---------------------------------------------------------------------------
 // Benchmark
-
-/** How the benchmark was set, for the ⓘ explanation (not shown permanently). */
-function benchmarkSource(b: Benchmark): string {
-  if (!b.available) return '';
-  switch (b.basis) {
-    case 'league-max':
-      return b.choice.kind === 'roster-max'
-        ? `Roster max isn’t available because none of your rostered skaters have stats yet, so league max is used: the highest GP among all NHL skaters this season (${b.gamesPlayed}).`
-        : `League max: the highest GP among all NHL skaters this season (${b.gamesPlayed}).`;
-    case 'per-game':
-      return 'Per game: each counting stat per game played (benchmark 1 GP).';
-    case 'full-season':
-      return 'Full season: actual season totals, not normalized.';
-    case 'roster-max':
-      return `Roster max: the highest GP among your rostered skaters with stats (${b.gamesPlayed}${b.name ? `, ${b.name}` : ''}).`;
-    case 'player':
-      return `Comparison player: ${b.name ?? 'the selected player'}’s GP (${b.gamesPlayed}).`;
-    case 'custom':
-      return `Custom: ${b.gamesPlayed} GP, chosen by you.`;
-  }
-}
 
 function BenchmarkBar(props: {
   /** Undefined while a completed season's stats are loading. */
@@ -294,7 +278,7 @@ function BenchmarkBar(props: {
   const draftValid = /^\d+$/.test(draft) && draftNum >= 1 && draftNum <= SEASON_GAMES;
 
   const select = (v: string) => {
-    if (v === 'league-max' || v === 'roster-max' || v === 'per-game' || v === 'full-season') onChange({ kind: v });
+    if (v === 'league-max' || v === 'roster-max' || v === 'per-game' || v === 'full-season' || v === 'none') onChange({ kind: v });
     else if (v === 'custom') onChange({ kind: 'custom', gamesPlayed: benchmark.available ? benchmark.gamesPlayed : SEASON_GAMES });
     else onChange({ kind: 'player', nhlId: Number(v.slice(2)) });
   };
@@ -304,7 +288,7 @@ function BenchmarkBar(props: {
       <div className="bench-main">
         <div className="bench-value">
           {totals ? (
-            <b>Full-season totals</b>
+            <b>{choice.kind === 'none' ? 'No benchmark: raw stats' : 'Full-season totals'}</b>
           ) : benchmark.available && benchmark.basis === 'per-game' ? (
             // Per game said "Normalized to 1 GP", which reads as a data error (2026-11-26).
             <>
@@ -317,16 +301,6 @@ function BenchmarkBar(props: {
           ) : (
             <b>{props.benchmark ? 'No benchmark' : 'Loading…'}</b>
           )}
-          <InfoTip label="How the benchmark works">
-            {benchmark.available && <span>{benchmarkSource(benchmark)}</span>}
-            {!totals && (
-              <span>
-                Counting stats are shown as if every player had played the same number of games: <b>stat ÷ GP × benchmark</b>. Actual totals stay visible.
-              </span>
-            )}
-            <span>+/-, S%, FO% and TOI are shown as reported.</span>
-            <span>This compares observed production. It isn’t a projection.</span>
-          </InfoTip>
         </div>
         {!benchmark.available && props.benchmark && <div className="small muted">Choose a benchmark to see normalized stats.</div>}
         {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && (
@@ -350,6 +324,7 @@ function BenchmarkBar(props: {
             <option value="league-max">League max</option>
             <option value="roster-max">Roster max</option>
             <option value="per-game">Per game</option>
+            <option value="none">None</option>
             {players.map((p) => (
               <option key={p.nhlId} value={`p:${p.nhlId}`}>
                 {p.name} ({p.stats!.gamesPlayed} GP)
@@ -422,10 +397,10 @@ function researchValue(rater: RaterView, nhlId: number | undefined, key: Researc
 function ResearchHeaders({ sort, onSort }: { sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void }) {
   return (
     <>
-      {RESEARCH_COLUMNS.map((c, i) => (
+      {RESEARCH_COLUMNS.map((c) => (
         <th
           key={c.key}
-          className={`n sortable research-col${i === 0 ? ' research-first' : ''}${sort?.key === c.key ? ' active' : ''}`}
+          className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}`}
           title={`${c.title}${c.key === 'pr' ? ' — per-game pace, season rating below' : ''}. Uses your League Settings categories. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
           onClick={() => onSort(c.key)}
@@ -444,7 +419,7 @@ function ResearchCells({ rater, nhlId, totals }: { rater: RaterView; nhlId: numb
   const wait = !rater.ready ? '…' : undefined;
   return (
     <>
-      <td className="n research-first">{wait ?? formatRating(v?.pr7)}</td>
+      <td className="n">{wait ?? formatRating(v?.pr7)}</td>
       <td className="n">{wait ?? formatRating(v?.pr15)}</td>
       <td className="n">{wait ?? formatRating(v?.pr30)}</td>
       {!totals && v?.pace !== null && v?.pace !== undefined ? (
@@ -461,7 +436,7 @@ function ResearchCells({ rater, nhlId, totals }: { rater: RaterView; nhlId: numb
 }
 
 /** Sortable stat column headers, shared by both tables. */
-function StatHeaders({ stats, sort, onSort }: { stats: StatKey[]; sort: SortState | { key: StatKey | ResearchKey; dir: 'desc' | 'asc' }; onSort: (k: StatKey) => void }) {
+function StatHeaders({ stats, sort, onSort }: { stats: StatKey[]; sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: StatKey) => void }) {
   return (
     <>
       {stats.map((k) => (
@@ -480,11 +455,12 @@ function StatHeaders({ stats, sort, onSort }: { stats: StatKey[]; sort: SortStat
   );
 }
 
-function StatGroupToggle({ group, onChange, research }: { group: StatGroupId; onChange: (g: StatGroupId) => void; research: boolean }) {
+function StatGroupToggle({ group, onChange, groups }: { group: StatGroupId; onChange: (g: StatGroupId) => void; groups: readonly { id: StatGroupId; label: string }[] }) {
   // Research (Player Rater, % rostered) covers the current season only, so past seasons don't offer it.
+  // A group with no column left after League Settings' categories is not offered (2026-11-29).
   return (
     <div className="segmented" role="group" aria-label="Stat group">
-      {STAT_GROUPS.filter((g) => research || g.id !== 'research').map((g) => (
+      {groups.map((g) => (
         <button key={g.id} aria-pressed={group === g.id} onClick={() => onChange(g.id)}>
           {g.label}
         </button>
@@ -580,16 +556,22 @@ function RosterPanel(props: {
   onSortBasis: (v: SortBasis) => void;
   /** Full season: cells show the actual totals only. */
   totals: boolean;
+  /** None benchmark: raw totals, each as one bold number. */
+  raw: boolean;
   /** Reason text for players without games in a completed season. */
   noGames?: string;
   seasonText: string;
   /** Player Rater for the current season (undefined for past seasons: no Research columns). */
   rater?: RaterView;
 }) {
-  const [group, setGroup] = useState<StatGroupId>('all');
+  const { state } = useApp();
+  const [groupPref, setGroup] = useState<StatGroupId>('all');
+  const groups = availableGroups(state.scoring.skater, !!props.rater);
+  const group = groups.some((g) => g.id === groupPref) ? groupPref : 'all';
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
   const [sort, setSort] = useState<SortState>(null);
-  const stats = STAT_GROUPS.find((g) => g.id === group)!.stats;
+  // Only the scoring categories selected in League Settings (2026-11-29).
+  const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   const research = !!props.rater && showsResearch(group);
   // A Player Rater sort ends when its columns are hidden (another stat group), so rows never follow a hidden column.
   useEffect(() => {
@@ -631,7 +613,7 @@ function RosterPanel(props: {
           <>
             <td className="n">{s.stats.gamesPlayed}</td>
             {stats.map((k) => (
-              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} />
+              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} />
             ))}
             {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} />}
           </>
@@ -648,7 +630,7 @@ function RosterPanel(props: {
     <div className="panel">
       <div className="panel-head">
         {!props.totals && <SortBasisMenu value={props.sortBasis} onChange={props.onSortBasis} />}
-        <StatGroupToggle group={group} onChange={setGroup} research={!!props.rater} />
+        <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
       </div>
       {props.compare}
       {props.emptyRoster ? (
@@ -700,8 +682,10 @@ function RosterPanel(props: {
   );
 }
 
-function StatCell({ subject, stat, decimals, totals }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean }) {
+function StatCell({ subject, stat, decimals, totals, raw }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean; raw?: boolean }) {
   const s = subject.stats!;
+  // None benchmark: the reported value as one bold black number, with no actual total beneath.
+  if (raw) return <td className="n ev-raw"><b>{formatStat(stat, s[stat])}</b></td>;
   // Full season: the reported total only (it would be the same number twice).
   if (!isScaledStat(stat) || totals) return <td className="n">{formatStat(stat, s[stat])}</td>;
   const adj = subject.adjusted?.[stat];
@@ -778,34 +762,58 @@ const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[
 ];
 
 type GoalieCol = 'gp' | 'w' | 'sv' | 'gaa' | 'svpct';
-const GOALIE_COLS: { key: GoalieCol; short: string; title: string }[] = [
+/** `cat`: the goalie scoring category behind the column (League Settings); `group`: the stat group it belongs to in the mixed table. */
+const GOALIE_COLS: { key: GoalieCol; short: string; title: string; cat?: GoalieCategory; group?: StatGroupId }[] = [
   { key: 'gp', short: 'GP', title: 'Games played' },
-  { key: 'w', short: 'W', title: 'Wins' },
-  { key: 'sv', short: 'SV', title: 'Saves' },
-  { key: 'gaa', short: 'GAA', title: 'Goals-against average' },
-  { key: 'svpct', short: 'SV%', title: 'Save percentage' },
+  { key: 'w', short: 'W', title: 'Wins', cat: 'w', group: 'scoring' },
+  { key: 'sv', short: 'SV', title: 'Saves', cat: 'sv', group: 'peripherals' },
+  { key: 'gaa', short: 'GAA', title: 'Goals-against average', cat: 'gaa', group: 'rates' },
+  { key: 'svpct', short: 'SV%', title: 'Save percentage', cat: 'svpct', group: 'rates' },
 ];
+type GoalieStatKey = Exclude<GoalieCol, 'gp'>;
+const isGoalieStat = (k: string): k is GoalieStatKey => k === 'w' || k === 'sv' || k === 'gaa' || k === 'svpct';
+
+interface GoalieEntry {
+  nhlId: number;
+  name: string;
+  team: string;
+  gp: number;
+  w: number | null;
+  sv: number | null;
+  gaa: number | null;
+  svpct: number | null;
+}
+
+/** Every goalie with season Player Rater totals and at least the Min GP, with their season stats. */
+function goalieEntries(rater: RaterView, info: (nhlId: number) => { name: string; team: string } | undefined, minGamesPlayed: number): GoalieEntry[] {
+  return Object.entries(rater.file?.goalies ?? {})
+    .filter(([, g]) => g.s && g.s[0] >= minGamesPlayed)
+    .map(([key, g]) => {
+      const row = g.s!;
+      const [w, sv, sa, ga, toi] = [row[2] ?? null, row[3] ?? null, row[4] ?? null, row[5] ?? null, row[6] ?? null];
+      const nhlId = Number(key.slice(4));
+      const i = info(nhlId);
+      return { nhlId, name: i?.name ?? 'Goalie not in player data', team: i?.team ?? '—', gp: row[0], w, sv, gaa: ga !== null && toi ? (ga * 3600) / toi : null, svpct: sv !== null && sa ? sv / sa : null };
+    });
+}
+
+const fmtGaa = (v: number | null) => (v === null ? '—' : v.toFixed(2));
+const fmtSvPct = (v: number | null) => (v === null ? '—' : v.toFixed(3).replace(/^0/, ''));
+const fmtGoalie = (k: GoalieStatKey, g: GoalieEntry) => (k === 'gaa' ? fmtGaa(g.gaa) : k === 'svpct' ? fmtSvPct(g.svpct) : (g[k] ?? '—'));
 
 /**
  * Player Rankings, G (2026-11-29): every goalie with season Player Rater totals and at least the Min GP,
- * with their season stats and the Player Rater columns (sorted by PR by default).
+ * with the goalie categories selected in League Settings and the Player Rater columns (sorted by PR by default).
  */
 function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number> }) {
+  const { state } = useApp();
+  const cols = GOALIE_COLS.filter((c) => !c.cat || state.scoring.goalie.includes(c.cat));
   const [sort, setSort] = useState<{ key: GoalieCol | ResearchKey; dir: 'desc' | 'asc' }>({ key: 'pr', dir: 'desc' });
   // GAA: lower is better, so its first click shows the best (lowest) first.
   const onSort = (key: GoalieCol | ResearchKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'gaa' ? 'asc' : 'desc' }));
   const rows = useMemo(() => {
-    const list = Object.entries(props.rater.file?.goalies ?? {})
-      .filter(([, g]) => g.s && g.s[0] >= props.minGamesPlayed)
-      .map(([key, g]) => {
-        const row = g.s!;
-        const gp = row[0];
-        const [w, sv, sa, ga, toi] = [row[2] ?? null, row[3] ?? null, row[4] ?? null, row[5] ?? null, row[6] ?? null];
-        const nhlId = Number(key.slice(4));
-        const info = props.info(nhlId);
-        return { nhlId, name: info?.name ?? 'Goalie not in player data', team: info?.team ?? '—', gp, w, sv, gaa: ga !== null && toi ? (ga * 3600) / toi : null, svpct: sv !== null && sa ? sv / sa : null };
-      });
-    const value = (r: (typeof list)[number]): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false) : (r[sort.key] ?? null));
+    const list = goalieEntries(props.rater, props.info, props.minGamesPlayed);
+    const value = (r: GoalieEntry): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false) : (r[sort.key] ?? null));
     const sign = sort.dir === 'desc' ? -1 : 1;
     list.sort((a, b) => {
       const x = value(a);
@@ -832,7 +840,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
           <tr>
             <th className="n rk">#</th>
             <th className="sticky">Player</th>
-            {GOALIE_COLS.map((c) => (
+            {cols.map((c) => (
               <th key={c.key} className={`n sortable${sort.key === c.key ? ' active' : ''}`} title={`${c.title}. Click to sort.`} aria-sort={sort.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined} onClick={() => onSort(c.key)}>
                 {c.short}
                 {sort.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
@@ -855,11 +863,11 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
                   {props.irNhlIds.has(r.nhlId) && ' [IR]'}
                 </span>
               </th>
-              <td className="n">{r.gp}</td>
-              <td className="n">{r.w ?? '—'}</td>
-              <td className="n">{r.sv ?? '—'}</td>
-              <td className="n">{r.gaa === null ? '—' : r.gaa.toFixed(2)}</td>
-              <td className="n">{r.svpct === null ? '—' : r.svpct.toFixed(3).replace(/^0/, '')}</td>
+              {cols.map((c) => (
+                <td key={c.key} className="n">
+                  {c.key === 'gp' ? r.gp : fmtGoalie(c.key, r)}
+                </td>
+              ))}
               <ResearchCells rater={props.rater} nhlId={r.nhlId} totals />
             </tr>
           ))}
@@ -870,6 +878,10 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
     </>
   );
 }
+
+type RankSortKey = StatKey | ResearchKey | GoalieStatKey;
+/** One Player Rankings row: a skater, or (position All, current season) a goalie. */
+type RankedRow = { rank: number | null; nhlId: number; name: string; gamesPlayed: number; onRoster: boolean; line?: SkaterStatLine; goalie?: GoalieEntry };
 
 function RankingsPanel(props: {
   skaters: readonly SkaterStatLine[];
@@ -884,76 +896,111 @@ function RankingsPanel(props: {
   onSortBasis: (v: SortBasis) => void;
   /** Full season: actual totals, so there is one value to sort by. */
   totals: boolean;
+  /** None benchmark: raw totals, each as one bold number. */
+  raw: boolean;
   /** Player Rater for the current season (undefined for past seasons: no Research columns or goalies). */
   rater?: RaterView;
   goalieInfo: (nhlId: number) => { name: string; team: string } | undefined;
 }) {
-  const [group, setGroup] = useState<StatGroupId>('all');
+  const { state } = useApp();
+  const [groupPref, setGroup] = useState<StatGroupId>('all');
+  const groups = availableGroups(state.scoring.skater, !!props.rater);
+  const group = groups.some((g) => g.id === groupPref) ? groupPref : 'all';
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
-  const [stat, setStat] = useState<StatKey | ResearchKey>('points');
+  // null: the default order, Points for one position, the season Player Rater for All (skaters and goalies together).
+  const [stat, setStat] = useState<RankSortKey | null>(null);
   const [position, setPosition] = useState<'all' | SkaterPositionCode | 'G'>('all');
   const research = !!props.rater && showsResearch(group);
+  const mixed = position === 'all' && !!props.rater;
+  const key: RankSortKey = stat ?? (mixed ? 'pr' : 'points');
   const [direction, setDirection] = useState<'desc' | 'asc'>('desc');
   const [shown, setShown] = useState(PAGE);
   const [minDraft, setMinDraft] = useState(String(props.minGamesPlayed));
   const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= 1 && Number(minDraft) <= SEASON_GAMES;
-  const stats = STAT_GROUPS.find((g) => g.id === group)!.stats;
-  const researchSort = isResearchKey(stat);
-  const scaled = !researchSort && isScaledStat(stat as StatKey);
-  // A Player Rater sort ends when its columns are hidden; G needs the Player Rater (current season only).
+  const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
+  // Goalie columns of the mixed table: the selected goalie categories, in the group they belong to.
+  const goalieCols = mixed ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: GoalieStatKey } => !!c.cat && state.scoring.goalie.includes(c.cat) && (group === 'all' || c.group === group)) : [];
+  const researchSort = isResearchKey(key);
+  const goalieSort = isGoalieStat(key);
+  const scaled = !researchSort && !goalieSort && isScaledStat(key as StatKey);
+  // A Player Rater sort ends when its columns are hidden (the order falls back to the default); goalie columns only exist in the mixed table; G needs the Player Rater.
   useEffect(() => {
-    if (!research && researchSort) {
-      setStat('points');
+    if (stat !== null && ((isResearchKey(stat) && !research) || (isGoalieStat(stat) && !mixed))) {
+      setStat(null);
       setDirection('desc');
     }
     if (!props.rater && position === 'G') setPosition('all');
-  }, [research, researchSort, props.rater, position]);
+  }, [research, stat, mixed, props.rater, position]);
   const bm = props.benchmark;
   const canRank = !scaled || bm.available;
   const byId = useMemo(() => new Map(props.skaters.map((s) => [s.nhlId, s])), [props.skaters]);
-  // The stat headers are the only sort control: a new column ranks highest first; the same column again flips the order.
-  const onSort = (k: StatKey | ResearchKey) => {
-    if (k === stat) setDirection((d) => (d === 'desc' ? 'asc' : 'desc'));
+  // The stat headers are the only sort control: a new column ranks highest first (GAA lowest first); the same column again flips the order.
+  const onSort = (k: RankSortKey) => {
+    if (k === key) setDirection((d) => (d === 'desc' ? 'asc' : 'desc'));
     else {
       setStat(k);
+      setDirection(k === 'gaa' ? 'asc' : 'desc');
+    }
+  };
+  const selectPosition = (p: 'all' | SkaterPositionCode | 'G') => {
+    setPosition(p);
+    if (p === 'all') {
+      setStat(null);
       setDirection('desc');
     }
   };
 
-  // Order and ranks come from the existing rankPlayers; each row's other columns from evaluateSubject.
-  const rows = useMemo(
-    () =>
-      canRank
-        ? rankPlayers(props.skaters, {
-            stat: researchSort ? 'points' : (stat as StatKey),
-            custom:
-              researchSort && props.rater
-                ? (s) => ({ actual: researchValue(props.rater!, s.nhlId, stat as ResearchKey, false), value: researchValue(props.rater!, s.nhlId, stat as ResearchKey, true) })
-                : undefined,
-            benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
-            rosterNhlIds: props.rosterNhlIds,
-            minGamesPlayed: props.minGamesPlayed,
-            positions: position === 'all' || position === 'G' ? undefined : [position],
-            direction,
-            sortBy: props.totals ? 'actual' : props.sortBasis,
-          })
-        : [],
-    [canRank, props.skaters, stat, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, props.rater],
-  );
+  const goalies = useMemo(() => (mixed && props.rater ? goalieEntries(props.rater, props.goalieInfo, props.minGamesPlayed) : []), [mixed, props.rater, props.goalieInfo, props.minGamesPlayed]);
+  // Order and ranks: one skater position from rankPlayers; All mixes skaters and goalies (season Player Rater by default).
+  const rows = useMemo<RankedRow[]>(() => {
+    if (!canRank) return [];
+    if (mixed) {
+      const normalized = !props.totals && props.sortBasis === 'normalized';
+      const items: Omit<RankedRow, 'rank'>[] = [
+        ...props.skaters.filter((s) => s.gamesPlayed >= props.minGamesPlayed).map((s) => ({ nhlId: s.nhlId, name: s.name, gamesPlayed: s.gamesPlayed, onRoster: props.rosterNhlIds.has(s.nhlId), line: s })),
+        ...goalies.map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(g.nhlId), goalie: g })),
+      ];
+      const value = (r: Omit<RankedRow, 'rank'>): number | null => {
+        // The season rating, not the pace: goalies have no pace, so skaters and goalies compare on the same rating.
+        if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, false);
+        if (r.goalie) return goalieSort ? r.goalie[key] : null;
+        if (goalieSort) return null;
+        const actual = r.line![key as StatKey];
+        return actual !== null && scaled && normalized ? adjustedValue(actual, r.line!.gamesPlayed, bm.available ? bm.gamesPlayed : undefined) : actual;
+      };
+      return rankMixed(items, value, direction);
+    }
+    return rankPlayers(props.skaters, {
+      stat: researchSort ? 'points' : (key as StatKey),
+      custom:
+        researchSort && props.rater
+          ? (s) => ({ actual: researchValue(props.rater!, s.nhlId, key as ResearchKey, false), value: researchValue(props.rater!, s.nhlId, key as ResearchKey, true) })
+          : undefined,
+      benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
+      rosterNhlIds: props.rosterNhlIds,
+      minGamesPlayed: props.minGamesPlayed,
+      positions: position === 'all' || position === 'G' ? undefined : [position],
+      direction,
+      sortBy: props.totals ? 'actual' : props.sortBasis,
+    }).map((r) => ({ rank: r.rank, nhlId: r.nhlId, name: r.name, gamesPlayed: r.gamesPlayed, onRoster: r.onRoster, line: byId.get(r.nhlId) }));
+  }, [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, goalieSort, scaled, props.rater, byId]);
   useEffect(() => setShown(PAGE), [stat, position, direction, props.minGamesPlayed, props.sortBasis]);
+  const sortOf = { key, dir: direction };
 
   return (
     <div className="panel">
-      <div className="panel-head no-rule">
-        <h2>{position === 'G' ? 'All NHL goalies' : 'All NHL skaters'}</h2>
-        {!props.totals && position !== 'G' && <SortBasisMenu value={props.sortBasis} onChange={props.onSortBasis} />}
-        {position !== 'G' && <StatGroupToggle group={group} onChange={setGroup} research={!!props.rater} />}
-      </div>
+      {/* The "All NHL skaters / goalies" heading was removed (2026-11-29), so Sort by sits first, as in My Players. */}
+      {position !== 'G' && (
+        <div className="panel-head no-rule">
+          {!props.totals && <SortBasisMenu value={props.sortBasis} onChange={props.onSortBasis} />}
+          <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
+        </div>
+      )}
       <div className="panel-body rank-controls">
         <div className="field">
           <div className="segmented" role="group" aria-label="Position">
             {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.rater).map((p) => (
-              <button key={p.id} aria-pressed={position === p.id} onClick={() => setPosition(p.id)}>
+              <button key={p.id} aria-pressed={position === p.id} onClick={() => selectPosition(p.id)}>
                 {p.label}
               </button>
             ))}
@@ -981,7 +1028,7 @@ function RankingsPanel(props: {
       {position === 'G' && props.rater ? (
         <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGamesPlayed} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} />
       ) : !canRank ? (
-        <div className="empty">Choose a benchmark above to rank on {LABEL.get(stat as StatKey)?.toLowerCase()}.</div>
+        <div className="empty">Choose a benchmark above to rank on {LABEL.get(key as StatKey)?.toLowerCase()}.</div>
       ) : (
         <>
           <StickyHeadTable
@@ -994,15 +1041,21 @@ function RankingsPanel(props: {
                 <th className="n" title="Games played (actual)">
                   GP
                 </th>
-                <StatHeaders stats={stats} sort={{ key: stat, dir: direction }} onSort={onSort} />
-                {research && <ResearchHeaders sort={{ key: stat, dir: direction }} onSort={onSort} />}
+                <StatHeaders stats={stats} sort={sortOf} onSort={onSort} />
+                {goalieCols.map((c) => (
+                  <th key={c.key} className={`n sortable${key === c.key ? ' active' : ''}`} title={`${c.title} (goalies). Click to sort.`} aria-sort={key === c.key ? (direction === 'desc' ? 'descending' : 'ascending') : undefined} onClick={() => onSort(c.key)}>
+                    {c.short}
+                    {key === c.key ? (direction === 'desc' ? ' ↓' : ' ↑') : ''}
+                  </th>
+                ))}
+                {research && <ResearchHeaders sort={sortOf} onSort={onSort} />}
               </tr>
             }
           >
               <tbody>
                 {rows.slice(0, shown).map((r) => {
-                  const line = byId.get(r.nhlId)!;
-                  const subject = evaluateSubject({ source: 'comparison', nhlId: r.nhlId, name: r.name, status: 'ok', stats: line }, bm);
+                  const line = r.line;
+                  const subject = line ? evaluateSubject({ source: 'comparison', nhlId: r.nhlId, name: r.name, status: 'ok', stats: line }, bm) : undefined;
                   return (
                     <tr key={r.nhlId} className={r.onRoster ? 'roster-row' : undefined}>
                       <td className="n muted rk">{r.rank ?? '—'}</td>
@@ -1011,13 +1064,16 @@ function RankingsPanel(props: {
                           <span>{r.name}</span>
                         </span>
                         <span className="ev-meta">
-                          {POSITION_SHORT[r.position]} · {props.teamOf(r.nhlId, line)}
+                          {line ? `${POSITION_SHORT[line.position]} · ${props.teamOf(r.nhlId, line)}` : `G · ${r.goalie!.team}`}
                           {props.irNhlIds.has(r.nhlId) && ' [IR]'}
                         </span>
                       </th>
                       <td className="n">{r.gamesPlayed}</td>
-                      {stats.map((k) => (
-                        <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} />
+                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} /> : <td key={k} className="n">—</td>))}
+                      {goalieCols.map((c) => (
+                        <td key={c.key} className="n">
+                          {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
+                        </td>
                       ))}
                       {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} />}
                     </tr>
@@ -1025,7 +1081,7 @@ function RankingsPanel(props: {
                 })}
               </tbody>
           </StickyHeadTable>
-          {rows.length === 0 && <div className="empty">No skaters match these filters.</div>}
+          {rows.length === 0 && <div className="empty">{mixed ? 'No players match these filters.' : 'No skaters match these filters.'}</div>}
           {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
           {rows.length > shown && (
             <div className="rank-more">

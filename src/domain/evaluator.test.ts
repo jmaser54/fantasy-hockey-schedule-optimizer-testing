@@ -171,6 +171,12 @@ describe('resolveBenchmark', () => {
     expect(resolveBenchmark({ kind: 'full-season' }, [], buildStatsIndex([]))).toMatchObject({ available: false, reason: 'no-stats' });
   });
 
+  it('None benchmark shows the raw totals: nothing is scaled', () => {
+    const e = evaluatePlayers({ roster: [entry('nhl-2')], resolve, stats: buildStatsIndex([line(2, 8, { goals: 7, points: 16 }), line(9, 82)]), benchmark: { kind: 'none' } });
+    expect(e.benchmark).toMatchObject({ available: true, basis: 'full-season', choice: { kind: 'none' } });
+    expect(e.roster[0]!.adjusted).toMatchObject({ goals: 7, points: 16 });
+  });
+
   it('roster max is the highest GP among roster skaters with stats (first in roster order on ties)', () => {
     expect(resolveBenchmark({ kind: 'roster-max' }, skaters, stats)).toMatchObject({ available: true, gamesPlayed: 20, nhlId: 1, name: 'Alpha', basis: 'roster-max' });
   });
