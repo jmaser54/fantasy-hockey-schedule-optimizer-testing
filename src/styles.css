@@ -700,7 +700,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .ev-cell b { display: block; font-weight: 700; }
 .ev-actual { display: block; font-size: 11px; color: var(--muted); }
 .ev-reason { color: var(--muted); font-size: 12px; white-space: normal; }
-.ev-remove { margin-left: auto; padding: 0 4px; font-size: 12px; }
+.ev-remove { margin-left: auto; padding: 0 2px; font-size: 12px; }
 .eval-table .group-row td { background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 10px; }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
 .eval-foot { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
@@ -752,7 +752,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .eval-table .ev-name { display: block; }
   .eval-table .ev-name > * { vertical-align: middle; }
   .eval-table .ev-name .mine-dot { margin-right: 4px; }
-  .eval-table .ev-remove { float: right; min-width: 32px; min-height: 32px; margin: -6px -4px 0 0; }
+  .eval-table .ev-remove { float: right; min-width: 26px; min-height: 32px; margin: -6px 0 0 0; padding: 0 3px 0 0; display: inline-flex; align-items: center; justify-content: flex-end; }
   .bench { padding: 10px 12px; }
   .bench-controls { width: 100%; }
   .bench-controls select { flex: 1 1 auto; max-width: none; }
@@ -926,7 +926,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .bench-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 10px; width: 100%; }
   .bench-pick, .bench-season { display: grid; gap: 2px; flex: none; min-width: 0; }
   .bench-controls .bench-pick label, .bench-season label { min-width: 0; font-size: 11px; }
-  .bench-controls select { width: 100%; padding: 4px 8px; font-size: 16px; }
+  .bench-controls select { width: 100%; padding: 4px 8px; font-size: 14px; }
   .bench-custom { grid-column: 1 / -1; }
   .evaluator .segmented button { padding: 4px 8px; font-size: 13px; }
 }
@@ -945,23 +945,21 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 
 /* None benchmark (2026-11-29): the raw value as one bold black number. */
 .eval-table .ev-raw b { font-weight: 700; color: var(--text); }
-/* Benchmark and Season selects: smaller text to match the surrounding controls (2026-11-29). Phones stay 16px (iOS no-zoom guard). */
+/* Benchmark and Season selects: smaller text to match the surrounding controls (2026-11-29). Phones 14px (owner request
+   2026-11-29, replacing the 16px iOS no-zoom guard: iOS Safari may zoom the page slightly when a select under 16px is focused). */
 .bench-controls select { font-size: 13px; }
 @media (pointer: coarse) { .bench-controls select { min-height: 36px; } }
 @media (max-width: 600px) {
-  .bench-controls select { font-size: 16px; }
+  .bench-controls select { font-size: 14px; }
 }
-/* Player column widths (2026-11-29), set per table from measured name widths so about 95% of names fit
-   on one line (name, then position · team): My Players from fantasy-rostered skaters (95th percentile
-   117px at 13px, 126px at 14px), Player Rankings from every listed skater and goalie, all seasons
-   (122px / 131px). Rare long names wrap. Widths include the cell padding. */
-.eval-table:not(.rank-table) tbody th.sticky { white-space: normal; width: 148px; min-width: 148px; max-width: 148px; }
-.eval-table.rank-table tbody th.sticky { white-space: normal; width: 152px; min-width: 152px; max-width: 152px; }
+/* Player column widths (2026-11-29), set per table from measured name widths (name, then position · team):
+   My Players from fantasy-rostered skaters, Player Rankings from every listed skater and goalie. Widths
+   include the cell padding, which is trimmed (left 5px / right 2px on phones, 8px / 6px on desktop) so the
+   name area keeps its width: phones 116px (My Players) / 118px (Rankings), desktop 128px / 132px. Rare long
+   names wrap. The ✕ on comparison rows keeps its place and has less empty space around it. */
+.eval-table:not(.rank-table) tbody th.sticky { white-space: normal; width: 142px; min-width: 142px; max-width: 142px; padding-left: 8px; padding-right: 6px; }
+.eval-table.rank-table tbody th.sticky { white-space: normal; width: 146px; min-width: 146px; max-width: 146px; padding-left: 8px; padding-right: 6px; }
 @media (max-width: 600px) {
-  .eval-table:not(.rank-table) tbody th.sticky { width: 132px; min-width: 132px; max-width: 132px; }
-  .eval-table.rank-table tbody th.sticky { width: 134px; min-width: 134px; max-width: 134px; }
-}
-@media (max-width: 400px) {
-  .eval-table:not(.rank-table) tbody th.sticky { width: 129px; min-width: 129px; max-width: 129px; }
-  .eval-table.rank-table tbody th.sticky { width: 131px; min-width: 131px; max-width: 131px; }
+  .eval-table:not(.rank-table) tbody th.sticky { width: 123px; min-width: 123px; max-width: 123px; padding-left: 5px; padding-right: 2px; }
+  .eval-table.rank-table tbody th.sticky { width: 125px; min-width: 125px; max-width: 125px; padding-left: 5px; padding-right: 2px; }
 }
