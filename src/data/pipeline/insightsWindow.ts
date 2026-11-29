@@ -20,7 +20,7 @@ export interface InsightsConfig {
   /** Team PP seconds a window needs before a PP share is shown. */
   ppShareMinSeconds: number;
 }
-export const DEFAULT_CONFIG: InsightsConfig = { windowNights: 80, correctionNights: 3, correctionHourEt: 8, maxNightsPerRun: 10, ppShareMinSeconds: 240 };
+export const DEFAULT_CONFIG: InsightsConfig = { windowNights: 80, correctionNights: 5, correctionHourEt: 8, maxNightsPerRun: 10, ppShareMinSeconds: 240 };
 
 export interface NightStatus {
   /** complete: every scheduled game stored and valid. */

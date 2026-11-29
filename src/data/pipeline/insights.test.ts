@@ -144,6 +144,25 @@ describe('the rolling window', () => {
     done.meta.nights['2026-11-25']!.lastFetchDayEt = '2026-11-27';
     expect(planNights(done, nights, '2026-11-27', 9, cfg).fetch).toEqual([]);
   });
+
+  it('with the default settings re-fetches the latest 5 nights for corrections, after missing nights and within the 10-night cap', () => {
+    expect(DEFAULT_CONFIG.correctionNights).toBe(5);
+    expect(DEFAULT_CONFIG.maxNightsPerRun).toBe(10);
+    const days = Array.from({ length: 20 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+    const many = pastNights(days.map((date, i) => ({ id: String(2026020300 + i), date })), '2026-11-21');
+    const st = emptyWindow('20262027');
+    for (const d of days) st.meta.nights[d] = { status: 'complete', expected: 1, stored: 1, firstFetchedAt: 'x', fetchedAt: 'x', lastFetchDayEt: '2026-11-20', fetchCount: 1 };
+    // Only corrections due: exactly the latest five nights, newest first.
+    const plan = planNights(st, many, '2026-11-21', 9, DEFAULT_CONFIG);
+    expect(plan.fetch).toEqual(['2026-11-20', '2026-11-19', '2026-11-18', '2026-11-17', '2026-11-16']);
+    expect(Object.values(plan.reasons).every((r) => r === 'correction')).toBe(true);
+    // Seven missing nights come first; the cap leaves room for three corrections.
+    for (const d of days.slice(0, 7)) delete st.meta.nights[d];
+    const capped = planNights(st, many, '2026-11-21', 9, DEFAULT_CONFIG);
+    expect(capped.fetch).toHaveLength(10);
+    expect(capped.fetch.slice(0, 7)).toEqual(days.slice(0, 7).reverse());
+    expect(capped.fetch.slice(7)).toEqual(['2026-11-20', '2026-11-19', '2026-11-18']);
+  });
 });
 
 describe('insights inputs', () => {
@@ -177,7 +196,7 @@ describe('insights inputs', () => {
   it('builds last-5 and last-10 windows with Talent and Opportunity apart, and PP share as summed seconds', () => {
     const f = build();
     expect(f.version).toBe(INSIGHTS_VERSION);
-    expect([f.complete, f.windowNights, f.windowTarget, f.gamesThrough, f.settledThrough]).toEqual([true, 6, 6, '2026-11-25', '2026-11-19']);
+    expect([f.complete, f.windowNights, f.windowTarget, f.gamesThrough, f.settledThrough]).toEqual([true, 6, 6, '2026-11-25', '2026-11-15']); // settled = outside the 5-night correction window
     const p = f.players['nhl-8470000']!;
     expect(p.last5).toMatchObject({ gp: 5, from: '2026-11-17', to: '2026-11-25' });
     expect(p.last5!.talent).toMatchObject({ g: 5, a: 0, pts: 5, evPts: 5, sog: 10, hit: 5, blk: 5 });
