@@ -138,7 +138,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             )}
           </h3>
           <p className="small muted cat-note">
-            Used by the Player Rater and Custom Insights (Custom Insights doesn’t use STP, DEF or ATOI yet). {base.scoring.confirmed ? 'Saved.' : 'Review the categories your league uses, then Save to confirm.'}
+            Used by the Player Rater and Custom Insights (Custom Insights uses only the categories it models, listed on its page). {base.scoring.confirmed ? 'Saved.' : 'Review the categories your league uses, then Save to confirm.'}
           </p>
           <div className="cat-grid">
             <fieldset>
@@ -147,6 +147,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
                 <label key={c.id} className="cat-check">
                   <input type="checkbox" checked={scoring.skater.includes(c.id)} onChange={(e) => toggleCat('skater', c.id, e.target.checked, SKATER_CATEGORIES)} />
                   {c.label}
+                  {'lower' in c && <span className="muted"> (fewer is better)</span>}
                 </label>
               ))}
             </fieldset>
@@ -156,6 +157,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
                 <label key={c.id} className="cat-check">
                   <input type="checkbox" checked={scoring.goalie.includes(c.id)} onChange={(e) => toggleCat('goalie', c.id, e.target.checked, GOALIE_CATEGORIES)} />
                   {c.label}
+                  {'lower' in c && <span className="muted"> (fewer is better)</span>}
                 </label>
               ))}
             </fieldset>

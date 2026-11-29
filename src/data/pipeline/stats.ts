@@ -96,6 +96,8 @@ function str(row: Json, key: string, report: StatsReport): string {
  * Throws if the reports cover different players, disagree on games played,
  * or any row is for another season.
  */
+const optInt = <K extends string>(key: K, v: unknown): Partial<Record<K, number>> => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? ({ [key]: v } as Record<K, number>) : {});
+
 export function joinSkaterStats(reports: Record<StatsReport, readonly Json[]>, season: string): SkaterStatLine[] {
   const byId = (report: StatsReport) => {
     const m = new Map<number, Json>();
@@ -147,6 +149,11 @@ export function joinSkaterStats(reports: Record<StatsReport, readonly Json[]>, s
       shootingPct: numOrNull(s, 'shootingPct', 'summary'),
       faceoffWinPct: numOrNull(s, 'faceoffWinPct', 'summary'),
       toiPerGame: num(s, 'timeOnIcePerGame', 'summary'),
+      // Player Rater categories (2026-11-29): read leniently, so a missing field is left out, never 0.
+      ...optInt('ppGoals', s.ppGoals),
+      ...optInt('shGoals', s.shGoals),
+      ...optInt('gameWinningGoals', s.gameWinningGoals),
+      ...optInt('faceoffLosses', fo.totalFaceoffLosses),
     });
   }
   return lines.sort((a, b) => a.nhlId - b.nhlId);

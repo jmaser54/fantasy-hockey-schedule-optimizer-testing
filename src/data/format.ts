@@ -49,11 +49,12 @@ export interface OwnershipFile {
 }
 
 /** Shape version of player-rater.json. */
-export const PLAYER_RATER_VERSION = 1;
+/** 2 (2026-11-29): skater rows gained PPG, SHG, GWG, FOL, HAT; goalie rows L, OTL. */
+export const PLAYER_RATER_VERSION = 2;
 export const PLAYER_RATER_PATH = 'data/player-rater.json';
-/** Skater totals for one period: games, G, A, PTS, PPP, SHP, SOG, HIT, BLK, PIM, +/-, FOW, TOI seconds (null = not available). */
+/** Skater totals for one period: games, G, A, PTS, PPP, SHP, SOG, HIT, BLK, PIM, +/-, FOW, TOI seconds, PPG, SHG, GWG, FOL, HAT (null = not available). */
 export type RaterSkaterRow = [number, ...(number | null)[]];
-/** Goalie totals for one period: games, starts, W, SV, SA, GA, TOI seconds, shutouts (null = not available). */
+/** Goalie totals for one period: games, starts, W, SV, SA, GA, TOI seconds, shutouts, losses, OT losses (null = not available). */
 export type RaterGoalieRow = [number, ...(number | null)[]];
 export type RaterPeriodKey = 's' | 'd30' | 'd15' | 'd7';
 /**
@@ -260,6 +261,11 @@ export interface SkaterStatLine {
   faceoffWinPct: number | null;
   /** Average time on ice per game, in seconds. */
   toiPerGame: number;
+  /** Player Rater fields (2026-11-29); absent in older snapshots and historical seasons. */
+  ppGoals?: number;
+  shGoals?: number;
+  gameWinningGoals?: number;
+  faceoffLosses?: number;
 }
 
 export interface SkaterStatsFile {

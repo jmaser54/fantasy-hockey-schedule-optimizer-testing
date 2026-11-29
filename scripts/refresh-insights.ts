@@ -12,7 +12,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
-import { buildPlayerRater, playerRaterProblems, sameRaterContent } from '../src/data/pipeline/playerRater.ts';
+import { buildPlayerRater, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
@@ -114,6 +114,15 @@ async function main() {
   let { state, season } = await loadState();
   const nights = pastNights(schedule.games, todayEt);
   const plan = planNights(state, nights, todayEt, hourEt, CFG);
+  // Player Rater (2026-11-29): recent nights stored before game lines had game-winning goals and faceoffs
+  // are fetched again, within the per-run cap, so PR7/PR15/PR30 can use them. Not a window rebuild.
+  const upgrade = nightsNeedingUpgrade(state, RATER_UPGRADE_DAYS).filter((d) => !plan.fetch.includes(d)).slice(0, Math.max(0, CFG.maxNightsPerRun - plan.fetch.length));
+  if (upgrade.length) {
+    plan.fetch.push(...upgrade);
+    plan.fetch.sort();
+    for (const d of upgrade) plan.reasons[d] = 'correction';
+    log(`Insights: re-fetching ${upgrade.length} recent nights for the Player Rater fields`);
+  }
   const reasons = Object.values(plan.reasons);
   log(`Insights: ${todayEt} ${hourEt}h ET; window ${Object.values(state.meta.nights).filter((n) => n.status === 'complete').length}/${plan.target.length} nights complete; fetching ${plan.fetch.length} nights (missing ${reasons.filter((r) => r === 'missing').length}, incomplete ${reasons.filter((r) => r === 'incomplete').length}, correction ${reasons.filter((r) => r === 'correction').length})`);
 
@@ -123,7 +132,17 @@ async function main() {
     const inRange = plan.fetch.filter((d) => d >= from && d <= to);
     try {
       const rows = {} as Record<GameReport, Record<string, unknown>[]>;
-      for (const r of Object.keys(GAME_REPORTS) as GameReport[]) rows[r] = await fetchRange(getJson, r, from, to);
+      for (const r of Object.keys(GAME_REPORTS) as GameReport[]) {
+        if (r === 'faceoff') {
+          // Optional: without it the games are stored with faceoffs missing (shown as such in the rater).
+          try {
+            rows[r] = await fetchRange(getJson, r, from, to);
+          } catch (err) {
+            rows[r] = [];
+            warn(`faceoff report ${from}..${to} failed; faceoffs missing for those nights: ${(err as Error).message}`);
+          }
+        } else rows[r] = await fetchRange(getJson, r, from, to);
+      }
       const { games, rejected } = assembleGames(rows);
       const res = applyFetched(state, games, inRange, nights, plan.target, nowIso, todayEt);
       written.push(...inRange);
@@ -134,6 +153,8 @@ async function main() {
       warn(`fetch ${from}..${to} failed; window unchanged for those nights: ${(err as Error).message}`);
     }
   }
+  // Season hat tricks (2026-11-29): a per-night tally that outlives the window (no season report has them).
+  if (updateHatTricks(state)) changed = true;
   // Drop nights that left the window even when nothing was fetched.
   const before = Object.keys(state.meta.nights).length;
   applyFetched(state, new Map(), [], nights, plan.target, state.meta.updatedAt || nowIso, todayEt);
@@ -186,7 +207,8 @@ async function main() {
   // Player Rater inputs (2026-11-29): rebuilt every run (season skater totals follow skater-stats.json),
   // written only when the content changed, and only with season data in hand.
   if (season && skaterStats?.season === SEASON) {
-    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso });
+    const seasonStart = schedule.games.reduce((m, g) => (g.date < m ? g.date : m), '9999-12-31');
+    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonStart });
     const raterProblems = playerRaterProblems(rater);
     if (raterProblems.length) warn(`player-rater.json NOT updated; kept the previous file: ${raterProblems.join('; ')}`);
     else if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');

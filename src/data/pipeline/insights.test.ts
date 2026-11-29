@@ -11,7 +11,7 @@ const TEAM_IDS: Record<string, number> = { BOS: 6, WPG: 52, EDM: 22, CGY: 20 };
 
 /** Rows for one game in the verified per-game report shapes (2026-11-27 probe). */
 function gameRows(gameId: number, date: string, home: string, away: string, opts: { homePpToi?: number; awayPpToi?: number; pid0?: number } = {}) {
-  const rows: Record<GameReport, Row[]> = { summary: [], scoring: [], toi: [], teamPp: [], teamSum: [], goalie: [] };
+  const rows: Record<GameReport, Row[]> = { summary: [], scoring: [], toi: [], teamPp: [], teamSum: [], goalie: [], faceoff: [] };
   const pid0 = opts.pid0 ?? 8470000;
   [home, away].forEach((team, ti) => {
     const homeRoad = ti === 0 ? 'H' : 'R';
@@ -22,7 +22,8 @@ function gameRows(gameId: number, date: string, home: string, away: string, opts
       const g = i === 0 ? 1 : 0;
       goals += g;
       const base = { gameId, gameDate: date, playerId, teamAbbrev: team, homeRoad, gamesPlayed: 1 };
-      rows.summary.push({ ...base, goals: g, assists: i === 1 ? 1 : 0, points: g + (i === 1 ? 1 : 0), evPoints: g, ppPoints: i === 1 ? 1 : 0, shots: 2, penaltyMinutes: 0, plusMinus: i % 3 === 0 ? 1 : 0 });
+      rows.summary.push({ ...base, goals: g, assists: i === 1 ? 1 : 0, points: g + (i === 1 ? 1 : 0), evPoints: g, ppPoints: i === 1 ? 1 : 0, shots: 2, penaltyMinutes: 0, plusMinus: i % 3 === 0 ? 1 : 0, gameWinningGoals: g && ti === 0 ? 1 : 0 });
+      if (i < 2) rows.faceoff.push({ ...base, totalFaceoffWins: 8 + i, totalFaceoffLosses: 6 });
       rows.scoring.push({ ...base, goals: g, totalPrimaryAssists: i === 1 ? 1 : 0, totalSecondaryAssists: 0, hits: 1, blockedShots: 1, shots: 2, penaltyMinutes: 0 });
       const toi = i < 12 ? 900 : 1300;
       rows.toi.push({ ...base, timeOnIce: toi, evTimeOnIce: toi - (i < 4 ? teamPpToi * 0.8 : 0) - 20, ppTimeOnIce: i < 4 ? Math.round(teamPpToi * 0.8) : 0, shTimeOnIce: 20 });
@@ -34,7 +35,7 @@ function gameRows(gameId: number, date: string, home: string, away: string, opts
   return rows;
 }
 const merge = (...parts: Record<GameReport, Row[]>[]) =>
-  Object.fromEntries((['summary', 'scoring', 'toi', 'teamPp', 'teamSum', 'goalie'] as GameReport[]).map((k) => [k, parts.flatMap((p) => p[k])])) as Record<GameReport, Row[]>;
+  Object.fromEntries((['summary', 'scoring', 'toi', 'teamPp', 'teamSum', 'goalie', 'faceoff'] as GameReport[]).map((k) => [k, parts.flatMap((p) => p[k])])) as Record<GameReport, Row[]>;
 
 describe('per-game reports: URLs and paging', () => {
   it('sorts a date range by gameId then playerId (playerId alone duplicated and skipped rows)', () => {
@@ -72,6 +73,18 @@ describe('assembleGames', () => {
     expect(g.skaters['8470000']!.slice(0, 9)).toEqual(['BOS', 1, 0, 0, 0, 1, 1, 0, 2]);
     expect(g.skaters['8470003']![9]).toBeNull(); // missing hits stays unknown, never 0
     expect(g.goalies['8470050']).toEqual(['BOS', 1, 33, 36, 3, 3600, 'W']);
+  });
+
+  it('adds game-winning goals and faceoffs (2026-11-29): no faceoff row = 0; no faceoff report = missing, game still stored', () => {
+    const rows = gameRows(2026020386, '2026-11-25', 'BOS', 'WPG');
+    const g = assembleGames(rows).games.get('2026020386')!;
+    expect(g.skaters['8470000']!.slice(20)).toEqual([1, 8, 6]); // gwg, fow, fol
+    expect(g.skaters['8470001']!.slice(20)).toEqual([0, 9, 6]);
+    expect(g.skaters['8470005']!.slice(20)).toEqual([0, 0, 0]); // took no faceoffs
+    const { faceoff: _f, ...noFaceoffs } = rows;
+    const h = assembleGames(noFaceoffs);
+    expect(h.rejected).toEqual([]);
+    expect(h.games.get('2026020386')!.skaters['8470000']!.slice(21)).toEqual([null, null]);
   });
 
   it('rejects a game whose reports disagree or look incomplete', () => {

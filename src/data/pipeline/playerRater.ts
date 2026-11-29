@@ -3,29 +3,71 @@
  * per-player totals for the season and the last 30 / 15 / 7 days. Built in the Insights job, which holds
  * the private game window; only period totals are published, never game lines.
  *
- * - Season skaters: skater-stats.json (the numbers Player Rankings shows); TOI = TOI/GP × GP.
- * - Season goalies: the NHL goalie season report (every goalie who played, with shutouts).
+ * - Season skaters: skater-stats.json (the numbers Player Rankings shows); TOI = TOI/GP × GP; HAT from the
+ *   private per-night hat-trick tally, published only when the tally reaches back to the season's first
+ *   game night (no NHL season report has hat tricks).
+ * - Season goalies: the NHL goalie season report (every goalie who played, with shutouts, L, OTL).
  * - Rolling periods: calendar days ending at the latest complete game night, summed from the window.
- *   Faceoffs aren't in the window's game lines, so FOW is null there (the rater then leaves it out).
+ *   SHG = G − EVG − PPG per game; HAT = games with 3+ goals; FOW/FOL/GWG need game lines stored since
+ *   2026-11-29 (older nights are re-fetched; a line without them makes that player's total missing).
  */
 import { PLAYER_RATER_VERSION, type PlayerRaterFile, type PlayersFile, type RaterGoalieRow, type RaterSkaterRow, type SkaterStatsFile } from '../format.ts';
 import { addDays } from '../../domain/dates.ts';
+import { SKATER_LINE_LENGTH, type SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import type { WindowState } from './insightsWindow.ts';
 
 export const RATER_PERIOD_DAYS = { d30: 30, d15: 15, d7: 7 } as const;
-/** Skater line indexes (gamelog SkaterLine): g, a, pts, ppp, sog, hit, blk, pim, pm, toi, shp. */
-const L = { g: 1, a: 2, pts: 5, ppp: 7, sog: 8, hit: 9, blk: 10, pim: 11, pm: 12, toi: 13, shp: 19 } as const;
+/** Recent nights (days back from the latest complete night) re-fetched for the newer game-line fields. */
+export const RATER_UPGRADE_DAYS = 31;
+/** Skater line indexes (gamelog SkaterLine). */
+const L = { g: 1, a: 2, pts: 5, ppp: 7, sog: 8, hit: 9, blk: 10, pim: 11, pm: 12, toi: 13, evG: 17, ppG: 18, shp: 19, gwg: 20, fow: 21, fol: 22 } as const;
 
 const add = (a: number | null, b: number | null | undefined): number | null => (a === null || b === null || b === undefined ? null : a + b);
+const v = (line: SkaterLine, i: number): number | null => (line.length > i ? (line[i] as number | null) : null);
+const opt = (x: number | undefined): number | null => (x === undefined ? null : x);
 
-export function buildPlayerRater(input: { state: WindowState; season: SeasonData; skaterStats: SkaterStatsFile; players: PlayersFile; target: readonly string[]; nowIso: string }): PlayerRaterFile {
-  const { state, season, skaterStats, players, target, nowIso } = input;
-  const complete = target.filter((d) => state.meta.nights[d]?.status === 'complete');
-  const gamesThrough = complete.length ? complete[complete.length - 1]! : null;
+/** Latest complete night of the target window (null before any). */
+const latestComplete = (state: WindowState, target: readonly string[]) => [...target].reverse().find((d) => state.meta.nights[d]?.status === 'complete') ?? null;
+
+/** Complete nights within `days` of the latest one whose skater lines lack the newer fields (re-fetch candidates), newest first. */
+export function nightsNeedingUpgrade(state: WindowState, days: number): string[] {
+  const complete = Object.keys(state.meta.nights).filter((d) => state.meta.nights[d]!.status === 'complete').sort();
+  const last = complete[complete.length - 1];
+  if (!last) return [];
+  const from = addDays(last, -(days - 1));
+  return complete
+    .filter((d) => d >= from && Object.values(state.nights[d] ?? {}).some((g) => Object.values(g.skaters).some((l) => l.length < SKATER_LINE_LENGTH)))
+    .reverse();
+}
+
+/** Record each stored night's hat tricks in meta.hatTricks (kept after the night leaves the window). True if anything changed. */
+export function updateHatTricks(state: WindowState): boolean {
+  const tally = (state.meta.hatTricks ??= {});
+  let changed = false;
+  for (const [date, games] of Object.entries(state.nights)) {
+    if (state.meta.nights[date]?.status !== 'complete') continue;
+    const ids = Object.values(games).flatMap((g) => Object.entries(g.skaters).filter(([, l]) => (v(l, L.g) ?? 0) >= 3).map(([id]) => id)).sort();
+    if (JSON.stringify(tally[date]) !== JSON.stringify(ids)) {
+      tally[date] = ids;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function buildPlayerRater(input: { state: WindowState; season: SeasonData; skaterStats: SkaterStatsFile; players: PlayersFile; target: readonly string[]; nowIso: string; seasonStart: string }): PlayerRaterFile {
+  const { state, season, skaterStats, players, target, nowIso, seasonStart } = input;
+  const gamesThrough = latestComplete(state, target);
   const stats = skaterStats.season === state.meta.season ? skaterStats.skaters : [];
   const posById = new Map<string, 'F' | 'D'>(stats.map((s) => [String(s.nhlId), s.position === 'D' ? 'D' : 'F']));
   for (const p of players.players) if (p.nhlId !== undefined && !posById.has(String(p.nhlId))) posById.set(String(p.nhlId), p.positions.length > 0 && p.positions.every((x) => x === 'D') ? 'D' : 'F');
+
+  // Season hat tricks only when the tally covers every night since the season's first game.
+  const tally = state.meta.hatTricks ?? {};
+  const tallyFrom = Object.keys(tally).sort()[0];
+  const seasonHat = tallyFrom !== undefined && tallyFrom <= seasonStart ? new Map<string, number>() : undefined;
+  if (seasonHat) for (const ids of Object.values(tally)) for (const id of ids) seasonHat.set(id, (seasonHat.get(id) ?? 0) + 1);
 
   const out: PlayerRaterFile = {
     version: PLAYER_RATER_VERSION,
@@ -38,12 +80,17 @@ export function buildPlayerRater(input: { state: WindowState; season: SeasonData
   };
   for (const s of stats) {
     if (s.gamesPlayed < 1) continue;
-    const row: RaterSkaterRow = [s.gamesPlayed, s.goals, s.assists, s.points, s.ppPoints, s.shPoints, s.shots, s.hits, s.blockedShots, s.penaltyMinutes, s.plusMinus, s.faceoffWins, s.toiPerGame === null ? null : Math.round(s.toiPerGame * s.gamesPlayed)];
-    out.skaters[`nhl-${s.nhlId}`] = { pos: posById.get(String(s.nhlId)) ?? 'F', s: row };
+    const id = String(s.nhlId);
+    const row: RaterSkaterRow = [
+      s.gamesPlayed, s.goals, s.assists, s.points, s.ppPoints, s.shPoints, s.shots, s.hits, s.blockedShots, s.penaltyMinutes, s.plusMinus, s.faceoffWins,
+      s.toiPerGame === null ? null : Math.round(s.toiPerGame * s.gamesPlayed),
+      opt(s.ppGoals), opt(s.shGoals), opt(s.gameWinningGoals), opt(s.faceoffLosses), seasonHat ? (seasonHat.get(id) ?? 0) : null,
+    ];
+    out.skaters[`nhl-${id}`] = { pos: posById.get(id) ?? 'F', s: row };
   }
   for (const [id, g] of Object.entries(season.goalies)) {
     if (g.gp < 1) continue;
-    out.goalies[`nhl-${id}`] = { s: [g.gp, g.gs, g.w, g.sv, g.sa, g.ga, g.toi, g.so ?? null] };
+    out.goalies[`nhl-${id}`] = { s: [g.gp, g.gs, g.w, g.sv, g.sa, g.ga, g.toi, g.so ?? null, g.l, g.otl] };
   }
   if (!gamesThrough) return out;
 
@@ -56,16 +103,22 @@ export function buildPlayerRater(input: { state: WindowState; season: SeasonData
       if (date < from || date > gamesThrough) continue;
       for (const game of Object.values(games)) {
         for (const [id, line] of Object.entries(game.skaters)) {
-          const r = sk.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, 0];
-          const v = (i: number) => line[i] as number | null;
-          sk.set(id, [r[0] + 1, add(r[1]!, v(L.g)), add(r[2]!, v(L.a)), add(r[3]!, v(L.pts)), add(r[4]!, v(L.ppp)), add(r[5]!, v(L.shp)), add(r[6]!, v(L.sog)), add(r[7]!, v(L.hit)), add(r[8]!, v(L.blk)), add(r[9]!, v(L.pim)), add(r[10]!, v(L.pm)), null, add(r[12]!, v(L.toi))]);
+          const r = sk.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+          const g = v(line, L.g), evG = v(line, L.evG), ppG = v(line, L.ppG);
+          const shG = g === null || evG === null || ppG === null ? null : g - evG - ppG;
+          sk.set(id, [
+            r[0] + 1, add(r[1]!, g), add(r[2]!, v(line, L.a)), add(r[3]!, v(line, L.pts)), add(r[4]!, v(line, L.ppp)), add(r[5]!, v(line, L.shp)),
+            add(r[6]!, v(line, L.sog)), add(r[7]!, v(line, L.hit)), add(r[8]!, v(line, L.blk)), add(r[9]!, v(line, L.pim)), add(r[10]!, v(line, L.pm)),
+            add(r[11]!, v(line, L.fow)), add(r[12]!, v(line, L.toi)),
+            add(r[13]!, ppG), add(r[14]!, shG), add(r[15]!, v(line, L.gwg)), add(r[16]!, v(line, L.fol)), add(r[17]!, g === null ? null : g >= 3 ? 1 : 0),
+          ]);
         }
         for (const [id, line] of Object.entries(game.goalies)) {
           const [, gs, sv, sa, ga, toi, result] = line;
-          const r = gl.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0];
+          const r = gl.get(id) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
           // Shutout: a started win with no goals against (the NHL also requires the full game; a rare shared shutout may differ).
           const so = gs === 1 && ga === 0 && result === 'W' ? 1 : 0;
-          gl.set(id, [r[0] + 1, r[1]! + gs, r[2]! + (result === 'W' ? 1 : 0), r[3]! + sv, r[4]! + sa, r[5]! + ga, r[6]! + toi, r[7]! + so]);
+          gl.set(id, [r[0] + 1, r[1]! + gs, r[2]! + (result === 'W' ? 1 : 0), r[3]! + sv, r[4]! + sa, r[5]! + ga, r[6]! + toi, r[7]! + so, r[8]! + (result === 'L' ? 1 : 0), r[9]! + (result === 'OTL' ? 1 : 0)]);
         }
       }
     }

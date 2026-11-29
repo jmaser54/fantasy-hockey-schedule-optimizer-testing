@@ -83,6 +83,46 @@ describe('ratePeriod: skaters', () => {
   });
 });
 
+describe('ratePeriod: categories added 2026-11-29', () => {
+  const period: RaterPeriod = {
+    skaters: {
+      a: sk({ ppp: 6, ppg: 2, shp: 2, shg: 1, gwg: 3, hat: 1, fow: 100, fol: 80 }),
+      b: sk({ ppp: 2, ppg: 2, shp: 0, shg: 0, gwg: 0, hat: 0, fow: 10, fol: 30 }),
+      c: sk({ ppp: 1, ppg: 0, shp: 1, shg: 0, gwg: 1, hat: 0, fow: 0, fol: 0 }),
+    },
+    goalies: {},
+  };
+  it('derives PPA, SHA, STPG and STPA and scores them independently of PPP, SHP and STP', () => {
+    const r = ratePeriod(period, { skater: ['ppa', 'sha', 'stpg', 'stpa', 'ppg', 'shg', 'gwg', 'hat'], goalie: [] });
+    const a = r.byId.get('a')!.cats;
+    expect(a.ppa).toBeCloseTo(z([4, 0, 1], 4), 10);
+    expect(a.sha).toBeCloseTo(z([1, 0, 1], 1), 10);
+    expect(a.stpg).toBeCloseTo(z([3, 2, 0], 3), 10);
+    expect(a.stpa).toBeCloseTo(z([5, 0, 2], 5), 10);
+    expect(a.gwg).toBeCloseTo(z([3, 0, 1], 3), 10);
+    expect(a.hat).toBeCloseTo(z([1, 0, 0], 1), 10);
+    expect(Object.keys(a)).toHaveLength(8);
+  });
+  it('faceoffs lost is a fewer-is-better category: the fewest losses rate highest', () => {
+    const r = ratePeriod(period, { skater: ['fol'], goalie: [] });
+    expect(r.byId.get('c')!.cats.fol).toBeGreaterThan(r.byId.get('a')!.cats.fol!);
+    expect(r.byId.get('a')!.cats.fol).toBeCloseTo(z([-80, -30, 0], -80), 10);
+  });
+  it('a category missing from older inputs (no PPG field) is reported, not silently zero', () => {
+    const noPpg: RaterPeriod = { skaters: { a: sk({ ppg: undefined }), b: sk({ ppg: undefined }) }, goalies: {} };
+    expect(ratePeriod(noPpg, { skater: ['ppg', 'ppa', 'g'], goalie: [] }).unavailable).toEqual(['ppg', 'ppa']);
+  });
+  it('goalie losses, OT losses and goals against are fewer-is-better; games started counts up', () => {
+    const goalies = { x: gl({ gs: 20, l: 3, otl: 1, ga: 40 }), y: gl({ gs: 10, l: 8, otl: 3, ga: 30 }) };
+    const r = ratePeriod({ skaters: { s: sk({}) }, goalies }, { skater: [], goalie: ['gs', 'l', 'otl', 'ga'] });
+    const x = r.byId.get('x')!.cats, y = r.byId.get('y')!.cats;
+    expect(x.gs!).toBeGreaterThan(y.gs!);
+    expect(x.l!).toBeGreaterThan(y.l!);
+    expect(x.otl!).toBeGreaterThan(y.otl!);
+    expect(x.ga!).toBeLessThan(y.ga!); // more goals against (with more games) rates lower, as ESPN's reverse category does
+  });
+});
+
 describe('ratePeriod: goalies', () => {
   const skaters = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`s${i}`, sk({ g: i })]));
   const goalies = {

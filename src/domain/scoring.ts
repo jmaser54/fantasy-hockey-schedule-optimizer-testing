@@ -19,14 +19,25 @@ export const INSIGHTS_SKATER_CATEGORIES = [
   { id: 'pm', label: 'Plus/minus' },
   { id: 'fow', label: 'Faceoffs won' },
 ] as const;
-/** Every selectable skater category, in League Settings order (2026-11-29: STP, DEF, ATOI added). */
+/**
+ * Every selectable skater category, in League Settings order (2026-11-29: ESPN's full category set that our
+ * data supports; all are native ESPN categories). `lower`: fewer is better (scored on the negative).
+ */
 export const SKATER_CATEGORIES = [
   { id: 'g', label: 'Goals' },
   { id: 'a', label: 'Assists' },
   { id: 'pts', label: 'Points' },
+  { id: 'ppg', label: 'Power-play goals' },
+  { id: 'ppa', label: 'Power-play assists' },
   { id: 'ppp', label: 'Power-play points' },
+  { id: 'shg', label: 'Short-handed goals' },
+  { id: 'sha', label: 'Short-handed assists' },
   { id: 'shp', label: 'Short-handed points' },
+  { id: 'stpg', label: 'Special teams goals (PPG + SHG)' },
+  { id: 'stpa', label: 'Special teams assists (PPA + SHA)' },
   { id: 'stp', label: 'Special teams points (PPP + SHP)' },
+  { id: 'gwg', label: 'Game-winning goals' },
+  { id: 'hat', label: 'Hat tricks' },
   { id: 'def', label: 'Defensemen points' },
   { id: 'sog', label: 'Shots on goal' },
   { id: 'hit', label: 'Hits' },
@@ -34,17 +45,24 @@ export const SKATER_CATEGORIES = [
   { id: 'pim', label: 'Penalty minutes' },
   { id: 'pm', label: 'Plus/minus' },
   { id: 'fow', label: 'Faceoffs won' },
+  { id: 'fol', label: 'Faceoffs lost', lower: true },
   { id: 'atoi', label: 'Average time on ice' },
 ] as const;
 export const GOALIE_CATEGORIES = [
+  { id: 'gs', label: 'Games started' },
   { id: 'w', label: 'Wins' },
+  { id: 'l', label: 'Losses', lower: true },
+  { id: 'otl', label: 'Overtime losses', lower: true },
   { id: 'sv', label: 'Saves' },
+  { id: 'ga', label: 'Goals against', lower: true },
   { id: 'svpct', label: 'Save percentage' },
   { id: 'gaa', label: 'Goals-against average' },
   { id: 'so', label: 'Shutouts' },
 ] as const;
+/** Categories preselected for new users: the set offered before 2026-11-29 (the newer ones are opt-in). */
+const DEFAULT_SKATER = ['g', 'a', 'pts', 'ppp', 'shp', 'stp', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'] as const;
+const DEFAULT_GOALIE = ['w', 'sv', 'svpct', 'gaa', 'so'] as const;
 
-/** A category Custom Insights models. */
 export type SkaterCategory = (typeof INSIGHTS_SKATER_CATEGORIES)[number]['id'];
 /** Any selectable skater category. */
 export type ScoringSkaterCategory = (typeof SKATER_CATEGORIES)[number]['id'];
@@ -59,10 +77,10 @@ export interface ScoringSettings {
   confirmed: boolean;
 }
 
-/** Everything preselected and not yet confirmed (new and existing users alike). */
+/** The usual categories preselected and not yet confirmed (new and existing users alike). */
 export const DEFAULT_SCORING: ScoringSettings = {
-  skater: SKATER_CATEGORIES.map((c) => c.id),
-  goalie: GOALIE_CATEGORIES.map((c) => c.id),
+  skater: [...DEFAULT_SKATER],
+  goalie: [...DEFAULT_GOALIE],
   confirmed: false,
 };
 

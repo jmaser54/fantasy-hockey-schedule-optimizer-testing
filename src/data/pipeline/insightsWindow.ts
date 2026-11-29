@@ -41,6 +41,8 @@ export interface WindowMeta {
   /** NHL teamId → abbreviation, learned from game rows (team reports carry no abbreviation). */
   teamAbbrevs: Record<string, string>;
   nights: Record<string, NightStatus>;
+  /** Player Rater (2026-11-29): night → players with 3+ goals that night. Kept after the night leaves the window. */
+  hatTricks?: Record<string, string[]>;
 }
 export interface WindowState {
   meta: WindowMeta;

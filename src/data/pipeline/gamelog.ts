@@ -13,11 +13,16 @@ export type GetJson = (url: string) => Promise<unknown>;
 export const PAGE = 100;
 const MAX_PAGES = 200;
 
-/** Skater line: team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp. */
+/**
+ * Skater line: team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp,
+ * then (2026-11-29, Player Rater) gwg, fow, fol. Lines stored before then end at shp (the new fields read as missing).
+ */
 export type SkaterLine = [string, ...(number | null)[]];
 /** Goalie line: team, gs, sv, sa, ga, toi, result ("W" | "L" | "OTL" | null). */
 export type GoalieLine = [string, number, number, number, number, number, 'W' | 'L' | 'OTL' | null];
-export const SKATER_FIELDS = ['g', 'a', 'a1', 'a2', 'pts', 'evPts', 'ppp', 'sog', 'hit', 'blk', 'pim', 'pm', 'toi', 'evToi', 'ppToi', 'shToi', 'evG', 'ppG', 'shp'] as const;
+export const SKATER_FIELDS = ['g', 'a', 'a1', 'a2', 'pts', 'evPts', 'ppp', 'sog', 'hit', 'blk', 'pim', 'pm', 'toi', 'evToi', 'ppToi', 'shToi', 'evG', 'ppG', 'shp', 'gwg', 'fow', 'fol'] as const;
+/** Length of a skater line with every current field (team + SKATER_FIELDS). */
+export const SKATER_LINE_LENGTH = SKATER_FIELDS.length + 1;
 
 export interface TeamGame {
   home: boolean;
@@ -42,6 +47,8 @@ export const GAME_REPORTS = {
   teamPp: { path: 'team/powerplay', sort: ['gameId', 'teamId'] },
   teamSum: { path: 'team/summary', sort: ['gameId', 'teamId'] },
   goalie: { path: 'goalie/summary', sort: ['gameId', 'playerId'] },
+  /** Faceoff wins and losses (2026-11-29, Player Rater). Optional: if it fails, games are stored without them. */
+  faceoff: { path: 'skater/faceoffwins', sort: ['gameId', 'playerId'] },
 } as const;
 export type GameReport = keyof typeof GAME_REPORTS;
 
@@ -96,7 +103,7 @@ export interface AssembleResult {
  * Join the six per-game reports into game records and validate each game. A game that fails any check
  * is rejected (and retried by a later run); the others are returned.
  */
-export function assembleGames(rows: Record<GameReport, Json[]>): AssembleResult {
+export function assembleGames(rows: Record<Exclude<GameReport, 'faceoff'>, Json[]> & { faceoff?: Json[] }): AssembleResult {
   const byGame = (list: Json[]) => {
     const m = new Map<string, Json[]>();
     for (const r of list) {
@@ -111,6 +118,7 @@ export function assembleGames(rows: Record<GameReport, Json[]>): AssembleResult 
   const teamPp = byGame(rows.teamPp);
   const teamSum = byGame(rows.teamSum);
   const goalie = byGame(rows.goalie);
+  const faceoff = byGame(rows.faceoff ?? []);
   const games = new Map<string, GameRecord>();
   const rejected: AssembleResult['rejected'] = [];
   const allIds = new Set([...sum.keys(), ...teamPp.keys(), ...goalie.keys()]);
@@ -124,6 +132,10 @@ export function assembleGames(rows: Record<GameReport, Json[]>): AssembleResult 
     const tp = teamPp.get(gameId) ?? [];
     const ts = teamSum.get(gameId) ?? [];
     const gl = goalie.get(gameId) ?? [];
+    // Faceoffs: when the report has rows for this game, a skater without a row took none (0); with no rows
+    // at all (report failed or empty) they stay missing (null), and the game is still stored.
+    const fo = faceoff.get(gameId);
+    const foBy = new Map((fo ?? []).map((r) => [String(r.playerId), r]));
     const teams = [...new Set(s.map((r) => r.teamAbbrev))];
     if (teams.length !== 2 || teams.some((t) => typeof t !== 'string' || !/^[A-Z]{3}$/.test(t as string))) { reject(`skater teams ${JSON.stringify(teams)}`); continue; }
     if (sc.size !== s.length || ti.size !== s.length || s.some((r) => !sc.has(String(r.playerId)) || !ti.has(String(r.playerId)))) { reject('skater reports cover different players'); continue; }
@@ -158,6 +170,9 @@ export function assembleGames(rows: Record<GameReport, Json[]>): AssembleResult 
         int(r.shots), int(c.hits), int(c.blockedShots), int(r.penaltyMinutes), int(r.plusMinus),
         int(t.timeOnIce), int(t.evTimeOnIce), int(t.ppTimeOnIce), int(t.shTimeOnIce),
         int(r.evGoals), int(r.ppGoals), int(r.shPoints),
+        int(r.gameWinningGoals),
+        fo?.length ? (int(foBy.get(id)?.totalFaceoffWins) ?? 0) : null,
+        fo?.length ? (int(foBy.get(id)?.totalFaceoffLosses) ?? 0) : null,
       ];
       const teamPpToi = rec.teams[line[0]]?.ppToi;
       const ppToi = line[15];

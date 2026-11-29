@@ -139,7 +139,9 @@ describe('joinSkaterStats', () => {
       shootingPct: 0.2,
       faceoffWinPct: 0.55,
       toiPerGame: 1012.4,
+      faceoffLosses: 45, // 2026-11-29: Player Rater field, read leniently (PPG/SHG/GWG absent from this fixture stay absent)
     });
+    expect(joinSkaterStats({ ...r, summary: r.summary.map((x) => ({ ...x, ppGoals: 4, shGoals: 1, gameWinningGoals: 2 })) }, SEASON)[1]).toMatchObject({ ppGoals: 4, shGoals: 1, gameWinningGoals: 2 });
     expect(lines[0]).toMatchObject({ teams: ['PIT', 'EDM'], position: 'D', shootingPct: null, faceoffWinPct: null, faceoffWins: 0 });
   });
 

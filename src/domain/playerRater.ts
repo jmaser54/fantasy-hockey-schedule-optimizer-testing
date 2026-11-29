@@ -47,6 +47,12 @@ export interface SkaterTotals {
   fow: number | null;
   /** Total time on ice, seconds. */
   toi: number | null;
+  /** 2026-11-29: power-play goals, short-handed goals, game-winning goals, faceoffs lost, hat tricks (optional: older inputs). */
+  ppg?: number | null;
+  shg?: number | null;
+  gwg?: number | null;
+  fol?: number | null;
+  hat?: number | null;
 }
 export interface GoalieTotals {
   gp: number;
@@ -57,6 +63,10 @@ export interface GoalieTotals {
   /** Total time on ice, seconds. */
   toi: number | null;
   so: number | null;
+  /** 2026-11-29: games started, losses, overtime losses (optional: older inputs). */
+  gs?: number | null;
+  l?: number | null;
+  otl?: number | null;
 }
 export interface RaterPeriod {
   skaters: Record<string, SkaterTotals>;
@@ -99,6 +109,16 @@ const SKATER_VALUE: Record<Exclude<ScoringSkaterCategory, 'atoi'>, (s: SkaterTot
   pim: (s) => s.pim,
   pm: (s) => s.pm,
   fow: (s) => s.fow,
+  ppg: (s) => s.ppg ?? null,
+  ppa: (s) => (s.ppp === null || s.ppg === null || s.ppg === undefined ? null : s.ppp - s.ppg),
+  shg: (s) => s.shg ?? null,
+  sha: (s) => (s.shp === null || s.shg === null || s.shg === undefined ? null : s.shp - s.shg),
+  stpg: (s) => (s.ppg === null || s.ppg === undefined || s.shg === null || s.shg === undefined ? null : s.ppg + s.shg),
+  stpa: (s) => (s.ppp === null || s.shp === null || s.ppg === null || s.ppg === undefined || s.shg === null || s.shg === undefined ? null : s.ppp - s.ppg + (s.shp - s.shg)),
+  gwg: (s) => s.gwg ?? null,
+  hat: (s) => s.hat ?? null,
+  // Fewer is better: scored on the negative, so the fewest faceoffs lost rate highest.
+  fol: (s) => (s.fol === null || s.fol === undefined ? null : -s.fol),
 };
 
 /** Center and spread for a list of values; spread 0 means the category can't separate players. */
@@ -108,8 +128,8 @@ function zScale(values: number[], center?: number): { center: number; spread: nu
   return { center: c, spread };
 }
 
-const ZERO_SKATER = (pos: 'F' | 'D'): SkaterTotals => ({ pos, gp: 0, g: 0, a: 0, pts: 0, ppp: 0, shp: 0, sog: 0, hit: 0, blk: 0, pim: 0, pm: 0, fow: 0, toi: 0 });
-const ZERO_GOALIE: GoalieTotals = { gp: 0, w: 0, sv: 0, sa: 0, ga: 0, toi: 0, so: 0 };
+const ZERO_SKATER = (pos: 'F' | 'D'): SkaterTotals => ({ pos, gp: 0, g: 0, a: 0, pts: 0, ppp: 0, shp: 0, sog: 0, hit: 0, blk: 0, pim: 0, pm: 0, fow: 0, toi: 0, ppg: 0, shg: 0, gwg: 0, fol: 0, hat: 0 });
+const ZERO_GOALIE: GoalieTotals = { gp: 0, gs: 0, w: 0, sv: 0, sa: 0, ga: 0, toi: 0, so: 0, l: 0, otl: 0 };
 
 /**
  * Rate one period with the league's categories. `perGame` rates skaters on per-game amounts (the pace
@@ -186,8 +206,11 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
         const lg = sa ? sum('sv') / sa : 0;
         const priorShots = GOALIE_PRIOR_GAMES * (hours ? sa / hours : 0);
         value = (g) => (g.sv === null || g.sa === null ? null : g.sa + priorShots === 0 ? 0 : ((g.sv + lg * priorShots) / (g.sa + priorShots) - lg) * Math.sqrt(g.sa));
+      } else if (cat === 'l' || cat === 'otl' || cat === 'ga') {
+        // Fewer is better: scored on the negative count (like ESPN's reverse categories).
+        value = (g) => { const x = g[cat]; return x === null || x === undefined ? null : -x; };
       } else {
-        value = (g) => g[cat];
+        value = (g) => g[cat] ?? null;
       }
       const vals = known(goaliePool.map(([, g]) => value(g)));
       if (!vals) {
@@ -224,8 +247,12 @@ export interface LeagueRatings {
   unavailable: Partial<Record<RaterPeriodKey, PeriodRating['unavailable']>>;
 }
 
-const skaterFromRow = (pos: 'F' | 'D', r: RaterSkaterRow): SkaterTotals => ({ pos, gp: r[0], g: r[1]!, a: r[2]!, pts: r[3]!, ppp: r[4]!, shp: r[5]!, sog: r[6]!, hit: r[7]!, blk: r[8]!, pim: r[9]!, pm: r[10]!, fow: r[11]!, toi: r[12]! });
-const goalieFromRow = (r: RaterGoalieRow): GoalieTotals => ({ gp: r[0], w: r[2]!, sv: r[3]!, sa: r[4]!, ga: r[5]!, toi: r[6]!, so: r[7]! });
+const n = (x: number | null | undefined): number | null => (x === undefined ? null : x);
+const skaterFromRow = (pos: 'F' | 'D', r: RaterSkaterRow): SkaterTotals => ({
+  pos, gp: r[0], g: n(r[1]), a: n(r[2]), pts: n(r[3]), ppp: n(r[4]), shp: n(r[5]), sog: n(r[6]), hit: n(r[7]), blk: n(r[8]), pim: n(r[9]), pm: n(r[10]), fow: n(r[11]), toi: n(r[12]),
+  ppg: n(r[13]), shg: n(r[14]), gwg: n(r[15]), fol: n(r[16]), hat: n(r[17]),
+});
+const goalieFromRow = (r: RaterGoalieRow): GoalieTotals => ({ gp: r[0], gs: n(r[1]), w: n(r[2]), sv: n(r[3]), sa: n(r[4]), ga: n(r[5]), toi: n(r[6]), so: n(r[7]), l: n(r[8]), otl: n(r[9]) });
 
 export function periodFromFile(file: PlayerRaterFile, key: RaterPeriodKey): RaterPeriod {
   const skaters: Record<string, SkaterTotals> = {};

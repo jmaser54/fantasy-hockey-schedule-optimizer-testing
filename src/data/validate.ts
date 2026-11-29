@@ -158,6 +158,10 @@ export function validateSkaterStats(
     if (s.faceoffWinPct !== null && !isFraction(s.faceoffWinPct)) errors.push(`${who} has invalid faceoff percentage.`);
     if (s.faceoffWins > 0 && !s.faceoffWinPct) errors.push(`${who} has faceoff wins but no faceoff percentage.`);
     if (typeof s.toiPerGame !== 'number' || !(s.toiPerGame > 0) || s.toiPerGame > 3600) errors.push(`${who} has invalid time on ice.`);
+    for (const k of ['ppGoals', 'shGoals', 'gameWinningGoals', 'faceoffLosses'] as const) {
+      const v = (s as Record<string, unknown>)[k];
+      if (v !== undefined && (typeof v !== 'number' || !Number.isInteger(v) || v < 0)) errors.push(`${who} has an invalid ${k}.`);
+    }
   }
   if (file.skaters.length === 0) errors.push('Skater stats file has no skaters.');
   if (opts.completeSeasonGames && file.skaters.length > 0) {
@@ -215,13 +219,15 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * player-rater.json: structure, keys, period rows and value ranges (2026-11-29). Rows are
- * [games, ...totals] with 13 (skater) or 8 (goalie) entries; totals are null when unavailable.
+ * [games, ...totals] with 18 (skater) or 10 (goalie) entries (version 2); totals are null when unavailable.
  */
 export function validatePlayerRater(data: unknown, opts: { season?: string } = {}): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!isObj(data)) return { errors: ['Player Rater file is not an object.'], warnings };
-  if (data.version !== PLAYER_RATER_VERSION) errors.push(`Unsupported Player Rater version ${String(data.version)}.`);
+  // Version 1 (13 / 8 values per row) is still read during the switch-over: its newer categories count as missing.
+  if (data.version !== PLAYER_RATER_VERSION && data.version !== 1) errors.push(`Unsupported Player Rater version ${String(data.version)}.`);
+  const [skLen, glLen] = data.version === 1 ? [13, 8] : [18, 10];
   if (typeof data.season !== 'string' || !/^\d{8}$/.test(data.season)) errors.push('Player Rater file has no season.');
   else if (opts.season && data.season !== opts.season) errors.push(`Player Rater file is for season ${data.season}; expected ${opts.season}.`);
   if (typeof data.generatedAt !== 'string' || Number.isNaN(Date.parse(data.generatedAt))) errors.push('Player Rater file has no valid generatedAt.');
@@ -241,12 +247,12 @@ export function validatePlayerRater(data: unknown, opts: { season?: string } = {
     if (!/^nhl-\d+$/.test(id) || !isObj(e)) { errors.push(`Player Rater skater key ${id} is invalid.`); continue; }
     if (e.pos !== 'F' && e.pos !== 'D') errors.push(`Player Rater skater ${id} has no position.`);
     for (const p of Object.keys(e)) if (p !== 'pos' && !PERIODS.includes(p)) errors.push(`Player Rater skater ${id} has an unknown period ${p}.`);
-    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], 13, [10]);
+    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], skLen, [10]);
   }
   for (const [id, e] of Object.entries(data.goalies)) {
     if (!/^nhl-\d+$/.test(id) || !isObj(e)) { errors.push(`Player Rater goalie key ${id} is invalid.`); continue; }
     for (const p of Object.keys(e)) if (!PERIODS.includes(p)) errors.push(`Player Rater goalie ${id} has an unknown period ${p}.`);
-    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], 8, []);
+    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], glLen, []);
   }
   const seasonGoalies = Object.values(data.goalies).filter((g) => isObj(g) && g.s).length;
   if (seasonGoalies === 0) warnings.push('Player Rater file has no goalie season totals.');
