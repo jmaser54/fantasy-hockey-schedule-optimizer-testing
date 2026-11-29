@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { GOALIE_PRIOR_GAMES, PACE_MIN_GP, ratePeriod, type GoalieTotals, type RaterPeriod, type SkaterTotals } from './playerRater.ts';
+import type { PlayerRaterFile } from '../data/format.ts';
+import { parsePlayerRater } from '../data/load.ts';
+import { validatePlayerRater } from '../data/validate.ts';
+import { raterNotes } from '../ui/usePlayerRater.ts';
+import { GOALIE_PRIOR_GAMES, PACE_MIN_GP, periodFromFile, rateLeague, ratePeriod, type GoalieTotals, type RaterPeriod, type SkaterTotals } from './playerRater.ts';
 
 const sk = (o: Partial<SkaterTotals>): SkaterTotals => ({ pos: 'F', gp: 20, g: 0, a: 0, pts: 0, ppp: 0, shp: 0, sog: 0, hit: 0, blk: 0, pim: 0, pm: 0, fow: 0, toi: 20 * 900, ...o });
 const gl = (o: Partial<GoalieTotals>): GoalieTotals => ({ gp: 10, w: 5, sv: 250, sa: 275, ga: 25, toi: 10 * 3600, so: 0, ...o });
@@ -120,6 +124,31 @@ describe('ratePeriod: categories added 2026-11-29', () => {
     expect(x.l!).toBeGreaterThan(y.l!);
     expect(x.otl!).toBeGreaterThan(y.otl!);
     expect(x.ga!).toBeLessThan(y.ga!); // more goals against (with more games) rates lower, as ESPN's reverse category does
+  });
+});
+
+describe('availability with the season-wide pool and the published file', () => {
+  it('a category missing for most players who played is unavailable, however many idle players are zero-filled', () => {
+    const season: RaterPeriod = { skaters: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}`, sk({})])), goalies: {} };
+    const week: RaterPeriod = { skaters: Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`p${i}`, sk({ gp: 2, fow: null })])), goalies: {} };
+    expect(ratePeriod(week, { skater: ['fow'], goalie: [] }, { seasonPool: season }).unavailable).toEqual(['fow']);
+  });
+  it('reads a version-1 file (13/8 values) end to end: newer categories are reported unavailable, never zero', () => {
+    const v1: PlayerRaterFile = {
+      version: 1, season: '20262027', generatedAt: '2026-11-29T00:00:00Z', gamesThrough: '2026-11-27',
+      periods: { d30: null, d15: null, d7: { from: '2026-11-21', to: '2026-11-27' }, seasonFetchedAt: '' },
+      skaters: { 'nhl-1': { pos: 'F', s: [20, 10, 12, 22, 6, 1, 60, 15, 9, 8, 3, 150, 22000], d7: [3, 1, 2, 3, 1, 0, 8, 2, 1, 0, 1, null, 3300] }, 'nhl-2': { pos: 'D', s: [18, 2, 10, 12, 4, 0, 30, 20, 30, 4, -1, 0, 25000] } },
+      goalies: { 'nhl-50': { s: [15, 15, 9, 400, 440, 40, 54000, 2] } },
+    };
+    expect(validatePlayerRater(v1, { season: '20262027' }).errors).toEqual([]);
+    expect(parsePlayerRater(v1, '20262027')).toBe(v1);
+    expect(periodFromFile(v1, 's').skaters['nhl-1']).toMatchObject({ ppg: null, hat: null, fow: 150 });
+    const r = rateLeague(v1, { skater: ['pts', 'ppg', 'hat'], goalie: ['w', 'l'] });
+    expect(r.unavailable.s).toEqual(['ppg', 'hat', 'l']);
+    expect(r.byId.get('nhl-1')!.pr).toBeCloseTo(z([22, 12], 22), 10);
+    expect(r.byId.get('nhl-1')!.pace).not.toBeNull();
+    expect(r.byId.get('nhl-2')!.pr7).toBeNull(); // no games in the period
+    expect(raterNotes(r)[0]).toMatch(/PR leaves out PPG, HAT, L/);
   });
 });
 

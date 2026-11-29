@@ -259,6 +259,37 @@ export function validatePlayerRater(data: unknown, opts: { season?: string } = {
   // A goalie with games and no season shutouts means stale season data (the rater then leaves SO out of PR).
   const noShutouts = Object.values(data.goalies).filter((g) => isObj(g) && Array.isArray(g.s) && g.s[7] === null).length;
   if (noShutouts) warnings.push(`${noShutouts} goalies have no season shutouts (SO is left out of the season rating until they are filled).`);
+  if (data.version === PLAYER_RATER_VERSION && !errors.length) {
+    // Missing values and impossible relations (warnings: they show in CI and the data check without blocking a deploy).
+    const NAMES = ['GP', 'G', 'A', 'PTS', 'PPP', 'SHP', 'SOG', 'HIT', 'BLK', 'PIM', '+/-', 'FOW', 'TOI', 'PPG', 'SHG', 'GWG', 'FOL', 'HAT'];
+    const nulls = new Map<string, number>();
+    let relation = 0;
+    let shrink = 0;
+    const fo: Record<string, [number, number]> = {};
+    for (const e of Object.values(data.skaters)) {
+      if (!isObj(e)) continue;
+      const rows = PERIODS.map((p) => e[p] as (number | null)[] | undefined);
+      rows.forEach((row, pi) => {
+        if (!row) return;
+        row.forEach((x, i) => { if (x === null) nulls.set(`${PERIODS[pi]} ${NAMES[i]}`, (nulls.get(`${PERIODS[pi]} ${NAMES[i]}`) ?? 0) + 1); });
+        const [, g, , , ppp, shp, , , , , , fow, , ppg, shg, gwg, fol, hat] = row;
+        const gt = (x: number | null | undefined, y: number | null | undefined) => typeof x === 'number' && typeof y === 'number' && x > y;
+        if (gt(ppg, ppp) || gt(shg, shp) || gt(gwg, g) || (typeof hat === 'number' && typeof g === 'number' && hat * 3 > g)) relation++;
+        const f = (fo[PERIODS[pi]!] ??= [0, 0]);
+        f[0] += typeof fow === 'number' ? fow : 0;
+        f[1] += typeof fol === 'number' ? fol : 0;
+      });
+      // Shorter periods never hold more than longer ones (s, d30, d15, d7 order), except signed +/-.
+      for (let pi = 1; pi < rows.length; pi++) {
+        const long = rows[pi - 1], short = rows[pi];
+        if (long && short && short.some((x, i) => i !== 10 && typeof x === 'number' && typeof long[i] === 'number' && x > (long[i] as number))) shrink++;
+      }
+    }
+    if (nulls.size) warnings.push(`Player Rater skater rows have missing values: ${[...nulls].slice(0, 6).map(([k, n]) => `${k} ×${n}`).join(', ')}.`);
+    if (relation) warnings.push(`${relation} Player Rater skater rows break PPG ≤ PPP, SHG ≤ SHP, GWG ≤ G or 3×HAT ≤ G.`);
+    if (shrink) warnings.push(`${shrink} Player Rater skaters have a shorter period with more than a longer one.`);
+    for (const [p, [w, l]] of Object.entries(fo)) if (Math.abs(w - l) > Math.max(5, 0.01 * w)) warnings.push(`Player Rater ${p}: faceoff wins (${w}) and losses (${l}) don't balance.`);
+  }
   return { errors: errors.slice(0, 50), warnings };
 }
 

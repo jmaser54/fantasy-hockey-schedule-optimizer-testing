@@ -4,7 +4,7 @@ import { validatePlayerRater } from '../validate.ts';
 import type { GameRecord, SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import { emptyWindow } from './insightsWindow.ts';
-import { buildPlayerRater, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
+import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
 
 // team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp, gwg, fow, fol
 const sl = (o: { g?: number; a?: number; ppG?: number; shG?: number; ppp?: number; shp?: number; toi?: number; gwg?: number; fow?: number; fol?: number }): SkaterLine => {
@@ -43,7 +43,7 @@ describe('buildPlayerRater', () => {
   });
   updateHatTricks(state);
   const target = ['2026-10-07', '2026-11-14', '2026-11-25'];
-  const build = (s = state, seasonStart = '2026-10-07') => buildPlayerRater({ state: s, season, skaterStats: stats(), players, target, nowIso: '2026-11-29T00:00:00Z', seasonStart });
+  const build = (s = state, seasonNights: string[] = target) => buildPlayerRater({ state: s, season, skaterStats: stats(), players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights });
   const file = build();
 
   it('season skaters come from skater-stats.json, with PPG, SHG, GWG, FOL and the season hat-trick tally', () => {
@@ -53,8 +53,10 @@ describe('buildPlayerRater', () => {
     expect(file.goalies['nhl-50']!.s).toEqual([15, 15, 9, 400, 440, 40, 54000, 2, 4, 2]);
     expect(file.goalies['nhl-51']).toBeUndefined();
   });
-  it('season HAT is published only when the tally reaches the season’s first night', () => {
-    expect(build(state, '2026-10-01').skaters['nhl-1']!.s![17]).toBeNull();
+  it('season HAT is published only when the tally holds every game night so far (start or a gap in the middle)', () => {
+    expect(build(state, ['2026-10-01', ...target]).skaters['nhl-1']!.s![17]).toBeNull(); // an earlier night not tallied
+    expect(build(state, ['2026-10-07', '2026-11-01', '2026-11-14', '2026-11-25']).skaters['nhl-1']!.s![17]).toBeNull(); // a gap
+    expect(build(state, [...target, '2026-11-28']).skaters['nhl-1']!.s![17]).toBe(1); // nights after gamesThrough don't count yet
   });
   it('rolling periods: calendar days ending at the latest complete night; SHG derived, FOW/FOL/GWG summed, HAT counted', () => {
     expect(file.gamesThrough).toBe('2026-11-25');
@@ -73,6 +75,15 @@ describe('buildPlayerRater', () => {
     expect(nightsNeedingUpgrade(s2, 31)).toEqual(['2026-11-24']);
     expect(nightsNeedingUpgrade(state, 31)).toEqual([]);
   });
+  it('a failed faceoff report never wipes stored faceoffs, and nights with missing faceoffs are re-fetch candidates', () => {
+    const s4 = windowWith({ '2026-11-25': [game('2026-11-25', { '1': sl({ g: 1, fow: 7, fol: 5 }) })] });
+    const refetched = new Map([['2026-11-25-0', game('2026-11-25', { '1': [...sl({ g: 2 }).slice(0, 21), null, null] as unknown as SkaterLine })]]);
+    expect(keepStoredFaceoffs(s4, refetched)).toBe(1);
+    expect(refetched.get('2026-11-25-0')!.skaters['1']!.slice(20)).toEqual([0, 7, 5]);
+    expect(refetched.get('2026-11-25-0')!.skaters['1']![1]).toBe(2); // the rest of the new line is kept
+    const s5 = windowWith({ '2026-11-25': [game('2026-11-25', { '1': [...sl({ g: 1 }).slice(0, 21), null, null] as unknown as SkaterLine })] });
+    expect(nightsNeedingUpgrade(s5, 31)).toEqual(['2026-11-25']);
+  });
   it('the hat-trick tally keeps nights that left the window', () => {
     const s3 = windowWith({ '2026-11-25': [game('2026-11-25', { '7': sl({ g: 4 }) })] });
     s3.meta.hatTricks = { '2026-10-07': ['1'] };
@@ -85,8 +96,18 @@ describe('buildPlayerRater', () => {
     expect(playerRaterProblems(file)).toHaveLength(2); // a toy file is far below the coverage floors
     expect(sameRaterContent(file, { ...file, generatedAt: 'later' })).toBe(true);
     expect(validatePlayerRater({ ...file, skaters: { 'nhl-1': { pos: 'X', s: [0] } } }).errors.length).toBeGreaterThan(0);
-    const stale = buildPlayerRater({ state, season: { ...season, goalies: { '50': { ...season.goalies['50']!, so: undefined } } }, skaterStats: stats(), players, target, nowIso: '', seasonStart: '2026-10-07' });
+    const stale = buildPlayerRater({ state, season: { ...season, goalies: { '50': { ...season.goalies['50']!, so: undefined } } }, skaterStats: stats(), players, target, nowIso: '', seasonNights: target });
     expect(stale.goalies['nhl-50']!.s![7]).toBeNull();
     expect(validatePlayerRater(stale).warnings.join(' ')).toMatch(/no season shutouts/);
+    // Missing values and impossible relations are warned about (not errors).
+    const broken = structuredClone(file);
+    broken.skaters['nhl-1']!.d7![15] = 31; // GWG above goals
+    broken.skaters['nhl-1']!.d7![1] = 30; // a week with more goals than the season
+    broken.skaters['nhl-1']!.d15![11] = null;
+    const w = validatePlayerRater(broken).warnings.join(' ');
+    expect(validatePlayerRater(broken).errors).toEqual([]);
+    expect(w).toMatch(/break PPG ≤ PPP, SHG ≤ SHP, GWG ≤ G/);
+    expect(w).toMatch(/shorter period with more/);
+    expect(w).toMatch(/missing values: d15 FOW ×1/);
   });
 });

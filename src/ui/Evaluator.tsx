@@ -194,6 +194,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
         )
       ) : page === 'roster' ? (
         <RosterPanel
+          key={season}
             roster={result.evaluation.roster}
             comparisons={result.evaluation.comparisons}
             benchmark={result.evaluation.benchmark}
@@ -225,6 +226,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           />
       ) : (
         <RankingsPanel
+          key={season}
           skaters={shown!.skaters}
           benchmark={result.evaluation.benchmark}
           totals={totals}
@@ -589,6 +591,10 @@ function RosterPanel(props: {
   const [sort, setSort] = useState<SortState>(null);
   const stats = STAT_GROUPS.find((g) => g.id === group)!.stats;
   const research = !!props.rater && showsResearch(group);
+  // A Player Rater sort ends when its columns are hidden (another stat group), so rows never follow a hidden column.
+  useEffect(() => {
+    if (!research && sort && isResearchKey(sort.key)) setSort(null);
+  }, [research, sort]);
   const cols = stats.length + 2 + (research ? RESEARCH_COLUMNS.length : 0);
   const onSort = (key: StatKey | ResearchKey) => setSort((s) => (s?.key === key ? (s.dir === 'desc' ? { key, dir: 'asc' } : null) : { key, dir: 'desc' }));
   // Comparison players sit among rostered players by position, and join the same sort.
@@ -786,7 +792,8 @@ const GOALIE_COLS: { key: GoalieCol; short: string; title: string }[] = [
  */
 function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number> }) {
   const [sort, setSort] = useState<{ key: GoalieCol | ResearchKey; dir: 'desc' | 'asc' }>({ key: 'pr', dir: 'desc' });
-  const onSort = (key: GoalieCol | ResearchKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
+  // GAA: lower is better, so its first click shows the best (lowest) first.
+  const onSort = (key: GoalieCol | ResearchKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'gaa' ? 'asc' : 'desc' }));
   const rows = useMemo(() => {
     const list = Object.entries(props.rater.file?.goalies ?? {})
       .filter(([, g]) => g.s && g.s[0] >= props.minGamesPlayed)
@@ -796,7 +803,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
         const [w, sv, sa, ga, toi] = [row[2] ?? null, row[3] ?? null, row[4] ?? null, row[5] ?? null, row[6] ?? null];
         const nhlId = Number(key.slice(4));
         const info = props.info(nhlId);
-        return { nhlId, name: info?.name ?? key, team: info?.team ?? '', gp, w, sv, gaa: ga !== null && toi ? (ga * 3600) / toi : null, svpct: sv !== null && sa ? sv / sa : null };
+        return { nhlId, name: info?.name ?? 'Goalie not in player data', team: info?.team ?? '—', gp, w, sv, gaa: ga !== null && toi ? (ga * 3600) / toi : null, svpct: sv !== null && sa ? sv / sa : null };
       });
     const value = (r: (typeof list)[number]): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false) : (r[sort.key] ?? null));
     const sign = sort.dir === 'desc' ? -1 : 1;
@@ -893,6 +900,14 @@ function RankingsPanel(props: {
   const stats = STAT_GROUPS.find((g) => g.id === group)!.stats;
   const researchSort = isResearchKey(stat);
   const scaled = !researchSort && isScaledStat(stat as StatKey);
+  // A Player Rater sort ends when its columns are hidden; G needs the Player Rater (current season only).
+  useEffect(() => {
+    if (!research && researchSort) {
+      setStat('points');
+      setDirection('desc');
+    }
+    if (!props.rater && position === 'G') setPosition('all');
+  }, [research, researchSort, props.rater, position]);
   const bm = props.benchmark;
   const canRank = !scaled || bm.available;
   const byId = useMemo(() => new Map(props.skaters.map((s) => [s.nhlId, s])), [props.skaters]);

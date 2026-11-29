@@ -2,7 +2,7 @@
  * Scoring categories (owner decisions 2026-11-27): separate skater and goalie categories, supported
  * categories only, all preselected, and the user must confirm them (League Settings shows the amber mark
  * until then). No weights or points scoring. Used by the Player Rater (all of them) and Custom Insights
- * (the categories Insights models; 2026-11-29: STP, DEF and ATOI are Player Rater only for now).
+ * (only the 11 categories Insights models, INSIGHTS_SKATER_CATEGORIES; the others are Player Rater only for now).
  */
 
 /** The skater categories Custom Insights models (its valuation keys). */
@@ -59,6 +59,12 @@ export const GOALIE_CATEGORIES = [
   { id: 'gaa', label: 'Goals-against average' },
   { id: 'so', label: 'Shutouts' },
 ] as const;
+/** Short names, as the rater columns and ESPN show them. */
+export const CATEGORY_SHORT: Record<ScoringSkaterCategory | GoalieCategory, string> = {
+  g: 'G', a: 'A', pts: 'PTS', ppg: 'PPG', ppa: 'PPA', ppp: 'PPP', shg: 'SHG', sha: 'SHA', shp: 'SHP', stpg: 'STPG', stpa: 'STPA', stp: 'STP', gwg: 'GWG', hat: 'HAT', def: 'DEF',
+  sog: 'SOG', hit: 'HIT', blk: 'BLK', pim: 'PIM', pm: '+/-', fow: 'FOW', fol: 'FOL', atoi: 'ATOI',
+  gs: 'GS', w: 'W', l: 'L', otl: 'OTL', sv: 'SV', ga: 'GA', svpct: 'SV%', gaa: 'GAA', so: 'SO',
+};
 /** Categories preselected for new users: the set offered before 2026-11-29 (the newer ones are opt-in). */
 const DEFAULT_SKATER = ['g', 'a', 'pts', 'ppp', 'shp', 'stp', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'] as const;
 const DEFAULT_GOALIE = ['w', 'sv', 'svpct', 'gaa', 'so'] as const;
@@ -89,7 +95,7 @@ const GOALIE_IDS = new Set<string>(GOALIE_CATEGORIES.map((c) => c.id));
 
 /**
  * Saved scoring, tolerant: unknown categories are dropped; anything malformed is the unconfirmed default.
- * Categories added later (STP, DEF, ATOI) start unselected for saved settings, which stay confirmed.
+ * Categories added later (2026-11-29) start unselected for saved settings, which stay confirmed.
  */
 export function loadScoring(v: unknown): ScoringSettings {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return structuredClone(DEFAULT_SCORING);

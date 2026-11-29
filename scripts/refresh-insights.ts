@@ -12,7 +12,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
-import { buildPlayerRater, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
+import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
@@ -76,7 +76,10 @@ async function loadState(): Promise<{ state: WindowState; season: SeasonData | u
   const meta = await readJson<WindowState['meta']>(`${STATE_DIR}/meta.json`);
   if (!meta || meta.version !== WINDOW_VERSION || meta.season !== SEASON) {
     if (meta) log(`Insights: window format/season changed (${meta.version}/${meta.season}); rebuilding`);
-    return { state: emptyWindow(SEASON), season: undefined };
+    const fresh = emptyWindow(SEASON);
+    // The season hat-trick tally outlives a window rebuild within the same season (its nights may be gone).
+    if (meta?.season === SEASON && meta.hatTricks) fresh.meta.hatTricks = meta.hatTricks;
+    return { state: fresh, season: undefined };
   }
   const state: WindowState = { meta, nights: {} };
   for (const d of Object.keys(meta.nights)) state.nights[d] = (await readJson<Record<string, GameRecord>>(`${STATE_DIR}/nights/${d}.json`)) ?? {};
@@ -144,6 +147,9 @@ async function main() {
         } else rows[r] = await fetchRange(getJson, r, from, to);
       }
       const { games, rejected } = assembleGames(rows);
+      // A failed faceoff report must not wipe faceoffs already stored for these games (re-fetches, corrections).
+      const restored = keepStoredFaceoffs(state, games);
+      if (restored) log(`Insights: kept stored faceoffs for ${restored} lines (faceoff report missing)`);
       const res = applyFetched(state, games, inRange, nights, plan.target, nowIso, todayEt);
       written.push(...inRange);
       changed = true;
@@ -207,8 +213,7 @@ async function main() {
   // Player Rater inputs (2026-11-29): rebuilt every run (season skater totals follow skater-stats.json),
   // written only when the content changed, and only with season data in hand.
   if (season && skaterStats?.season === SEASON) {
-    const seasonStart = schedule.games.reduce((m, g) => (g.date < m ? g.date : m), '9999-12-31');
-    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonStart });
+    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
     const raterProblems = playerRaterProblems(rater);
     if (raterProblems.length) warn(`player-rater.json NOT updated; kept the previous file: ${raterProblems.join('; ')}`);
     else if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');

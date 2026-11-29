@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { PlayerRaterFile } from '../data/format.ts';
 import { loadOwnership, loadPlayerRater, type OwnershipData } from '../data/load.ts';
 import { rateLeague, type LeagueRatings, type PlayerRaterValues } from '../domain/playerRater.ts';
+import { CATEGORY_SHORT } from '../domain/scoring.ts';
 import { useApp } from './context.ts';
 
 type Loaded = { file?: PlayerRaterFile; ownership?: OwnershipData };
@@ -28,33 +29,36 @@ export function usePlayerRater(): RaterView {
   useEffect(() => {
     cache ??= Promise.all([loadPlayerRater(data.season), loadOwnership(data.season)]).then(([file, ownership]) => ({ file, ownership }));
     let live = true;
-    void cache.then((d) => live && setLoaded(d));
+    void cache.then((d) => {
+      if (!d.file) cache = undefined; // a failed or missing load is tried again on the next page that needs it
+      if (live) setLoaded(d);
+    });
     return () => {
       live = false;
     };
   }, [data.season]);
   const { skater, goalie } = state.scoring;
   const ratings = useMemo(() => (loaded?.file ? rateLeague(loaded.file, { skater, goalie }) : undefined), [loaded?.file, skater, goalie]);
-  return {
-    ready: !!loaded,
-    ratings,
-    file: loaded?.file,
-    of: (id) => (id === undefined ? undefined : ratings?.byId.get(`nhl-${id}`)),
-    rostered: (id) => (id === undefined ? null : (loaded?.ownership?.byPlayerId.get(`nhl-${id}`)?.pct ?? null)),
-  };
+  // One stable object per loaded data and ratings, so tables memoizing on it don't recompute on every render.
+  return useMemo(
+    () => ({
+      ready: !!loaded,
+      ratings,
+      file: loaded?.file,
+      of: (id: number | undefined) => (id === undefined ? undefined : ratings?.byId.get(`nhl-${id}`)),
+      rostered: (id: number | undefined) => (id === undefined ? null : (loaded?.ownership?.byPlayerId.get(`nhl-${id}`)?.pct ?? null)),
+    }),
+    [loaded, ratings],
+  );
 }
 
 /** Two decimals like ESPN; "—" for no games in the period. */
 export const formatRating = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : v.toFixed(2));
 export const formatRostered = (v: number | null): string => (v === null ? '—' : v.toFixed(1));
 
-const SHORT: Record<string, string> = {
-  g: 'G', a: 'A', pts: 'PTS', ppg: 'PPG', ppa: 'PPA', ppp: 'PPP', shg: 'SHG', sha: 'SHA', shp: 'SHP', stpg: 'STPG', stpa: 'STPA', stp: 'STP', gwg: 'GWG', hat: 'HAT', def: 'DEF',
-  sog: 'SOG', hit: 'HIT', blk: 'BLK', pim: 'PIM', pm: '+/-', fow: 'FOW', fol: 'FOL', atoi: 'ATOI',
-  gs: 'GS', w: 'W', l: 'L', otl: 'OTL', sv: 'SV', ga: 'GA', svpct: 'SV%', gaa: 'GAA', so: 'SO',
-};
+const SHORT: Record<string, string> = CATEGORY_SHORT;
 
-/** What the ratings leave out (2026-11-29, so it is never silent): e.g. FOW in PR7/15/30, season SO before it is refreshed. */
+/** What the ratings leave out (so it is never silent): e.g. an older data file's newer categories, or faceoffs if the faceoff report failed. */
 export function raterNotes(ratings: LeagueRatings | undefined): string[] {
   if (!ratings) return [];
   const out: string[] = [];

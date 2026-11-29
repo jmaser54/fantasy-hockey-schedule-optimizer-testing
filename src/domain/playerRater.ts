@@ -23,9 +23,9 @@
  * - Rolling periods (last 30 / 15 / 7 days) pool every player who played this season, counting 0 for
  *   one who didn't play in the period (opts.seasonPool; ESPN agreement and a scale comparable with the
  *   season rating, so PR7 vs PR reads as hot or cold). Only players who played in the period are rated.
- * - A missing number (null) leaves that player out of that category only; a category with no numbers
- *   for at least half the pool counts 0 for everyone and is reported as unavailable (e.g. FOW in rolling
- *   periods, whose game lines have no faceoffs).
+ * - A missing number (null) leaves that player out of that category only; a category missing for more than
+ *   half of the players who played in the period counts 0 for everyone there and is reported as unavailable
+ *   (e.g. a field an older data file doesn't have, or faceoffs if the faceoff report failed).
  */
 import type { PlayerRaterFile, RaterGoalieRow, RaterPeriodKey, RaterSkaterRow } from '../data/format.ts';
 import type { GoalieCategory, ScoringSkaterCategory } from './scoring.ts';
@@ -155,11 +155,27 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
     r.cats[cat] = v;
     r.total += v;
   };
-  /** Pool values without nulls, or undefined when too few players have the number (category unavailable). */
-  const known = (values: (number | null)[]) => {
-    const vals = values.filter((v): v is number => v !== null && Number.isFinite(v));
-    return vals.length && vals.length * 2 >= values.length ? vals : undefined;
+  /**
+   * Pool values without nulls, or undefined when the category is unavailable: more than half of the players who
+   * played in the period lack the number. Zero-filled players (season pool, absent from the period) are always
+   * known, so they count in the pool but not in that test.
+   */
+  const known = <T,>(pool: [string, T][], value: (t: T) => number | null, playedIds: Set<string>) => {
+    const vals: number[] = [];
+    let played = 0;
+    let missing = 0;
+    for (const [id, t] of pool) {
+      const v = value(t);
+      if (playedIds.has(id)) {
+        played++;
+        if (v === null || !Number.isFinite(v)) missing++;
+      }
+      if (v !== null && Number.isFinite(v)) vals.push(v);
+    }
+    return vals.length && missing * 2 <= played ? vals : undefined;
   };
+  const playedSkaters = new Set(skaters.map(([id]) => id));
+  const playedGoalies = new Set(goalies.map(([id]) => id));
 
   for (const cat of cats.skater) {
     if (!skaterPool.length) break;
@@ -176,7 +192,7 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
       const base = SKATER_VALUE[cat];
       value = perGame ? (s) => { const v = base(s); return v === null ? null : v / s.gp; } : base;
     }
-    const vals = pool.length ? known(pool.map(([, s]) => value(s))) : undefined;
+    const vals = pool.length ? known(pool, value, playedSkaters) : undefined;
     if (!vals || (cat === 'atoi' && center === undefined)) {
       unavailable.push(cat);
       continue;
@@ -207,12 +223,12 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
         const priorShots = GOALIE_PRIOR_GAMES * (hours ? sa / hours : 0);
         value = (g) => (g.sv === null || g.sa === null ? null : g.sa + priorShots === 0 ? 0 : ((g.sv + lg * priorShots) / (g.sa + priorShots) - lg) * Math.sqrt(g.sa));
       } else if (cat === 'l' || cat === 'otl' || cat === 'ga') {
-        // Fewer is better: scored on the negative count (like ESPN's reverse categories).
+        // Fewer is better: scored on the negative count, as a head-to-head league counts it (ESPN's rater method for these is unverified).
         value = (g) => { const x = g[cat]; return x === null || x === undefined ? null : -x; };
       } else {
         value = (g) => g[cat] ?? null;
       }
-      const vals = known(goaliePool.map(([, g]) => value(g)));
+      const vals = known(goaliePool, value, playedGoalies);
       if (!vals) {
         unavailable.push(cat);
         continue;

@@ -13,7 +13,7 @@
  */
 import { PLAYER_RATER_VERSION, type PlayerRaterFile, type PlayersFile, type RaterGoalieRow, type RaterSkaterRow, type SkaterStatsFile } from '../format.ts';
 import { addDays } from '../../domain/dates.ts';
-import { SKATER_LINE_LENGTH, type SkaterLine } from './gamelog.ts';
+import { SKATER_LINE_LENGTH, type GameRecord, type SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import type { WindowState } from './insightsWindow.ts';
 
@@ -30,15 +30,40 @@ const opt = (x: number | undefined): number | null => (x === undefined ? null : 
 /** Latest complete night of the target window (null before any). */
 const latestComplete = (state: WindowState, target: readonly string[]) => [...target].reverse().find((d) => state.meta.nights[d]?.status === 'complete') ?? null;
 
-/** Complete nights within `days` of the latest one whose skater lines lack the newer fields (re-fetch candidates), newest first. */
+/**
+ * Complete nights within `days` of the latest one whose skater lines lack the newer fields, or have no faceoffs
+ * (the faceoff report failed when they were stored): re-fetch candidates, newest first.
+ */
 export function nightsNeedingUpgrade(state: WindowState, days: number): string[] {
   const complete = Object.keys(state.meta.nights).filter((d) => state.meta.nights[d]!.status === 'complete').sort();
   const last = complete[complete.length - 1];
   if (!last) return [];
   const from = addDays(last, -(days - 1));
   return complete
-    .filter((d) => d >= from && Object.values(state.nights[d] ?? {}).some((g) => Object.values(g.skaters).some((l) => l.length < SKATER_LINE_LENGTH)))
+    .filter((d) => d >= from && Object.values(state.nights[d] ?? {}).some((g) => Object.values(g.skaters).some((l) => l.length < SKATER_LINE_LENGTH || l[L.fow] === null)))
     .reverse();
+}
+
+/**
+ * When a fetch came back without faceoffs (the optional report failed), keep the faceoffs already stored for
+ * the same game and player instead of overwriting them with missing values. Mutates `fetched`; returns the
+ * number of lines restored.
+ */
+export function keepStoredFaceoffs(state: WindowState, fetched: Map<string, GameRecord>): number {
+  let restored = 0;
+  for (const [gameId, game] of fetched) {
+    const stored = state.nights[game.date]?.[gameId];
+    if (!stored) continue;
+    for (const [id, line] of Object.entries(game.skaters)) {
+      const old = stored.skaters[id];
+      if (line[L.fow] === null && old && old.length >= SKATER_LINE_LENGTH && old[L.fow] !== null) {
+        line[L.fow] = old[L.fow]!;
+        line[L.fol] = old[L.fol]!;
+        restored++;
+      }
+    }
+  }
+  return restored;
 }
 
 /** Record each stored night's hat tricks in meta.hatTricks (kept after the night leaves the window). True if anything changed. */
@@ -56,17 +81,27 @@ export function updateHatTricks(state: WindowState): boolean {
   return changed;
 }
 
-export function buildPlayerRater(input: { state: WindowState; season: SeasonData; skaterStats: SkaterStatsFile; players: PlayersFile; target: readonly string[]; nowIso: string; seasonStart: string }): PlayerRaterFile {
-  const { state, season, skaterStats, players, target, nowIso, seasonStart } = input;
+export function buildPlayerRater(input: {
+  state: WindowState;
+  season: SeasonData;
+  skaterStats: SkaterStatsFile;
+  players: PlayersFile;
+  target: readonly string[];
+  nowIso: string;
+  /** Every scheduled game night of the season so far (for the hat-trick coverage check). */
+  seasonNights: readonly string[];
+}): PlayerRaterFile {
+  const { state, season, skaterStats, players, target, nowIso, seasonNights } = input;
   const gamesThrough = latestComplete(state, target);
   const stats = skaterStats.season === state.meta.season ? skaterStats.skaters : [];
   const posById = new Map<string, 'F' | 'D'>(stats.map((s) => [String(s.nhlId), s.position === 'D' ? 'D' : 'F']));
   for (const p of players.players) if (p.nhlId !== undefined && !posById.has(String(p.nhlId))) posById.set(String(p.nhlId), p.positions.length > 0 && p.positions.every((x) => x === 'D') ? 'D' : 'F');
 
-  // Season hat tricks only when the tally covers every night since the season's first game.
+  // Season hat tricks only when the tally holds every game night of the season through the latest complete one
+  // (a night missing anywhere would undercount silently).
   const tally = state.meta.hatTricks ?? {};
-  const tallyFrom = Object.keys(tally).sort()[0];
-  const seasonHat = tallyFrom !== undefined && tallyFrom <= seasonStart ? new Map<string, number>() : undefined;
+  const covered = gamesThrough !== null && seasonNights.filter((d) => d <= gamesThrough).every((d) => d in tally);
+  const seasonHat = covered ? new Map<string, number>() : undefined;
   if (seasonHat) for (const ids of Object.values(tally)) for (const id of ids) seasonHat.set(id, (seasonHat.get(id) ?? 0) + 1);
 
   const out: PlayerRaterFile = {

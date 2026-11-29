@@ -166,7 +166,7 @@ export interface CustomInput {
 
 export function customInsights(input: CustomInput): CustomResult {
   const { ctx, dates, insights, schedule } = input;
-  // Insights values only the categories it models (STP, DEF, ATOI are Player Rater only; the page says so).
+  // Insights values only the 11 categories it models (the others are Player Rater only; the page says so).
   const scale = categoryScale(insights, input.scoring.skater.filter(isInsightsCategory));
   const exclude = rosterIdForms(input.roster, input.resolve);
   const valueOf = (key: string | undefined): { value: number; f: SkaterFeatures; pg: Record<SkaterCategory, number | null> } | undefined => {
