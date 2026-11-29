@@ -385,6 +385,20 @@ try {
   await page.locator('.rank-table tbody tr.roster-row', { hasText: 'Connor McDavid' }).waitFor({ timeout: 30_000 });
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Rankings changed the saved roster');
   console.log(`evaluator OK: "${bench.trim()}"; Player Rankings lists the roster player, shaded`);
+  // Player Rater (2026-11-29): the Research group shows PR7, PR15, PR30, PR, %ROST in that order, with
+  // ratings for the roster player, and the G filter lists goalies with a PR.
+  await page.getByRole('button', { name: 'Research', exact: true }).click();
+  const researchHead = (await page.locator('.rank-table .sh-under th.research-col').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+  if (researchHead.join(',') !== 'PR7,PR15,PR30,PR,%ROST') fail(`Player Rater columns unexpected: ${researchHead.join(',')}`);
+  const mcRow = page.locator('.rank-table tbody tr', { hasText: 'Connor McDavid' }).first();
+  await page.waitForFunction(() => ![...document.querySelectorAll('.rank-table tbody td')].some((td) => td.textContent === '…'), null, { timeout: 30_000 });
+  const mcCells = await mcRow.locator('td').allInnerTexts();
+  if (!mcCells.some((t) => /^-?\d+\.\d\d(\s|$)/.test(t.trim()))) fail(`no Player Rater value for the roster player: ${mcCells.join(' | ')}`);
+  await page.getByRole('button', { name: 'G', exact: true }).click();
+  await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+  if ((await page.locator('.rank-table tbody tr').count()) < 20) fail('Player Rankings G lists too few goalies');
+  await page.getByRole('button', { name: 'All', exact: true }).first().click();
+  console.log(`player rater OK: ${researchHead.join(', ')}; McDavid ${mcCells.slice(2).join(' / ').replace(/\s+/g, ' ')}; goalies listed`);
   // Persistent table header (2026-11-24): scrolled down and sideways, the header stays under the tab bar
   // and lines up with its columns (scroll-driven; browsers without it show the normal header row).
   const head = await page.evaluate(async () => {

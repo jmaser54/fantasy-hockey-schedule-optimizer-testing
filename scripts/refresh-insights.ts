@@ -139,7 +139,9 @@ async function main() {
   applyFetched(state, new Map(), [], nights, plan.target, state.meta.updatedAt || nowIso, todayEt);
   if (Object.keys(state.meta.nights).length !== before) changed = true;
 
-  if (state.meta.seasonFetchedOnEt !== todayEt || !season) {
+  // Also refetch when the stored season data predates a field the build needs (goalie shutouts, 2026-11-29).
+  const seasonOutdated = !!season && Object.values(season.goalies).some((g) => g.so === undefined);
+  if (state.meta.seasonFetchedOnEt !== todayEt || !season || seasonOutdated) {
     try {
       season = await fetchSeasonData(getJson, SEASON, nowIso);
       state.meta.seasonFetchedOnEt = todayEt;

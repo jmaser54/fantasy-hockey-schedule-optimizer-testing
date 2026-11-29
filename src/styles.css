@@ -939,3 +939,4 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .roster-table th.r-pr, .roster-table td.r-pr { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Player Normalizer: a divider before the Research columns. */
 .eval-table .research-first { border-left: 1px solid var(--border); }
+.rater-foot { margin: 0; padding: 8px 14px; }

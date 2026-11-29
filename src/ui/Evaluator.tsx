@@ -22,7 +22,7 @@ import { useApp } from './context.ts';
 import { InfoTip } from './common.tsx';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { adjustedDecimals, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
-import { formatRating, formatRostered, usePlayerRater, type RaterView } from './usePlayerRater.ts';
+import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
  * Player Evaluator (first functional prototype). Reads the saved roster, never changes it, and keeps
@@ -674,6 +674,7 @@ function RosterPanel(props: {
         </StickyHeadTable>
       )}
       {/* No key to the bold (normalized) / smaller (actual) figures: removed 2026-11-26, owner decision. */}
+      {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
       {((showTable && props.totals) || props.goalies.length > 0) && (
         <div className="eval-foot">
           <p className="small muted ev-legend">
@@ -858,6 +859,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
         </tbody>
       </StickyHeadTable>
       {rows.length === 0 && <div className="empty">No goalies match these filters.</div>}
+      {raterNotes(props.rater.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater.ratings).join(' ')}</p>}
     </>
   );
 }
@@ -1009,6 +1011,7 @@ function RankingsPanel(props: {
               </tbody>
           </StickyHeadTable>
           {rows.length === 0 && <div className="empty">No skaters match these filters.</div>}
+          {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
           {rows.length > shown && (
             <div className="rank-more">
               <button className="btn small" onClick={() => setShown((n) => n + PAGE)}>

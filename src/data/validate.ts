@@ -250,6 +250,9 @@ export function validatePlayerRater(data: unknown, opts: { season?: string } = {
   }
   const seasonGoalies = Object.values(data.goalies).filter((g) => isObj(g) && g.s).length;
   if (seasonGoalies === 0) warnings.push('Player Rater file has no goalie season totals.');
+  // A goalie with games and no season shutouts means stale season data (the rater then leaves SO out of PR).
+  const noShutouts = Object.values(data.goalies).filter((g) => isObj(g) && Array.isArray(g.s) && g.s[7] === null).length;
+  if (noShutouts) warnings.push(`${noShutouts} goalies have no season shutouts (SO is left out of the season rating until they are filled).`);
   return { errors: errors.slice(0, 50), warnings };
 }
 

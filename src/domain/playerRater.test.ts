@@ -47,12 +47,28 @@ describe('ratePeriod: skaters', () => {
     expect(r.byId.get('x')!.cats.atoi).toBeCloseTo((20 - lg) / spread, 10);
     expect(r.byId.get('y')!.cats.atoi).toBeCloseTo((10 - lg) / spread, 10);
   });
-  it('a category missing for any pooled player counts 0 for everyone and is reported (e.g. faceoffs in a rolling window)', () => {
-    const p: RaterPeriod = { skaters: { a: sk({ fow: null, g: 3 }), b: sk({ fow: 5, g: 1 }) }, goalies: {} };
+  it('a missing number leaves only that player out of the category; mostly missing makes it unavailable (e.g. faceoffs in a rolling window)', () => {
+    const p: RaterPeriod = { skaters: { a: sk({ fow: null, g: 3 }), b: sk({ fow: 5, g: 1 }), c: sk({ fow: 9, g: 0 }), d: sk({ fow: 1, g: 2 }) }, goalies: {} };
     const r = ratePeriod(p, { skater: ['fow', 'g'], goalie: [] });
-    expect(r.unavailable).toEqual(['fow']);
-    expect(r.byId.get('b')!.cats.fow).toBeUndefined();
-    expect(r.byId.get('b')!.total).toBeCloseTo(r.byId.get('b')!.cats.g!, 10);
+    expect(r.unavailable).toEqual([]);
+    expect(r.byId.get('a')!.cats.fow).toBeUndefined();
+    expect(r.byId.get('b')!.cats.fow).toBeCloseTo(z([5, 9, 1], 5), 10);
+    const rolling: RaterPeriod = { skaters: { a: sk({ fow: null, g: 3 }), b: sk({ fow: null, g: 1 }), c: sk({ fow: 2, g: 0 }) }, goalies: {} };
+    const rr = ratePeriod(rolling, { skater: ['fow', 'g'], goalie: [] });
+    expect(rr.unavailable).toEqual(['fow']);
+    expect(rr.byId.get('c')!.total).toBeCloseTo(rr.byId.get('c')!.cats.g!, 10);
+  });
+  it('rolling periods pool every season player, counting 0 for one who did not play, but rate only those who played', () => {
+    const season: RaterPeriod = { skaters: { a: sk({ pts: 20 }), b: sk({ pts: 10 }), idle: sk({ pts: 15 }) }, goalies: { g1: gl({}), g2: gl({}) } };
+    const week: RaterPeriod = { skaters: { a: sk({ gp: 3, pts: 4, toi: 3 * 1200 }), b: sk({ gp: 3, pts: 1, toi: 3 * 900 }) }, goalies: { g1: gl({ gp: 2, w: 2 }) } };
+    const r = ratePeriod(week, { skater: ['pts', 'atoi'], goalie: ['w'] }, { seasonPool: season });
+    expect(r.pools).toEqual({ skaters: 3, goalies: 2 });
+    expect(r.byId.has('idle')).toBe(false);
+    expect(r.byId.get('a')!.cats.pts).toBeCloseTo(z([4, 1, 0], 4), 10);
+    // ATOI is a per-game rate: only players with games in the period set its scale.
+    const lg = (3 * 1200 + 3 * 900) / 6 / 60;
+    expect(r.byId.get('a')!.cats.atoi).toBeCloseTo((20 - lg) / Math.sqrt(((20 - lg) ** 2 + (15 - lg) ** 2) / 2), 10);
+    expect(r.byId.get('g1')!.cats.w).toBeCloseTo(z([2, 0], 2) * Math.sqrt(3 / 2), 10);
   });
   it('pace rating uses per-game amounts, pooled over skaters with enough games, and rates everyone', () => {
     const p: RaterPeriod = {
@@ -83,7 +99,7 @@ describe('ratePeriod: goalies', () => {
     const sumSq = (kind: 'g' | 'w') => [...r.byId.values()].reduce((a, p) => a + (p.cats[kind] ?? 0) ** 2, 0);
     expect(sumSq('w')).toBeCloseTo(sumSq('g'), 8);
   });
-  it('rates GAA and SV% as shrunk, √volume-weighted gaps to the league rate, so one great game is not elite', () => {
+  it('rates GAA and SV% as shrunk, √volume-weighted gaps to the league rate, so one great game is not elite (and no minutes is not NaN)', () => {
     const r = ratePeriod(period, { skater: [], goalie: ['gaa', 'svpct'] });
     const lgGaa = 120 / 48; // all GA / all hours
     const ev = (ga: number, h: number) => (lgGaa - (ga + lgGaa * GOALIE_PRIOR_GAMES) / (h + GOALIE_PRIOR_GAMES)) * Math.sqrt(h);
@@ -92,6 +108,8 @@ describe('ratePeriod: goalies', () => {
     // 0.00 GAA and 1.000 SV% in one game still rate below a workhorse with a good season.
     expect(r.byId.get('one')!.cats.gaa!).toBeLessThan(r.byId.get('ace')!.cats.gaa!);
     expect(r.byId.get('one')!.cats.svpct!).toBeLessThan(r.byId.get('ace')!.cats.svpct!);
+    const blank = ratePeriod({ skaters, goalies: { ...goalies, none: gl({ gp: 1, w: 0, sv: 0, sa: 0, ga: 0, toi: 0 }) } }, { skater: [], goalie: ['gaa', 'svpct'] });
+    expect(Number.isFinite(blank.byId.get('none')!.total)).toBe(true);
   });
   it('goalies get nothing for skater categories and skaters nothing for goalie categories', () => {
     const r = ratePeriod(period, { skater: ['g', 'def'], goalie: ['w', 'so'] });

@@ -63,5 +63,9 @@ describe('buildPlayerRater', () => {
     expect(playerRaterProblems(file)).toHaveLength(2); // a toy file is far below the coverage floors
     expect(sameRaterContent(file, { ...file, generatedAt: 'later' })).toBe(true);
     expect(validatePlayerRater({ ...file, skaters: { 'nhl-1': { pos: 'X', s: [0] } } }).errors.length).toBeGreaterThan(0);
+    // Season data stored before shutouts existed: published as null and flagged.
+    const stale = buildPlayerRater({ state, season: { ...season, goalies: { '50': { ...season.goalies['50']!, so: undefined } } }, skaterStats: stats(), players, target, nowIso: '' });
+    expect(stale.goalies['nhl-50']!.s![7]).toBeNull();
+    expect(validatePlayerRater(stale).warnings.join(' ')).toMatch(/no season shutouts/);
   });
 });

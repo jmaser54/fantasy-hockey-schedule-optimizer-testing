@@ -7,7 +7,7 @@ import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PlayerSearch, PosBadges, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 import { RESEARCH_COLUMNS } from './evaluatorFormat.ts';
-import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.ts';
+import { formatRating, formatRostered, raterNotes, usePlayerRater } from './usePlayerRater.ts';
 
 interface ReviewLine {
   raw: string;
@@ -601,6 +601,11 @@ function RosterTable() {
         </table>
       </div>
       <div className="panel-body small muted" style={{ borderTop: '1px solid var(--border)' }}>
+        {raterNotes(rater.ratings).map((n) => (
+          <span key={n} className="rater-note">
+            {n}{' '}
+          </span>
+        ))}
         <PosBadges positions={['C', 'LW', 'RW', 'D', 'G']} /> toggles change eligibility for your league. ★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit and never play.
       </div>
     </section>
