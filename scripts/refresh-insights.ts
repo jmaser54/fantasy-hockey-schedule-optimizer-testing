@@ -11,7 +11,8 @@
  */
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import type { InsightsInputsFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
+import type { InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
+import { buildPlayerRater, playerRaterProblems, sameRaterContent } from '../src/data/pipeline/playerRater.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
@@ -20,6 +21,7 @@ const SEASON = process.env.SEASON ?? '20262027';
 const STATE_ROOT = process.env.INSIGHTS_STATE_DIR ?? '.insights-state/testing';
 const STATE_DIR = `${STATE_ROOT}/${SEASON}`;
 const OUT = 'public/data/insights-inputs.json';
+const RATER_OUT = 'public/data/player-rater.json';
 const DELAY_MS = Number(process.env.INSIGHTS_REQUEST_DELAY_MS ?? 400);
 const envNum = (name: string, def: number) => (process.env[name] !== undefined && Number.isFinite(Number(process.env[name])) ? Number(process.env[name]) : def);
 const CFG: InsightsConfig = {
@@ -178,6 +180,19 @@ async function main() {
     }
   }
   const previousSkaterStats2 = await readJson<SkaterStatsFile>(`public/data/skater-stats-${PREV2}.json`);
+
+  // Player Rater inputs (2026-11-29): rebuilt every run (season skater totals follow skater-stats.json),
+  // written only when the content changed, and only with season data in hand.
+  if (season && skaterStats?.season === SEASON) {
+    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso });
+    const raterProblems = playerRaterProblems(rater);
+    if (raterProblems.length) warn(`player-rater.json NOT updated; kept the previous file: ${raterProblems.join('; ')}`);
+    else if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');
+    else {
+      await writeFile(RATER_OUT, JSON.stringify(rater));
+      log(`Insights: wrote ${RATER_OUT}: ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies; periods through ${rater.gamesThrough ?? '-'}`);
+    }
+  } else log('Insights: player-rater.json not built (no season data yet)');
 
   const previous = await readJson<InsightsInputsFile>(OUT);
   if (changed) {

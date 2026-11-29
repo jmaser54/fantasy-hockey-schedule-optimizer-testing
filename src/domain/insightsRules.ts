@@ -15,7 +15,7 @@ import { buildScale, errorPerGame, ownershipWeight, perGame, teamPpSeconds, valu
 import { expandSeats } from './optimizer.ts';
 import { effectivePositions } from './roster.ts';
 import { playerGameOn, type ScheduleIndex } from './schedule.ts';
-import { SKATER_CATEGORIES, type ScoringSettings, type SkaterCategory } from './scoring.ts';
+import { isInsightsCategory, SKATER_CATEGORIES, type ScoringSettings, type SkaterCategory } from './scoring.ts';
 import type { ISODate, LeagueConfig, Player, RosterEntry } from './types.ts';
 
 export interface InsightLine {
@@ -166,7 +166,8 @@ export interface CustomInput {
 
 export function customInsights(input: CustomInput): CustomResult {
   const { ctx, dates, insights, schedule } = input;
-  const scale = categoryScale(insights, input.scoring.skater);
+  // Insights values only the categories it models (STP, DEF, ATOI are Player Rater only; the page says so).
+  const scale = categoryScale(insights, input.scoring.skater.filter(isInsightsCategory));
   const exclude = rosterIdForms(input.roster, input.resolve);
   const valueOf = (key: string | undefined): { value: number; f: SkaterFeatures; pg: Record<SkaterCategory, number | null> } | undefined => {
     const e = key ? insights.players[key] : undefined;

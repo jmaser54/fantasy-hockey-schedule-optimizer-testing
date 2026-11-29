@@ -1,10 +1,12 @@
 /**
- * Scoring categories for Custom Insights (owner decisions 2026-11-27): separate skater and goalie
- * categories, supported categories only, all preselected, and the user must confirm them (League
- * Settings shows the amber mark until then). No weights or points scoring.
+ * Scoring categories (owner decisions 2026-11-27): separate skater and goalie categories, supported
+ * categories only, all preselected, and the user must confirm them (League Settings shows the amber mark
+ * until then). No weights or points scoring. Used by the Player Rater (all of them) and Custom Insights
+ * (the categories Insights models; 2026-11-29: STP, DEF and ATOI are Player Rater only for now).
  */
 
-export const SKATER_CATEGORIES = [
+/** The skater categories Custom Insights models (its valuation keys). */
+export const INSIGHTS_SKATER_CATEGORIES = [
   { id: 'g', label: 'Goals' },
   { id: 'a', label: 'Assists' },
   { id: 'pts', label: 'Points' },
@@ -17,6 +19,23 @@ export const SKATER_CATEGORIES = [
   { id: 'pm', label: 'Plus/minus' },
   { id: 'fow', label: 'Faceoffs won' },
 ] as const;
+/** Every selectable skater category, in League Settings order (2026-11-29: STP, DEF, ATOI added). */
+export const SKATER_CATEGORIES = [
+  { id: 'g', label: 'Goals' },
+  { id: 'a', label: 'Assists' },
+  { id: 'pts', label: 'Points' },
+  { id: 'ppp', label: 'Power-play points' },
+  { id: 'shp', label: 'Short-handed points' },
+  { id: 'stp', label: 'Special teams points (PPP + SHP)' },
+  { id: 'def', label: 'Defensemen points' },
+  { id: 'sog', label: 'Shots on goal' },
+  { id: 'hit', label: 'Hits' },
+  { id: 'blk', label: 'Blocked shots' },
+  { id: 'pim', label: 'Penalty minutes' },
+  { id: 'pm', label: 'Plus/minus' },
+  { id: 'fow', label: 'Faceoffs won' },
+  { id: 'atoi', label: 'Average time on ice' },
+] as const;
 export const GOALIE_CATEGORIES = [
   { id: 'w', label: 'Wins' },
   { id: 'sv', label: 'Saves' },
@@ -25,11 +44,16 @@ export const GOALIE_CATEGORIES = [
   { id: 'so', label: 'Shutouts' },
 ] as const;
 
-export type SkaterCategory = (typeof SKATER_CATEGORIES)[number]['id'];
+/** A category Custom Insights models. */
+export type SkaterCategory = (typeof INSIGHTS_SKATER_CATEGORIES)[number]['id'];
+/** Any selectable skater category. */
+export type ScoringSkaterCategory = (typeof SKATER_CATEGORIES)[number]['id'];
+const INSIGHTS_IDS = new Set<string>(INSIGHTS_SKATER_CATEGORIES.map((c) => c.id));
+export const isInsightsCategory = (c: ScoringSkaterCategory): c is SkaterCategory => INSIGHTS_IDS.has(c);
 export type GoalieCategory = (typeof GOALIE_CATEGORIES)[number]['id'];
 
 export interface ScoringSettings {
-  skater: SkaterCategory[];
+  skater: ScoringSkaterCategory[];
   goalie: GoalieCategory[];
   /** The user reviewed and saved these categories. Until then League Settings is incomplete. */
   confirmed: boolean;
@@ -45,7 +69,10 @@ export const DEFAULT_SCORING: ScoringSettings = {
 const SKATER_IDS = new Set<string>(SKATER_CATEGORIES.map((c) => c.id));
 const GOALIE_IDS = new Set<string>(GOALIE_CATEGORIES.map((c) => c.id));
 
-/** Saved scoring, tolerant: unknown categories are dropped; anything malformed is the unconfirmed default. */
+/**
+ * Saved scoring, tolerant: unknown categories are dropped; anything malformed is the unconfirmed default.
+ * Categories added later (STP, DEF, ATOI) start unselected for saved settings, which stay confirmed.
+ */
 export function loadScoring(v: unknown): ScoringSettings {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return structuredClone(DEFAULT_SCORING);
   const o = v as Record<string, unknown>;

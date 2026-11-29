@@ -22,13 +22,26 @@ export const STAT_SHORT: Record<StatKey, string> = {
   toiPerGame: 'TOI',
 };
 
-export type StatGroupId = 'scoring' | 'peripherals' | 'rates' | 'all';
+export type StatGroupId = 'scoring' | 'peripherals' | 'rates' | 'research' | 'all';
+/** Research (2026-11-29): the Player Rater and ESPN % rostered columns, after the stat groups and in All. */
 export const STAT_GROUPS: { id: StatGroupId; label: string; stats: StatKey[] }[] = [
   { id: 'scoring', label: 'Scoring', stats: ['goals', 'assists', 'points', 'ppPoints', 'shPoints'] },
   { id: 'peripherals', label: 'Peripherals', stats: ['shots', 'hits', 'blockedShots', 'penaltyMinutes', 'faceoffWins'] },
   { id: 'rates', label: 'Rates', stats: ['plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame'] },
 ];
-STAT_GROUPS.push({ id: 'all', label: 'All', stats: STAT_GROUPS.flatMap((g) => g.stats) });
+STAT_GROUPS.push({ id: 'research', label: 'Research', stats: [] }, { id: 'all', label: 'All', stats: STAT_GROUPS.flatMap((g) => g.stats) });
+
+export type ResearchKey = 'pr7' | 'pr15' | 'pr30' | 'pr' | 'rost';
+/** Player Rater columns in the owner's order (2026-11-29): PR7, PR15, PR30, PR, %ROST. */
+export const RESEARCH_COLUMNS: { key: ResearchKey; short: string; title: string }[] = [
+  { key: 'pr7', short: 'PR7', title: 'Player Rater, last 7 days' },
+  { key: 'pr15', short: 'PR15', title: 'Player Rater, last 15 days' },
+  { key: 'pr30', short: 'PR30', title: 'Player Rater, last 30 days' },
+  { key: 'pr', short: 'PR', title: 'Player Rater, season' },
+  { key: 'rost', short: '%ROST', title: 'ESPN % rostered' },
+];
+export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
+export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 
 /** "20242025" → "2024–25". */
 export const seasonLabel = (season: string): string => `${season.slice(0, 4)}–${season.slice(6)}`;
@@ -101,13 +114,14 @@ export function rowValue(r: Row, key: StatKey, scaled: boolean): number | null {
 }
 
 /** Sort rows with stats on one column (missing values last); rows without stats stay at the end, in order. */
-export function sortRows<T extends Row>(rows: readonly T[], key: StatKey, dir: 'desc' | 'asc', scaled: boolean): T[] {
+export function sortRows<T extends Row>(rows: readonly T[], key: StatKey, dir: 'desc' | 'asc', scaled: boolean, valueOf?: (r: T) => number | null): T[] {
   const sign = dir === 'desc' ? -1 : 1;
   const withStats = rows.filter((r) => r.status === 'ok' && r.stats);
   const rest = rows.filter((r) => !(r.status === 'ok' && r.stats));
   const sorted = [...withStats].sort((a, b) => {
-    const x = rowValue(a, key, scaled);
-    const y = rowValue(b, key, scaled);
+    // valueOf: a column that isn't a stat (the Player Rater columns, 2026-11-29).
+    const x = valueOf ? valueOf(a) : rowValue(a, key, scaled);
+    const y = valueOf ? valueOf(b) : rowValue(b, key, scaled);
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     return sign * (x - y);
   });

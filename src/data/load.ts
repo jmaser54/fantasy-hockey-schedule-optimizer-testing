@@ -1,7 +1,7 @@
 import { ScheduleIndex } from '../domain/schedule.ts';
 import type { Player, Team } from '../domain/types.ts';
-import { INSIGHTS_PATH, OWNERSHIP_PATH, type InsightsInputsFile, type OwnershipFile, type PlayersFile, type ScheduleFile } from './format.ts';
-import { validateInsightsInputs, validateOwnership, validatePlayers, validateSchedule } from './validate.ts';
+import { INSIGHTS_PATH, OWNERSHIP_PATH, PLAYER_RATER_PATH, type InsightsInputsFile, type OwnershipFile, type PlayerRaterFile, type PlayersFile, type ScheduleFile } from './format.ts';
+import { validateInsightsInputs, validateOwnership, validatePlayerRater, validatePlayers, validateSchedule } from './validate.ts';
 
 export type DirectoryPlayer = PlayersFile['players'][number];
 
@@ -123,6 +123,20 @@ export function isOwnershipStale(o: OwnershipData, now = Date.now()): boolean {
 /** Ownership the Insights ranking may use: none when it is missing, invalid or stale. */
 export function ownershipForRanking(o: OwnershipData | undefined, now = Date.now()): OwnershipData | undefined {
   return o && !isOwnershipStale(o, now) ? o : undefined;
+}
+
+/** Parse player-rater.json for this season; undefined when invalid or for another season (never throws). */
+export function parsePlayerRater(raw: unknown, season: string): PlayerRaterFile | undefined {
+  return validatePlayerRater(raw, { season }).errors.length ? undefined : (raw as PlayerRaterFile);
+}
+
+/** Optional: the app works without Player Rater inputs (the columns show "—"). */
+export async function loadPlayerRater(season: string, base = import.meta.env.BASE_URL): Promise<PlayerRaterFile | undefined> {
+  try {
+    return parsePlayerRater(await getJson(`${base}${PLAYER_RATER_PATH}`), season);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Insights inputs older than this are stale; their trends must not be used for ranking. */

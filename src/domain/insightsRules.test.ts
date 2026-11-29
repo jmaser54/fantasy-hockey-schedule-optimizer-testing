@@ -84,6 +84,13 @@ describe('Custom Insights', () => {
     }
   });
 
+  it('ignores the Player Rater-only categories (STP, DEF, ATOI): same moves with or without them (2026-11-29)', () => {
+    const s = setup();
+    const plain = customInsights(base(s));
+    const withRaterOnly = customInsights(base(s, { scoring: { ...DEFAULT_SCORING, confirmed: true, skater: ['g', 'a', 'pts', 'ppp', 'sog', 'stp', 'def', 'atoi'] } }));
+    expect(withRaterOnly.cards).toEqual(plain.cards);
+  });
+
   it('excludes rostered players under every id form (an espn- saved id still hides the nhl- player)', () => {
     const s = setup();
     const r = customInsights(base(s, { roster: [...roster.slice(0, 4), { playerId: 'espn-9010', onIr: false }, roster[4]!], league: { ...league, rosterSize: 5 } }));

@@ -6,7 +6,7 @@
 import { PP_RULE } from '../domain/insightsSettings.ts';
 import { isValidISODate } from '../domain/dates.ts';
 import { POSITIONS } from '../domain/types.ts';
-import { DATA_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
+import { DATA_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
 
 export interface ValidationResult {
   errors: string[];
@@ -212,6 +212,46 @@ export function validateOwnership(data: unknown, opts: { season?: string; player
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * player-rater.json: structure, keys, period rows and value ranges (2026-11-29). Rows are
+ * [games, ...totals] with 13 (skater) or 8 (goalie) entries; totals are null when unavailable.
+ */
+export function validatePlayerRater(data: unknown, opts: { season?: string } = {}): ValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!isObj(data)) return { errors: ['Player Rater file is not an object.'], warnings };
+  if (data.version !== PLAYER_RATER_VERSION) errors.push(`Unsupported Player Rater version ${String(data.version)}.`);
+  if (typeof data.season !== 'string' || !/^\d{8}$/.test(data.season)) errors.push('Player Rater file has no season.');
+  else if (opts.season && data.season !== opts.season) errors.push(`Player Rater file is for season ${data.season}; expected ${opts.season}.`);
+  if (typeof data.generatedAt !== 'string' || Number.isNaN(Date.parse(data.generatedAt))) errors.push('Player Rater file has no valid generatedAt.');
+  if (data.gamesThrough !== null && (typeof data.gamesThrough !== 'string' || !ISO_DAY.test(data.gamesThrough))) errors.push('Player Rater gamesThrough is not a date.');
+  if (!isObj(data.periods)) errors.push('Player Rater file has no periods.');
+  if (!isObj(data.skaters) || !isObj(data.goalies)) return { errors: [...errors, 'Player Rater file has no skaters or goalies.'], warnings };
+  const PERIODS = ['s', 'd30', 'd15', 'd7'];
+  const checkRow = (id: string, p: string, row: unknown, len: number, signed: number[]) => {
+    if (!Array.isArray(row) || row.length !== len) return errors.push(`Player Rater ${id} ${p}: row is not ${len} values.`);
+    if (!Number.isInteger(row[0]) || (row[0] as number) < 1) errors.push(`Player Rater ${id} ${p}: invalid games ${String(row[0])}.`);
+    row.slice(1).forEach((v, i) => {
+      if (v === null) return;
+      if (typeof v !== 'number' || !Number.isFinite(v) || (!signed.includes(i + 1) && v < 0)) errors.push(`Player Rater ${id} ${p}: invalid value ${String(v)} at ${i + 1}.`);
+    });
+  };
+  for (const [id, e] of Object.entries(data.skaters)) {
+    if (!/^nhl-\d+$/.test(id) || !isObj(e)) { errors.push(`Player Rater skater key ${id} is invalid.`); continue; }
+    if (e.pos !== 'F' && e.pos !== 'D') errors.push(`Player Rater skater ${id} has no position.`);
+    for (const p of Object.keys(e)) if (p !== 'pos' && !PERIODS.includes(p)) errors.push(`Player Rater skater ${id} has an unknown period ${p}.`);
+    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], 13, [10]);
+  }
+  for (const [id, e] of Object.entries(data.goalies)) {
+    if (!/^nhl-\d+$/.test(id) || !isObj(e)) { errors.push(`Player Rater goalie key ${id} is invalid.`); continue; }
+    for (const p of Object.keys(e)) if (!PERIODS.includes(p)) errors.push(`Player Rater goalie ${id} has an unknown period ${p}.`);
+    for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], 8, []);
+  }
+  const seasonGoalies = Object.values(data.goalies).filter((g) => isObj(g) && g.s).length;
+  if (seasonGoalies === 0) warnings.push('Player Rater file has no goalie season totals.');
+  return { errors: errors.slice(0, 50), warnings };
+}
 
 /**
  * insights-inputs.json: structure, keys, windows and value ranges. Missing evidence is null or an absent

@@ -314,6 +314,8 @@ export interface RankingOptions {
    * unadjusted total. Displayed values are the same either way.
    */
   sortBy?: 'normalized' | 'actual';
+  /** Rank on a value that isn't a stat (the Player Rater columns, 2026-11-29); `stat` is then ignored. */
+  custom?: (s: SkaterStatLine) => { actual: number | null; value: number | null };
 }
 
 export interface RankedPlayer {
@@ -337,7 +339,7 @@ export interface RankedPlayer {
  * Unavailable values are listed last, unranked.
  */
 export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOptions): RankedPlayer[] {
-  const scaled = isScaledStat(opts.stat);
+  const scaled = !opts.custom && isScaledStat(opts.stat);
   const own = opts.benchmarkGp === 'own';
   const benchmarkGp = own ? undefined : (opts.benchmarkGp as number | undefined);
   if (scaled && !own && !(benchmarkGp !== undefined && benchmarkGp > 0)) throw new Error(`rankPlayers: ${opts.stat} needs a positive benchmarkGp`);
@@ -347,6 +349,10 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
   const rows: RankedPlayer[] = skaters
     .filter((s) => s.gamesPlayed >= minGp && (!positions || positions.has(s.position)))
     .map((s) => {
+      if (opts.custom) {
+        const c = opts.custom(s);
+        return { rank: null, nhlId: s.nhlId, name: s.name, position: s.position, teams: s.teams, gamesPlayed: s.gamesPlayed, actual: c.actual, value: c.value, onRoster: opts.rosterNhlIds?.has(s.nhlId) ?? false };
+      }
       const actual = s[opts.stat];
       return {
         rank: null,

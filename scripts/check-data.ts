@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
 import { HISTORICAL_SEASONS, skaterStatsPath } from '../src/data/format.ts';
-import { validateInsightsInputs, validateOwnership, validateSkaterStats } from '../src/data/validate.ts';
+import { validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
 const players = JSON.parse(await readFile('public/data/players.json', 'utf8'));
@@ -85,3 +85,21 @@ if (insightsRaw !== undefined) {
   }
   console.log(`OK: insights inputs for ${Object.keys(ins.players).length} skaters, ${Object.keys(ins.goalies).length} goalies; nights ${ins.windowNights}/${ins.windowTarget}${ins.complete ? '' : ' (incomplete)'}; games through ${ins.gamesThrough ?? '-'}`);
 }
+// Player Rater inputs: validated when present (created by the insights refresh, 2026-11-29).
+let raterRaw: string | undefined;
+try {
+  raterRaw = await readFile('public/data/player-rater.json', 'utf8');
+} catch {
+  console.log('warning: public/data/player-rater.json not present yet');
+}
+if (raterRaw !== undefined) {
+  const pr = JSON.parse(raterRaw);
+  const v = validatePlayerRater(pr, { season: data.season });
+  for (const w of v.warnings.slice(0, 10)) console.log(`warning (player rater): ${w}`);
+  if (v.errors.length) {
+    console.error(`Player Rater inputs failed validation:\n${v.errors.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: player rater inputs for ${Object.keys(pr.skaters).length} skaters, ${Object.keys(pr.goalies).length} goalies; periods through ${pr.gamesThrough ?? '-'}`);
+}
+

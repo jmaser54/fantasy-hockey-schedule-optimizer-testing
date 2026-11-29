@@ -6,6 +6,8 @@ import { describeIssue, effectivePositions, validateRoster } from '../domain/ros
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PlayerSearch, PosBadges, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
+import { RESEARCH_COLUMNS } from './evaluatorFormat.ts';
+import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.ts';
 
 interface ReviewLine {
   raw: string;
@@ -477,6 +479,7 @@ function CustomPlayerForm(props: { initialName: string; initialTeam?: string; te
 
 function RosterTable() {
   const { state, dispatch, resolve, weekWindow: week, data, teams } = useApp();
+  const rater = usePlayerRater();
   const rows = state.roster.map((e) => ({ e, p: resolve(e.playerId) }));
   const order = (r: { e: RosterEntry; p?: Player }) => (r.e.onIr ? 2 : r.p && effectivePositions(r.e, r.p).every((x) => x === 'G') ? 1 : 0);
   rows.sort((a, b) => order(a) - order(b));
@@ -494,6 +497,12 @@ function RosterTable() {
               <th className="n" title={`NHL games next week (${formatRange(week.start, week.end)})`}>
                 Games next week
               </th>
+              {/* Player Rater (2026-11-29), with your League Settings categories; on phones one line under each player. */}
+              {RESEARCH_COLUMNS.map((c) => (
+                <th key={c.key} className="n r-pr" title={c.key === 'rost' ? c.title : `${c.title} (your League Settings categories)`}>
+                  {c.short}
+                </th>
+              ))}
               <th>Status</th>
               <th />
             </tr>
@@ -503,7 +512,7 @@ function RosterTable() {
               if (!p) {
                 return (
                   <tr key={e.playerId} className="missing">
-                    <td colSpan={5}>
+                    <td colSpan={5 + RESEARCH_COLUMNS.length}>
                       <span className="badge bad">Missing from Player Data</span> <span className="muted small">{e.playerId}</span>
                     </td>
                     <td>
@@ -544,6 +553,32 @@ function RosterTable() {
                     ) : null}
                   </td>
                   <td className="n r-games">{games}</td>
+                  {(() => {
+                    const v = rater.of(p.nhlId);
+                    const vals = [v?.pr7, v?.pr15, v?.pr30, v?.pr].map((x) => (rater.ready ? formatRating(x) : '…'));
+                    const rost = rater.ready ? formatRostered(rater.rostered(p.nhlId)) : '…';
+                    return (
+                      <>
+                        {vals.map((x, i) => (
+                          <td key={i} className="n r-pr">
+                            {x}
+                          </td>
+                        ))}
+                        <td className="n r-pr">{rost}</td>
+                        <td className="r-rater">
+                          {RESEARCH_COLUMNS.slice(0, 4).map((c, i) => (
+                            <span key={c.key}>
+                              <span className="muted">{c.short}</span> {vals[i]}
+                            </span>
+                          ))}
+                          <span>
+                            {rost}
+                            <span className="muted">% rost</span>
+                          </span>
+                        </td>
+                      </>
+                    );
+                  })()}
                   <td className="r-status">
                     <select
                       value={e.onIr ? 'ir' : 'active'}

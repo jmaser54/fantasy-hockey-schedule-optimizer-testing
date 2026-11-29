@@ -22,7 +22,8 @@ export interface SeasonData {
   skaters: Record<string, { gp: number; g: number | null; a: number | null; a1: number | null; a2: number | null; pts: number | null; sog: number | null; hit: number | null; blk: number | null; pim: number | null; toi: number | null; evToi: number | null; ppToi: number | null; shToi: number | null; ppSharePg: number | null; evG?: number | null; ppG?: number | null; shG?: number | null; evPts?: number | null; ppPts?: number | null; shPts?: number | null; pm?: number | null }>;
   /** Keyed by NHL teamId (team reports carry no abbreviation). */
   teams: Record<string, { gp: number; gfPg: number | null; sfPg: number | null; ppPct: number | null; pkPct: number | null; ppOpp: number; ppOppPg: number | null; ppGoals: number; ppToiPg: number | null }>;
-  goalies: Record<string, GoalieWindow & { gaa: number | null }>;
+  /** so: shutouts (2026-11-29, Player Rater; absent in data stored before). */
+  goalies: Record<string, GoalieWindow & { gaa: number | null; so?: number | null }>;
 }
 
 const seasonUrl = (path: string, season: string, start: number, sort: string) =>
@@ -92,7 +93,7 @@ export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: 
   for (const r of goalies) {
     out.goalies[String(r.playerId)] = {
       gp: int(r.gamesPlayed) ?? 0, gs: int(r.gamesStarted) ?? 0, sv: int(r.saves) ?? 0, sa: int(r.shotsAgainst) ?? 0, ga: int(r.goalsAgainst) ?? 0,
-      svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage),
+      svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage), so: int(r.shutouts),
     };
   }
   return out;
@@ -256,7 +257,10 @@ export function buildInsightsInputs(input: {
           w: last.filter((x) => x.line[6] === 'W').length, l: last.filter((x) => x.line[6] === 'L').length, otl: last.filter((x) => x.line[6] === 'OTL').length,
         };
       }
-      if (s) entry.season = s;
+      if (s) {
+        const { so: _so, ...seasonBlock } = s; // shutouts go to player-rater.json only; this file's shape is unchanged
+        entry.season = seasonBlock;
+      }
       if (apps.length) entry.starts = goalieStartFacts(apps.filter((x) => x.line[1] === 1).map((x) => x.date), teamDates(p.team));
       out.goalies[key] = entry;
       continue;

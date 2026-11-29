@@ -4,6 +4,7 @@ import { insightsDataFresh, loadInsightsInputs, loadOwnership, ownershipForRanki
 import { CUSTOM_SHOWN } from '../domain/insightsSettings.ts';
 import { customInsights, generalInsights, type CustomCard, type InsightLine } from '../domain/insightsRules.ts';
 import type { InsightContext } from '../domain/insightsValue.ts';
+import { isInsightsCategory } from '../domain/scoring.ts';
 import { customInsightsReady, setupNeeds } from '../state/appState.ts';
 import { useApp } from './context.ts';
 
@@ -136,11 +137,14 @@ export function CustomInsightsView({ onGoRoster, onGoTrades }: { onGoRoster: () 
   const [ctx, setCtx] = useState<InsightContext>('nextWeek');
   const [all, setAll] = useState(false);
   const ready = customInsightsReady(state);
+  // STP, DEF and ATOI are Player Rater categories; Custom Insights values the categories it models (2026-11-29).
+  const raterOnly = state.scoring.skater.filter((c) => !isInsightsCategory(c));
+  const modeled = state.scoring.skater.length - raterOnly.length;
   const fresh = insightsDataFresh(loaded?.insights);
   const rounds = useMemo(() => playoffWindows.filter((w) => w.id !== 'all'), [playoffWindows]);
   const playoffDates = useMemo(() => [...new Set(rounds.flatMap((r) => r.dates))].sort(), [rounds]);
   const result = useMemo(() => {
-    if (!ready || !fresh || !loaded?.insights) return undefined;
+    if (!ready || !fresh || !loaded?.insights || modeled === 0) return undefined;
     return customInsights({
       ctx,
       dates: ctx === 'nextWeek' ? weekWindow.dates : playoffDates,
@@ -156,7 +160,7 @@ export function CustomInsightsView({ onGoRoster, onGoTrades }: { onGoRoster: () 
       schedule: data.schedule,
       teamName: (t) => t,
     });
-  }, [ready, fresh, loaded, ctx, weekWindow.dates, playoffDates, rounds, state.roster, state.league, state.scoring, resolve, data.players, data.schedule]);
+  }, [ready, fresh, loaded, ctx, weekWindow.dates, playoffDates, rounds, state.roster, state.league, state.scoring, resolve, data.players, data.schedule, modeled]);
 
   if (!ready) {
     const needs = setupNeeds(state);
@@ -213,7 +217,11 @@ export function CustomInsightsView({ onGoRoster, onGoTrades }: { onGoRoster: () 
           </div>
         </div>
         <div className="panel-body insight-body">
-          {!result && <DataNotice data={loaded} />}
+          {modeled === 0 ? (
+            <div className="empty">Custom Insights doesn’t use STP, DEF or ATOI yet. Add at least one other skater category in League Settings to see moves.</div>
+          ) : (
+            !result && <DataNotice data={loaded} />
+          )}
           {result && (
             <>
               <p className="small muted insight-note">
@@ -221,6 +229,7 @@ export function CustomInsightsView({ onGoRoster, onGoTrades }: { onGoRoster: () 
                   ? 'Moves that add the most to your lineup next week, in your scoring categories.'
                   : `Moves that add the most across your playoff rounds (${rounds.map((r) => r.name).join(', ')}), counting only roles that have lasted.`}{' '}
                 Ownership is a guide only; check your league for availability.
+                {raterOnly.length > 0 && <> {raterOnly.map((c) => ({ stp: 'STP', def: 'DEF', atoi: 'ATOI' })[c as 'stp' | 'def' | 'atoi'] ?? c).join(', ')} {raterOnly.length === 1 ? 'isn’t' : 'aren’t'} used here yet (Player Rater only).</>}
               </p>
               {result.warnings.length > 0 && (
                 <ul className="insight-warnings" aria-label="Roster notes">

@@ -48,6 +48,31 @@ export interface OwnershipFile {
   players: Record<string, { espnId: number; /** Share of ESPN leagues rostering the player, 0–100. */ pct: number }>;
 }
 
+/** Shape version of player-rater.json. */
+export const PLAYER_RATER_VERSION = 1;
+export const PLAYER_RATER_PATH = 'data/player-rater.json';
+/** Skater totals for one period: games, G, A, PTS, PPP, SHP, SOG, HIT, BLK, PIM, +/-, FOW, TOI seconds (null = not available). */
+export type RaterSkaterRow = [number, ...(number | null)[]];
+/** Goalie totals for one period: games, starts, W, SV, SA, GA, TOI seconds, shutouts (null = not available). */
+export type RaterGoalieRow = [number, ...(number | null)[]];
+export type RaterPeriodKey = 's' | 'd30' | 'd15' | 'd7';
+/**
+ * Player Rater inputs (public/data/player-rater.json, 2026-11-29): per-player totals for the season and
+ * the last 30 / 15 / 7 days, keyed "nhl-<nhlId>". Totals only; no game lines. The app rates them with the
+ * user's own categories (src/domain/playerRater.ts).
+ */
+export interface PlayerRaterFile {
+  version: number;
+  season: string;
+  generatedAt: string;
+  /** Latest game night in the rolling periods (null before the first night). */
+  gamesThrough: string | null;
+  /** Rolling periods: calendar days ending at gamesThrough. Season totals are from the NHL season reports. */
+  periods: { d30: { from: string; to: string } | null; d15: { from: string; to: string } | null; d7: { from: string; to: string } | null; seasonFetchedAt: string };
+  skaters: Record<string, { pos: 'F' | 'D' } & Partial<Record<RaterPeriodKey, RaterSkaterRow>>>;
+  goalies: Record<string, Partial<Record<RaterPeriodKey, RaterGoalieRow>>>;
+}
+
 /** Shape version of insights-inputs.json. */
 export const INSIGHTS_VERSION = 2;
 export const INSIGHTS_PATH = 'data/insights-inputs.json';

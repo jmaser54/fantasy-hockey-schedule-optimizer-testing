@@ -615,7 +615,7 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
 
   .roster-table thead { display: none; }
   .roster-table tbody tr:not(.missing) {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'name team games games' 'elig elig status remove';
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'name team games games' 'elig elig status remove' 'rater rater rater rater';
     align-items: center; gap: 4px 8px; padding: 8px 4px 8px 10px; border-bottom: 1px solid var(--border);
   }
   .roster-table tbody tr:not(.missing) td { border: 0; padding: 0; }
@@ -626,6 +626,9 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .roster-table .r-elig { grid-area: elig; white-space: normal; }
   .roster-table .r-status { grid-area: status; justify-self: end; }
   .roster-table .r-remove { grid-area: remove; }
+  /* Player Rater (2026-11-29): one compact line per player instead of five columns. */
+  .roster-table .r-pr { display: none; }
+  .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
 }
 /* Very narrow phones (≤ 340px): the Games Optimizer tabs still fit on one line. */
 @media (max-width: 340px) {
@@ -924,5 +927,15 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .bench-controls .bench-pick label, .bench-season label { min-width: 0; font-size: 11px; }
   .bench-controls select { width: 100%; padding: 4px 8px; font-size: 16px; }
   .bench-custom { grid-column: 1 / -1; }
-  .evaluator .segmented button { padding: 4px 10px; }
+  .evaluator .segmented button { padding: 4px 8px; font-size: 13px; }
 }
+/* Five stat groups since Research (2026-11-29): they stay on one line at 360px. */
+@media (max-width: 400px) {
+  .evaluator .segmented button { padding: 4px 6px; }
+}
+
+/* Player Rater columns (2026-11-29). My Roster: the phone line is hidden on wider screens. */
+@media (min-width: 601px) { .roster-table .r-rater { display: none; } }
+.roster-table th.r-pr, .roster-table td.r-pr { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Player Normalizer: a divider before the Research columns. */
+.eval-table .research-first { border-left: 1px solid var(--border); }

@@ -138,7 +138,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             )}
           </h3>
           <p className="small muted cat-note">
-            Used by Custom Insights. {base.scoring.confirmed ? 'Saved.' : 'Review the categories your league uses, then Save to confirm.'}
+            Used by the Player Rater and Custom Insights (Custom Insights doesn’t use STP, DEF or ATOI yet). {base.scoring.confirmed ? 'Saved.' : 'Review the categories your league uses, then Save to confirm.'}
           </p>
           <div className="cat-grid">
             <fieldset>
