@@ -226,6 +226,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           benchmark={result.evaluation.benchmark}
           totals={totals}
           rosterNhlIds={result.rosterNhlIds}
+          irNhlIds={new Set(result.evaluation.roster.filter((s) => s.onIr && s.nhlId !== undefined).map((s) => s.nhlId!))}
           minGamesPlayed={prefs.minGamesPlayed}
           onMinGamesPlayed={(minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
           teamOf={teamOf}
@@ -543,7 +544,6 @@ function RosterPanel(props: {
         <th scope="row" className="sticky">
           <span className="ev-name">
             <span>{s.name}</span>
-            {s.onIr && <span className="badge">IR</span>}
             {kind === 'comparison' && s.nhlId !== undefined && (
               <button className="icon-btn ev-remove" aria-label={`Remove ${s.name} from comparison`} title="Remove from comparison" onClick={() => props.onRemoveComparison(s.nhlId!)}>
                 ✕
@@ -553,6 +553,8 @@ function RosterPanel(props: {
           <span className="ev-meta">
             {s.stats ? `${POSITION_SHORT[s.stats.position]} · ` : ''}
             {props.teamOf(s.nhlId, s.stats)}
+            {/* IR on the team/position line (2026-11-28; was a badge beside the name), as in Player Rankings. */}
+            {s.onIr && ' [IR]'}
           </span>
         </th>
         {s.status === 'ok' && s.stats ? (
@@ -703,6 +705,8 @@ function RankingsPanel(props: {
   skaters: readonly SkaterStatLine[];
   benchmark: Benchmark;
   rosterNhlIds: ReadonlySet<number>;
+  /** Your players on IR (by NHL id): "[IR]" after their team, as in My Players. */
+  irNhlIds: ReadonlySet<number>;
   minGamesPlayed: number;
   onMinGamesPlayed: (n: number) => void;
   teamOf: (nhlId: number, line?: SkaterStatLine) => string;
@@ -818,6 +822,7 @@ function RankingsPanel(props: {
                         </span>
                         <span className="ev-meta">
                           {POSITION_SHORT[r.position]} · {props.teamOf(r.nhlId, line)}
+                          {props.irNhlIds.has(r.nhlId) && ' [IR]'}
                         </span>
                       </th>
                       <td className="n">{r.gamesPlayed}</td>

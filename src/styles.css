@@ -748,7 +748,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .eval-table .ev-name { display: block; }
   .eval-table .ev-name > * { vertical-align: middle; }
   .eval-table .ev-name .mine-dot { margin-right: 4px; }
-  .eval-table .ev-name .badge { margin-left: 4px; }
   .eval-table .ev-remove { float: right; min-width: 32px; min-height: 32px; margin: -6px -4px 0 0; }
   .bench { padding: 10px 12px; }
   .bench-controls { width: 100%; }
