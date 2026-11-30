@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { trackTabView } from '../analytics.ts';
 import { takeContactReturn } from '../contact.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
-import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek } from '../domain/dates.ts';
+import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
 import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
@@ -289,9 +289,10 @@ function DataFooter({ status, onContact }: { status: DataStatus; onContact: () =
   );
 }
 
-/** Which kind of period the app analyzes. Not saved: every visit starts on Next Week. */
-type Mode = 'week' | 'playoffs' | 'custom';
+/** Which kind of period the app analyzes. Not saved: every visit starts on Next Week. 'week' is Next Week (its id is relied on elsewhere); 'thisWeek' is the current Monday–Sunday. */
+type Mode = 'thisWeek' | 'week' | 'playoffs' | 'custom';
 const MODES: { id: Mode; label: string }[] = [
+  { id: 'thisWeek', label: 'This Week' },
   { id: 'week', label: 'Next Week' },
   { id: 'playoffs', label: 'Playoffs' },
   { id: 'custom', label: 'Custom' },
@@ -360,6 +361,11 @@ function Ready(props: {
     return { id: 'week', name: 'Next Week', start, end, dates: eachDate(start, end) };
   }, [today]);
 
+  const thisWeekWindow = useMemo<Window>(() => {
+    const { start, end } = thisWeek(today);
+    return { id: 'thisWeek', name: 'This Week', start, end, dates: eachDate(start, end) };
+  }, [today]);
+
   const customWindows = useMemo<Window[]>(() => {
     const out: Window[] = customPeriods.flatMap((p, i) =>
       isComplete(p) ? [{ id: p.id, name: p.name.trim() || `Period ${i + 1}`, start: p.start, end: p.end, dates: eachDate(p.start, p.end) }] : [],
@@ -369,7 +375,7 @@ function Ready(props: {
     return out;
   }, [customPeriods, customTotal]);
 
-  const windows = mode === 'week' ? [weekWindow] : mode === 'playoffs' ? playoffWindows : customWindows;
+  const windows = mode === 'thisWeek' ? [thisWeekWindow] : mode === 'week' ? [weekWindow] : mode === 'playoffs' ? playoffWindows : customWindows;
   // Playoffs default to the first round; Custom to its first period. Neither has a window until one exists.
   const selected: Window | undefined = windows.find((w) => w.id === state.selection) ?? windows[0];
 
@@ -458,12 +464,12 @@ function PeriodBar(props: PeriodControls & { hasWindow: boolean }) {
             </button>
           ))}
         </div>
-        {mode === 'week' && (
+        {(mode === 'week' || mode === 'thisWeek') && (
           // Its own line directly under the period selector (2026-11-28), where Playoffs and Custom show their range.
           <span className="small muted week-range">{formatRange(selected.start, selected.end)}</span>
         )}
       </div>
-      {mode !== 'week' && (
+      {mode !== 'week' && mode !== 'thisWeek' && (
         <div className="period-controls">
           {windows.length > 0 && (
             <div className="segmented" role="group" aria-label="Date range">

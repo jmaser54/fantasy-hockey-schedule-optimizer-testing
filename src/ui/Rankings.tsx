@@ -65,7 +65,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
     : [{ key: 'games', label: 'Games', title: `Games in ${selected.name} (${formatShort(selected.start)} – ${formatShort(selected.end)})` }];
   // Next Week is about the week ahead: no Full Playoffs context column there.
   const summaryCol: Column | null =
-    !isAll && selected.id !== 'week' && allWindow ? { key: 'summary', label: 'Full Playoffs', title: 'All rounds combined, for context. Not limited to the selected range.' } : null;
+    !isAll && selected.id !== 'week' && selected.id !== 'thisWeek' && allWindow ? { key: 'summary', label: 'Full Playoffs', title: 'All rounds combined, for context. Not limited to the selected range.' } : null;
   const numericKeys = [...gameCols.map((c) => c.key), 'light', ...(summaryCol ? ['summary'] : []), 'mine'];
 
   const defaultSort: SortState = { key: 'games', dir: 'desc' };
@@ -105,20 +105,25 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
       </th>
     );
   };
+  // The team whose game dates are open (the chevron / row click) outlines its nights in the Games per Night chart.
+  const teamDates = useMemo(
+    () => (expanded?.kind === 'games' ? new Set(selected.dates.filter((d) => data.schedule.teamGameOn(expanded.team, d))) : undefined),
+    [expanded, selected.dates, data.schedule],
+  );
   const toggle = (team: TeamId, kind: 'games' | 'players') =>
     setExpanded(expanded?.team === team && expanded.kind === kind ? null : { team, kind });
   const colCount = 2 + gameCols.length + 1 + (summaryCol ? 1 : 0) + 1;
 
   return (
     <>
-      <GamesPerNight />
+      <GamesPerNight teamDates={teamDates} />
       <RosterPill onGoRoster={onGoRoster} />
       <section className="panel">
         <div className="panel-head">
           <h2>NHL Team Schedules</h2>
         </div>
         <StickyHeadTable
-          tableClass={`team-table ${selected.id === 'week' ? 'next-week' : ''}`}
+          tableClass={`team-table ${selected.id === 'week' || selected.id === 'thisWeek' ? 'next-week' : ''}`}
           scrollClass="table-wrap"
           head={
               <tr>
@@ -205,7 +210,7 @@ function RosterPill({ onGoRoster }: { onGoRoster: () => void }) {
 }
 
 /** League-wide games per night in the selected range; each bar reveals that night's matchups on demand. */
-function GamesPerNight() {
+function GamesPerNight({ teamDates }: { teamDates?: ReadonlySet<ISODate> }) {
   const { data, selected } = useApp();
   // Hover (mouse) and keyboard focus show a floating tooltip only, so nothing moves; a click or tap
   // pins the night and opens its matchups below the chart (2026-11-26).
@@ -270,7 +275,7 @@ function GamesPerNight() {
               onBlur={() => setTip(null)}
               onClick={() => setPinned(pinned === d ? null : d)}
             >
-              <div className={`bar ${isLightNight(n, data.teams.length) ? 'light' : ''}`} style={{ height: `${(n / maxNight) * 44}px` }} />
+              <div className={`bar ${isLightNight(n, data.teams.length) ? 'light' : ''} ${teamDates?.has(d) ? 'team-game' : ''}`} style={{ height: `${(n / maxNight) * 44}px` }} />
               <span className="lbl">{d.slice(8).replace(/^0/, '')}</span>
             </button>
           ))}

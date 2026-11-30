@@ -35,6 +35,13 @@ export function easternToday(now = new Date()): ISODate {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** The current calendar week: the Monday on or before `today` through the following Sunday (Sunday belongs to the week that ends on it). */
+export function thisWeek(today: ISODate): { start: ISODate; end: ISODate } {
+  const dow = new Date(toUTC(today)).getUTCDay(); // 0 = Sunday
+  const start = addDays(today, -((dow + 6) % 7));
+  return { start, end: addDays(start, 6) };
+}
+
 /** The upcoming Monday–Sunday week: the first Monday after `today` through the following Sunday. */
 export function nextWeek(today: ISODate): { start: ISODate; end: ISODate } {
   const dow = new Date(toUTC(today)).getUTCDay(); // 0 = Sunday

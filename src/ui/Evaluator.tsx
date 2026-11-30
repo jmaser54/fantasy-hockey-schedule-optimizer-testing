@@ -324,7 +324,7 @@ function BenchmarkBar(props: {
             <option value="league-max">League max</option>
             <option value="roster-max">Roster max</option>
             <option value="per-game">Per game</option>
-            <option value="none">None</option>
+            <option value="none">Actuals</option>
             {players.map((p) => (
               <option key={p.nhlId} value={`p:${p.nhlId}`}>
                 {p.name} ({p.stats!.gamesPlayed} GP)
