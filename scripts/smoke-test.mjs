@@ -244,6 +244,25 @@ async function checkHistoricalSeasons(rosterSaved) {
   console.log(`current season restored OK: ${currentOptions.join(', ')}; benchmark ${currentBench}`);
 }
 
+/** Brand (testing, 2026-11-30): the header lockup's symbol renders beside the name, and every icon link is served. */
+async function checkBrand() {
+  const img = page.locator('.topbar .brand img');
+  await until(async () => img.evaluate((e) => e.complete && e.naturalWidth > 0), 'header logo did not load');
+  if ((await page.locator('.topbar .brand').innerText()).trim() !== 'Playoff Planner') fail('header lockup does not read "Playoff Planner"');
+  const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((els) => els.map((e) => e.href));
+  if (icons.length !== 5) fail(`expected 5 icon links, found ${icons.length}`);
+  for (const url of icons) {
+    let last = 'no response';
+    for (let attempt = 1; attempt <= 3 && last !== 'ok'; attempt++) {
+      const res = await fetch(url, { cache: 'no-store' }).catch(() => undefined);
+      last = res?.ok && /^image\//.test(res.headers.get('content-type') ?? '') ? 'ok' : `HTTP ${res?.status}`;
+      if (last !== 'ok' && attempt < 3) await sleep(5_000);
+    }
+    if (last !== 'ok') fail(`${url} not served as an image (${last})`);
+  }
+  console.log(`brand OK: header lockup rendered, ${icons.length} icons served`);
+}
+
 try {
   // Not network idle (gtag can keep a request open): wait for the loaded data instead.
   // Team counts are in the first table on Team Schedules (the Schedule Grid follows).
@@ -255,6 +274,7 @@ try {
   const chip = await page.locator('.data-status').innerText();
   if (!/NHL data/.test(chip)) fail(`unexpected data status: ${chip}`);
   console.log(`rankings OK: ${rows} teams; status "${chip.trim()}"`);
+  await checkBrand();
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (order.join('|') !== 'Schedules|Grid|Lineup|Trade Lab') fail(`Games Optimizer tab order: ${order.join(', ')}`);

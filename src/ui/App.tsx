@@ -9,6 +9,7 @@ import { isLeagueComplete } from '../domain/league.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import type { ISODate, Player } from '../domain/types.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, setupNeeds } from '../state/appState.ts';
+import brandSymbol from '../assets/playoff-planner-symbol.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
@@ -156,8 +157,10 @@ export function App() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
+          {/* Approved horizontal lockup: the unmodified symbol file beside the name in the site's own font. */}
           <div className="brand">
-            Playoff <span>Planner</span>
+            <img src={brandSymbol} alt="" width={36} height={36} />
+            <span>Playoff Planner</span>
           </div>
           {/* On phones the tagline shows only until a roster exists (2026-11-28), so the page content starts higher. */}
           <p className={`tagline ${state.roster.length ? 'has-roster' : ''}`}>Plan your next week — and your playoff run. Add your roster to see the best moves for your team.</p>
