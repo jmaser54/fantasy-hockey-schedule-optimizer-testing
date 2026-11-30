@@ -711,8 +711,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .eval-table tbody.pinned-rows > tr:last-child > * { border-bottom: 3px solid #b3bac7; } /* muted gray, thicker than the 1px row lines; only under the bottom pinned row (2026-11-30) */
 /* Stat group dividers (2026-11-30): a thin line where the goalie stats and the Research columns start; same weight as the row lines. */
 .eval-table th.grp-start, .eval-table td.grp-start { border-left: 1px solid var(--border); }
-/* The five Research columns share one width (the widest header, %ROST), so %ROST no longer takes extra width and leaves an uneven gap (2026-11-30). */
-.eval-table th.research-col { min-width: 66px; }
 .eval-table .group-row td { background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 10px; }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
 /* My Players (2026-11-30): the reverse of Player Rankings. Your players stay white; comparison players (and any other skater pinned there) get the blue shading. */
@@ -806,7 +804,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 @keyframes sh-hold { from { transform: translateX(0); } to { transform: translateX(var(--sh-max, 0px)); } }
 
 /* League Settings: scoring categories, two compact columns (2026-11-28). */
-.cat-note { margin: 2px 0 8px; }
 .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 .cat-grid fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .cat-grid legend { font-weight: 600; font-size: 13px; padding: 0; margin-bottom: 4px; }
@@ -977,6 +974,3 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .eval-table:not(.rank-table) tbody th.sticky { width: 123px; min-width: 123px; max-width: 123px; padding-left: 5px; padding-right: 2px; }
   .eval-table.rank-table tbody th.sticky { width: 125px; min-width: 125px; max-width: 125px; padding-left: 5px; padding-right: 2px; }
 }
-/* Research column width on phones follows the narrower cell padding (6px up to 600px, 3px up to 400px). */
-@media (max-width: 600px) { .eval-table th.research-col { min-width: 57px; } }
-@media (max-width: 400px) { .eval-table th.research-col { min-width: 51px; } }

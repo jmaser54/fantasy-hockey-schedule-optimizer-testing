@@ -432,6 +432,7 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
 /** Player Rater cells: PR shows the pace rating (bold) over the season rating, like the normalized/actual stat cells. */
 function ResearchCells({ rater, nhlId, totals, divider }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean }) {
   const v = rater.of(nhlId);
+  const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
   return (
     <>
@@ -446,7 +447,8 @@ function ResearchCells({ rater, nhlId, totals, divider }: { rater: RaterView; nh
       ) : (
         <td className="n">{wait ?? formatRating(v?.pr)}</td>
       )}
-      <td className="n">{wait ?? formatRostered(rater.rostered(nhlId))}</td>
+      {/* %ROST values carry their % (2026-11-30): the header is wider than the values, and right-aligned values that are narrower than the header leave a wider gap before the column than between the others. */}
+      <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>
     </>
   );
 }
