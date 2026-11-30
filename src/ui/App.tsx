@@ -53,7 +53,7 @@ const isInsightsTab = (t: TabId) => INSIGHTS_TABS.some((e) => e.id === t);
 type AreaId = 'planner' | 'evaluator' | 'insights' | 'team';
 const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
-  { id: 'evaluator', label: 'Player Normalizer', first: 'evaluator' },
+  { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
   { id: 'insights', label: 'Insights', first: 'insights-general' },
   { id: 'team', label: 'My Team', first: 'roster' },
 ];
@@ -322,7 +322,7 @@ function Ready(props: {
   dispatch: AppCtx['dispatch'];
   data: AppCtx['data'];
   toast: AppCtx['toast'];
-  /** Games Optimizer destinations only (not Player Normalizer, My Team or About). */
+  /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
   onOpenSettings: () => void;
   children: React.ReactNode;

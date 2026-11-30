@@ -171,7 +171,6 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
       <div className="eval-head">
         <div>
           <h2 className="eval-title">{page === 'roster' ? 'My Players' : 'Player Rankings'}</h2>
-          <p className="eval-sub">{page === 'roster' ? 'Your skaters’ stats, normalized to a benchmark.' : 'NHL skater stats, normalized to your benchmark.'}</p>
         </div>
         {/* The "NHL stats updated <date>" line was removed (2026-11-26): the footer shows the data date. The stale warning stays. */}
         {historical ? (

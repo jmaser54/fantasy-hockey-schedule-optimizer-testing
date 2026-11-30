@@ -280,7 +280,7 @@ try {
   if (order.join('|') !== 'Schedules|Grid|Lineup|Trade Lab') fail(`Games Optimizer tab order: ${order.join(', ')}`);
   // Four product areas (2026-11-28: Insights added): My Team holds My Roster and League Settings.
   const areaNames = (await page.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-  if (areaNames.join('|') !== 'Games Optimizer|Player Normalizer|Insights|My Team') fail(`product areas: ${areaNames.join(', ')}`);
+  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Insights|My Team') fail(`product areas: ${areaNames.join(', ')}`);
   if (await page.locator('.settings-btn').count()) fail('the top-bar League Settings button is still shown');
   await page.getByRole('tab', { name: 'Grid', exact: true }).click();
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
@@ -394,10 +394,12 @@ try {
   // never changes it.
   const rosterSaved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
   // Two product areas; each shows only its own destinations.
-  await page.getByRole('button', { name: 'Player Normalizer', exact: true }).click();
+  await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
   if (await page.getByRole('tab', { name: 'Lineup' }).count()) fail('Playoff Planner destinations still shown in Player Evaluator');
   await page.getByRole('tab', { name: 'My Players' }).click();
   await page.locator('.eval-table tbody tr', { hasText: 'Connor McDavid' }).waitFor({ timeout: 30_000 });
+  // No subtitle under either page title (owner request 2026-11-30).
+  if (await page.locator('.eval-head p').count()) fail('My Players still shows a subtitle');
   const bench = (await page.locator('.bench-main').innerText()).replace(/\s+/g, ' ');
   if (!/Normalized to \d+ GP/.test(bench)) fail(`evaluator benchmark unexpected: ${bench}`);
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Evaluator changed the saved roster');

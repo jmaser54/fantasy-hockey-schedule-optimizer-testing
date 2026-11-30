@@ -668,7 +668,7 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
 
 
 /* Player Evaluator (first prototype; layout expected to change after review) */
-/* Navigation: three product areas (Games Optimizer, Player Normalizer, My Team; 2026-11-26); the selected
+/* Navigation: three product areas (Games Optimizer, Stats Normalizer, My Team; 2026-11-26); the selected
    area's destinations are the tab row beneath. */
 .tabbar .area-row { display: flex; align-items: center; gap: 12px; padding-top: 6px; }
 .areas { display: flex; gap: 4px; margin-right: auto; min-width: 0; }
@@ -682,7 +682,6 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
 .evaluator { gap: 12px; }
 .eval-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 12px; }
 .eval-title { font-size: 18px; margin: 0; }
-.eval-sub { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .bench { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; }
 .bench-value { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .bench-value b { font-size: 17px; }
@@ -919,10 +918,9 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .trade-lab .table-wrap th, .trade-lab .table-wrap td { padding-top: 6px; padding-bottom: 6px; }
 .trade-lab > .panel > .panel-body { padding: 8px 14px; }
 
-/* Player Normalizer header, compact (2026-11-28). */
+/* Stats Normalizer header, compact (2026-11-28). */
 .evaluator { gap: 10px; }
 .eval-title { font-size: 17px; line-height: 1.2; }
-.eval-sub { margin-top: 1px; font-size: 12px; }
 .bench-pick { display: inline-flex; align-items: center; gap: 8px; }
 .evaluator .panel-head { padding: 8px 12px; gap: 6px 10px; }
 .evaluator .panel-head.no-rule { padding-bottom: 2px; }
