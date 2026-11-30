@@ -34,6 +34,8 @@ export const font = (rel = '') => `
 @font-face{font-family:'Inter V';font-weight:100 900;src:url(${rel}fonts/inter-latin-wght-normal.woff2) format('woff2')}
 @font-face{font-family:'Fraunces V';font-weight:100 900;src:url(${rel}fonts/fraunces-latin-opsz-normal.woff2) format('woff2')}
 @font-face{font-family:'DM Sans V';font-weight:100 1000;src:url(${rel}fonts/dm-sans-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Bricolage V';font-weight:200 800;src:url(${rel}fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Geist V';font-weight:100 900;src:url(${rel}fonts/geist-latin-wght-normal.woff2) format('woff2')}
 @font-face{font-family:'Jakarta V';font-weight:200 800;src:url(${rel}fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2')}
 `;
 
