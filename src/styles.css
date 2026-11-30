@@ -745,10 +745,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 /* Stat Display sits directly above Sort by (2026-11-30); the two labels share a width so the dropdowns line up. */
 .ev-menus { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .ev-menus .sort-basis-label { min-width: 54px; }
-/* The info tip beside "Normalized to N GP" opens under that line from its left edge, so it stays on screen on phones. */
-.bench-main { position: relative; }
-.bench-value .infotip { position: static; }
-.bench-value .infotip-pop { left: 0; right: auto; }
 .ev-legend { margin: 0; }
 .rank-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; border-bottom: 1px solid var(--border); }
 .rank-controls .field { gap: 2px; }

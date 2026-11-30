@@ -414,29 +414,27 @@ try {
   const menuLabels = (await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|');
   if (menuLabels !== 'Display:|Sort by:') fail(`Stat Display / Sort by menus: ${menuLabels}`);
   if ((await page.locator('.rank-controls [aria-label="Position"] button').allInnerTexts()).join(',') !== 'All,C,LW,RW,D,G') fail('My Players position filters are not All, C, LW, RW, D, G');
-  if (!(await page.locator('.rank-controls .min-gp input').count())) fail('My Players has no Min GP');
+  if ((await page.locator('.rank-controls .min-gp input').inputValue()) !== '0') fail('My Players Min GP does not default to 0 (the whole roster)');
   if (!(await page.getByPlaceholder(/Compare a player/i).count())) fail('My Players lost Compare a player');
   const pickDisplay = async (mode) => {
     await page.getByRole('button', { name: /^Stat display/ }).click();
     await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
   };
   const secondary = () => page.locator('.eval-table tbody .ev-actual').count();
-  if ((await secondary()) === 0) fail('Stat Display Both shows no actual values');
-  await pickDisplay('Normalized Only');
-  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-cell b').count()) === 0) fail('Normalized Only still shows actual values');
-  await pickDisplay('Regular Only');
-  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-raw b').count()) === 0) fail('Regular Only does not show the actual values alone');
-  await pickDisplay('Both');
-  // The info tip beside "Normalized to N GP": tap/click opens it, it explains the Player Rater columns and stays on screen.
-  await page.getByRole('button', { name: 'About normalized stats and the Player Rater' }).click();
-  const tip = page.locator('.bench-value .infotip-pop');
-  const tipText = (await tip.innerText()).replace(/\s+/g, ' ');
-  const tipBox = await tip.boundingBox();
-  const vw = page.viewportSize().width;
-  if (!/PR7, PR15 and PR30/.test(tipText) || !/%ROST/.test(tipText) || !/actual total/.test(tipText)) fail(`info tip text unexpected: ${tipText}`);
-  if (!tipBox || tipBox.x < 0 || tipBox.x + tipBox.width > vw) fail('the info tip is cut off by the screen edge');
-  await page.mouse.move(2, 2);
-  await page.keyboard.press('Escape');
+  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1) fail('Stat Display does not default to Regular + Normalized Stats');
+  if ((await secondary()) === 0) fail('Regular + Normalized Stats shows no actual values');
+  const rost = () => page.locator('.eval-table thead th', { hasText: '%ROST' }).count();
+  await pickDisplay('Normalized Stats Only');
+  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-cell b').count()) === 0) fail('Normalized Stats Only still shows actual values');
+  if ((await rost()) === 0) fail('%ROST is not shown with Normalized Stats Only');
+  await pickDisplay('Regular Stats Only');
+  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-raw b').count()) === 0) fail('Regular Stats Only does not show the actual values alone');
+  if ((await rost()) === 0) fail('%ROST is not shown with Regular Stats Only');
+  await pickDisplay('Regular + Normalized Stats');
+  if ((await rost()) === 0) fail('%ROST is not shown with Regular + Normalized Stats');
+  // The info tip that was beside "Normalized to N GP" was removed (2026-11-30): the Stat Display labels explain themselves.
+  if (await page.getByRole('button', { name: 'About normalized stats and the Player Rater' }).count()) fail('the removed Normalized info tip is back');
+  if (await page.locator('.bench .info-btn').count()) fail('an info tip is shown in the benchmark bar');
   await page.getByRole('tab', { name: 'Player Rankings' }).click();
   await page.locator('.rank-table tbody tr.roster-row', { hasText: 'Connor McDavid' }).waitFor({ timeout: 30_000 });
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Rankings changed the saved roster');
@@ -616,8 +614,7 @@ try {
       'Managers can explore how their rosters align with upcoming NHL schedules across multiple time horizons, compare games by team and date, identify lineup opportunities, and evaluate how their custom roster and league settings shape their options.',
       'The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.',
       'Trade Lab helps managers evaluate potential roster moves by showing how proposed trades affect their team’s schedule, including the games gained or lost and the resulting lineup opportunities.',
-      'No proprietary overall scores or arbitrary player grades.',
-      'Clear data. Informed decisions.',
+      'No proprietary overall scores or arbitrary player grades. Just data.',
       'Created by Jeff Maser.',
     ];
     const aboutText = (await aboutPage.locator('.about p').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());

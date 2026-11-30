@@ -18,8 +18,7 @@ export function AboutView() {
         <p style={{ margin: 0 }}>
           Trade Lab helps managers evaluate potential roster moves by showing how proposed trades affect their team’s schedule, including the games gained or lost and the resulting lineup opportunities.
         </p>
-        <p style={{ margin: 0 }}>No proprietary overall scores or arbitrary player grades.</p>
-        <p style={{ margin: 0 }}>Clear data. Informed decisions.</p>
+        <p style={{ margin: 0 }}>No proprietary overall scores or arbitrary player grades. Just data.</p>
         <p style={{ margin: 0 }}>Created by Jeff Maser.</p>
       </div>
     </section>
