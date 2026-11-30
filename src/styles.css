@@ -47,7 +47,7 @@ button { cursor: pointer; }
 
 /* Shell */
 .topbar { background: var(--surface); }
-/* Only the tab bar (tabs + League Settings) stays pinned; the title and tagline scroll away. */
+/* Only the tab bar (tabs + League Settings) stays pinned; the title scrolls away. */
 .tabbar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--border); }
 .tabbar .topbar-inner { padding-top: 0; }
 .tabbar .tabs { margin-top: 0; }
@@ -59,7 +59,6 @@ button { cursor: pointer; }
    keep the approved proportions: capitals 250/568 and gap 150/568 of the mark's height. */
 .brand { --mark: 36px; display: flex; align-items: center; gap: calc(var(--mark) * 0.238); margin-right: auto; font-weight: 600; font-size: calc(var(--mark) * 0.555); line-height: 1; letter-spacing: -0.012em; white-space: nowrap; color: var(--text); }
 .brand img { display: block; flex: none; width: var(--mark); height: var(--mark); }
-.tagline { margin: 0; padding: 1px 0 6px; font-size: 12px; color: var(--muted); }
 .tabs { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
 .tab {
   border: 0; background: none; padding: 8px 12px 10px; color: var(--muted); font-weight: 600;
@@ -835,10 +834,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .cards-compact .big small { font-size: 12px; }
 .cards-compact .meter { margin-top: 4px; }
 @media (min-width: 601px) {
-  /* The tagline sits beside the brand instead of on its own line. */
   .topbar > .topbar-inner { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; padding-bottom: 6px; }
   .topbar .brand { margin-right: 0; }
-  .topbar .tagline { padding: 0; }
 }
 @media (min-width: 900px) {
   /* Desktop: wider, larger grid that hugs its content instead of an empty full-width panel. */
@@ -851,7 +848,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .sg-fit { font-size: 14px; }
 }
 @media (max-width: 600px) {
-  .tagline.has-roster { display: none; }
   /* Period bar on one line. */
   .periodbar { margin-bottom: 10px; }
   .period-modes { gap: 6px 10px; }
