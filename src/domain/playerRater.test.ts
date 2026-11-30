@@ -186,3 +186,18 @@ describe('ratePeriod: goalies', () => {
     expect(Object.keys(r.byId.get('s3')!.cats).sort()).toEqual(['def', 'g']);
   });
 });
+
+describe('ratePeriod with the recommended default categories (2026-11-30)', () => {
+  it('rates on exactly the selected 7 skater and 4 goalie categories and nothing else', () => {
+    const period: RaterPeriod = {
+      skaters: { a: sk({ g: 10, a: 20, pts: 30, ppp: 8, shp: 1, sog: 90, hit: 40, blk: 20, pim: 9 }), b: sk({ g: 2, a: 3, pts: 5, ppp: 1, sog: 40, hit: 10, blk: 30, pim: 40 }), c: sk({ g: 5, a: 5, pts: 10, ppp: 3, sog: 60, hit: 25, blk: 12, pim: 2 }) },
+      goalies: { x: gl({ w: 8, ga: 20, so: 2 }), y: gl({ w: 3, ga: 35, so: 0 }) },
+    };
+    const r = ratePeriod(period, { skater: ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'], goalie: ['w', 'gaa', 'svpct', 'so'] });
+    expect(Object.keys(r.byId.get('a')!.cats).sort()).toEqual(['a', 'blk', 'g', 'hit', 'ppp', 'shp', 'sog']);
+    expect(Object.keys(r.byId.get('x')!.cats).sort()).toEqual(['gaa', 'so', 'svpct', 'w']);
+    // Points and PIM are not selected, so they add nothing: a's total is the sum of the seven.
+    const a = r.byId.get('a')!;
+    expect(a.total).toBeCloseTo(Object.values(a.cats).reduce((s, v) => s + (v ?? 0), 0), 10);
+  });
+});

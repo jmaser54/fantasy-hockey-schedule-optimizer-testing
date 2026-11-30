@@ -65,9 +65,13 @@ export const CATEGORY_SHORT: Record<ScoringSkaterCategory | GoalieCategory, stri
   sog: 'SOG', hit: 'HIT', blk: 'BLK', pim: 'PIM', pm: '+/-', fow: 'FOW', fol: 'FOL', atoi: 'ATOI',
   gs: 'GS', w: 'W', l: 'L', otl: 'OTL', sv: 'SV', ga: 'GA', svpct: 'SV%', gaa: 'GAA', so: 'SO',
 };
-/** Categories preselected for new users: the set offered before 2026-11-29 (the newer ones are opt-in). */
-const DEFAULT_SKATER = ['g', 'a', 'pts', 'ppp', 'shp', 'stp', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'] as const;
-const DEFAULT_GOALIE = ['w', 'sv', 'svpct', 'gaa', 'so'] as const;
+/**
+ * Categories preselected for new users (owner decision 2026-11-30): Playoff Planner's own recommended starting set,
+ * 7 skater and 4 goalie categories. Not ESPN's official defaults. Everything else is opt-in. Settings a user has
+ * already saved are never changed (`loadScoring` returns them as saved).
+ */
+const DEFAULT_SKATER = ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'] as const;
+const DEFAULT_GOALIE = ['w', 'svpct', 'gaa', 'so'] as const; // League Settings order, so a save and reload keeps them as they are
 
 export type SkaterCategory = (typeof INSIGHTS_SKATER_CATEGORIES)[number]['id'];
 /** Any selectable skater category. */
@@ -83,7 +87,7 @@ export interface ScoringSettings {
   confirmed: boolean;
 }
 
-/** The usual categories preselected and not yet confirmed (new and existing users alike). */
+/** The recommended starting categories, preselected and not yet confirmed (for anyone with no saved scoring). */
 export const DEFAULT_SCORING: ScoringSettings = {
   skater: [...DEFAULT_SKATER],
   goalie: [...DEFAULT_GOALIE],

@@ -343,3 +343,27 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
     expect(validateRoster([{ playerId: 'a', onIr: false }, { playerId: 'b', onIr: true }], new Map([['a', P('a', 'TOR')], ['b', P('b', 'TOR')]]), s.league)).toEqual([]);
   });
 });
+
+describe('default scoring categories (2026-11-30)', () => {
+  const OLD = { skater: ['g', 'a', 'pts', 'ppp', 'shp', 'stp', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'], goalie: ['w', 'sv', 'svpct', 'gaa', 'so'] };
+  it('a genuinely new user starts with the recommended 7 skater and 4 goalie categories, unconfirmed', () => {
+    const s = initialState();
+    expect(s.scoring).toEqual({ skater: ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'], goalie: ['w', 'svpct', 'gaa', 'so'], confirmed: false });
+    expect(deserialize(null).state.scoring).toEqual(s.scoring);
+  });
+  it('categories already saved are kept exactly, confirmed or not (the old 14/5 selection included)', () => {
+    for (const confirmed of [true, false]) {
+      const { state } = deserialize(JSON.stringify({ league: DEFAULT_LEAGUE, roster: [], scoring: { ...OLD, confirmed } }));
+      expect(state.scoring).toEqual({ ...OLD, confirmed });
+    }
+    const custom = { skater: ['g', 'pm'], goalie: ['w'], confirmed: true };
+    expect(deserialize(JSON.stringify({ scoring: custom })).state.scoring).toEqual(custom);
+  });
+  it('customizing and saving still works and round-trips, without touching the league or rounds', () => {
+    const s = initialState();
+    const next = reducer(s, { type: 'setScoring', scoring: { skater: ['g', 'a', 'hit'], goalie: ['w', 'so'], confirmed: true } });
+    expect(next.league).toEqual(s.league);
+    expect(next.periods).toEqual(s.periods);
+    expect(deserialize(serialize(next)).state.scoring).toEqual({ skater: ['g', 'a', 'hit'], goalie: ['w', 'so'], confirmed: true });
+  });
+});
