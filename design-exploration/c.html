@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C · Pulse</title><style>
+:root{--bg:#f7f5f1;--ink:#1d2330;--mut:#667085}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}
+.w{max-width:1320px;margin:0 auto;padding:24px 20px 60px}
+.top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.top a{color:#35507a;font-weight:600;text-decoration:none;font-size:14px}
+h1{margin:6px 0 2px;font-size:30px;letter-spacing:-.02em}h2{margin:34px 0 8px;font-size:17px}h2 small{color:var(--mut);font-weight:500;margin-left:8px}
+.lead{color:var(--mut);margin:0 0 12px;max-width:820px}
+.sw{display:flex;gap:6px;margin:10px 0}.sw i{width:44px;height:28px;border-radius:7px;box-shadow:0 0 0 1px #0002 inset}
+ul{margin:8px 0;padding-left:20px;max-width:900px}li{margin:4px 0}
+.fr{position:relative;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px #0002,0 10px 30px #0001;background:#fff}
+.fr iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
+.phones{display:flex;gap:28px;flex-wrap:wrap;margin-top:10px}
+.ph{width:414px;padding:12px;background:#111;border-radius:44px;box-shadow:0 14px 40px #0004}
+.ph .fr{border-radius:32px;width:390px;height:844px;box-shadow:none}.ph iframe{width:390px;height:844px}
+.ph + .cap{display:none}.pcol{display:flex;flex-direction:column;gap:8px;align-items:center}.pcol b{font-size:13px;color:var(--mut);font-weight:600}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.dc{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;gap:8px}.dc img{width:100%;border-radius:8px;box-shadow:0 0 0 1px #0002}
+.dc h3{margin:0;font-size:20px}.dc p{margin:0;color:var(--mut);font-size:14px}.dc a{font-weight:700;color:#35507a}
+table{border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px #0002;width:100%;font-size:14px}th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #eee}th{background:#efece6}
+@media(max-width:900px){.grid3{grid-template-columns:1fr}}
+</style></head><body><div class="w"><div class="top"><a href="index.html">← All directions</a><a href="a.html">Direction A · Broadcast</a><a href="b.html">Direction B · Game Program</a></div>
+<h1>Direction C · Pulse</h1><p class="lead"><b>Bright, friendly, color-coded.</b> Landing concept: Dashboard hub: lineup, light nights, open spots and the team×night grid on one screen.</p>
+<div class="sw"><i style="background:#4a3cff" title="#4a3cff"></i><i style="background:#ff7a1a" title="#ff7a1a"></i><i style="background:#0fbf98" title="#0fbf98"></i><i style="background:#ffc83d" title="#ffc83d"></i><i style="background:#141a3d" title="#141a3d"></i><i style="background:#f2f0ff" title="#f2f0ff"></i></div><p class="lead">Plus Jakarta Sans throughout (700–800 for emphasis)</p>
+<ul><li>Violet-white washes and pill controls; each stat family has its own color (Scoring orange, Peripherals mint, Rates indigo).</li><li>Home is a hub: four tiles on top, then the week as a team×night heat grid beside a short “For your team” list.</li><li>Rankings: stat cells are tinted by size so leaders pop without gridlines; a team-color stripe replaces text/borders.</li><li>Phones: floating bottom nav; the table keeps the pinned Player column and scrolls sideways.</li></ul>
+<h2>Desktop · Home<small>Dashboard hub: lineup, light nights, open spots and the team×night grid on one screen</small></h2><div class="fr" data-w="1280" data-h="998"><iframe src="c-home.html" title="c-home.html"></iframe></div>
+<h2>Desktop · Player Rankings<small>real stats from the app, normalized to 29 GP, 20-player sample roster highlighted</small></h2><div class="fr" data-w="1280" data-h="986"><iframe src="c-rankings.html" title="c-rankings.html"></iframe></div>
+<h2>Phone · 390 × 844<small>both frames scroll; the bottom or top navigation is part of the mockup</small></h2>
+<div class="phones"><div class="pcol"><div class="ph"><div class="fr"><iframe src="c-home.html" title="phone home"></iframe></div></div><b>Home</b></div><div class="pcol"><div class="ph"><div class="fr"><iframe src="c-rankings.html" title="phone rankings"></iframe></div></div><b>Player Rankings</b></div></div></div><script>function fit(){document.querySelectorAll('.fr[data-w]').forEach(f=>{const w=+f.dataset.w,h=+f.dataset.h,s=Math.min(1,f.parentElement.clientWidth/w);f.style.width=(w*s)+'px';f.style.height=(h*s)+'px';f.firstElementChild.style.width=w+'px';f.firstElementChild.style.height=h+'px';f.firstElementChild.style.transform='scale('+s+')'})}addEventListener('resize',fit);addEventListener('load',fit);fit()</script></body></html>

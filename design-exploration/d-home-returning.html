@@ -1,0 +1,191 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D · Home (returning user)</title><style>
+@font-face{font-family:'Barlow Condensed';font-weight:500;src:url(fonts/barlow-condensed-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-weight:600;src:url(fonts/barlow-condensed-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-weight:700;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Inter V';font-weight:100 900;src:url(fonts/inter-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Fraunces V';font-weight:100 900;src:url(fonts/fraunces-latin-opsz-normal.woff2) format('woff2')}
+@font-face{font-family:'DM Sans V';font-weight:100 1000;src:url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Bricolage V';font-weight:200 800;src:url(fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Geist V';font-weight:100 900;src:url(fonts/geist-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Jakarta V';font-weight:200 800;src:url(fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2')}
+
+:root{--ink:#121826;--ink2:#1b2436;--mut:#586274;--soft:#6a7385;--line:#e6e8ed;--hair:#eff1f4;--well:#f3f4f7;--acc:#0a7f7c;--acc2:#35d6cc;--mine:#e4f2f1;--red:#be123c;--yel:#996e00;--yelbg:#fdf6d3;--need:#b45309}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:#fff;color:var(--ink);font:14px/1.45 'Geist V',system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.disp{font-family:'Bricolage V','Geist V',sans-serif}
+a{color:inherit;text-decoration:none}
+.ill{display:inline-block;font:600 10.5px/1 'Geist V';letter-spacing:.08em;text-transform:uppercase;border:1px dashed #8a93a6;color:#4d5668;border-radius:3px;padding:3px 6px;background:#fff}
+.ill.p{border-color:#b08400;color:#7a5b00;background:#fffbe9}
+.ill.e{border-style:solid;border-color:#b9c9c8;color:#0a6764;background:#f3fbfa}
+/* chrome */
+.top{background:var(--ink);color:#fff;position:sticky;top:0;z-index:40}
+.top-in{max-width:1200px;margin:0 auto;padding:0 24px;height:52px;display:flex;align-items:stretch;gap:34px}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px 'Bricolage V';letter-spacing:-.01em;white-space:nowrap}
+.brand i{font-style:normal;font-weight:400;color:#b9c3d6}
+.mark{width:18px;height:18px;background:var(--acc2);border-radius:10px 2px 2px 2px;flex:none}
+.areas{display:flex;align-items:stretch;gap:2px}
+.areas a{display:flex;align-items:center;gap:7px;padding:0 14px;color:#a7b1c5;font:500 14px 'Geist V';border-bottom:2px solid transparent;white-space:nowrap}
+.areas a.on{color:#fff;border-bottom-color:var(--acc2)}
+.top-r{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:13px;color:#b9c3d6}
+.btn{display:inline-flex;align-items:center;gap:7px;border-radius:4px;padding:7px 13px;font:600 13px 'Geist V';white-space:nowrap}
+.btn.acc{background:var(--acc2);color:#04201e}
+.btn.ghost{box-shadow:inset 0 0 0 1px #46526b;color:#dbe3f0}
+.btn.line{box-shadow:inset 0 0 0 1px #c9cfda;color:var(--ink)}
+.need{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--need);color:#fff;font:800 11px/1 'Geist V';flex:none}
+.strip{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:39}
+.strip-in{max-width:1200px;margin:0 auto;padding:0 24px;height:44px;display:flex;align-items:stretch;gap:24px}
+.subs{display:flex;align-items:stretch;gap:24px}
+.subs a{display:flex;align-items:center;font:600 14px 'Geist V';color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap}
+.subs a.on{color:var(--ink);border-bottom-color:var(--acc)}
+.period{margin-left:auto;display:flex;align-items:center;gap:14px}
+.seg{display:inline-flex;border-radius:4px;box-shadow:inset 0 0 0 1px #ccd1db;overflow:hidden}
+.seg span{padding:5px 12px;font:600 13px 'Geist V';color:var(--mut)}.seg span.on{background:var(--ink);color:#fff}
+.range{font:500 13px 'Geist V';color:var(--mut);white-space:nowrap}
+.pg{max-width:1200px;margin:0 auto;padding:22px 24px 70px}
+/* section heads */
+.sh{display:flex;align-items:baseline;gap:12px;margin:0 0 10px}
+.sh h2{margin:0;font:700 19px 'Bricolage V';letter-spacing:-.01em}
+.sh .meta{color:var(--soft);font-size:12.5px}.sh .sp{flex:1}
+/* new-user intro */
+.intro{display:flex;align-items:center;gap:24px;padding:4px 0 22px}
+.intro h1{margin:0;font:700 30px/1.1 'Bricolage V';letter-spacing:-.02em;max-width:640px}
+.intro p{margin:6px 0 0;color:var(--mut);font-size:15px}
+.intro .acts{margin-left:auto;display:flex;align-items:center;gap:16px}
+.intro .lnk{font:600 13.5px 'Geist V';color:var(--acc);display:flex;align-items:center;gap:7px}
+/* nights */
+.nights{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;align-items:end;margin-bottom:6px}
+.nt{display:flex;flex-direction:column;gap:4px}
+.nt .n{font:700 22px/1 'Bricolage V'}.nt .d{font-size:12px;color:var(--mut);display:flex;gap:6px}
+.nt .b{height:56px;display:flex;align-items:flex-end}.nt .b i{display:block;width:100%;background:#cdd2dc}
+.nt.l .b i{background:var(--acc)}.nt.l .n{color:var(--acc)}
+.leg{display:flex;gap:14px;font-size:12px;color:var(--mut);align-items:center}.leg i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px}
+/* team table */
+.tt{width:100%;border-collapse:collapse}
+.tt th{font:600 11px 'Geist V';letter-spacing:.07em;text-transform:uppercase;color:var(--soft);text-align:right;padding:9px 10px 8px;border-bottom:2px solid var(--ink);white-space:nowrap}
+.tt th.l{text-align:left}.tt th.s{color:var(--ink)}
+.tt td{padding:0 10px;height:34px;text-align:right}
+.tt td.l{text-align:left}
+.tt tbody tr:nth-child(even) td{background:#fafbfc}
+.tt tr.mine td{background:var(--mine)}.tt tr.mine td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+.tt .rk{color:var(--soft);width:34px}.tt .ab{font:700 14px 'Geist V';letter-spacing:.02em;margin-right:10px}.tt .tn{color:var(--mut)}
+.tt .gm{font:700 15px 'Geist V'}.tt .z{color:#9aa2b1}
+.pips{display:inline-flex;gap:3px;vertical-align:middle}.pips i{width:12px;height:12px;border-radius:2px;background:#e8ebf0}.pips i.g{background:#4a5468}.pips i.l{background:var(--acc)}
+.you{display:inline-block;min-width:22px;text-align:center;font:700 12px 'Geist V';background:var(--acc);color:#fff;border-radius:3px;padding:1px 6px}
+/* returning home */
+.hero{display:grid;grid-template-columns:330px 1fr;gap:36px;align-items:end;padding:2px 0 22px;margin-bottom:6px}
+.hero small{display:flex;align-items:center;gap:8px;font:600 12px 'Geist V';letter-spacing:.07em;text-transform:uppercase;color:var(--soft)}
+.big{font:700 68px/1 'Bricolage V';letter-spacing:-.04em;margin-top:8px}.big span{font-size:30px;font-weight:500;color:var(--soft);letter-spacing:-.02em;margin:0 3px}
+.hero p{margin:8px 0 0;color:var(--mut);font-size:14.5px}.hero p b{color:var(--ink)}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:0}
+.wd{padding:8px 10px 10px;position:relative}
+.wd .w{font-size:12px;color:var(--mut)}.wd .c{font:700 24px/1.1 'Bricolage V';margin:4px 0 6px}.wd .c em{font-style:normal;font-size:14px;font-weight:500;color:var(--soft)}
+.wd .u{height:3px;background:var(--hair)}
+.wd.r .c{color:var(--red)}.wd.r .u{background:var(--red)}
+.wd.y .c{color:var(--yel)}.wd.y .u{background:#c99a12}
+.wd.sel{background:var(--well)}
+.cols{display:grid;grid-template-columns:1fr 360px;gap:44px;align-items:start}
+.feed{display:grid;gap:0}
+.it{display:grid;grid-template-columns:1fr auto;gap:4px 18px;padding:14px 0 14px 16px;position:relative}
+.it::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;background:var(--acc)}
+.it.r::before{background:var(--red)}.it.y::before{background:#c99a12}
+.it .k{font:600 11px 'Geist V';letter-spacing:.07em;text-transform:uppercase;color:var(--soft);display:flex;gap:8px;align-items:center}
+.it h3{margin:3px 0 2px;font:700 16.5px/1.25 'Bricolage V';letter-spacing:-.005em;grid-column:1}
+.it p{margin:0;color:var(--mut);font-size:13.5px;grid-column:1;max-width:560px}
+.it .go{grid-column:2;grid-row:1/4;align-self:center;font:600 13px 'Geist V';color:var(--acc);white-space:nowrap}
+.note{font-size:12.5px;color:var(--soft);margin:10px 0 0 16px;max-width:600px}
+.yt{width:100%;border-collapse:collapse}
+.yt td{padding:9px 0;vertical-align:top}
+.yt tr+tr td{border-top:1px solid var(--hair)}
+.yt .ab{font:700 14px 'Geist V';width:46px}.yt .g{font:700 14px 'Geist V';width:44px}.yt .pl{color:var(--mut);font-size:13px}
+/* rankings / players */
+.ctl{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:2px 0 6px}
+.norm{font:500 14px 'Geist V';color:var(--mut)}.norm b{font:700 24px 'Bricolage V';color:var(--ink);margin-left:6px;letter-spacing:-.02em}
+.sel{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 12px;border-radius:4px;box-shadow:inset 0 0 0 1px #ccd1db;font:600 13px 'Geist V';background:#fff}
+.sel small{color:var(--soft);font-weight:500}.sel svg{width:14px;height:14px;color:var(--soft)}
+.ctl .sp{flex:1}
+.tabs2{display:flex;gap:22px;border-bottom:1px solid var(--line);margin:8px 0 0}
+.tabs2 a{padding:8px 0 9px;font:600 13.5px 'Geist V';color:var(--mut);border-bottom:2px solid transparent;margin-bottom:-1px}.tabs2 a.on{color:var(--ink);border-bottom-color:var(--acc)}
+.tabs2 .sp{flex:1}.tabs2 .r{display:flex;gap:12px;align-items:center;padding-bottom:5px}
+.seg.sm span{padding:4px 10px;font-size:12.5px}
+.mgm{display:none!important}.mg{display:inline-flex;align-items:center;gap:7px;font:600 12px 'Geist V';color:var(--soft)}.mg i{font-style:normal;box-shadow:inset 0 0 0 1px #ccd1db;border-radius:4px;padding:4px 10px;color:var(--ink);font-size:13px;min-width:38px;text-align:center}
+.cmp{display:flex;gap:10px;align-items:center;margin:10px 0 4px}
+.search{flex:1;max-width:340px;height:34px;border-radius:4px;box-shadow:inset 0 0 0 1px #ccd1db;display:flex;align-items:center;padding:0 12px;color:var(--soft);font-size:13.5px}
+.clr{height:34px;border-radius:4px;box-shadow:inset 0 0 0 1px #e3b3bf;color:var(--ink);padding:0 12px;display:flex;align-items:center;font:600 13px 'Geist V'}
+.tw{overflow-x:auto;margin-top:4px}
+.dt{border-collapse:separate;border-spacing:0;width:100%;min-width:1050px}
+.dt th{font:600 10.5px 'Geist V';letter-spacing:.08em;text-transform:uppercase;color:var(--soft);text-align:right;padding:10px 6px 8px;border-bottom:2px solid var(--ink);white-space:nowrap;background:#fff}
+.dt th.srt{color:var(--ink);box-shadow:inset 0 -3px 0 var(--acc)}
+.dt th.pc{text-align:left;padding-left:8px;position:sticky;left:0;z-index:5;width:170px;max-width:170px}
+.dt td{padding:5px 6px;text-align:right;white-space:nowrap;vertical-align:middle}
+.dt tbody tr:nth-child(even) td{background:#fafbfc}
+.dt td.srt{background:#f3f8f8!important}
+.dt tr.mine td{background:var(--mine)!important}
+.dt td.pc{position:sticky;left:0;z-index:2;text-align:left;background:#fff;padding:5px 6px 5px 8px}
+.dt tbody tr:nth-child(even) td.pc{background:#fafbfc}
+.dt tr.mine td.pc{box-shadow:inset 3px 0 0 var(--acc)}
+.dt tr.sepr td{border-top:1px solid var(--hair)}
+.pl{display:flex;gap:7px;align-items:flex-start;width:152px}
+.rk{width:19px;text-align:right;font:600 12.5px 'Geist V';color:var(--soft);padding-top:1px;flex:none}
+.nm{display:flex;flex-direction:column;line-height:1.2;white-space:normal;min-width:0}
+.nm b{font:600 14px/1.2 'Geist V';letter-spacing:-.005em}.nm i{font:500 11.5px 'Geist V';font-style:normal;color:var(--soft);margin-top:1px}
+.nm i u{text-decoration:none;color:var(--ink)}
+.x{margin-left:6px;color:#8a93a6;font-weight:500}
+.v{font-weight:600;font-size:13px;line-height:1.15;display:block}.a{font-size:11px;color:var(--soft);display:block;line-height:1.15}
+.dash{color:#b7bdc9}
+.pr{font:700 15px 'Bricolage V'}
+.lhd th.gb{border-bottom:0}
+.foot{display:flex;justify-content:space-between;color:var(--soft);font-size:12px;padding:16px 0 20px}
+/* mobile */
+.bn,.mtop,.mper{display:none}
+@media(max-width:720px){
+ .top-in{height:46px;padding:0 14px;gap:10px}.areas,.top-r .hid{display:none}.brand{font-size:16px}
+ .strip{top:46px}.strip-in{padding:0 14px;height:40px;gap:14px;overflow-x:auto}.subs{gap:20px}.period{display:none}
+ .mper{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);position:static}.mper .seg span{padding:4px 11px;font-size:12.5px}.mper .range{margin-left:auto;font-size:12.5px}
+ .pg{padding:14px 14px 90px}
+ .intro{flex-direction:column;align-items:flex-start;gap:12px;padding:0 0 16px}.intro h1{font-size:24px}.intro p{font-size:14px}.intro .acts{margin:0;gap:14px}
+ .nights{gap:5px}.nt .n{font-size:18px}.nt .d{font-size:10.5px;flex-direction:column}.nt .b{height:44px}
+ .tt th{white-space:normal;line-height:1.2;vertical-align:bottom;font-size:10px;letter-spacing:.05em}.tt th,.tt td{padding-left:6px;padding-right:6px}
+ .sh{flex-wrap:wrap;gap:4px 10px}.sh .meta,.sh .leg{display:none}.sh .ill{order:3;flex-basis:100%;width:max-content}.leg.m{display:flex!important;margin:-4px 0 8px;font-size:11.5px}.tt td{height:36px}.tt .tn,.tt .hm{display:none}.tt .rk{width:20px}
+ .tt td.l{white-space:nowrap}
+ .hero{grid-template-columns:1fr;gap:12px;padding-bottom:16px}.big{font-size:52px}.big span{font-size:24px}
+ .week{margin:0 -4px}.wd{padding:6px 2px 8px;text-align:center}.wd .w{font-size:10.5px}.wd .c{font-size:15px;margin:3px 0 5px}.wd .c em{display:block;font-size:11px;margin-top:1px}
+ .cols{grid-template-columns:1fr;gap:20px}
+ .it{grid-template-columns:1fr;padding:12px 0 12px 14px}.it .go{grid-column:1;grid-row:auto;margin-top:4px}.it::before{top:12px;bottom:12px}
+ .mgm{display:inline-flex!important;margin-left:auto}.ctl{gap:8px 10px}.ctl .hide-m{display:none}
+ .norm b{font-size:21px}
+ .cm{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.cm .sel{height:44px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;position:relative;padding:0 28px 0 10px}.cm .sel small{font-size:10.5px;line-height:1.1}.cm .sel svg{position:absolute;right:8px;top:15px}
+ .tabs2{gap:18px;overflow-x:auto;margin-top:6px;white-space:nowrap}.tabs2 .sp,.tabs2 .r{display:none}
+ .m2{display:flex!important;gap:10px;align-items:center;margin:8px 0 6px;overflow-x:auto}.m2>*{flex:none}
+ .cmp{flex-wrap:nowrap;margin:8px 0 2px}.search{max-width:none;min-width:0}
+ .clr{flex:none;font-size:12px;padding:0 9px;line-height:1.15;text-align:center;height:34px}
+ .dt{min-width:880px}.dt th.pc{width:auto;max-width:none}
+ .pl{width:112px;gap:5px}.rk{width:16px;font-size:11.5px}.nm b{font-size:13px}
+ .dt td.pc,.dt th.pc{box-shadow:5px 0 6px -5px #12182626;padding-left:6px}.dt tr.mine td.pc{box-shadow:inset 3px 0 0 var(--acc),5px 0 6px -5px #12182626}
+ .dt td{padding:5px 4px}.dt th{padding:9px 4px 7px}
+ .bn{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--ink);padding:0 0 env(safe-area-inset-bottom)}
+ .bn a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:58px;color:#9eaac0;font:500 10.5px/1.1 'Geist V';text-align:center;position:relative;border-top:2px solid transparent}
+ .bn a svg{width:20px;height:20px}.bn a.on{color:#fff;border-top-color:var(--acc2)}.bn a.on svg{color:var(--acc2)}
+ .bn .need{position:absolute;top:5px;left:calc(50% + 6px);width:14px;height:14px;font-size:9.5px}
+ .foot{padding-bottom:10px;flex-direction:column;gap:4px}
+ .dskonly{display:none!important}
+}
+@media(max-width:380px){.m2{gap:6px!important}.seg.sm span{padding:4px 7px}.m2 .sel{padding:0 6px 0 8px;gap:4px}.m2 .sel svg{display:none}.cm{gap:6px}.strip-in{gap:16px}.subs{gap:16px}.mper .seg span{padding:4px 8px;font-size:12px}.mper .range{font-size:11.5px}.pg{padding-left:12px;padding-right:12px}.big{font-size:46px}.wd .c{font-size:14px}.pl{width:106px}.bn a{font-size:10px}}
+</style></head><body><header class="top"><div class="top-in"><div class="brand"><span class="mark"></span>Playoff <i>Planner</i></div>
+ <nav class="areas"><a class="on">Games Optimizer</a><a class="">Player Normalizer</a><a class="">Insights</a><a class="">My Team</a></nav>
+ <div class="top-r"><span class="hid">18 players on your roster</span></div></div></header>
+<div class="strip"><div class="strip-in"><nav class="subs"><a class="">Schedules</a><a class="">Grid</a><a class="on">Lineup</a><a class="">Trade Lab</a></nav><div class="period"><div class="seg"><span class="on">Next Week</span><span>Playoffs</span><span>Custom</span></div><span class="range">Nov 30 – Dec 6, 2026</span></div></div></div><div class="mper"><div class="seg"><span class="on">Next Week</span><span>Playoffs</span><span>Custom</span></div><span class="range">Nov 30 – Dec 6, 2026</span></div>
+<main class="pg">
+ <section class="hero"><div><small>Sample roster <span class="ill">Figures illustrative</span></small><div class="big disp">74<span>of</span>83</div><p><b>scheduled games fit your lineup.</b><br><span style="color:var(--soft)">Skaters 58/64 · Goalies 16/19</span></p></div>
+  <div><div class="week"><div class="wd "><div class="w">Mon 30</div><div class="c">9<em>/ 9</em></div><div class="u"></div></div><div class="wd y"><div class="w">Tue 1</div><div class="c">13<em>/ 14</em></div><div class="u"></div></div><div class="wd "><div class="w">Wed 2</div><div class="c">6<em>/ 6</em></div><div class="u"></div></div><div class="wd r"><div class="w">Thu 3</div><div class="c">14<em>/ 16</em></div><div class="u"></div></div><div class="wd "><div class="w">Fri 4</div><div class="c">8<em>/ 8</em></div><div class="u"></div></div><div class="wd y"><div class="w">Sat 5</div><div class="c">16<em>/ 19</em></div><div class="u"></div></div><div class="wd "><div class="w">Sun 6</div><div class="c">8<em>/ 11</em></div><div class="u"></div></div></div>
+  <div class="leg" style="margin-top:10px"><span style="color:var(--red);font-weight:600">Red: an open spot, a benched player’s game fits</span><span style="color:var(--yel);font-weight:600">Yellow: games with no room</span></div></div></section>
+ <div class="cols"><section><div class="sh"><h2>For your team</h2><span class="ill p">Illustrative · personalized feed is proposed</span></div>
+  <div class="feed">
+   <div class="it r"><div class="k">Open spot <span class="ill e">Exists today · Lineup</span></div><h3>Thursday has room for Matthew Tkachuk</h3><p>FLA plays Tue, Thu and Sat. His Thursday game fits at UTIL without benching anyone.</p><a class="go">Set Dec 3 lineup →</a></div>
+   <div class="it"><div class="k">Schedule <span class="ill e">Exists today · Schedules</span></div><h3>Stützle and Saros play four times</h3><p>Ottawa and Nashville each play four games, two on light nights. Montréal (Larkin) does too.</p><a class="go">Team Schedules →</a></div>
+   <div class="it"><div class="k">Pickup <span class="ill e">Exists today · General Insights</span></div><h3>Vincent Trocheck (UTA): power play up</h3><p>Power-play share up from 29% to 81% in 8 of his last 8 games. An estimate, not a promise.</p><a class="go">General Insights →</a></div>
+   <div class="it"><div class="k">Pickup for your roster <span class="ill p">Proposed · not built</span></div><h3>Trocheck would fill your open UTIL on Thursday</h3><p>Combines the power-play signal with the open spot above. Insights doesn’t cross-reference your roster this way today.</p><a class="go">Preview in Trade Lab →</a></div>
+  </div></section>
+  <aside><div class="sh"><h2>Your teams</h2><span class="meta">next week</span></div>
+   <table class="yt"><tbody><tr><td class="ab">MTL</td><td class="g">4</td><td class="pl">Larkin</td></tr><tr><td class="ab">NSH</td><td class="g">4</td><td class="pl">Saros</td></tr><tr><td class="ab">OTT</td><td class="g">4</td><td class="pl">Stützle</td></tr><tr><td class="ab">CBJ</td><td class="g">3</td><td class="pl">Werenski</td></tr><tr><td class="ab">EDM</td><td class="g">3</td><td class="pl">McDavid, Draisaitl</td></tr><tr><td class="ab">NYR</td><td class="g">3</td><td class="pl">Fox, Shesterkin</td></tr><tr><td class="ab">TOR</td><td class="g">3</td><td class="pl">Matthews</td></tr><tr><td class="ab">COL</td><td class="g">3</td><td class="pl">MacKinnon, Makar</td></tr><tr><td class="ab">DAL</td><td class="g">3</td><td class="pl">Rantanen, Robertson</td></tr><tr><td class="ab">DET</td><td class="g">3</td><td class="pl">Seider</td></tr><tr><td class="ab">FLA</td><td class="g">3</td><td class="pl">Tkachuk, Tkachuk</td></tr><tr><td class="ab">MIN</td><td class="g">3</td><td class="pl">Kaprizov, Hughes</td></tr><tr><td class="ab">VGK</td><td class="g">3</td><td class="pl">Marner, Eichel</td></tr></tbody></table></aside></div>
+ <div class="foot"><span>NHL data updated Nov 29</span><span>Contact · About</span></div>
+</main><nav class="bn"><a class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Games<br>Optimizer</span></a><a class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 20V11M12 20V4M19 20v-6"/></svg><span>Player<br>Normalizer</span></a><a class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg><span><br>Insights</span></a><a class=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span><br>My Team</span></a></nav></body></html>
