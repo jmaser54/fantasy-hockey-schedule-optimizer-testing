@@ -256,6 +256,15 @@ export function evaluateSubject(subject: Subject, benchmark: Benchmark): Evaluat
   return { ...subject, adjusted };
 }
 
+/**
+ * My Players filters (2026-11-30), the same two as Player Rankings: NHL position and Min GP. Only rows with stats can be
+ * matched on games played, so a row without stats (no games yet, not linked) stays unless a position is chosen, which it
+ * can't match. Display only: nothing is recalculated.
+ */
+export function filterSubjects<T extends { stats?: SkaterStatLine }>(rows: readonly T[], position: 'all' | SkaterPositionCode, minGamesPlayed: number): T[] {
+  return rows.filter((r) => (position === 'all' || r.stats?.position === position) && (!r.stats || r.stats.gamesPlayed >= minGamesPlayed));
+}
+
 export interface EvaluationInput {
   roster: readonly RosterEntry[];
   resolve: (id: string) => Player | undefined;

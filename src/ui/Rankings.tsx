@@ -392,6 +392,15 @@ function ScheduleGrid() {
         <span className="small muted">
           {selected.name}, {formatShort(selected.start)} – {formatShort(selected.end)}
         </span>
+        {/* Blue-dot key (2026-11-30), in the head like Games per Night's legend; shown only when there is a dot to explain. */}
+        {rows.some((r) => (r.values.mine ?? 0) > 0) && (
+          <span className="legend">
+            <span>
+              <span className="mine-dot" style={{ marginRight: 5 }} />
+              You have players on this team
+            </span>
+          </span>
+        )}
       </div>
       <StickyHeadTable
         tableClass="sgrid"

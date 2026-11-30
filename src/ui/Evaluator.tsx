@@ -8,6 +8,7 @@ import {
   DEFAULT_BENCHMARK,
   adjustedValue,
   evaluateSubject,
+  filterSubjects,
   isScaledStat,
   rankPlayers,
   SEASON_GAMES,
@@ -21,6 +22,7 @@ import type { Player } from '../domain/types.ts';
 import type { GoalieCategory } from '../domain/scoring.ts';
 import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
+import { InfoTip } from './common.tsx';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
@@ -82,11 +84,15 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
 }
 
 function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void }) {
-  const { state, data, toast } = useApp();
+  const { state, data, toast, resolve } = useApp();
   const rater = usePlayerRater();
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved).
   const [sortBasis, setSortBasis] = useState<SortBasis>('normalized');
+  // What the stat cells show (normalized over actual, or either alone); shared by both destinations for this visit (not saved). Display only.
+  const [statDisplay, setStatDisplay] = useState<StatDisplay>('both');
+  // My Players' Min GP (not saved; 1 shows every player). Player Rankings keeps its own saved Min GP (default 10).
+  const [rosterMinGp, setRosterMinGp] = useState(1);
   useEffect(() => {
     saveEvaluatorPrefs(prefs);
   }, [prefs]);
@@ -125,6 +131,12 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
     for (const p of data.players) if (p.nhlId !== undefined) m.set(p.nhlId, p);
     return m;
   }, [data.players]);
+  // NHL ids of your rostered goalies (the stats evaluation sets them aside) and of your players on IR: My Players' G view.
+  const rosterGoalieIds = useMemo(
+    () => new Set((result?.evaluation.goalies ?? []).flatMap((g) => { const n = resolve(g.playerId)?.nhlId; return n === undefined ? [] : [n]; })),
+    [result, resolve],
+  );
+  const irNhlIds = useMemo(() => new Set(state.roster.filter((e) => e.onIr).flatMap((e) => { const n = resolve(e.playerId)?.nhlId; return n === undefined ? [] : [n]; })), [state.roster, resolve]);
   // Pinned players for My Players, in pin order: a rostered or comparison player as already evaluated, any other pinned skater evaluated like a comparison.
   const pinnedSubjects = useMemo(() => {
     if (!result) return [];
@@ -221,6 +233,13 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
             goalies={result.evaluation.goalies.map((g) => g.name)}
             sortBasis={sortBasis}
             onSortBasis={setSortBasis}
+            statDisplay={statDisplay}
+            onStatDisplay={setStatDisplay}
+            minGp={rosterMinGp}
+            onMinGp={setRosterMinGp}
+            rosterGoalieIds={rosterGoalieIds}
+            irNhlIds={irNhlIds}
+            goalieInfo={(id) => { const p = directoryByNhlId.get(id); return p ? { name: p.name, team: p.team } : undefined; }}
             totals={totals}
             raw={raw}
             noGames={historical ? `No NHL games in ${label}` : undefined}
@@ -257,6 +276,8 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           onTogglePin={onTogglePin}
           sortBasis={sortBasis}
           onSortBasis={setSortBasis}
+          statDisplay={statDisplay}
+          onStatDisplay={setStatDisplay}
           rater={historical ? undefined : rater}
           goalieInfo={(id) => { const p = directoryByNhlId.get(id); return p ? { name: p.name, team: p.team } : undefined; }}
         />
@@ -267,6 +288,37 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
 
 // ---------------------------------------------------------------------------
 // Benchmark
+
+/** Tap-to-reveal explanation beside the "Normalized to N GP" line (2026-11-30): normalized and actual values, and the Player Rater columns. */
+function NormalizedInfo({ benchmark, historical }: { benchmark: Benchmark; historical: boolean }) {
+  const totals = benchmark.available && benchmark.basis === 'full-season';
+  return (
+    <InfoTip label="About normalized stats and the Player Rater">
+      <b>Normalized stats</b>
+      <span>
+        {totals ? (
+          'These are actual regular-season totals, so nothing is normalized.'
+        ) : benchmark.available && benchmark.basis === 'per-game' ? (
+          'Each counting stat is shown per game played, so players with different games played compare fairly.'
+        ) : benchmark.available ? (
+          `Each counting stat is scaled to the same number of games (${benchmark.gamesPlayed} GP: actual ÷ games played × ${benchmark.gamesPlayed}), so players with different games played compare fairly.`
+        ) : (
+          'Choose a benchmark to scale each counting stat to the same number of games, so players with different games played compare fairly.'
+        )}
+      </span>
+      {!totals && <span>With Stat Display set to Both, the smaller number under each normalized value is the player’s actual total.</span>}
+      {!historical && (
+        <>
+          <b>Player Rater</b>
+          <span>
+            PR7, PR15 and PR30 rate each player over the last 7, 15 and 30 days. PR is the season rating, shown like the stats: per-game pace in bold, season rating beneath. %ROST is the share of ESPN fantasy
+            leagues that roster the player. Ratings use the scoring categories in your League Settings.
+          </span>
+        </>
+      )}
+    </InfoTip>
+  );
+}
 
 function BenchmarkBar(props: {
   /** Undefined while a completed season's stats are loading. */
@@ -316,6 +368,7 @@ function BenchmarkBar(props: {
           ) : (
             <b>{props.benchmark ? 'No benchmark' : 'Loading…'}</b>
           )}
+          <NormalizedInfo benchmark={benchmark} historical={historical} />
         </div>
         {!benchmark.available && props.benchmark && <div className="small muted">Choose a benchmark to see normalized stats.</div>}
         {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && (
@@ -429,7 +482,7 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
 }
 
 /** Player Rater cells: PR shows the pace rating (bold) over the season rating, like the normalized/actual stat cells. */
-function ResearchCells({ rater, nhlId, totals, divider }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean }) {
+function ResearchCells({ rater, nhlId, totals, divider, display = 'both' }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay }) {
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
@@ -439,10 +492,17 @@ function ResearchCells({ rater, nhlId, totals, divider }: { rater: RaterView; nh
       <td className="n">{wait ?? formatRating(v?.pr15)}</td>
       <td className="n">{wait ?? formatRating(v?.pr30)}</td>
       {!totals && v?.pace !== null && v?.pace !== undefined ? (
-        <td className="n ev-cell" title={`Pace (per game) ${v.pace.toFixed(2)} · season ${formatRating(v.pr)}`}>
-          <b>{formatRating(v.pace)}</b>
-          <span className="ev-actual">{formatRating(v.pr)}</span>
-        </td>
+        display === 'actual' ? (
+          // Regular Only: the season rating alone, as the actual stats are (like the None benchmark's single bold number).
+          <td className="n ev-raw" title={`Pace (per game) ${v.pace.toFixed(2)} · season ${formatRating(v.pr)}`}>
+            <b>{formatRating(v.pr)}</b>
+          </td>
+        ) : (
+          <td className="n ev-cell" title={`Pace (per game) ${v.pace.toFixed(2)} · season ${formatRating(v.pr)}`}>
+            <b>{formatRating(v.pace)}</b>
+            {display === 'both' && <span className="ev-actual">{formatRating(v.pr)}</span>}
+          </td>
+        )
       ) : (
         <td className="n">{wait ?? formatRating(v?.pr)}</td>
       )}
@@ -486,15 +546,24 @@ function StatGroupToggle({ group, onChange, groups }: { group: StatGroupId; onCh
   );
 }
 
-/** Which value a stat column sorts by. The cells always show normalized (bold) over actual. */
+/** Which value a stat column sorts by (independent of Stat Display, which only changes what the cells show). */
 type SortBasis = 'normalized' | 'actual';
 const SORT_BASES: { id: SortBasis; label: string }[] = [
   { id: 'normalized', label: 'Normalized Stats' },
   { id: 'actual', label: 'Regular Stats' },
 ];
 
-/** Compact dropdown beside the stat groups: chooses the sort basis only. */
-function SortBasisMenu({ value, onChange }: { value: SortBasis; onChange: (v: SortBasis) => void }) {
+/** What each stat cell shows (2026-11-30): normalized over actual (Both, the default), or either alone. Display only. */
+type StatDisplay = 'both' | 'normalized' | 'actual';
+const STAT_DISPLAYS: { id: StatDisplay; label: string }[] = [
+  { id: 'normalized', label: 'Normalized Only' },
+  { id: 'actual', label: 'Regular Only' },
+  { id: 'both', label: 'Both' },
+];
+
+/** Compact labelled dropdown (checked menu), shared by Stat Display and Sort by. */
+function CompactMenu<T extends string>(props: { label: string; ariaName: string; title: string; options: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const { options, value, onChange } = props;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -512,19 +581,19 @@ function SortBasisMenu({ value, onChange }: { value: SortBasis; onChange: (v: So
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  const label = SORT_BASES.find((b) => b.id === value)!.label;
+  const label = options.find((b) => b.id === value)!.label;
   return (
     <div className="sort-basis" ref={ref}>
       <span className="sort-basis-label" aria-hidden="true">
-        Sort by:
+        {props.label}
       </span>
       <button
         type="button"
         className="sort-basis-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Sort columns by: ${label}`}
-        title="Which values the column headers sort by"
+        aria-label={`${props.ariaName}: ${label}`}
+        title={props.title}
         onClick={() => setOpen((o) => !o)}
       >
         {label}
@@ -533,8 +602,8 @@ function SortBasisMenu({ value, onChange }: { value: SortBasis; onChange: (v: So
         </svg>
       </button>
       {open && (
-        <div className="sort-basis-menu" role="menu" aria-label="Sort columns by">
-          {SORT_BASES.map((b) => (
+        <div className="sort-basis-menu" role="menu" aria-label={props.ariaName}>
+          {options.map((b) => (
             <button
               key={b.id}
               type="button"
@@ -554,6 +623,16 @@ function SortBasisMenu({ value, onChange }: { value: SortBasis; onChange: (v: So
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Stat Display directly above Sort by (2026-11-30). Neither changes a calculation; Sort by chooses what a header click sorts on, Stat Display only what the cells show. */
+function EvalMenus(props: { statDisplay: StatDisplay; onStatDisplay: (v: StatDisplay) => void; sortBasis: SortBasis; onSortBasis: (v: SortBasis) => void }) {
+  return (
+    <div className="ev-menus">
+      <CompactMenu label="Display:" ariaName="Stat display" title="Which values the stat cells show" options={STAT_DISPLAYS} value={props.statDisplay} onChange={props.onStatDisplay} />
+      <CompactMenu label="Sort by:" ariaName="Sort columns by" title="Which values the column headers sort by" options={SORT_BASES} value={props.sortBasis} onChange={props.onSortBasis} />
     </div>
   );
 }
@@ -585,6 +664,14 @@ function RosterPanel(props: {
   compare: React.ReactNode;
   sortBasis: SortBasis;
   onSortBasis: (v: SortBasis) => void;
+  statDisplay: StatDisplay;
+  onStatDisplay: (v: StatDisplay) => void;
+  /** Min GP filter (default 1: everyone) and your goalies / players on IR for the G view (2026-11-30). */
+  minGp: number;
+  onMinGp: (n: number) => void;
+  rosterGoalieIds: ReadonlySet<number>;
+  irNhlIds: ReadonlySet<number>;
+  goalieInfo: (nhlId: number) => { name: string; team: string } | undefined;
   /** Full season: cells show the actual totals only. */
   totals: boolean;
   /** None benchmark: raw totals, each as one bold number. */
@@ -601,6 +688,11 @@ function RosterPanel(props: {
   const group = groups.some((g) => g.id === groupPref) ? groupPref : 'all';
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
   const [sort, setSort] = useState<SortState>(null);
+  // Position (NHL position; G shows your rostered goalies) and Min GP, as in Player Rankings (2026-11-30).
+  const [position, setPosition] = useState<PositionFilter>('all');
+  useEffect(() => {
+    if (!props.rater && position === 'G') setPosition('all');
+  }, [props.rater, position]);
   // Only the scoring categories selected in League Settings (2026-11-29).
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   const research = !!props.rater && showsResearch(group);
@@ -613,7 +705,11 @@ function RosterPanel(props: {
   // Comparison players sit among rostered players by position, and join the same sort.
   const pinnedIds = new Set(props.pinnedRows.flatMap((s) => (s.nhlId !== undefined ? [s.nhlId] : [])));
   const isPinned = (s: EvaluatedSubject) => s.nhlId !== undefined && pinnedIds.has(s.nhlId);
-  const merged = mergeComparisons(props.roster, props.comparisons).filter((s) => !isPinned(s));
+  const merged = filterSubjects(
+    mergeComparisons(props.roster, props.comparisons).filter((s) => !isPinned(s)),
+    position === 'G' ? 'all' : position,
+    props.minGp,
+  );
   const showTable = !props.emptyRoster || props.comparisons.length > 0 || props.pinnedRows.length > 0;
   const normalized = !props.totals && props.sortBasis === 'normalized';
   const rows = !sort
@@ -647,9 +743,9 @@ function RosterPanel(props: {
           <>
             <td className="n">{s.stats.gamesPlayed}</td>
             {stats.map((k) => (
-              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} />
+              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} />
             ))}
-            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0} />}
+            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0} display={props.statDisplay} />}
           </>
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
@@ -662,10 +758,13 @@ function RosterPanel(props: {
 
   return (
     <div className="panel">
-      <div className="panel-head">
-        {!props.totals && <SortBasisMenu value={props.sortBasis} onChange={props.onSortBasis} />}
-        <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
-      </div>
+      {position !== 'G' && (
+        <div className="panel-head no-rule">
+          {!props.totals && <EvalMenus statDisplay={props.statDisplay} onStatDisplay={props.onStatDisplay} sortBasis={props.sortBasis} onSortBasis={props.onSortBasis} />}
+          <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
+        </div>
+      )}
+      <RankFilters position={position} onPosition={setPosition} showGoalies={!!props.rater} minGp={props.minGp} onMinGp={props.onMinGp} />
       {props.compare}
       {props.emptyRoster ? (
         <div className="empty">
@@ -677,7 +776,9 @@ function RosterPanel(props: {
           and they’ll appear here automatically.
         </div>
       ) : null}
-      {showTable && (
+      {position === 'G' && props.rater ? (
+        <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGp} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} />
+      ) : showTable && (
         <StickyHeadTable
           tableClass="eval-table"
           scrollClass="table-wrap"
@@ -696,9 +797,10 @@ function RosterPanel(props: {
           <tbody>{rows.map(row)}</tbody>
         </StickyHeadTable>
       )}
+      {position !== 'G' && showTable && rows.length === 0 && props.pinnedRows.length === 0 && <div className="empty">No players match these filters.</div>}
       {/* No key to the bold (normalized) / smaller (actual) figures: removed 2026-11-26, owner decision. */}
       {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
-      {((showTable && props.totals) || props.goalies.length > 0) && (
+      {position !== 'G' && ((showTable && props.totals) || props.goalies.length > 0) && (
         <div className="eval-foot">
           <p className="small muted ev-legend">
             {showTable && props.totals && <>Actual {props.seasonText} regular-season totals</>}
@@ -717,17 +819,19 @@ function RosterPanel(props: {
   );
 }
 
-function StatCell({ subject, stat, decimals, totals, raw }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean; raw?: boolean }) {
+function StatCell({ subject, stat, decimals, totals, raw, display = 'both' }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean; raw?: boolean; display?: StatDisplay }) {
   const s = subject.stats!;
   // None benchmark: the reported value as one bold black number, with no actual total beneath.
   if (raw) return <td className="n ev-raw"><b>{formatStat(stat, s[stat])}</b></td>;
   // Full season: the reported total only (it would be the same number twice).
   if (!isScaledStat(stat) || totals) return <td className="n">{formatStat(stat, s[stat])}</td>;
   const adj = subject.adjusted?.[stat];
+  // Regular Only (2026-11-30): the actual total as one bold number, like the None benchmark. Display only: sorting is unchanged.
+  if (display === 'actual') return <td className="n ev-raw"><b>{formatStat(stat, s[stat])}</b></td>;
   return (
     <td className="n ev-cell" title={adj !== undefined ? `${LABEL.get(stat)}: ${s[stat]} in ${s.gamesPlayed} GP → ${adj.toFixed(3)}` : undefined}>
       <b>{adj !== undefined ? formatAdjusted(adj, decimals) : '—'}</b>
-      <span className="ev-actual">{s[stat]}</span>
+      {display === 'both' && <span className="ev-actual">{s[stat]}</span>}
     </td>
   );
 }
@@ -787,6 +891,8 @@ function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; exclude: 
 // Player Rankings: every NHL skater, in the same table format as Roster Evaluation
 
 const PAGE = 50;
+const NO_IDS: ReadonlySet<number> = new Set();
+type PositionFilter = 'all' | SkaterPositionCode | 'G';
 const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'C', label: 'C' },
@@ -795,6 +901,43 @@ const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[
   { id: 'D', label: 'D' },
   { id: 'G', label: 'G' },
 ];
+
+/** Position (NHL position; G needs the Player Rater) and Min GP: the same controls on Player Rankings and My Players (2026-11-30). */
+function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void }) {
+  const [minDraft, setMinDraft] = useState(String(props.minGp));
+  const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= 1 && Number(minDraft) <= SEASON_GAMES;
+  return (
+    <div className="panel-body rank-controls">
+      <div className="field">
+        <div className="segmented" role="group" aria-label="Position">
+          {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.showGoalies).map((p) => (
+            <button key={p.id} aria-pressed={props.position === p.id} onClick={() => props.onPosition(p.id)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="field min-gp">
+        <span className="small muted">Min GP</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={SEASON_GAMES}
+          step={1}
+          aria-invalid={!minValid}
+          value={minDraft}
+          onChange={(e) => {
+            setMinDraft(e.target.value);
+            const n = Number(e.target.value);
+            if (/^\d+$/.test(e.target.value) && n >= 1 && n <= SEASON_GAMES) props.onMinGp(n);
+          }}
+        />
+      </label>
+      {!minValid && <span className="badge bad">Min GP 1–{SEASON_GAMES}</span>}
+    </div>
+  );
+}
 
 type GoalieCol = 'gp' | 'w' | 'sv' | 'gaa' | 'svpct';
 /** `cat`: the goalie scoring category behind the column (League Settings); `group`: the stat group it belongs to in the mixed table. */
@@ -840,14 +983,14 @@ const fmtGoalie = (k: GoalieStatKey, g: GoalieEntry) => (k === 'gaa' ? fmtGaa(g.
  * Player Rankings, G (2026-11-29): every goalie with season Player Rater totals and at least the Min GP,
  * with the goalie categories selected in League Settings and the Player Rater columns (sorted by PR by default).
  */
-function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number> }) {
+function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number> }) {
   const { state } = useApp();
   const cols = GOALIE_COLS.filter((c) => !c.cat || state.scoring.goalie.includes(c.cat));
   const [sort, setSort] = useState<{ key: GoalieCol | ResearchKey; dir: 'desc' | 'asc' }>({ key: 'pr', dir: 'desc' });
   // GAA: lower is better, so its first click shows the best (lowest) first.
   const onSort = (key: GoalieCol | ResearchKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'gaa' ? 'asc' : 'desc' }));
   const rows = useMemo(() => {
-    const list = goalieEntries(props.rater, props.info, props.minGamesPlayed);
+    const list = goalieEntries(props.rater, props.info, props.minGamesPlayed).filter((g) => !props.onlyIds || props.onlyIds.has(g.nhlId));
     const value = (r: GoalieEntry): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false) : (r[sort.key] ?? null));
     const sign = sort.dir === 'desc' ? -1 : 1;
     list.sort((a, b) => {
@@ -863,7 +1006,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
       if (rank !== null) prev = { v, rank };
       return { ...r, rank };
     });
-  }, [props.rater, props.info, props.minGamesPlayed, sort]);
+  }, [props.rater, props.info, props.minGamesPlayed, props.onlyIds, sort]);
   if (!props.rater.ready) return <div className="empty">Loading Player Rater…</div>;
   if (!props.rater.file) return <div className="empty">Player Rater data isn’t available yet.</div>;
   return (
@@ -932,6 +1075,8 @@ function RankingsPanel(props: {
   onTogglePin: (id: number) => void;
   sortBasis: SortBasis;
   onSortBasis: (v: SortBasis) => void;
+  statDisplay: StatDisplay;
+  onStatDisplay: (v: StatDisplay) => void;
   /** Full season: actual totals, so there is one value to sort by. */
   totals: boolean;
   /** None benchmark: raw totals, each as one bold number. */
@@ -947,14 +1092,12 @@ function RankingsPanel(props: {
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
   // null: the default order, Points for one position, the season Player Rater for All (skaters and goalies together).
   const [stat, setStat] = useState<RankSortKey | null>(null);
-  const [position, setPosition] = useState<'all' | SkaterPositionCode | 'G'>('all');
+  const [position, setPosition] = useState<PositionFilter>('all');
   const research = !!props.rater && showsResearch(group);
   const mixed = position === 'all' && !!props.rater;
   const key: RankSortKey = stat ?? (mixed ? 'pr' : 'points');
   const [direction, setDirection] = useState<'desc' | 'asc'>('desc');
   const [shown, setShown] = useState(PAGE);
-  const [minDraft, setMinDraft] = useState(String(props.minGamesPlayed));
-  const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= 1 && Number(minDraft) <= SEASON_GAMES;
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   // Goalie columns of the mixed table: the selected goalie categories, in the group they belong to.
   const goalieCols = mixed ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: GoalieStatKey } => !!c.cat && state.scoring.goalie.includes(c.cat) && (group === 'all' || c.group === group)) : [];
@@ -980,7 +1123,7 @@ function RankingsPanel(props: {
       setDirection(k === 'gaa' ? 'asc' : 'desc');
     }
   };
-  const selectPosition = (p: 'all' | SkaterPositionCode | 'G') => {
+  const selectPosition = (p: PositionFilter) => {
     setPosition(p);
     if (p === 'all') {
       setStat(null);
@@ -1054,13 +1197,13 @@ function RankingsPanel(props: {
                         <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin(r.nhlId)} />
                       </th>
                       <td className="n">{r.gamesPlayed}</td>
-                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} /> : <td key={k} className="n">—</td>))}
+                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} /> : <td key={k} className="n">—</td>))}
                       {goalieCols.map((c, i) => (
                         <td key={c.key} className={`n${i === 0 && stats.length > 0 ? ' grp-start' : ''}`}>
                           {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
                         </td>
                       ))}
-                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} />}
+                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} />}
                     </tr>
                   );
   };
@@ -1070,39 +1213,11 @@ function RankingsPanel(props: {
       {/* The "All NHL skaters / goalies" heading was removed (2026-11-29), so Sort by sits first, as in My Players. */}
       {position !== 'G' && (
         <div className="panel-head no-rule">
-          {!props.totals && <SortBasisMenu value={props.sortBasis} onChange={props.onSortBasis} />}
+          {!props.totals && <EvalMenus statDisplay={props.statDisplay} onStatDisplay={props.onStatDisplay} sortBasis={props.sortBasis} onSortBasis={props.onSortBasis} />}
           <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
         </div>
       )}
-      <div className="panel-body rank-controls">
-        <div className="field">
-          <div className="segmented" role="group" aria-label="Position">
-            {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.rater).map((p) => (
-              <button key={p.id} aria-pressed={position === p.id} onClick={() => selectPosition(p.id)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="field min-gp">
-          <span className="small muted">Min GP</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={SEASON_GAMES}
-            step={1}
-            aria-invalid={!minValid}
-            value={minDraft}
-            onChange={(e) => {
-              setMinDraft(e.target.value);
-              const n = Number(e.target.value);
-              if (/^\d+$/.test(e.target.value) && n >= 1 && n <= SEASON_GAMES) props.onMinGamesPlayed(n);
-            }}
-          />
-        </label>
-        {!minValid && <span className="badge bad">Min GP 1–{SEASON_GAMES}</span>}
-      </div>
+      <RankFilters position={position} onPosition={selectPosition} showGoalies={!!props.rater} minGp={props.minGamesPlayed} onMinGp={props.onMinGamesPlayed} />
       {position === 'G' && props.rater ? (
         <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGamesPlayed} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} />
       ) : !canRank ? (
