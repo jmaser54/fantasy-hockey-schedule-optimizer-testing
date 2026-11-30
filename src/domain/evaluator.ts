@@ -257,12 +257,12 @@ export function evaluateSubject(subject: Subject, benchmark: Benchmark): Evaluat
 }
 
 /**
- * My Players filters (2026-11-30), the same two as Player Rankings: NHL position and Min GP. Only rows with stats can be
- * matched on games played, so a row without stats (no games yet, not linked) stays unless a position is chosen, which it
- * can't match. Display only: nothing is recalculated.
+ * My Players filters (2026-11-30), the same two as Player Rankings: NHL position and Min GP. A row without stats (no games
+ * yet, not linked to an NHL player) counts as 0 games: it shows at Min GP 0 (the My Players default, so the whole roster
+ * shows) and drops out once Min GP is raised; it can't match a position. Display only: nothing is recalculated.
  */
 export function filterSubjects<T extends { stats?: SkaterStatLine }>(rows: readonly T[], position: 'all' | SkaterPositionCode, minGamesPlayed: number): T[] {
-  return rows.filter((r) => (position === 'all' || r.stats?.position === position) && (!r.stats || r.stats.gamesPlayed >= minGamesPlayed));
+  return rows.filter((r) => (position === 'all' || r.stats?.position === position) && (r.stats?.gamesPlayed ?? 0) >= minGamesPlayed);
 }
 
 export interface EvaluationInput {

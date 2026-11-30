@@ -384,21 +384,22 @@ describe('filterSubjects (My Players position and Min GP filters)', () => {
     { name: 'D regular', stats: line(4, 12, { position: 'D' }) },
     { name: 'No stats', stats: undefined },
   ];
-  it('shows everything by default (position All, Min GP 1)', () => {
-    expect(filterSubjects(rows, 'all', 1).map((r) => r.name)).toEqual(['C early', 'C regular', 'LW regular', 'D regular', 'No stats']);
+  it('shows the whole roster by default (position All, Min GP 0), including a player with no games', () => {
+    expect(filterSubjects(rows, 'all', 0).map((r) => r.name)).toEqual(['C early', 'C regular', 'LW regular', 'D regular', 'No stats']);
   });
-  it('filters by NHL position', () => {
-    expect(filterSubjects(rows, 'C', 1).map((r) => r.name)).toEqual(['C early', 'C regular']);
-    expect(filterSubjects(rows, 'L', 1).map((r) => r.name)).toEqual(['LW regular']);
-    expect(filterSubjects(rows, 'R', 1)).toEqual([]);
+  it('filters by NHL position; a row without stats cannot match one', () => {
+    expect(filterSubjects(rows, 'C', 0).map((r) => r.name)).toEqual(['C early', 'C regular']);
+    expect(filterSubjects(rows, 'L', 0).map((r) => r.name)).toEqual(['LW regular']);
+    expect(filterSubjects(rows, 'R', 0)).toEqual([]);
   });
-  it('filters by Min GP (inclusive) and keeps rows without stats unless a position is chosen', () => {
-    expect(filterSubjects(rows, 'all', 12).map((r) => r.name)).toEqual(['C regular', 'LW regular', 'D regular', 'No stats']);
-    expect(filterSubjects(rows, 'all', 13).map((r) => r.name)).toEqual(['C regular', 'LW regular', 'No stats']);
+  it('filters by Min GP (inclusive); a row without stats counts as 0 games', () => {
+    expect(filterSubjects(rows, 'all', 1).map((r) => r.name)).toEqual(['C early', 'C regular', 'LW regular', 'D regular']);
+    expect(filterSubjects(rows, 'all', 12).map((r) => r.name)).toEqual(['C regular', 'LW regular', 'D regular']);
+    expect(filterSubjects(rows, 'all', 13).map((r) => r.name)).toEqual(['C regular', 'LW regular']);
     expect(filterSubjects(rows, 'C', 10).map((r) => r.name)).toEqual(['C regular']);
   });
   it('does not change or reorder the rows it keeps', () => {
-    const kept = filterSubjects(rows, 'all', 1);
+    const kept = filterSubjects(rows, 'all', 0);
     expect(kept[1]).toBe(rows[1]);
     expect(rows).toHaveLength(5);
   });

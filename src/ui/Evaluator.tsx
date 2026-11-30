@@ -22,7 +22,6 @@ import type { Player } from '../domain/types.ts';
 import type { GoalieCategory } from '../domain/scoring.ts';
 import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
-import { InfoTip } from './common.tsx';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
@@ -89,10 +88,10 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved).
   const [sortBasis, setSortBasis] = useState<SortBasis>('normalized');
-  // What the stat cells show (normalized over actual, or either alone); shared by both destinations for this visit (not saved). Display only.
+  // What the stat cells show (regular + normalized by default, or either alone); shared by both destinations for this visit (not saved). Display only.
   const [statDisplay, setStatDisplay] = useState<StatDisplay>('both');
-  // My Players' Min GP (not saved; 1 shows every player). Player Rankings keeps its own saved Min GP (default 10).
-  const [rosterMinGp, setRosterMinGp] = useState(1);
+  // My Players' Min GP (not saved; 0, the default, shows every player including those with no games). Player Rankings keeps its own saved Min GP (default 10, 1–84).
+  const [rosterMinGp, setRosterMinGp] = useState(0);
   useEffect(() => {
     saveEvaluatorPrefs(prefs);
   }, [prefs]);
@@ -289,37 +288,6 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
 // ---------------------------------------------------------------------------
 // Benchmark
 
-/** Tap-to-reveal explanation beside the "Normalized to N GP" line (2026-11-30): normalized and actual values, and the Player Rater columns. */
-function NormalizedInfo({ benchmark, historical }: { benchmark: Benchmark; historical: boolean }) {
-  const totals = benchmark.available && benchmark.basis === 'full-season';
-  return (
-    <InfoTip label="About normalized stats and the Player Rater">
-      <b>Normalized stats</b>
-      <span>
-        {totals ? (
-          'These are actual regular-season totals, so nothing is normalized.'
-        ) : benchmark.available && benchmark.basis === 'per-game' ? (
-          'Each counting stat is shown per game played, so players with different games played compare fairly.'
-        ) : benchmark.available ? (
-          `Each counting stat is scaled to the same number of games (${benchmark.gamesPlayed} GP: actual ÷ games played × ${benchmark.gamesPlayed}), so players with different games played compare fairly.`
-        ) : (
-          'Choose a benchmark to scale each counting stat to the same number of games, so players with different games played compare fairly.'
-        )}
-      </span>
-      {!totals && <span>With Stat Display set to Both, the smaller number under each normalized value is the player’s actual total.</span>}
-      {!historical && (
-        <>
-          <b>Player Rater</b>
-          <span>
-            PR7, PR15 and PR30 rate each player over the last 7, 15 and 30 days. PR is the season rating, shown like the stats: per-game pace in bold, season rating beneath. %ROST is the share of ESPN fantasy
-            leagues that roster the player. Ratings use the scoring categories in your League Settings.
-          </span>
-        </>
-      )}
-    </InfoTip>
-  );
-}
-
 function BenchmarkBar(props: {
   /** Undefined while a completed season's stats are loading. */
   benchmark: Benchmark | undefined;
@@ -368,7 +336,6 @@ function BenchmarkBar(props: {
           ) : (
             <b>{props.benchmark ? 'No benchmark' : 'Loading…'}</b>
           )}
-          <NormalizedInfo benchmark={benchmark} historical={historical} />
         </div>
         {!benchmark.available && props.benchmark && <div className="small muted">Choose a benchmark to see normalized stats.</div>}
         {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && (
@@ -553,12 +520,12 @@ const SORT_BASES: { id: SortBasis; label: string }[] = [
   { id: 'actual', label: 'Regular Stats' },
 ];
 
-/** What each stat cell shows (2026-11-30): normalized over actual (Both, the default), or either alone. Display only. */
+/** What each stat cell shows (2026-11-30): regular + normalized (the default: normalized bold over actual), or either alone. Display only. */
 type StatDisplay = 'both' | 'normalized' | 'actual';
 const STAT_DISPLAYS: { id: StatDisplay; label: string }[] = [
-  { id: 'normalized', label: 'Normalized Only' },
-  { id: 'actual', label: 'Regular Only' },
-  { id: 'both', label: 'Both' },
+  { id: 'actual', label: 'Regular Stats Only' },
+  { id: 'normalized', label: 'Normalized Stats Only' },
+  { id: 'both', label: 'Regular + Normalized Stats' },
 ];
 
 /** Compact labelled dropdown (checked menu), shared by Stat Display and Sort by. */
@@ -764,7 +731,7 @@ function RosterPanel(props: {
           <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
         </div>
       )}
-      <RankFilters position={position} onPosition={setPosition} showGoalies={!!props.rater} minGp={props.minGp} onMinGp={props.onMinGp} />
+      <RankFilters position={position} onPosition={setPosition} showGoalies={!!props.rater} minGp={props.minGp} onMinGp={props.onMinGp} minAllowed={0} />
       {props.compare}
       {props.emptyRoster ? (
         <div className="empty">
@@ -903,9 +870,10 @@ const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[
 ];
 
 /** Position (NHL position; G needs the Player Rater) and Min GP: the same controls on Player Rankings and My Players (2026-11-30). */
-function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void }) {
+function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void; /** Lowest Min GP accepted: 1 in Player Rankings, 0 (everyone) in My Players. */ minAllowed?: number }) {
+  const lowest = props.minAllowed ?? 1;
   const [minDraft, setMinDraft] = useState(String(props.minGp));
-  const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= 1 && Number(minDraft) <= SEASON_GAMES;
+  const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= lowest && Number(minDraft) <= SEASON_GAMES;
   return (
     <div className="panel-body rank-controls">
       <div className="field">
@@ -922,7 +890,7 @@ function RankFilters(props: { position: PositionFilter; onPosition: (p: Position
         <input
           type="number"
           inputMode="numeric"
-          min={1}
+          min={lowest}
           max={SEASON_GAMES}
           step={1}
           aria-invalid={!minValid}
@@ -930,11 +898,11 @@ function RankFilters(props: { position: PositionFilter; onPosition: (p: Position
           onChange={(e) => {
             setMinDraft(e.target.value);
             const n = Number(e.target.value);
-            if (/^\d+$/.test(e.target.value) && n >= 1 && n <= SEASON_GAMES) props.onMinGp(n);
+            if (/^\d+$/.test(e.target.value) && n >= lowest && n <= SEASON_GAMES) props.onMinGp(n);
           }}
         />
       </label>
-      {!minValid && <span className="badge bad">Min GP 1–{SEASON_GAMES}</span>}
+      {!minValid && <span className="badge bad">Min GP {lowest}–{SEASON_GAMES}</span>}
     </div>
   );
 }
