@@ -1,11 +1,12 @@
 /**
  * Scoring categories (owner decisions 2026-11-27): separate skater and goalie categories, supported
- * categories only, all preselected, and the user must confirm them (League Settings shows the amber mark
- * until then). No weights or points scoring. Used by the Player Rater (all of them) and Custom Insights
- * (only the 11 categories Insights models, INSIGHTS_SKATER_CATEGORIES; the others are Player Rater only for now).
+ * categories only, preselected, and the user must confirm them: League Settings shows the amber mark until then, so player
+ * evaluation reflects the user's league rather than the unconfirmed defaults. No weights or points scoring. Used by the Stats
+ * Normalizer, Player Rankings and Player Rater (all categories). The Insights Engine, not currently shipped, models only the
+ * 11 in INSIGHTS_SKATER_CATEGORIES.
  */
 
-/** The skater categories Custom Insights models (its valuation keys). */
+/** The skater categories the Insights Engine models (its valuation keys); not used by the current UI. */
 export const INSIGHTS_SKATER_CATEGORIES = [
   { id: 'g', label: 'Goals' },
   { id: 'a', label: 'Assists' },

@@ -26,7 +26,7 @@ export type Selection = string; // a playoff round id, 'all', or a custom period
 export interface AppState {
   version: number;
   league: LeagueConfig;
-  /** Scoring categories for Custom Insights; unconfirmed until saved in League Settings. */
+  /** The league's scoring categories (drive the Stats Normalizer, Player Rankings and Player Rater); unconfirmed defaults until the user saves League Settings. */
   scoring: ScoringSettings;
   periods: Period[];
   custom: { start: ISODate; end: ISODate };
@@ -43,13 +43,14 @@ export const EMPTY_SCENARIO: Scenario = { drops: [], adds: [] };
 
 /**
  * What still needs the user's input (2026-11-26): each clears on its own, never by visiting a tab.
- * League Settings also needs confirmed scoring categories (2026-11-28), for new and existing users.
+ * League Settings also needs confirmed scoring categories (2026-11-28), for new and existing users: the amber "!" prompts the
+ * user to confirm the categories so player evaluation reflects their league, not the unconfirmed defaults.
  */
 export function setupNeeds(state: Pick<AppState, 'league' | 'roster' | 'scoring'>): { league: boolean; roster: boolean } {
   return { league: !isLeagueComplete(state.league) || !isScoringComplete(state.scoring), roster: state.roster.length === 0 };
 }
 
-/** Custom Insights opens only when all setup is complete: roster, league and confirmed scoring categories. */
+/** All setup is complete: roster, league and confirmed scoring categories. Unused by the current UI (the Custom Insights page was removed 2026-11-30); kept for the future Insights Engine. */
 export function customInsightsReady(state: Pick<AppState, 'league' | 'roster' | 'scoring'>): boolean {
   const n = setupNeeds(state);
   return !n.league && !n.roster;
