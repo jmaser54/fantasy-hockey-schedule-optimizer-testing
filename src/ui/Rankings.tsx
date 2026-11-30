@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { isLightNight, rankTeams } from '../domain/rankings.ts';
 import { opponent } from '../domain/schedule.ts';
-import { formatRosterList, gridCell, matchupsOn, nextSort, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
+import { formatRosterList, gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
 import type { ISODate, TeamId } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
@@ -273,7 +273,7 @@ function GamesPerNight({ teamDates }: { teamDates?: ReadonlySet<ISODate> }) {
               onPointerLeave={() => setTip(null)}
               onFocus={(e) => e.currentTarget.matches(':focus-visible') && showTip(d, e.currentTarget)}
               onBlur={() => setTip(null)}
-              onClick={() => setPinned(pinned === d ? null : d)}
+              onClick={() => setPinned(toggleNight(pinned, d))}
             >
               <div className={`bar ${isLightNight(n, data.teams.length) ? 'light' : ''} ${teamDates?.has(d) ? 'team-game' : ''}`} style={{ height: `${(n / maxNight) * 44}px` }} />
               <span className="lbl">{d.slice(8).replace(/^0/, '')}</span>
@@ -295,9 +295,6 @@ function GamesPerNight({ teamDates }: { teamDates?: ReadonlySet<ISODate> }) {
                 ))}
                 {matchups.length === 0 && <span className="muted">No NHL games.</span>}
               </span>
-              <button className="icon-btn" aria-label="Close matchups" onClick={() => setPinned(null)}>
-                ✕
-              </button>
             </>
           ) : null}
         </div>

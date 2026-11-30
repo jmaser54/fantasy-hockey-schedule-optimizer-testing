@@ -18,6 +18,11 @@ export function defaultDir(key: string): SortDir {
 }
 
 /** Clicking the active column reverses it; clicking another column selects it in its default direction. */
+/** Games per Night: tapping a bar pins that night; tapping the pinned night again (the only way to close its games list) unpins it. */
+export function toggleNight(pinned: ISODate | null, night: ISODate): ISODate | null {
+  return pinned === night ? null : night;
+}
+
 export function nextSort(current: SortState, key: string): SortState {
   if (current.key === key) return { key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
   return { key, dir: defaultDir(key) };
