@@ -291,6 +291,7 @@ try {
   const gridRows = await page.locator('.sh-scroll .sgrid tbody tr').count();
   if (gridRows !== live.teams.length) fail(`Grid shows ${gridRows} teams, expected ${live.teams.length}`);
   if ((await page.locator('.sh-scroll .table-wrap table, .sh-scroll table:not(.sgrid)').count()) > 0) fail('the team schedules table is still on the Grid tab');
+  if (await page.locator('.panel-head .legend', { hasText: 'You have players on this team' }).count()) fail('the Grid legend shows although there is no blue dot (empty roster)');
   console.log(`grid OK: tabs ${order.join(' | ')}; Grid tab shows ${gridRows} teams on its own`);
   await page.getByRole('tab', { name: 'Schedules', exact: true }).click();
   await page.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 30_000 });
@@ -304,6 +305,8 @@ try {
   // Upload Image: the panel opens and the self-hosted OCR engine files are served (OCR itself isn't run here).
   await page.getByRole('tab', { name: 'Upload Image' }).click();
   if (!(await page.getByRole('button', { name: 'Choose Screenshots' }).isVisible())) fail('Upload Image panel did not open');
+  // The privacy reassurance is visible text, not a hover tooltip (owner request 2026-11-30), so touch users see it too.
+  if (!(await page.getByText('Screenshots are read on your device and never uploaded.', { exact: true }).isVisible())) fail('the screenshot privacy line is not visible');
   // Retried: one dropped connection (ECONNRESET right after a Pages deploy, 2026-11-22) shouldn't fail the run.
   for (const f of ['worker.min.js', 'eng.traineddata.gz', 'tesseract-core-simd-lstm.wasm.js']) {
     let status = 'no response';
@@ -407,9 +410,37 @@ try {
   const bench = (await page.locator('.bench-main').innerText()).replace(/\s+/g, ' ');
   if (!/Normalized to \d+ GP/.test(bench)) fail(`evaluator benchmark unexpected: ${bench}`);
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Evaluator changed the saved roster');
+  // 2026-11-30: Stat Display sits directly above Sort by; My Players has Player Rankings' position and Min GP filters and keeps Compare a player.
+  const menuLabels = (await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|');
+  if (menuLabels !== 'Display:|Sort by:') fail(`Stat Display / Sort by menus: ${menuLabels}`);
+  if ((await page.locator('.rank-controls [aria-label="Position"] button').allInnerTexts()).join(',') !== 'All,C,LW,RW,D,G') fail('My Players position filters are not All, C, LW, RW, D, G');
+  if (!(await page.locator('.rank-controls .min-gp input').count())) fail('My Players has no Min GP');
+  if (!(await page.getByPlaceholder(/Compare a player/i).count())) fail('My Players lost Compare a player');
+  const pickDisplay = async (mode) => {
+    await page.getByRole('button', { name: /^Stat display/ }).click();
+    await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
+  };
+  const secondary = () => page.locator('.eval-table tbody .ev-actual').count();
+  if ((await secondary()) === 0) fail('Stat Display Both shows no actual values');
+  await pickDisplay('Normalized Only');
+  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-cell b').count()) === 0) fail('Normalized Only still shows actual values');
+  await pickDisplay('Regular Only');
+  if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-raw b').count()) === 0) fail('Regular Only does not show the actual values alone');
+  await pickDisplay('Both');
+  // The info tip beside "Normalized to N GP": tap/click opens it, it explains the Player Rater columns and stays on screen.
+  await page.getByRole('button', { name: 'About normalized stats and the Player Rater' }).click();
+  const tip = page.locator('.bench-value .infotip-pop');
+  const tipText = (await tip.innerText()).replace(/\s+/g, ' ');
+  const tipBox = await tip.boundingBox();
+  const vw = page.viewportSize().width;
+  if (!/PR7, PR15 and PR30/.test(tipText) || !/%ROST/.test(tipText) || !/actual total/.test(tipText)) fail(`info tip text unexpected: ${tipText}`);
+  if (!tipBox || tipBox.x < 0 || tipBox.x + tipBox.width > vw) fail('the info tip is cut off by the screen edge');
+  await page.mouse.move(2, 2);
+  await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Player Rankings' }).click();
   await page.locator('.rank-table tbody tr.roster-row', { hasText: 'Connor McDavid' }).waitFor({ timeout: 30_000 });
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Rankings changed the saved roster');
+  if ((await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|') !== 'Display:|Sort by:') fail('Player Rankings lost Stat Display / Sort by');
   console.log(`evaluator OK: "${bench.trim()}"; Player Rankings lists the roster player, shaded`);
   // Player Rater (2026-11-29): the Research group shows PR7, PR15, PR30, PR, %ROST in that order, with
   // ratings for the roster player, and the G filter lists goalies with a PR.
@@ -579,12 +610,31 @@ try {
     await aboutPage.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 30_000 });
     await aboutPage.getByRole('link', { name: 'About', exact: true }).click();
     await aboutPage.getByRole('heading', { name: 'About Playoff Planner' }).waitFor({ timeout: 10_000 }).catch(() => fail('About page did not render after clicking About (blank page?)'));
+    // The About copy is the owner's, verbatim (2026-11-30).
+    const aboutCopy = [
+      'Playoff Planner enables fantasy hockey managers to make informed roster decisions, improve their teams, and increase their chances of winning it all.',
+      'Managers can explore how their rosters align with upcoming NHL schedules across multiple time horizons, compare games by team and date, identify lineup opportunities, and evaluate how their custom roster and league settings shape their options.',
+      'The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.',
+      'Trade Lab helps managers evaluate potential roster moves by showing how proposed trades affect their team’s schedule, including the games gained or lost and the resulting lineup opportunities.',
+      'No proprietary overall scores or arbitrary player grades.',
+      'Clear data. Informed decisions.',
+      'Created by Jeff Maser.',
+    ];
+    const aboutText = (await aboutPage.locator('.about p').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+    if (aboutText.join('\n') !== aboutCopy.join('\n')) fail(`About copy differs from the owner's text:\n${aboutText.join('\n')}`);
     await aboutPage.getByRole('tab', { name: 'Schedules', exact: true }).click();
     await aboutPage.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 10_000 }).catch(() => fail('the app did not come back after leaving About'));
     if (aboutErrors.length) fail(`About page errors (scrollTo returning a Promise):\n${aboutErrors.join('\n')}`);
     await aboutPage.close();
     console.log('about page OK: opens and closes with scrollTo returning a Promise; heading shown, app intact, no page errors');
   }
+
+  // Grid blue-dot legend (owner request 2026-11-30): with players on a team the Grid explains the dot; with no roster there is no dot, so no legend.
+  await page.getByRole('button', { name: 'Games Optimizer', exact: true }).click();
+  await page.getByRole('tab', { name: 'Grid', exact: true }).click();
+  await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
+  if (!(await page.locator('.panel-head .legend', { hasText: 'You have players on this team' }).isVisible())) fail('the Grid blue-dot legend is not visible with a roster');
+  console.log('grid legend OK: "You have players on this team" shown beside the blue dots');
 
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.

@@ -312,6 +312,10 @@ function ImageBox({ onImport }: { onImport: (text: string) => ImportOutcome }) {
           {reading ? `Reading ${reading} screenshot${reading === 1 ? '' : 's'}…` : 'Add Players'}
         </button>
       </div>
+      {/* Visible without hovering (2026-11-30), so touch users see it too. Copy only: screenshot processing is unchanged. */}
+      <p className="small muted" style={{ margin: 0 }}>
+        Screenshots are read on your device and never uploaded.
+      </p>
     </div>
   );
 }
