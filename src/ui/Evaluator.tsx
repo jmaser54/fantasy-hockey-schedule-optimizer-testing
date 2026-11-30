@@ -410,13 +410,13 @@ function researchValue(rater: RaterView, nhlId: number | undefined, key: Researc
 }
 
 /** Player Rater column headers (Research group, 2026-11-29): PR7, PR15, PR30, PR, %ROST, sortable like the stat headers. */
-function ResearchHeaders({ sort, onSort }: { sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void }) {
+function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void; /** A thin line before the first column, where the Research group starts. */ divider?: boolean }) {
   return (
     <>
-      {RESEARCH_COLUMNS.map((c) => (
+      {RESEARCH_COLUMNS.map((c, i) => (
         <th
           key={c.key}
-          className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}`}
+          className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
           title={`${c.title}${c.key === 'pr' ? ' — per-game pace, season rating below' : ''}. Uses your League Settings categories. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
           onClick={() => onSort(c.key)}
@@ -430,12 +430,12 @@ function ResearchHeaders({ sort, onSort }: { sort: { key: string; dir: 'desc' | 
 }
 
 /** Player Rater cells: PR shows the pace rating (bold) over the season rating, like the normalized/actual stat cells. */
-function ResearchCells({ rater, nhlId, totals }: { rater: RaterView; nhlId: number | undefined; totals: boolean }) {
+function ResearchCells({ rater, nhlId, totals, divider }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean }) {
   const v = rater.of(nhlId);
   const wait = !rater.ready ? '…' : undefined;
   return (
     <>
-      <td className="n">{wait ?? formatRating(v?.pr7)}</td>
+      <td className={`n${divider ? ' grp-start' : ''}`}>{wait ?? formatRating(v?.pr7)}</td>
       <td className="n">{wait ?? formatRating(v?.pr15)}</td>
       <td className="n">{wait ?? formatRating(v?.pr30)}</td>
       {!totals && v?.pace !== null && v?.pace !== undefined ? (
@@ -648,7 +648,7 @@ function RosterPanel(props: {
             {stats.map((k) => (
               <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} />
             ))}
-            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} />}
+            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0} />}
           </>
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
@@ -687,14 +687,12 @@ function RosterPanel(props: {
                 GP
               </th>
               <StatHeaders stats={stats} sort={sort} onSort={onSort} />
-              {research && <ResearchHeaders sort={sort} onSort={onSort} />}
+              {research && <ResearchHeaders sort={sort} onSort={onSort} divider={stats.length > 0} />}
             </tr>
           }
+          pinned={props.pinnedRows.map(row)}
         >
-          <>
-            {props.pinnedRows.length > 0 && <tbody className="pinned-rows">{props.pinnedRows.map(row)}</tbody>}
-            <tbody>{rows.map(row)}</tbody>
-          </>
+          <tbody>{rows.map(row)}</tbody>
         </StickyHeadTable>
       )}
       {/* No key to the bold (normalized) / smaller (actual) figures: removed 2026-11-26, owner decision. */}
@@ -882,7 +880,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
                 {sort.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
               </th>
             ))}
-            <ResearchHeaders sort={sort} onSort={onSort} />
+            <ResearchHeaders sort={sort} onSort={onSort} divider />
           </tr>
         }
       >
@@ -904,7 +902,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
                   {c.key === 'gp' ? r.gp : fmtGoalie(c.key, r)}
                 </td>
               ))}
-              <ResearchCells rater={props.rater} nhlId={r.nhlId} totals />
+              <ResearchCells rater={props.rater} nhlId={r.nhlId} totals divider />
             </tr>
           ))}
         </tbody>
@@ -1056,12 +1054,12 @@ function RankingsPanel(props: {
                       </th>
                       <td className="n">{r.gamesPlayed}</td>
                       {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} /> : <td key={k} className="n">—</td>))}
-                      {goalieCols.map((c) => (
-                        <td key={c.key} className="n">
+                      {goalieCols.map((c, i) => (
+                        <td key={c.key} className={`n${i === 0 && stats.length > 0 ? ' grp-start' : ''}`}>
                           {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
                         </td>
                       ))}
-                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} />}
+                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} />}
                     </tr>
                   );
   };
@@ -1121,20 +1119,18 @@ function RankingsPanel(props: {
                   GP
                 </th>
                 <StatHeaders stats={stats} sort={sortOf} onSort={onSort} />
-                {goalieCols.map((c) => (
-                  <th key={c.key} className={`n sortable${key === c.key ? ' active' : ''}`} title={`${c.title} (goalies). Click to sort.`} aria-sort={key === c.key ? (direction === 'desc' ? 'descending' : 'ascending') : undefined} onClick={() => onSort(c.key)}>
+                {goalieCols.map((c, i) => (
+                  <th key={c.key} className={`n sortable${key === c.key ? ' active' : ''}${i === 0 && stats.length > 0 ? ' grp-start' : ''}`} title={`${c.title} (goalies). Click to sort.`} aria-sort={key === c.key ? (direction === 'desc' ? 'descending' : 'ascending') : undefined} onClick={() => onSort(c.key)}>
                     {c.short}
                     {key === c.key ? (direction === 'desc' ? ' ↓' : ' ↑') : ''}
                   </th>
                 ))}
-                {research && <ResearchHeaders sort={sortOf} onSort={onSort} />}
+                {research && <ResearchHeaders sort={sortOf} onSort={onSort} divider={stats.length > 0 || goalieCols.length > 0} />}
               </tr>
             }
+            pinned={pinnedRows.map(rankRow)}
           >
-              <>
-                {pinnedRows.length > 0 && <tbody className="pinned-rows">{pinnedRows.map(rankRow)}</tbody>}
-                <tbody>{rows.filter((r) => !pinnedSet.has(r.nhlId)).slice(0, shown).map(rankRow)}</tbody>
-              </>
+              <tbody>{rows.filter((r) => !pinnedSet.has(r.nhlId)).slice(0, shown).map(rankRow)}</tbody>
           </StickyHeadTable>
           {rows.length === 0 && <div className="empty">{mixed ? 'No players match these filters.' : 'No skaters match these filters.'}</div>}
           {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
