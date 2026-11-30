@@ -702,6 +702,13 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .ev-actual { display: block; font-size: 11px; color: var(--muted); }
 .ev-reason { color: var(--muted); font-size: 12px; white-space: normal; }
 .ev-remove { margin-left: auto; padding: 0 2px; font-size: 12px; }
+/* Pin toggle (2026-11-30): floats at the bottom-right of the Player cell, over its empty corner, so the column's width and name wrapping don't change. */
+.eval-table tbody th.sticky .ev-pin { position: absolute; right: 1px; bottom: 1px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; background: none; color: var(--muted); opacity: 0.55; border-radius: 4px; }
+.eval-table tbody th.sticky .ev-pin:hover, .eval-table tbody th.sticky .ev-pin:focus-visible { opacity: 1; color: var(--accent); }
+.eval-table tbody th.sticky .ev-pin.on { opacity: 1; color: var(--accent); }
+@media (pointer: coarse) { .eval-table tbody th.sticky .ev-pin { width: 30px; height: 30px; } }
+/* Pinned rows sit in their own tbody above the rest, in the same columns; a thicker line below them marks where the list begins. */
+.eval-table tbody.pinned-rows > tr:last-child > * { border-bottom: 2px solid var(--border-strong, var(--border)); }
 .eval-table .group-row td { background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 10px; }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
 .eval-foot { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }

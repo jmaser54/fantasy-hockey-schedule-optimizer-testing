@@ -26,6 +26,8 @@ export interface EvaluatorPrefs {
   version: number;
   /** NHL ids of comparison players, in the order added. Not part of the fantasy roster. */
   comparisons: number[];
+  /** NHL ids of pinned players (2026-11-30), in the order pinned: shown first in My Players and Player Rankings. Shared by both tables; not part of the roster. */
+  pinned: number[];
   benchmark: BenchmarkChoice;
   /** League-wide rankings leave out skaters below this many games. */
   minGamesPlayed: number;
@@ -38,7 +40,7 @@ export interface EvaluatorPrefs {
 export type HistoricalBasis = 'full-season' | 'per-game';
 
 export function defaultEvaluatorPrefs(): EvaluatorPrefs {
-  return { version: EVALUATOR_PREFS_VERSION, comparisons: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season' };
+  return { version: EVALUATOR_PREFS_VERSION, comparisons: [], pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season' };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -67,6 +69,7 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   }
   if (!isObj(data)) return base;
   const comparisons = Array.isArray(data.comparisons) ? [...new Set(data.comparisons.filter(isId))] : base.comparisons;
+  const pinned = Array.isArray(data.pinned) ? [...new Set(data.pinned.filter(isId))] : base.pinned;
   const minGp = data.minGamesPlayed;
   const minGamesPlayed = Number.isInteger(minGp) && (minGp as number) >= 1 && (minGp as number) <= SEASON_GAMES ? (minGp as number) : base.minGamesPlayed;
   let benchmark = loadBenchmark(data.benchmark) ?? base.benchmark;
@@ -74,7 +77,7 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   // A season that is no longer offered (or anything unreadable) falls back to the current season.
   const season = typeof data.season === 'string' && HISTORICAL_SEASONS.some((h) => h.season === data.season) ? data.season : null;
   const historicalBasis: HistoricalBasis = data.historicalBasis === 'per-game' ? 'per-game' : 'full-season';
-  return { ...base, comparisons, benchmark, minGamesPlayed, season, historicalBasis };
+  return { ...base, comparisons, pinned, benchmark, minGamesPlayed, season, historicalBasis };
 }
 
 /**
@@ -85,10 +88,16 @@ export function clearComparisons(prefs: EvaluatorPrefs): EvaluatorPrefs {
   return { ...prefs, comparisons: [], benchmark: prefs.benchmark.kind === 'player' ? DEFAULT_BENCHMARK : prefs.benchmark };
 }
 
+/** Pin a player (appended, so pins keep the order they were made in), or unpin one that is pinned. */
+export function togglePin(prefs: EvaluatorPrefs, nhlId: number): EvaluatorPrefs {
+  return { ...prefs, pinned: prefs.pinned.includes(nhlId) ? prefs.pinned.filter((x) => x !== nhlId) : [...prefs.pinned, nhlId] };
+}
+
 export function serializeEvaluatorPrefs(prefs: EvaluatorPrefs): string {
   return JSON.stringify({
     version: EVALUATOR_PREFS_VERSION,
     comparisons: prefs.comparisons,
+    pinned: prefs.pinned,
     benchmark: prefs.benchmark,
     minGamesPlayed: prefs.minGamesPlayed,
     season: prefs.season,

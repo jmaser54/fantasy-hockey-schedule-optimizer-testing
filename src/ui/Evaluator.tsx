@@ -19,7 +19,7 @@ import {
 } from '../domain/evaluator.ts';
 import type { Player } from '../domain/types.ts';
 import type { GoalieCategory } from '../domain/scoring.ts';
-import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
+import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
@@ -125,6 +125,17 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
     for (const p of data.players) if (p.nhlId !== undefined) m.set(p.nhlId, p);
     return m;
   }, [data.players]);
+  // Pinned players for My Players, in pin order: a rostered or comparison player as already evaluated, any other pinned skater evaluated like a comparison.
+  const pinnedSubjects = useMemo(() => {
+    if (!result) return [];
+    const ev = result.evaluation;
+    return prefs.pinned.flatMap((id): EvaluatedSubject[] => {
+      const known = ev.roster.find((s) => s.nhlId === id) ?? ev.comparisons.find((s) => s.nhlId === id);
+      if (known) return [known];
+      const line = shown?.skaters.find((s) => s.nhlId === id);
+      return line ? [evaluateSubject({ source: 'comparison', nhlId: id, name: line.name, status: 'ok', stats: line }, ev.benchmark)] : [];
+    });
+  }, [result, prefs.pinned, shown]);
   // Past seasons show the team(s) the player played for that season; the current season the directory team.
   const teamOf = (nhlId: number | undefined, line?: SkaterStatLine) =>
     (historical && line ? line.teams.join('/') : undefined) ?? (nhlId !== undefined ? directoryByNhlId.get(nhlId)?.team : undefined) ?? line?.teams.join('/') ?? '';
@@ -147,6 +158,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
       comparisons: p.comparisons.filter((x) => x !== id),
       benchmark: p.benchmark.kind === 'player' && p.benchmark.nhlId === id ? DEFAULT_BENCHMARK : p.benchmark,
     }));
+  const onTogglePin = (id: number) => setPrefs((p) => togglePin(p, id));
   const addComparison = (id: number) => setPrefs((p) => (p.comparisons.includes(id) ? p : { ...p, comparisons: [...p.comparisons, id] }));
   // Clears comparison players only (their own storage key, never the roster); a cleared benchmark player falls back to league max.
   const clearAllComparisons = () => {
@@ -203,6 +215,8 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
             benchmark={result.evaluation.benchmark}
             teamOf={teamOf}
             onRemoveComparison={removeComparison}
+            pinnedRows={pinnedSubjects}
+            onTogglePin={onTogglePin}
             emptyRoster={state.roster.length === 0}
             onGoRoster={onGoRoster}
             goalies={result.evaluation.goalies.map((g) => g.name)}
@@ -240,6 +254,8 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           minGamesPlayed={prefs.minGamesPlayed}
           onMinGamesPlayed={(minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
           teamOf={teamOf}
+          pinned={prefs.pinned}
+          onTogglePin={onTogglePin}
           sortBasis={sortBasis}
           onSortBasis={setSortBasis}
           rater={historical ? undefined : rater}
@@ -541,12 +557,26 @@ function SortBasisMenu({ value, onChange }: { value: SortBasis; onChange: (v: So
   );
 }
 
+/** Compact pin toggle at the bottom-right of the Player cell: it floats over the cell's empty corner, so the Player column keeps its width. */
+function PinButton({ name, pinned, onToggle }: { name: string; pinned: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={`ev-pin ${pinned ? 'on' : ''}`} aria-pressed={pinned} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${name}`} title={pinned ? 'Unpin' : 'Pin to the top'} onClick={onToggle}>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <path d="M10.5 1.5l4 4-1.6.6-2.3 2.3.3 2.6-1.2 1.2-2.9-2.9-4.1 4.1-.7-.7 4.1-4.1L3.2 6.7l1.2-1.2 2.6.3 2.3-2.3z" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+}
+
 function RosterPanel(props: {
   roster: EvaluatedSubject[];
   comparisons: EvaluatedSubject[];
   benchmark: Benchmark;
   teamOf: (nhlId: number | undefined, line?: SkaterStatLine) => string;
   onRemoveComparison: (id: number) => void;
+  /** Pinned players (any skater with stats), in pin order, shown above the roster rows. */
+  pinnedRows: EvaluatedSubject[];
+  onTogglePin: (id: number) => void;
   emptyRoster: boolean;
   onGoRoster: () => void;
   goalies: string[];
@@ -580,8 +610,10 @@ function RosterPanel(props: {
   const cols = stats.length + 2 + (research ? RESEARCH_COLUMNS.length : 0);
   const onSort = (key: StatKey | ResearchKey) => setSort((s) => (s?.key === key ? (s.dir === 'desc' ? { key, dir: 'asc' } : null) : { key, dir: 'desc' }));
   // Comparison players sit among rostered players by position, and join the same sort.
-  const merged = mergeComparisons(props.roster, props.comparisons);
-  const showTable = !props.emptyRoster || props.comparisons.length > 0;
+  const pinnedIds = new Set(props.pinnedRows.flatMap((s) => (s.nhlId !== undefined ? [s.nhlId] : [])));
+  const isPinned = (s: EvaluatedSubject) => s.nhlId !== undefined && pinnedIds.has(s.nhlId);
+  const merged = mergeComparisons(props.roster, props.comparisons).filter((s) => !isPinned(s));
+  const showTable = !props.emptyRoster || props.comparisons.length > 0 || props.pinnedRows.length > 0;
   const normalized = !props.totals && props.sortBasis === 'normalized';
   const rows = !sort
     ? merged
@@ -596,7 +628,7 @@ function RosterPanel(props: {
         <th scope="row" className="sticky">
           <span className="ev-name">
             <span>{s.name}</span>
-            {kind === 'comparison' && s.nhlId !== undefined && (
+            {kind === 'comparison' && s.nhlId !== undefined && props.comparisons.some((c) => c.nhlId === s.nhlId) && (
               <button className="icon-btn ev-remove" aria-label={`Remove ${s.name} from comparison`} title="Remove from comparison" onClick={() => props.onRemoveComparison(s.nhlId!)}>
                 ✕
               </button>
@@ -608,6 +640,7 @@ function RosterPanel(props: {
             {/* IR on the team/position line (2026-11-28; was a badge beside the name), as in Player Rankings. */}
             {s.onIr && ' [IR]'}
           </span>
+          {s.nhlId !== undefined && <PinButton name={s.name} pinned={isPinned(s)} onToggle={() => props.onTogglePin(s.nhlId!)} />}
         </th>
         {s.status === 'ok' && s.stats ? (
           <>
@@ -658,7 +691,10 @@ function RosterPanel(props: {
             </tr>
           }
         >
-          <tbody>{rows.map(row)}</tbody>
+          <>
+            {props.pinnedRows.length > 0 && <tbody className="pinned-rows">{props.pinnedRows.map(row)}</tbody>}
+            <tbody>{rows.map(row)}</tbody>
+          </>
         </StickyHeadTable>
       )}
       {/* No key to the bold (normalized) / smaller (actual) figures: removed 2026-11-26, owner decision. */}
@@ -892,6 +928,9 @@ function RankingsPanel(props: {
   minGamesPlayed: number;
   onMinGamesPlayed: (n: number) => void;
   teamOf: (nhlId: number, line?: SkaterStatLine) => string;
+  /** Pinned NHL ids in pin order: their rows sit above the ranked rows, whatever the filters. */
+  pinned: number[];
+  onTogglePin: (id: number) => void;
   sortBasis: SortBasis;
   onSortBasis: (v: SortBasis) => void;
   /** Full season: actual totals, so there is one value to sort by. */
@@ -985,7 +1024,47 @@ function RankingsPanel(props: {
     }).map((r) => ({ rank: r.rank, nhlId: r.nhlId, name: r.name, gamesPlayed: r.gamesPlayed, onRoster: r.onRoster, line: byId.get(r.nhlId) }));
   }, [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, goalieSort, scaled, props.rater, byId]);
   useEffect(() => setShown(PAGE), [stat, position, direction, props.minGamesPlayed, props.sortBasis]);
+  // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.
+  const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
+  const pinnedRows = useMemo<RankedRow[]>(() => {
+    const extraGoalies = mixed && props.rater && props.pinned.length ? goalieEntries(props.rater, props.goalieInfo, 0) : [];
+    return props.pinned.flatMap((id): RankedRow[] => {
+      const ranked = rows.find((r) => r.nhlId === id);
+      if (ranked) return [ranked];
+      const line = byId.get(id);
+      if (line) return [{ rank: null, nhlId: id, name: line.name, gamesPlayed: line.gamesPlayed, onRoster: props.rosterNhlIds.has(id), line }];
+      const g = extraGoalies.find((x) => x.nhlId === id);
+      return g ? [{ rank: null, nhlId: id, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(id), goalie: g }] : [];
+    });
+  }, [props.pinned, rows, byId, mixed, props.rater, props.goalieInfo, props.rosterNhlIds]);
   const sortOf = { key, dir: direction };
+  const rankRow = (r: RankedRow) => {
+                  const line = r.line;
+                  const subject = line ? evaluateSubject({ source: 'comparison', nhlId: r.nhlId, name: r.name, status: 'ok', stats: line }, bm) : undefined;
+                  return (
+                    <tr key={r.nhlId} className={r.onRoster ? 'roster-row' : undefined}>
+                      <td className="n muted rk">{r.rank ?? '—'}</td>
+                      <th scope="row" className="sticky">
+                        <span className="ev-name">
+                          <span>{r.name}</span>
+                        </span>
+                        <span className="ev-meta">
+                          {line ? `${POSITION_SHORT[line.position]} · ${props.teamOf(r.nhlId, line)}` : `G · ${r.goalie!.team}`}
+                          {props.irNhlIds.has(r.nhlId) && ' [IR]'}
+                        </span>
+                        <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin(r.nhlId)} />
+                      </th>
+                      <td className="n">{r.gamesPlayed}</td>
+                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} /> : <td key={k} className="n">—</td>))}
+                      {goalieCols.map((c) => (
+                        <td key={c.key} className="n">
+                          {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
+                        </td>
+                      ))}
+                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} />}
+                    </tr>
+                  );
+  };
 
   return (
     <div className="panel">
@@ -1052,34 +1131,10 @@ function RankingsPanel(props: {
               </tr>
             }
           >
-              <tbody>
-                {rows.slice(0, shown).map((r) => {
-                  const line = r.line;
-                  const subject = line ? evaluateSubject({ source: 'comparison', nhlId: r.nhlId, name: r.name, status: 'ok', stats: line }, bm) : undefined;
-                  return (
-                    <tr key={r.nhlId} className={r.onRoster ? 'roster-row' : undefined}>
-                      <td className="n muted rk">{r.rank ?? '—'}</td>
-                      <th scope="row" className="sticky">
-                        <span className="ev-name">
-                          <span>{r.name}</span>
-                        </span>
-                        <span className="ev-meta">
-                          {line ? `${POSITION_SHORT[line.position]} · ${props.teamOf(r.nhlId, line)}` : `G · ${r.goalie!.team}`}
-                          {props.irNhlIds.has(r.nhlId) && ' [IR]'}
-                        </span>
-                      </th>
-                      <td className="n">{r.gamesPlayed}</td>
-                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} /> : <td key={k} className="n">—</td>))}
-                      {goalieCols.map((c) => (
-                        <td key={c.key} className="n">
-                          {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
-                        </td>
-                      ))}
-                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} />}
-                    </tr>
-                  );
-                })}
-              </tbody>
+              <>
+                {pinnedRows.length > 0 && <tbody className="pinned-rows">{pinnedRows.map(rankRow)}</tbody>}
+                <tbody>{rows.filter((r) => !pinnedSet.has(r.nhlId)).slice(0, shown).map(rankRow)}</tbody>
+              </>
           </StickyHeadTable>
           {rows.length === 0 && <div className="empty">{mixed ? 'No players match these filters.' : 'No skaters match these filters.'}</div>}
           {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
