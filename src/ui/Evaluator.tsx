@@ -624,7 +624,7 @@ function RosterPanel(props: {
   const row = (s: EvaluatedSubject) => {
     const kind = s.source;
     return (
-      <tr key={`${kind}-${s.playerId ?? s.nhlId}`} className={kind === 'roster' ? 'roster-row' : 'cmp-row'}>
+      <tr key={`${kind}-${s.playerId ?? s.nhlId}`} className={kind === 'roster' ? undefined : 'cmp-row'}>
         <th scope="row" className="sticky">
           <span className="ev-name">
             <span>{s.name}</span>

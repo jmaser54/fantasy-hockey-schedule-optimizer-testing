@@ -180,7 +180,7 @@ th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
 .game-chip.light { border-color: var(--good); }
 
 /* Nightly strip */
-.strip { display: flex; gap: 2px; align-items: flex-end; height: 66px; padding: 6px 0 4px; overflow-x: auto; } /* top room for the selected bar's outline */
+.strip { display: flex; gap: 2px; align-items: flex-end; height: 66px; padding: 6px 2px 4px; overflow-x: auto; } /* top room for the selected bar's outline */
 .strip .bar-col { flex: 1 0 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 14px; }
 .strip .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--heat-3); }
 .strip .bar.light { background: var(--good); }
@@ -192,7 +192,7 @@ th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
 .strip button.bar-col { border: 0; background: none; padding: 0; cursor: pointer; border-radius: 3px; }
 .strip button.bar-col:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .strip .bar-col.active .bar { outline: 2px solid var(--text); outline-offset: 1px; }
-.strip .bar.team-game { outline: 1px solid var(--text); outline-offset: 0; } /* the selected team's game nights (2026-11-30); a pinned night's outline is thicker and offset */
+.strip .bar.team-game { outline: 2px solid var(--text); outline-offset: 0; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.9); } /* the selected team's game nights (2026-11-30): a 2px dark ring with a thin white inner keyline, so it reads on both the blue and the green bars; a pinned night's outline is offset */
 .strip .bar-col.active .lbl { color: var(--text); font-weight: 700; }
 .night-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 28px; margin-top: 6px; font-size: 12px; }
 /* Games per Night interaction (2026-11-26): no reserved space until a night is chosen; hover shows a
@@ -711,6 +711,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .eval-table tbody.pinned-rows > tr:last-child > * { border-bottom: 2px solid var(--border-strong, var(--border)); }
 .eval-table .group-row td { background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 10px; }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
+/* My Players (2026-11-30): the reverse of Player Rankings. Your players stay white; comparison players (and any other skater pinned there) get the blue shading. */
+.eval-table tr.cmp-row > * { background: var(--roster-row); }
 .eval-foot { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
 .ev-search { flex: none; max-width: 360px; }
 /* Comparison controls (2026-11-26): one row under the stat groups, above the table; Clear sits to the right. */
