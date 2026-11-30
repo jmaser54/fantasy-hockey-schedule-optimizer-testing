@@ -18,6 +18,10 @@ import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, ty
  *   row shows instead: aligned, just not sticky.
  * The table's own header row stays in place under the strip (invisible) to keep the column widths and
  * space; the strip is the visible, interactive header.
+ * - Pinned rows (`pinned`, 2026-11-30) ride in the same strip, under the header, so they stay on screen while
+ *   the page scrolls; they slide sideways with the table and their pinned cells hold, exactly like the header.
+ *   The table keeps its own (invisible) copy in place, so the strip overlays it at the top and the rows leave
+ *   with the table. Without scroll-driven animations the strip is hidden and the in-table rows simply show.
  */
 export function StickyHeadTable(props: {
   tableClass: string;
@@ -25,6 +29,8 @@ export function StickyHeadTable(props: {
   head: ReactNode;
   colgroup?: ReactNode;
   children: ReactNode;
+  /** Pinned rows (`<tr>` elements), kept on screen under the header. Rendered twice: visible in the strip, hidden in place in the table. */
+  pinned?: ReactNode[];
   /** Columns have fixed widths from CSS (Schedule): no width measuring needed. */
   fixedLayout?: boolean;
   scrollClass?: string;
@@ -36,6 +42,7 @@ export function StickyHeadTable(props: {
    */
   passThrough?: boolean;
 }) {
+  const hasPinned = !!props.pinned && props.pinned.length > 0;
   const name = `--sh-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -96,6 +103,7 @@ export function StickyHeadTable(props: {
           <table ref={strip} className={`${props.tableClass} sh-strip`}>
             {props.colgroup}
             <thead>{props.head}</thead>
+            {hasPinned && <tbody className="pinned-rows">{props.pinned}</tbody>}
           </table>
         </div>
       </div>
@@ -103,6 +111,7 @@ export function StickyHeadTable(props: {
         <table ref={table} className={props.tableClass}>
           {props.colgroup}
           <thead className="sh-under">{props.head}</thead>
+          {hasPinned && <tbody className="pinned-rows sh-under">{props.pinned}</tbody>}
           {props.children}
         </table>
       </div>
