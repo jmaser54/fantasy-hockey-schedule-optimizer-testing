@@ -61,7 +61,8 @@ jobs:
           fi
 
   # Insights data (testing, V1): keeps a rolling window of game nights in the private repository
-  # jmaser54/playoff-planner-data and writes the derived public/data/insights-inputs.json. Only this
+  # jmaser54/playoff-planner-data and writes the derived data/derived/insights-inputs.json (committed, not
+  # published on the site; the public player-rater.json is written by the same run). Only this
   # job gets DATA_REPO_TOKEN (data-refresh environment, main only), and only on scheduled or manual
   # runs; no pull-request workflow uses it. It uploads no artifacts and logs only counts and dates.
   # A failure here never changes the refresh job's data.
@@ -116,12 +117,12 @@ jobs:
             git push -q origin HEAD:main
             echo "History saved."
           fi
-      - name: Commit public Insights inputs
+      - name: Commit Insights inputs and the public Player Rater file
         id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git add public/data/insights-inputs.json 2>/dev/null || true
+          git add data/derived/insights-inputs.json 2>/dev/null || true
           git add public/data/player-rater.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No insights changes."

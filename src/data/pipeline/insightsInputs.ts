@@ -1,6 +1,6 @@
 /**
- * Season baselines (NHL Stats REST season reports) and the published Insights inputs
- * (public/data/insights-inputs.json): last-5 / last-10 windows from the private game window, season
+ * Season baselines (NHL Stats REST season reports) and the derived Insights inputs
+ * (data/derived/insights-inputs.json, committed but not published): last-5 / last-10 windows from the private game window, season
  * blocks from the season reports, Talent and Opportunity kept apart, current NHL roster players only.
  */
 import { INSIGHTS_VERSION, type GoalieWindow, type InsightsInputsFile, type PlayersFile, type SkaterStatsFile, type SkaterWindow, type TalentEvidence } from '../format.ts';

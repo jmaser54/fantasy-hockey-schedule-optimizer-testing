@@ -14,7 +14,7 @@ integrator and deployer. You review; you never change anything.
   write files either, except scratch files under the session scratchpad in /tmp (path given in your brief).
 - Never commit, push, fetch, change branches, deploy, trigger workflows, or touch the Live repository
   (`jmaser54/fantasy-hockey-schedule-optimizer`, branch `claude/practical-faraday-ti8p02`).
-- Never modify public data (`public/data/`) or run data refresh scripts.
+- Never modify public data (`public/data/`, `data/derived/`) or run data refresh scripts.
 - A PreToolUse guard blocks common modifying Bash commands. It is a guardrail, not a security boundary:
   you are not technically read-only, so the limits above are yours to keep. If a check needs a modifying
   command, say so in your report and the main session will run it.

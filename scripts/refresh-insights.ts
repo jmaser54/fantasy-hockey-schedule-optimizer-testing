@@ -2,7 +2,7 @@
  * Insights data refresh (V1). Run by the `insights` job of .github/workflows/refresh-data.yml after the
  * main refresh, with the private data repository (jmaser54/playoff-planner-data) checked out at
  * INSIGHTS_STATE_DIR's parent. Keeps a rolling window of game nights there (never in this public
- * repository) and writes the derived public/data/insights-inputs.json.
+ * repository) and writes the derived data/derived/insights-inputs.json (committed, not published on the site).
  *
  *   npm run data:insights
  *
@@ -20,7 +20,7 @@ import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights
 const SEASON = process.env.SEASON ?? '20262027';
 const STATE_ROOT = process.env.INSIGHTS_STATE_DIR ?? '.insights-state/testing';
 const STATE_DIR = `${STATE_ROOT}/${SEASON}`;
-const OUT = 'public/data/insights-inputs.json';
+const OUT = 'data/derived/insights-inputs.json';
 const RATER_OUT = 'public/data/player-rater.json';
 const DELAY_MS = Number(process.env.INSIGHTS_REQUEST_DELAY_MS ?? 400);
 const envNum = (name: string, def: number) => (process.env[name] !== undefined && Number.isFinite(Number(process.env[name])) ? Number(process.env[name]) : def);

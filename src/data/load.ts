@@ -147,7 +147,11 @@ export function parseInsightsInputs(raw: unknown, season: string): InsightsInput
   return validateInsightsInputs(raw, { season }).errors.length ? undefined : (raw as InsightsInputsFile);
 }
 
-/** Optional: the app works without Insights inputs. Missing, unreadable or invalid files give undefined. */
+/**
+ * Optional: the app works without Insights inputs. Missing, unreadable or invalid files give undefined. Nothing calls this today:
+ * the file is no longer published (it is committed at INSIGHTS_PATH outside public/), so a fetch from the site gives undefined.
+ * A future Insights page needs the file published again or bundled at build time.
+ */
 export async function loadInsightsInputs(season: string, base = import.meta.env.BASE_URL): Promise<InsightsInputsFile | undefined> {
   try {
     return parseInsightsInputs(await getJson(`${base}${INSIGHTS_PATH}`), season);

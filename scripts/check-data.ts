@@ -68,12 +68,13 @@ if (ownershipRaw !== undefined) {
   console.log(`OK: ownership for ${Object.keys(own.players).length} NHL players (ESPN read ${own.fetchedAt}, ${hours} h ago)`);
 }
 
-// Insights inputs: validated when present (created by the first insights refresh with the private data repository).
+// Insights inputs (committed in the repository at data/derived/, not published on the site): validated when present
+// (created by the first insights refresh with the private data repository). Derived windows only, never raw game lines.
 let insightsRaw: string | undefined;
 try {
-  insightsRaw = await readFile('public/data/insights-inputs.json', 'utf8');
+  insightsRaw = await readFile('data/derived/insights-inputs.json', 'utf8');
 } catch {
-  console.log('warning: public/data/insights-inputs.json not present yet');
+  console.log('warning: data/derived/insights-inputs.json not present yet');
 }
 if (insightsRaw !== undefined) {
   const ins = JSON.parse(insightsRaw);
@@ -81,6 +82,10 @@ if (insightsRaw !== undefined) {
   for (const w of v.warnings.slice(0, 10)) console.log(`warning (insights): ${w}`);
   if (v.errors.length) {
     console.error(`Insights inputs failed validation:\n${v.errors.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  if (Object.values(ins.players ?? {}).some((p) => (p as { games?: unknown; lines?: unknown }).games || (p as { lines?: unknown }).lines)) {
+    console.error('Insights inputs contain raw game lines (must be derived windows only).');
     process.exit(1);
   }
   console.log(`OK: insights inputs for ${Object.keys(ins.players).length} skaters, ${Object.keys(ins.goalies).length} goalies; nights ${ins.windowNights}/${ins.windowTarget}${ins.complete ? '' : ' (incomplete)'}; games through ${ins.gamesThrough ?? '-'}`);

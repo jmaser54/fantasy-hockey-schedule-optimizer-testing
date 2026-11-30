@@ -76,7 +76,8 @@ export interface PlayerRaterFile {
 
 /** Shape version of insights-inputs.json. */
 export const INSIGHTS_VERSION = 2;
-export const INSIGHTS_PATH = 'data/insights-inputs.json';
+/** Where the file lives in the repository. Since 2026-11-30 it is committed there, outside public/, and not published on the site. */
+export const INSIGHTS_PATH = 'data/derived/insights-inputs.json';
 
 /** Production evidence (Talent) for a window of games. Sums; null when a game had the value missing. */
 export interface TalentEvidence {
@@ -145,7 +146,7 @@ export interface GoalieWindow {
 }
 
 /**
- * Derived evidence for future Insights (public/data/insights-inputs.json): current NHL roster players
+ * Derived evidence for future Insights (data/derived/insights-inputs.json, not published): current NHL roster players
  * only, keyed "nhl-<nhlId>", with Talent and Opportunity kept apart. Raw game lines are never published.
  */
 export interface InsightsInputsFile {
