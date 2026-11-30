@@ -247,6 +247,12 @@ async function checkBrand() {
   const img = page.locator('.topbar .brand img');
   await until(async () => img.evaluate((e) => e.complete && e.naturalWidth > 0), 'header logo did not load');
   if ((await page.locator('.topbar .brand').innerText()).trim() !== 'Playoff Planner') fail('header lockup does not read "Playoff Planner"');
+  // The homepage tagline was removed (2026-11-30): the header holds the brand only, on desktop and on a phone.
+  for (const [width, height] of [[390, 800], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    const header = (await page.locator('.topbar').innerText()).replace(/\s+/g, ' ').trim();
+    if (header !== 'Playoff Planner') fail(`header shows extra text at ${width}px: "${header}"`);
+  }
   const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((els) => els.map((e) => e.href));
   if (icons.length !== 5) fail(`expected 5 icon links, found ${icons.length}`);
   for (const url of icons) {

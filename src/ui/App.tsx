@@ -157,8 +157,6 @@ export function App() {
             <img src={brandSymbol} alt="" width={36} height={36} />
             <span>Playoff Planner</span>
           </div>
-          {/* On phones the tagline shows only until a roster exists (2026-11-28), so the page content starts higher. */}
-          <p className={`tagline ${state.roster.length ? 'has-roster' : ''}`}>Plan your next week — and your playoff run. Add your roster to see the best moves for your team.</p>
         </div>
       </header>
       <div className="tabbar">
