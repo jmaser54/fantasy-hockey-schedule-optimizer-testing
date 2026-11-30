@@ -1,3 +1,4 @@
+import { DEFAULT_PERIOD_MODE, PERIOD_MODES, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { takeContactReturn } from '../contact.ts';
@@ -289,14 +290,9 @@ function DataFooter({ status, onContact }: { status: DataStatus; onContact: () =
   );
 }
 
-/** Which kind of period the app analyzes. Not saved: every visit starts on Next Week. 'week' is Next Week (its id is relied on elsewhere); 'thisWeek' is the current Monday–Sunday. */
-type Mode = 'thisWeek' | 'week' | 'playoffs' | 'custom';
-const MODES: { id: Mode; label: string }[] = [
-  { id: 'thisWeek', label: 'This Week' },
-  { id: 'week', label: 'Next Week' },
-  { id: 'playoffs', label: 'Playoffs' },
-  { id: 'custom', label: 'Custom' },
-];
+/** Which kind of period the app analyzes (see periodModes.ts). Not saved: every visit starts on DEFAULT_PERIOD_MODE. */
+type Mode = PeriodMode;
+const MODES = PERIOD_MODES;
 
 /** A user-defined period in Custom mode; dates stay empty until filled in. */
 interface CustomPeriod {
@@ -342,7 +338,7 @@ function Ready(props: {
 
   const teams = useMemo(() => new Map(data.teams.map((t) => [t.id, t])), [data.teams]);
 
-  const [mode, setMode] = useState<Mode>('week');
+  const [mode, setMode] = useState<Mode>(DEFAULT_PERIOD_MODE);
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 

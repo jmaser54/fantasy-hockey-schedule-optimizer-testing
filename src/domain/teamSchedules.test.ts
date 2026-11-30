@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rankTeams } from './rankings.ts';
-import { defaultDir, formatRosteredPlayer, formatRosterList, gridCell, matchupsOn, nextSort, rosterPlayersByTeam, sortTeamRows } from './teamSchedules.ts';
+import { defaultDir, toggleNight, formatRosteredPlayer, formatRosterList, gridCell, matchupsOn, nextSort, rosterPlayersByTeam, sortTeamRows } from './teamSchedules.ts';
 import { sched } from './testUtils.ts';
 import type { Player } from './types.ts';
 
@@ -118,5 +118,13 @@ describe('Grid default order (2026-11-26)', () => {
     expect(sortTeamRows(rows, { key: 'games', dir: 'desc' }, ['games']).map((r) => r.team)).toEqual(['ANA', 'EDM', 'BOS', 'TOR']);
     expect(sortTeamRows(rows, { key: 'mine', dir: 'desc' }, ['games']).map((r) => r.team)).toEqual(['TOR', 'EDM', 'ANA', 'BOS']);
     expect(sortTeamRows(rows, { key: 'mine', dir: 'asc' }, ['games']).map((r) => r.team)).toEqual(['ANA', 'BOS', 'EDM', 'TOR']);
+  });
+});
+
+describe('Games per Night selection (2026-11-30: no ✕ button; the selected bar closes the list)', () => {
+  it('tapping a bar selects it, tapping another moves the selection, tapping the selected one clears it', () => {
+    expect(toggleNight(null, '2026-12-03')).toBe('2026-12-03');
+    expect(toggleNight('2026-12-03', '2026-12-04')).toBe('2026-12-04');
+    expect(toggleNight('2026-12-03', '2026-12-03')).toBeNull();
   });
 });
