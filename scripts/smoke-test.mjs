@@ -560,6 +560,28 @@ try {
   if (otherNow !== otherSiteData) fail(`this site changed the other site's saved data (${otherKey})`);
   console.log(`storage isolation OK: ${siteKey} used; ${otherKey} untouched`);
 
+  // About page regression: newer browsers return a Promise from window.scrollTo(). An effect that returned it made
+  // React treat it as a cleanup function, throw when the page changed, and unmount the whole app (a blank page after
+  // clicking About). Stub scrollTo to return a Promise (this CI's pinned Chromium returns undefined) and check the
+  // About page opens, the app is still there after leaving it, and no page error was thrown.
+  {
+    const aboutPage = await context.newPage();
+    const aboutErrors = [];
+    aboutPage.on('pageerror', (e) => aboutErrors.push(String(e)));
+    await aboutPage.addInitScript(() => {
+      window.scrollTo = () => Promise.resolve();
+    });
+    await aboutPage.goto(base, { waitUntil: 'load' });
+    await aboutPage.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 30_000 });
+    await aboutPage.getByRole('link', { name: 'About', exact: true }).click();
+    await aboutPage.getByRole('heading', { name: 'About Playoff Planner' }).waitFor({ timeout: 10_000 }).catch(() => fail('About page did not render after clicking About (blank page?)'));
+    await aboutPage.getByRole('tab', { name: 'Schedules', exact: true }).click();
+    await aboutPage.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 10_000 }).catch(() => fail('the app did not come back after leaving About'));
+    if (aboutErrors.length) fail(`About page errors (scrollTo returning a Promise):\n${aboutErrors.join('\n')}`);
+    await aboutPage.close();
+    console.log('about page OK: opens and closes with scrollTo returning a Promise; heading shown, app intact, no page errors');
+  }
+
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
   await page.goto(`${base}#rankings`, { waitUntil: 'load' });

@@ -141,7 +141,10 @@ export function App() {
     setTab(id);
     setAbout(false);
   };
-  useEffect(() => window.scrollTo(0, 0), [about]);
+  // Braces matter: newer browsers return a Promise from scrollTo, and an effect must not return one (React treats it as cleanup).
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [about]);
   // Muted "needs your input" marks on League Settings and Roster (2026-11-26), each cleared only by completing it.
   const needs = setupNeeds(state);
 
