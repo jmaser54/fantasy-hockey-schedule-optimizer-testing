@@ -845,7 +845,7 @@ try {
     // A player already in the ranking: pinned from the search, the others keep their ranks.
     await page.getByLabel(/Min GP/).fill('0');
     const ranked = await bodyRows();
-    const at3 = ranked.findIndex((r, i) => i >= 2 && !/^G ·/.test(r.split('|')[2]) && !r.split('|')[3]); // a skater not on the roster (the compare search offers neither goalies nor rostered players)
+    const at3 = ranked.findIndex((r, i) => i >= 2 && !/^G ·/.test(r.split('|')[2]) && !r.split('|')[3]); // a skater not on the roster
     const third = ranked[at3].split('|')[1];
     await search(third);
     await page.waitForFunction((n) => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].some((tr) => tr.textContent.includes(n)), third, { timeout: 10_000 });
@@ -897,6 +897,42 @@ try {
     if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Connor McDavid' }).count()) fail('the pin control did not unpin a rostered player');
     if (!(await page.getByRole('button', { name: 'Clear pinned players' }).isDisabled())) fail('Clear pinned players is enabled with nothing pinned');
     console.log('rostered search OK: Connor McDavid (on the roster) is found in the Player Rankings search, pinned with the roster shading on both tabs, and unpinned with the pin control');
+  }
+
+  // Goalies in the Player Rankings search and pins (2026-12-01): the search finds any goalie with a Player Rater row (not only skaters), the shared pin
+  // control pins and unpins them, a pinned goalie stays visible in Player Rankings (All and G views), and My Players stays skater-only.
+  {
+    await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'G', exact: true }).click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const goalie = (await page.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) th .ev-name span').first().innerText()).trim();
+    await page.getByRole('button', { name: 'All', exact: true }).first().click();
+    const search = page.getByLabel('Add a comparison player');
+    await search.fill(goalie);
+    const hit = page.locator('.suggest li', { hasText: goalie }).first();
+    await hit.waitFor({ timeout: 10_000 });
+    if (!/\bG\b/.test(await hit.innerText())) fail(`the Player Rankings search offers ${goalie} without marking the position G: ${await hit.innerText()}`);
+    await hit.click();
+    const pinnedGoalie = () => page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie });
+    await pinnedGoalie().first().waitFor({ timeout: 10_000 });
+    if (!(await pinnedGoalie().locator('button.ev-pin').count())) fail('a pinned goalie has no pin control in Player Rankings (All)');
+    await page.getByRole('button', { name: 'G', exact: true }).click();
+    if (!(await pinnedGoalie().locator('button.ev-pin').count())) fail('a pinned goalie is not shown (with its pin control) in the Player Rankings G view');
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    if (await page.locator('.eval-table tbody tr', { hasText: goalie }).count()) fail('a pinned goalie appears on My Players, which is skater-only');
+    await page.getByRole('button', { name: 'G', exact: true }).click();
+    if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie }).count()) fail('a pinned goalie appears in the My Players G view');
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.getByRole('button', { name: 'G', exact: true }).click();
+    await pinnedGoalie().locator('button.ev-pin').first().click();
+    if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie }).count()) fail('the pin control did not unpin the goalie');
+    await page.getByRole('button', { name: 'All', exact: true }).first().click();
+    await search.fill(goalie);
+    await page.locator('.suggest li', { hasText: goalie }).first().waitFor({ timeout: 10_000 });
+    await search.fill('');
+    console.log(`goalie pins OK: ${goalie} found in the Player Rankings search, pinned and unpinned with the shared pin control, kept visible (All and G views) while pinned, never on My Players`);
   }
 
   // Horizontal swipes (2026-12-01): on a phone, a sideways swipe scrolls a table wherever it starts (sort headers, pinned rows, the pinned first column, names, buttons) and
@@ -1155,6 +1191,82 @@ try {
       await ctx.close();
     }
     console.log('playoff review OK: shown for default dates without an explicit confirmation (new users and existing saves, confirmed scoring or not), not for customized dates or after Save, and Save stops it for good');
+  }
+
+  // No focus zoom on iPhone (2026-12-01): on a touch device every text control is at least 16px (iOS Safari zooms the page on focus below that), pinch-zoom is
+  // not restricted, and Enter moves to the next field in League Settings (Daily Lineup Slots and the playoff rounds) and Contact, keeping Enter in
+  // search boxes and the message box and the browser's own behaviour on the last field.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    const league = { rosterSize: 20, irSlots: 2, slots: [{ id: 'c', label: 'C', count: 2, accepts: ['C'] }, { id: 'lw', label: 'LW', count: 2, accepts: ['LW'] }, { id: 'd', label: 'D', count: 4, accepts: ['D'] }] };
+    const prefs = JSON.stringify({ version: 3, pinned: [8478402, 8477934], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
+    const tctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    await tctx.addInitScript(([k, v, pk, pv]) => { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); localStorage.setItem(pk, pv); } }, [siteKey, saved, siteKey.replace('optimizer', 'evaluator'), prefs]);
+    const tp = await tctx.newPage();
+    const small = () => tp.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+      .filter((e) => !/^(checkbox|radio|hidden|button|submit|file)$/.test(e.type) && e.offsetParent !== null)
+      .filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16)
+      .map((e) => `${e.tagName.toLowerCase()}[${e.getAttribute('aria-label') ?? e.id ?? e.name ?? e.type}] ${getComputedStyle(e).fontSize}`));
+    let checked = 0;
+    for (const route of ['rankings', 'grid', 'lineup', 'trades', 'evaluator', 'player-rankings', 'roster', 'league-settings']) {
+      await tp.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+      await tp.reload({ waitUntil: 'domcontentloaded' });
+      await tp.waitForTimeout(1500);
+      checked += await tp.locator('input:visible, select:visible, textarea:visible').count();
+      const bad = await small();
+      if (bad.length) fail(`controls under 16px on a touch device (${route}): ${bad.join(', ')}`);
+    }
+    await tp.getByRole('button', { name: 'Contact' }).click();
+    await tp.locator('#contact-name').waitFor({ timeout: 10_000 });
+    checked += await tp.locator('input:visible, textarea:visible').count();
+    const badContact = await small();
+    if (badContact.length) fail(`Contact controls under 16px: ${badContact.join(', ')}`);
+    const viewport = await tp.evaluate(() => document.querySelector('meta[name="viewport"]').content);
+    if (/maximum-scale|user-scalable/.test(viewport)) fail(`pinch zoom is restricted by the viewport meta: ${viewport}`);
+    await tctx.close();
+    console.log(`input zoom OK: ${checked} visible controls on 8 pages and Contact are at least 16px on a touch device; viewport "${viewport}" does not restrict zoom`);
+
+    // Enter navigation (desktop browser, real key presses).
+    const ectx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ectx.addInitScript(([k, v, pk, pv]) => { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); localStorage.setItem(pk, pv); } }, [siteKey, JSON.stringify({ ...JSON.parse(saved), league, periodsReviewed: true }), siteKey.replace('optimizer', 'evaluator'), prefs]);
+    const ep = await ectx.newPage();
+    await ep.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+    await ep.locator('.settings-page').waitFor({ timeout: 30_000 });
+    const focused = () => ep.evaluate(() => { const e = document.activeElement; return e.id || e.getAttribute('aria-label') || e.tagName; });
+    const urlBefore = ep.url();
+    await ep.locator('#rs').focus();
+    const expected = ['rs', 'ir', 'Slot name', 'C count', 'Slot name', 'LW count', 'Slot name', 'D count'];
+    const walked = [await focused()];
+    for (let i = 1; i < expected.length; i++) { await ep.keyboard.press('Enter'); walked.push(await focused()); }
+    if (walked.join('|') !== expected.join('|')) fail(`Enter in League Settings walks ${walked.join(' > ')}, expected ${expected.join(' > ')}`);
+    const hints = await ep.evaluate(() => [...document.querySelectorAll('[data-enter-group="league"]')].map((e) => e.getAttribute('enterkeyhint')));
+    if (hints.slice(0, -1).some((h) => h !== 'next') || hints.at(-1) !== 'done') fail(`enterkeyhint on the Daily Lineup Slots form: ${hints}`);
+    await ep.keyboard.press('Enter'); // last field: nothing moves, nothing is submitted
+    if ((await focused()) !== 'D count' || ep.url() !== urlBefore || !(await ep.locator('.settings-page').count())) fail('Enter on the last Daily Lineup Slots field moved focus or left the page');
+    if ((await ep.locator('#rs').inputValue()) !== '20' || (await ep.locator('.toast').count())) fail('Enter on the last field saved or changed League Settings');
+    const rounds = ['Round name', ...(await ep.locator('.period-row input').evaluateAll((els) => els.slice(1).map((e) => e.getAttribute('aria-label'))))];
+    await ep.locator('.period-row input').first().focus();
+    const walkedRounds = [await focused()];
+    for (let i = 1; i < 5; i++) { await ep.keyboard.press('Enter'); walkedRounds.push(await focused()); }
+    if (walkedRounds[1] !== rounds[1] || walkedRounds[2] !== rounds[2] || walkedRounds[3] !== 'Round name') fail(`Enter in the playoff rounds walks ${walkedRounds.join(' > ')}`);
+    // Search fields and textareas keep Enter (no group, no "next" hint).
+    await ep.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await ep.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const searchAttrs = await ep.getByLabel('Add a comparison player').evaluate((e) => [e.getAttribute('data-enter-group'), e.getAttribute('enterkeyhint')]);
+    if (searchAttrs[0] !== null || searchAttrs[1] === 'next') fail(`the comparison search was given Enter navigation: ${searchAttrs}`);
+    await ep.getByRole('button', { name: 'Contact' }).click();
+    await ep.locator('#contact-name').focus();
+    await ep.keyboard.press('Enter');
+    if ((await focused()) !== 'contact-email') fail('Enter in Contact name did not move to email');
+    await ep.keyboard.press('Enter');
+    if ((await focused()) !== 'contact-message') fail('Enter in Contact email did not move to the message');
+    await ep.keyboard.type('a');
+    await ep.keyboard.press('Enter');
+    await ep.keyboard.type('b');
+    if ((await ep.locator('#contact-message').inputValue()) !== 'a\nb') fail('Enter in the message box no longer inserts a new line');
+    if (!ep.url().includes('#player-rankings')) fail(`Enter in Contact navigated away: ${ep.url()}`);
+    await ectx.close();
+    console.log(`enter navigation OK: Enter walks ${expected.join(' > ')} in League Settings (keyboard hint Next, Done on the last field; the last field keeps its default), the playoff rounds, and Contact name > email > message; the search box and the message box keep Enter`);
   }
 
   // Report GA4 page views for the initial load plus tab switches.

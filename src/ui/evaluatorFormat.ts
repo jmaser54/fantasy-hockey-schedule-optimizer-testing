@@ -108,18 +108,21 @@ export function formatStat(key: StatKey, v: number | null | undefined): string {
  */
 export const compareSearchExclude = (pinned: readonly number[]): ReadonlySet<number> => new Set(pinned);
 
-/** Skaters in the stats snapshot whose name contains every word of the query. */
-export function searchSkaters(query: string, skaters: readonly SkaterStatLine[], exclude: ReadonlySet<number>, limit = 8): SkaterStatLine[] {
+/** Players whose name has a word starting with each word of the query (best match first by games played, then name). Skaters and goalies both use it. */
+export function searchPlayers<T extends { nhlId: number; name: string; gamesPlayed: number }>(query: string, players: readonly T[], exclude: ReadonlySet<number>, limit = 8): T[] {
   const words = normalizeName(query).split(' ').filter(Boolean);
   if (words.length === 0 || words.join('').length < 2) return [];
-  const out: SkaterStatLine[] = [];
-  for (const s of skaters) {
+  const out: T[] = [];
+  for (const s of players) {
     if (exclude.has(s.nhlId)) continue;
     const name = normalizeName(s.name);
     if (words.every((w) => name.split(' ').some((part) => part.startsWith(w)))) out.push(s);
   }
   return out.sort((a, b) => b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name)).slice(0, limit);
 }
+
+/** Skaters in the stats snapshot whose name contains every word of the query. */
+export const searchSkaters = (query: string, skaters: readonly SkaterStatLine[], exclude: ReadonlySet<number>, limit = 8): SkaterStatLine[] => searchPlayers(query, skaters, exclude, limit);
 
 // ---------------------------------------------------------------------------
 // Row order for the Player Evaluator tables

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { CATEGORY_STATS, RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
-import { compareSearchExclude, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
+import { compareSearchExclude, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchPlayers, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
 
@@ -150,5 +150,22 @@ describe('the compare search leaves out only pinned players (rostered players st
   it('an already pinned player is not offered again, whether rostered or not', () => {
     expect(searchSkaters('connor', pool, compareSearchExclude([1])).map((x) => x.nhlId)).toEqual([3]);
     expect(searchSkaters('leon', pool, compareSearchExclude([2])).map((x) => x.nhlId)).toEqual([]);
+  });
+});
+
+describe('searchPlayers (goalies in the Player Rankings search, 2026-12-01)', () => {
+  const g = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed, team: 'TOR' });
+  const pool = [s(1, 'Connor McDavid', 24), g(10, 'Connor Hellebuyck', 20), g(11, 'Jake Oettinger', 18), g(12, 'Joseph Woll', 5)];
+  it('finds goalies and skaters in one pool, most games first', () => {
+    expect(searchPlayers('connor', pool, new Set()).map((x) => x.nhlId)).toEqual([1, 10]);
+    expect(searchPlayers('oett', pool, new Set()).map((x) => x.nhlId)).toEqual([11]);
+  });
+  it('skips pinned goalies like pinned skaters', () => {
+    expect(searchPlayers('jo', pool, new Set()).map((x) => x.nhlId)).toEqual([12]);
+    expect(searchPlayers('jo', pool, new Set([12]))).toEqual([]);
+    expect(searchPlayers('connor', pool, new Set([1, 10]))).toEqual([]);
+  });
+  it('keeps the skater-only search unchanged', () => {
+    expect(searchSkaters('connor', [s(1, 'Connor McDavid', 24)], new Set()).map((x) => x.nhlId)).toEqual([1]);
   });
 });

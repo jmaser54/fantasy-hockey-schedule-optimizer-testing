@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { enterNext } from './enterNext.ts';
 import { CONTACT_ACTION, CONTACT_FIELDS, MESSAGE_MAX, contactReturnUrl } from '../contact.ts';
 
 /** Contact form, opened from the footer. Submits as a normal form post to FormSubmit. */
@@ -25,16 +26,16 @@ export function ContactForm({ onBack }: { onBack: () => void }) {
         <div className="form-row">
           <div className="field">
             <label htmlFor="contact-name">Name (optional)</label>
-            <input id="contact-name" name="name" autoComplete="name" maxLength={100} />
+            <input id="contact-name" name="name" {...enterNext('contact')} autoComplete="name" maxLength={100} />
           </div>
           <div className="field">
             <label htmlFor="contact-email">Email (optional, for a reply)</label>
-            <input id="contact-email" name="email" type="email" autoComplete="email" inputMode="email" maxLength={200} />
+            <input id="contact-email" name="email" {...enterNext('contact')} type="email" autoComplete="email" inputMode="email" maxLength={200} />
           </div>
         </div>
         <div className="field">
           <label htmlFor="contact-message">Message</label>
-          <textarea id="contact-message" name="message" required value={message} onChange={(e) => setMessage(e.target.value)} maxLength={MESSAGE_MAX} />
+          <textarea id="contact-message" name="message" data-enter-group="contact" required value={message} onChange={(e) => setMessage(e.target.value)} maxLength={MESSAGE_MAX} />
         </div>
         <div>
           <button className="btn primary" type="submit" disabled={!message.trim() || sending}>

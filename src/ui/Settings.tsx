@@ -5,6 +5,7 @@ import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSe
 import type { LeagueConfig, Period } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PosToggles } from './common.tsx';
+import { enterNext } from './enterNext.ts';
 
 /** Asks before leaving the page with unsaved edits: true when it's fine to leave. */
 export type LeaveGuard = MutableRefObject<(() => boolean) | null>;
@@ -112,11 +113,11 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           <div className="form-row">
             <div className="field">
               <label htmlFor="rs">Roster Size (excluding IR)</label>
-              <input id="rs" className={need('rosterSize')} aria-invalid={gapIds.has('rosterSize') || undefined} type="number" min={1} value={Number.isNaN(league.rosterSize) ? '' : league.rosterSize} onChange={(e) => setLeague({ ...league, rosterSize: num(e.target.value) })} />
+              <input id="rs" {...enterNext('league')} className={need('rosterSize')} aria-invalid={gapIds.has('rosterSize') || undefined} type="number" min={1} value={Number.isNaN(league.rosterSize) ? '' : league.rosterSize} onChange={(e) => setLeague({ ...league, rosterSize: num(e.target.value) })} />
             </div>
             <div className="field">
               <label htmlFor="ir">IR Slots (extra)</label>
-              <input id="ir" className={need('irSlots')} aria-invalid={gapIds.has('irSlots') || undefined} type="number" min={0} value={Number.isNaN(league.irSlots) ? '' : league.irSlots} onChange={(e) => setLeague({ ...league, irSlots: num(e.target.value) })} />
+              <input id="ir" {...enterNext('league', league.slots.length === 0)} className={need('irSlots')} aria-invalid={gapIds.has('irSlots') || undefined} type="number" min={0} value={Number.isNaN(league.irSlots) ? '' : league.irSlots} onChange={(e) => setLeague({ ...league, irSlots: num(e.target.value) })} />
             </div>
           </div>
 
@@ -125,8 +126,8 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           </h3>
           {league.slots.map((s, i) => (
             <div className="slot-row" key={i}>
-              <input aria-label="Slot name" className={need(`slot:${i}:name`)} value={s.label} onChange={(e) => updSlot(i, { label: e.target.value })} />
-               <input aria-label={`${s.label} count`} className={need(`slot:${i}:count`)} aria-invalid={gapIds.has(`slot:${i}:count`) || undefined} type="number" min={0} value={Number.isNaN(s.count) ? '' : s.count} onChange={(e) => updSlot(i, { count: num(e.target.value) })} />
+              <input aria-label="Slot name" {...enterNext('league')} className={need(`slot:${i}:name`)} value={s.label} onChange={(e) => updSlot(i, { label: e.target.value })} />
+               <input aria-label={`${s.label} count`} {...enterNext('league', i === league.slots.length - 1)} className={need(`slot:${i}:count`)} aria-invalid={gapIds.has(`slot:${i}:count`) || undefined} type="number" min={0} value={Number.isNaN(s.count) ? '' : s.count} onChange={(e) => updSlot(i, { count: num(e.target.value) })} />
               <span className={need(`slot:${i}:positions`)}>
                 <PosToggles value={s.accepts} onChange={(accepts) => updSlot(i, { accepts })} />
               </span>
@@ -206,9 +207,9 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           )}
           {periods.map((p, i) => (
             <div className="period-row" key={p.id}>
-              <input aria-label="Round name" value={p.name} onChange={(e) => updPeriod(i, { name: e.target.value })} />
-              <input aria-label={`${p.name} start`} type="date" value={p.start} onChange={(e) => updPeriod(i, { start: e.target.value })} />
-              <input aria-label={`${p.name} end`} type="date" value={p.end} onChange={(e) => updPeriod(i, { end: e.target.value })} />
+              <input aria-label="Round name" {...enterNext('rounds')} value={p.name} onChange={(e) => updPeriod(i, { name: e.target.value })} />
+              <input aria-label={`${p.name} start`} {...enterNext('rounds')} type="date" value={p.start} onChange={(e) => updPeriod(i, { start: e.target.value })} />
+              <input aria-label={`${p.name} end`} {...enterNext('rounds', i === periods.length - 1)} type="date" value={p.end} onChange={(e) => updPeriod(i, { end: e.target.value })} />
               <button className="icon-btn" aria-label={`Remove ${p.name}`} disabled={periods.length <= 1} onClick={() => setPeriods(periods.filter((_, k) => k !== i))}>
                 ✕
               </button>
