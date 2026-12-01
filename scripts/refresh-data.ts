@@ -10,9 +10,10 @@
  * is written. ESPN ownership for NHL players (public/data/ownership.json)
  * comes from the same ESPN response; if ESPN fails or the result looks
  * incomplete, the previous ownership file is kept. Then refreshes Player Evaluator skater stats from the NHL Stats
- * REST API (public/data/skater-stats.json); that step is independent: if it
- * fails, the previous stats file is kept, the failure is logged, and the
- * schedule/player refresh still succeeds. Raw samples and a report go to
+ * REST API (public/data/skater-stats.json). Since 2026-12-01 that step is required: the stats
+ * file and the Player Rater are published together or not at all (src/data/snapshot.ts), so a
+ * failure here fails the whole refresh and nothing is published. Each refresh gets one unique
+ * snapshotId, written into the stats file. Raw samples and a report go to
  * data-raw/ (git-ignored) for inspection. Run by
  * .github/workflows/refresh-data.yml on a schedule.
  */
@@ -20,6 +21,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { DATA_VERSION, type OwnershipFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
 import { ESPN_FILTER, espnPlayersUrl, parseEspnPlayers, type EspnPlayer } from '../src/data/pipeline/espn.ts';
 import { mergeClubSchedules, NHL_BASE, parseClubSchedule, parseRoster, parseStandingsTeams, type NhlRosterPlayer } from '../src/data/pipeline/nhl.ts';
+import { newSnapshotId } from '../src/data/snapshot.ts';
 import { buildOwnership, ownershipUpdateProblems } from '../src/data/pipeline/ownership.ts';
 import { reconcilePlayers } from '../src/data/pipeline/reconcile.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
@@ -76,8 +78,11 @@ async function readPrevious<T>(path: string): Promise<T | undefined> {
 async function main() {
   await mkdir(OUT_DIR, { recursive: true });
   await mkdir(RAW_DIR, { recursive: true });
-  const fetchedAt = new Date().toISOString();
-  log(`Season ${SEASON}, fetched ${fetchedAt}`);
+  const fetchedAtDate = new Date();
+  const fetchedAt = fetchedAtDate.toISOString();
+  // One id per refresh, generated here once and only ever copied afterwards (the Player Rater takes it from the stats file).
+  const snapshotId = newSnapshotId(fetchedAtDate);
+  log(`Season ${SEASON}, fetched ${fetchedAt}, snapshot ${snapshotId}`);
 
   // Teams
   const standings = await getJson(`${NHL_BASE}/standings/now`);
@@ -164,13 +169,8 @@ async function main() {
 
   await refreshOwnership(players, espn, espnFetchedAt);
 
-  try {
-    await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt);
-  } catch (err) {
-    // Must not block the schedule/player refresh: keep the last good file.
-    log(`Skater stats refresh FAILED; kept the previous ${OUT_DIR}/skater-stats.json: ${(err as Error).message}`);
-    console.log(`::warning title=Skater stats refresh failed::${(err as Error).message.replace(/\s+/g, ' ').slice(0, 300)}`);
-  }
+  // Required (2026-12-01): a refresh without fresh stats must not publish anything, so any failure here ends the run (main() below exits 1).
+  await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId);
   await writeFile(`${RAW_DIR}/report.txt`, report.join('\n'));
 }
 
@@ -199,8 +199,8 @@ async function refreshOwnership(players: PlayersFile, espn: EspnPlayer[] | undef
   }
 }
 
-/** Player Evaluator stats: fetch 3 reports, join, validate, then write. Throws on any problem (nothing written). */
-async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: string) {
+/** Player Evaluator stats: fetch 3 reports, join, validate, then write. Throws on any problem (nothing written); the refresh then fails as a whole. */
+async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: string, snapshotId: string) {
   const reports = {} as Record<StatsReport, Record<string, unknown>[]>;
   for (const report of STATS_REPORTS) {
     const { rows, firstPage } = await fetchStatsReport(getJson, report, SEASON);
@@ -212,6 +212,7 @@ async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: strin
     season: SEASON,
     gameType: 2,
     fetchedAt,
+    snapshotId,
     source: `${STATS_BASE}/skater/{${STATS_REPORTS.join(',')}}`,
     skaters: joinSkaterStats(reports, SEASON),
   };

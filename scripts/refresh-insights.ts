@@ -13,6 +13,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
+import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
@@ -103,10 +104,8 @@ async function saveState(state: WindowState, season: SeasonData | undefined, wri
 
 async function main() {
   const root = STATE_ROOT.split('/')[0]!;
-  if (!existsSync(root)) {
-    log(`Insights: private data repository not checked out (${root}); nothing done`);
-    return;
-  }
+  // Required since 2026-12-01: without the private game history there is no Player Rater, and the stats are never published without it.
+  if (!existsSync(root)) throw new Error(`the private data repository is not checked out (${root}); the Player Rater cannot be built`);
   await mkdir(STATE_DIR, { recursive: true });
   const nowIso = new Date().toISOString();
   const { day: todayEt, hour: hourEt } = easternParts();
@@ -210,27 +209,33 @@ async function main() {
   }
   const previousSkaterStats2 = await readJson<SkaterStatsFile>(`public/data/skater-stats-${PREV2}.json`);
 
-  // Player Rater inputs (2026-11-29): rebuilt every run (season skater totals follow skater-stats.json),
-  // written only when the content changed, and only with season data in hand.
-  if (season && skaterStats?.season === SEASON) {
-    const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
-    const raterProblems = playerRaterProblems(rater);
-    if (raterProblems.length) warn(`player-rater.json NOT updated; kept the previous file: ${raterProblems.join('; ')}`);
-    else if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');
-    else {
-      await writeFile(RATER_OUT, JSON.stringify(rater));
-      log(`Insights: wrote ${RATER_OUT}: ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies; periods through ${rater.gamesThrough ?? '-'}`);
-    }
-  } else log('Insights: player-rater.json not built (no season data yet)');
-
-  const previous = await readJson<InsightsInputsFile>(OUT);
+  // Player Rater (2026-11-29; a hard requirement since 2026-12-01): rebuilt every run from the stats snapshot in public/data, which carries the snapshot id and
+  // fetch time it copies. If it cannot be built and validated this run fails and nothing is published: the stats never go out without it. Nothing below
+  // (insights-inputs.json) can fail it, and its own failure does not.
+  if (process.env.SIMULATE_RATER_FAILURE === '1') throw new Error('simulated Player Rater failure');
+  if (!season) throw new Error('no season data: the Player Rater cannot be built');
+  if (skaterStats?.season !== SEASON) throw new Error('skater-stats.json is missing or for another season: the Player Rater cannot be built');
+  const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
+  // The pair gate, before anything is written: the rater must prove it belongs to this stats snapshot (ids first, then every skater's season GP).
+  const raterProblems = [...playerRaterProblems(rater), ...pairProblems(skaterStats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED })];
+  if (raterProblems.length) throw new Error(`player-rater.json failed its checks: ${raterProblems.join('; ')}`);
+  if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');
+  else {
+    await writeFile(RATER_OUT, JSON.stringify(rater));
+    log(`Insights: wrote ${RATER_OUT}: ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies; periods through ${rater.gamesThrough ?? '-'}; snapshot ${rater.snapshotId ?? 'none'}`);
+  }
+  // The window state is saved with the rater built, whatever happens to the insights inputs.
   if (changed) {
     state.meta.updatedAt = nowIso;
     await saveState(state, season, written);
   }
+
+  // Insights inputs (not published on the site, not part of the Player Rater): non-blocking. A failure here keeps the previous file and only warns.
+  const buildInsights = async () => {
+  const previous = await readJson<InsightsInputsFile>(OUT);
   // Rebuild when the feature model changed, even with no new games.
   if (!changed && previous && previous.season === SEASON && previous.generatedAt >= state.meta.updatedAt && previous.settings?.featuresRevision === FEATURES_REVISION) {
-    log(`Insights: nothing new; ${requests} requests`);
+    log('Insights: insights-inputs.json up to date');
     return;
   }
   const next = buildInsightsInputs({ state, season, players, skaterStats, previousSeason, previousSkaterStats: previousSkaterStats?.season === PREV ? previousSkaterStats : undefined, previousSeason2, previousSkaterStats2: previousSkaterStats2?.season === PREV2 ? previousSkaterStats2 : undefined, target: plan.target, cfg: CFG, nowIso });
@@ -240,6 +245,12 @@ async function main() {
   } else {
     await writeFile(OUT, JSON.stringify(next));
     log(`Insights: wrote ${OUT}: ${Object.keys(next.players).length} skaters, ${Object.keys(next.goalies).length} goalies, ${Object.keys(next.teams).length} teams; nights ${next.windowNights}/${next.windowTarget}${next.complete ? ' (complete)' : ' (incomplete: trends not usable yet)'}; games through ${next.gamesThrough ?? '-'}`);
+  }
+  };
+  try {
+    await buildInsights();
+  } catch (err) {
+    warn(`insights-inputs.json NOT updated (non-blocking; the Player Rater is built): ${(err as Error).message}`);
   }
   log(`Insights: done; ${requests} requests`);
 }

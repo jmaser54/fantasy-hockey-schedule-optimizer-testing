@@ -68,6 +68,9 @@ export interface PlayerRaterFile {
   generatedAt: string;
   /** Latest game night in the rolling periods (null before the first night). */
   gamesThrough: string | null;
+  /** The `snapshotId` and `fetchedAt` of the skater-stats.json this file's season rows were copied from (2026-12-01; optional until `SNAPSHOT_IDS_REQUIRED`). */
+  snapshotId?: string;
+  statsFetchedAt?: string;
   /** Rolling periods: calendar days ending at gamesThrough. Season totals are from the NHL season reports. */
   periods: { d30: { from: string; to: string } | null; d15: { from: string; to: string } | null; d7: { from: string; to: string } | null; seasonFetchedAt: string };
   skaters: Record<string, { pos: 'F' | 'D' } & Partial<Record<RaterPeriodKey, RaterSkaterRow>>>;
@@ -286,6 +289,11 @@ export interface SkaterStatsFile {
   /** NHL game type; always 2 (regular season). */
   gameType: 2;
   fetchedAt: string;
+  /**
+   * Which refresh produced this file (2026-12-01; src/data/snapshot.ts). The same id is in `player-rater.json`, which proves the two were built from one
+   * snapshot. Optional until `SNAPSHOT_IDS_REQUIRED`; completed seasons' files never have one.
+   */
+  snapshotId?: string;
   source: string;
   skaters: SkaterStatLine[];
 }

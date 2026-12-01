@@ -109,6 +109,9 @@ export function buildPlayerRater(input: {
     season: state.meta.season,
     generatedAt: nowIso,
     gamesThrough,
+    // The stats snapshot the season rows below were copied from (2026-12-01): the same id and fetch time, never generated here.
+    ...(skaterStats.snapshotId !== undefined ? { snapshotId: skaterStats.snapshotId } : {}),
+    statsFetchedAt: skaterStats.fetchedAt,
     periods: { d30: null, d15: null, d7: null, seasonFetchedAt: season.fetchedAt },
     skaters: {},
     goalies: {},

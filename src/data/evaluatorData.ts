@@ -23,9 +23,9 @@ export function buildSkaterStats(raw: unknown, opts: { season?: string; teamIds?
  */
 export async function loadSkaterStats(
   base = import.meta.env.BASE_URL,
-  opts: { season?: string; teamIds?: ReadonlySet<string>; historical?: { teamGames: number } } = {},
+  opts: { season?: string; teamIds?: ReadonlySet<string>; historical?: { teamGames: number }; /** The one refetch made when the stats and the Player Rater carry different snapshot ids. */ cacheBust?: boolean } = {},
 ): Promise<SkaterStatsFile> {
-  const url = `${base}${skaterStatsPath(opts.historical ? opts.season : undefined)}`;
+  const url = `${base}${skaterStatsPath(opts.historical ? opts.season : undefined)}${opts.cacheBust ? `?snapshot-retry=${Date.now()}` : ''}`;
   const res = await fetch(url, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
   return buildSkaterStats(await res.json(), { season: opts.season, teamIds: opts.teamIds, completeSeasonGames: opts.historical?.teamGames });

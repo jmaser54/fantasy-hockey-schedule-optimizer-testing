@@ -93,4 +93,4 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Test the live site
-        run: node scripts/smoke-test.mjs "${{ needs.deploy.outputs.page_url }}"
+        run: node --experimental-strip-types --no-warnings scripts/smoke-test.mjs "${{ needs.deploy.outputs.page_url }}"

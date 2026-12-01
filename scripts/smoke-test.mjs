@@ -11,6 +11,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/?$/, '/');
 if (!/^https?:\/\//.test(base)) {
@@ -45,6 +46,29 @@ for (let attempt = 1; attempt <= 20; attempt++) {
 }
 if (!live || !atLeastLocal(live)) fail('live site does not serve the committed data snapshot (or a newer one)');
 console.log(`live data OK: ${live.games.length} games, ${live.teams.length} teams, fetched ${live.fetchedAt}${live.fetchedAt !== local.fetchedAt ? ` (newer than this checkout's ${local.fetchedAt})` : ''}`);
+
+// The stats / Player Rater pair (2026-12-01): the live files must be one snapshot (snapshot ids, then every skater's season GP). The same check gates CI and the deploy
+// build; this proves it on the site people actually get. Retried like the schedule above, since the CDN may briefly serve the previous deploy.
+{
+  let problems = ['not fetched'];
+  let stats;
+  let rater;
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      const [s, r] = await Promise.all([`${base}data/skater-stats.json`, `${base}data/player-rater.json`].map(async (u) => (await fetch(`${u}?check=${Date.now()}`, { cache: 'no-store' })).json()));
+      stats = s;
+      rater = r;
+      problems = pairProblems(stats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED });
+    } catch (err) {
+      problems = [`could not fetch the pair: ${err.message}`];
+    }
+    if (!problems.length) break;
+    console.log(`attempt ${attempt}: ${problems[0]}; waiting for CDN…`);
+    await sleep(15_000);
+  }
+  if (problems.length) fail(`the live stats and Player Rater are not one snapshot:\n${problems.slice(0, 5).join('\n')}`);
+  console.log(`snapshot pair OK: stats ${stats.snapshotId ?? 'no id yet'} (fetched ${stats.fetchedAt}) and Player Rater ${rater.snapshotId ?? 'no id yet'} (built from stats fetched ${rater.statsFetchedAt ?? 'n/a'}) agree; season GP matches for ${Object.keys(rater.skaters).length} skaters`);
+}
 
 // Insights inputs (testing) live in the repository (data/derived/) and are validated by check-data.ts; since 2026-11-30
 // they are not published. Guard against publishing them again: the site must not serve them. (A host's HTML fallback page
@@ -858,6 +882,61 @@ try {
       if (['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA'].some((x) => h1.includes(x))) fail(`${tab}: an unselected category is still shown after unselecting: ${h1.join(',')}`);
     }
     console.log('scoring categories OK: D points, PPG, GWG and the goalie GS / L / OTL / GA columns follow League Settings on Player Rankings and My Players; unselected ones are not shown; forwards count 0 D points');
+  }
+
+  // Stats / Player Rater snapshot ids (2026-12-01): the Stats Normalizer compares the two files' snapshot ids. On a mismatch it fetches both again once; if they still
+  // differ the Player Rater is left out of the view (no new message), and My Roster, which never loads the stats, is unaffected. The ids are injected here so this
+  // runs whatever the live files carry.
+  {
+    const ID_A = '20261201T061112Z-a3f9c2e1';
+    const ID_B = '20261201T121112Z-0b1c2d3e';
+    const scenario = async (label, raterIds, expectResearch, expectCalls) => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const calls = { stats: 0, rater: 0 };
+      await ctx.route(/\/data\/skater-stats\.json/, async (route) => {
+        calls.stats++;
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { ...body, snapshotId: ID_A } });
+      });
+      await ctx.route(/\/data\/player-rater\.json/, async (route) => {
+        const id = raterIds[Math.min(calls.rater, raterIds.length - 1)];
+        calls.rater++;
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { ...body, snapshotId: id } });
+      });
+      const pg = await ctx.newPage();
+      const errs = [];
+      pg.on('pageerror', (e) => errs.push(String(e)));
+      await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await pg.waitForTimeout(2500);
+      const research = (await pg.getByRole('button', { name: 'Research', exact: true }).count()) === 1;
+      const heads = (await pg.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+      if (research !== expectResearch) fail(`snapshot ids (${label}): Research columns ${research ? 'shown' : 'hidden'}, expected ${expectResearch ? 'shown' : 'hidden'}`);
+      if (heads.includes('PR') !== expectResearch) fail(`snapshot ids (${label}): PR column ${heads.includes('PR') ? 'shown' : 'hidden'}`);
+      if (!heads.includes('G') && !heads.includes('A')) fail(`snapshot ids (${label}): the stat columns are gone: ${heads}`);
+      if (calls.stats !== expectCalls || calls.rater !== expectCalls) fail(`snapshot ids (${label}): expected ${expectCalls} fetch(es) of each file, saw stats ${calls.stats}, rater ${calls.rater}`);
+      if (errs.length) fail(`snapshot ids (${label}): page errors ${errs}`);
+      await ctx.close();
+    };
+    await scenario('same ids', [ID_A], true, 1);
+    await scenario('different ids once, then equal', [ID_B, ID_A], true, 2);
+    await scenario('different ids that persist', [ID_B], false, 2);
+    // My Roster never needs the stats: it loads the Player Rater alone, whatever the ids are.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      let statsCalls = 0;
+      await ctx.route(/\/data\/skater-stats\.json/, (route) => { statsCalls++; return route.continue(); });
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.settings-page, .roster-box, .panel').first().waitFor({ timeout: 30_000 });
+      await pg.waitForTimeout(1500);
+      if (statsCalls) fail('My Roster loaded the stats dataset');
+      await ctx.close();
+    }
+    console.log('snapshot id check OK: equal ids use the Player Rater; different ids fetch both once and then drop the Player Rater from the Stats Normalizer view only; My Roster does not load the stats');
   }
 
   // Playoff-date review for saves that already exist (2026-12-01): only an explicit confirmation or customized dates count; confirmed scoring does not.
