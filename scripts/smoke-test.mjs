@@ -271,9 +271,10 @@ async function checkBrand() {
   const img = page.locator('.topbar .brand img');
   await until(async () => img.evaluate((e) => e.complete && e.naturalWidth > 0), 'header logo did not load');
   if ((await page.locator('.topbar .brand').innerText()).trim() !== 'Playoff Planner') fail('header lockup does not read "Playoff Planner"');
-  // The homepage tagline was removed (2026-11-30): the header holds the brand only, on desktop and on a phone.
-  for (const [width, height] of [[390, 800], [1280, 900]]) {
+  // The homepage tagline was removed (2026-11-30): the header holds the brand only, on desktop and on a phone, and the tagline appears nowhere on the page at any width.
+  for (const [width, height] of [[390, 800], [1024, 800], [1280, 900]]) {
     await page.setViewportSize({ width, height });
+    if (/Plan your next week|best moves for your team/.test(await page.locator('body').innerText())) fail(`the homepage tagline is visible at ${width}px`);
     const header = (await page.locator('.topbar').innerText()).replace(/\s+/g, ' ').trim();
     if (header !== 'Playoff Planner') fail(`header shows extra text at ${width}px: "${header}"`);
   }
@@ -308,7 +309,9 @@ async function checkBrand() {
   }
   if (!manifest.icons.some((i) => i.purpose === 'maskable') || !manifest.icons.some((i) => i.sizes === '192x192') || !manifest.icons.some((i) => i.sizes === '512x512')) fail('the manifest lacks the 192, 512 or maskable icon');
   // Social sharing: og:image and twitter:image are absolute and point at this site's own 1200x630 image.
-  const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:image"]')?.content, card: document.querySelector('meta[name="twitter:card"]')?.content, w: document.querySelector('meta[property="og:image:width"]')?.content, h: document.querySelector('meta[property="og:image:height"]')?.content }));
+  const meta = await page.evaluate(() => ({ url: document.querySelector('meta[property="og:url"]')?.content, og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:image"]')?.content, card: document.querySelector('meta[name="twitter:card"]')?.content, w: document.querySelector('meta[property="og:image:width"]')?.content, h: document.querySelector('meta[property="og:image:height"]')?.content }));
+  // og:url is this site's own address (it used to be hard-coded to the Live site): the page's base URL, which on the deployed Testing site is its own GitHub Pages address.
+  if (new URL(meta.url ?? '', base).href !== new URL(base).href || (/^https?:/.test(base) && new URL(base).hostname.endsWith('github.io') && meta.url !== new URL(base).href)) fail(`og:url is not this site's address (${base}): ${meta.url}`);
   const expected = new URL('og-image.png', base).href;
   if (new URL(meta.og ?? '', base).href !== expected || new URL(meta.tw ?? '', base).href !== expected) fail(`og:image / twitter:image do not point at this site's og-image.png: ${JSON.stringify(meta)}`);
   if (/^https?:/.test(base) && !/^https?:\/\//.test(meta.og) && new URL(base).hostname.endsWith('github.io')) fail(`og:image is not an absolute URL on the deployed site: ${meta.og}`);

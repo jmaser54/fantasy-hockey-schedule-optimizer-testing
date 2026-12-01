@@ -3,6 +3,7 @@ import { copyFileSync, createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fillSiteUrls } from './src/build/siteUrl.ts';
 
 /**
  * Screenshot import (Upload Image) runs Tesseract.js in the browser. Its worker, WASM core and English
@@ -42,25 +43,19 @@ function ocrAssets(): Plugin {
 }
 
 /**
- * Social sharing image (2026-12-01): og:image / twitter:image need an absolute URL. In the deploy workflow it is built from the repository owner and
- * BASE_PATH, so each site (Testing, Live) points at its own copy of public/og-image.png; elsewhere (local builds) it is the base-relative path.
+ * Absolute site URLs in index.html (2026-12-01): og:url, og:image and twitter:image, per site (see src/build/siteUrl.ts for the rules).
  */
-function ogImageUrl(): Plugin {
+function siteUrls(): Plugin {
   return {
-    name: 'og-image-url',
-    transformIndexHtml(html) {
-      const base = process.env.BASE_PATH || '/';
-      const owner = process.env.GITHUB_REPOSITORY?.split('/')[0];
-      const url = process.env.SITE_URL ?? (owner ? `https://${owner}.github.io${base}` : base);
-      return html.replaceAll('__OG_IMAGE_URL__', `${url.replace(/\/?$/, '/')}og-image.png`);
-    },
+    name: 'site-urls',
+    transformIndexHtml: (html) => fillSiteUrls(html, { SITE_URL: process.env.SITE_URL, GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY, BASE_PATH: process.env.BASE_PATH }),
   };
 }
 
 export default defineConfig({
   // GitHub Pages serves the app from /<repo>/; the deploy workflow sets BASE_PATH.
   base: process.env.BASE_PATH || '/',
-  plugins: [react(), ocrAssets(), ogImageUrl()],
+  plugins: [react(), ocrAssets(), siteUrls()],
   test: {
     globals: true,
     environment: 'node',
