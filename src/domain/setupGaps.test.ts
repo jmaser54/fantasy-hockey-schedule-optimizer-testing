@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LEAGUE, NEW_USER_LEAGUE } from './league.ts';
 import { DEFAULT_SCORING, type ScoringSettings } from './scoring.ts';
-import { describeGaps, leagueGaps } from './setupGaps.ts';
+import { describeGaps, leagueGaps, stillNeededMessage } from './setupGaps.ts';
 import { initialState, leagueSetupGaps, setupNeeds, type AppState } from '../state/appState.ts';
 import type { LeagueConfig } from './types.ts';
 
@@ -69,5 +69,15 @@ describe('League Settings gaps: what the amber "!" is waiting for', () => {
     const st = state(league(), CONFIRMED, 0);
     expect(setupNeeds(st)).toEqual({ league: false, roster: true });
     expect(leagueSetupGaps(st)).toEqual([]);
+  });
+
+  it('the page note uses the owner wording: section names only, then how to finish', () => {
+    expect(stillNeededMessage(leagueSetupGaps(initialState()))).toBe('Still needed: Roster Size, IR Slots, Daily Lineup Slots, Scoring Categories. Press save to confirm.');
+    // Any slot problem reads as the section's own title, once; only the incomplete sections are named.
+    expect(stillNeededMessage(leagueGaps(league({}, (i) => (i < 2 ? NaN : 1)), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
+    expect(stillNeededMessage(leagueGaps(league({ rosterSize: 3 }), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
+    expect(stillNeededMessage(leagueGaps(league({ rosterSize: NaN }), DEFAULT_SCORING))).toBe('Still needed: Roster Size, Scoring Categories. Press save to confirm.');
+    // The words are new; the gap logic underneath is the one tested above.
+    expect(stillNeededMessage(leagueSetupGaps(initialState()))).not.toMatch(/roster is separate|review them/);
   });
 });

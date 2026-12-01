@@ -79,7 +79,9 @@ describe('evaluateSavedRoster', () => {
   });
 
   it('applies saved preferences: comparisons and an explicit benchmark', () => {
-    const prefs = parseEvaluatorPrefs(serializeEvaluatorPrefs({ version: 1, comparisons: [7, 1], pinned: [], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' }));
+    const saved = parseEvaluatorPrefs(serializeEvaluatorPrefs({ version: 1, pinned: [], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' }));
+    // The evaluation still takes comparison players (the app passes none since pins took over, 2026-12-01).
+    const prefs = { comparisons: [7, 1], benchmark: saved.benchmark };
     const r = evaluateSavedRoster(savedState(), players, stats, prefs);
     expect(r.evaluation.comparisons.map((c) => c.name)).toEqual(['External']);
     expect(r.evaluation.alreadyOnRoster).toEqual([1]);

@@ -5,7 +5,6 @@ import { STALE_AFTER_MS } from '../data/load.ts';
 import { formatShort } from '../domain/dates.ts';
 import {
   buildStatsIndex,
-  DEFAULT_BENCHMARK,
   adjustedValue,
   evaluateSubject,
   filterSubjects,
@@ -21,7 +20,7 @@ import {
 } from '../domain/evaluator.ts';
 import { withCategoryStats, type HatTricks } from '../domain/categoryStats.ts';
 import type { Player } from '../domain/types.ts';
-import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
+import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
@@ -29,7 +28,7 @@ import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterVie
 
 /**
  * Player Evaluator (first functional prototype). Reads the saved roster, never changes it, and keeps
- * its own preferences (comparison players, benchmark, rankings minimum GP) in a separate storage key.
+ * its own preferences (pinned players, benchmark, rankings minimum GP) in a separate storage key.
  * The stats snapshot is fetched only when this tab is opened, once per page load.
  */
 
@@ -127,11 +126,11 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);
   const result = useMemo(() => {
     if (!statsFile) return null;
-    const r = evaluateSavedRoster(state, data.players, statsFile, { comparisons: prefs.comparisons, benchmark: choice });
+    const r = evaluateSavedRoster(state, data.players, statsFile, { benchmark: choice });
     // A comparison player without games in a past season keeps their name from the current snapshot.
     for (const c of r.evaluation.comparisons) if (c.status === 'no-games' && c.nhlId !== undefined) c.name = currentIndex.get(c.nhlId)?.name ?? c.name;
     return r;
-  }, [state, data.players, statsFile, prefs.comparisons, choice, currentIndex]);
+  }, [state, data.players, statsFile, choice, currentIndex]);
   const directoryByNhlId = useMemo(() => {
     const m = new Map<number, Player>();
     for (const p of data.players) if (p.nhlId !== undefined) m.set(p.nhlId, p);
@@ -170,32 +169,26 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
     setPrefs((p) =>
       historical ? (benchmark.kind === 'full-season' || benchmark.kind === 'per-game' ? { ...p, historicalBasis: benchmark.kind } : p) : { ...p, benchmark },
     );
-  const removeComparison = (id: number) =>
-    setPrefs((p) => ({
-      ...p,
-      comparisons: p.comparisons.filter((x) => x !== id),
-      benchmark: p.benchmark.kind === 'player' && p.benchmark.nhlId === id ? DEFAULT_BENCHMARK : p.benchmark,
-    }));
   const onTogglePin = (id: number) => setPrefs((p) => togglePin(p, id));
-  const addComparison = (id: number) => setPrefs((p) => (p.comparisons.includes(id) ? p : { ...p, comparisons: [...p.comparisons, id] }));
-  // Clears comparison players only (their own storage key, never the roster); a cleared benchmark player falls back to league max.
-  const clearAllComparisons = () => {
-    if (prefs.benchmark.kind === 'player' && !historical) toast('Comparison players cleared. Benchmark reset to League max.');
-    setPrefs(clearComparisons);
+  // Compare a player pins the player (2026-12-01): there is one shared pinned list, the pins that are not on your roster being the comparison players.
+  const pinFromSearch = (id: number) => setPrefs((p) => pinPlayer(p, id));
+  // Clears the whole shared pinned list, however each player was pinned (their own storage key, never the roster); a benchmark player falls back to league max.
+  const clearAllPinned = () => {
+    if (prefs.benchmark.kind === 'player' && !historical) toast('Pinned players cleared. Benchmark reset to League max.');
+    setPrefs(clearPinned);
   };
-
-  // Compare a player / Clear comparison players: the same control, and the same saved comparison players, on My Players and Player Rankings (2026-12-01).
+  // Compare a player / Clear pinned players: the same control and the same shared pinned list on My Players and Player Rankings (2026-12-01).
   const compare = result && statsFile && (
     <div className="ev-cmp-row">
-      <ComparisonSearch skaters={statsFile.skaters} exclude={new Set([...result.rosterNhlIds, ...prefs.comparisons])} teamOf={teamOf} onAdd={addComparison} />
+      <ComparisonSearch skaters={statsFile.skaters} exclude={new Set([...result.rosterNhlIds, ...prefs.pinned])} teamOf={teamOf} onAdd={pinFromSearch} />
       {/* Always shown (2026-11-26): crimson outline when there is something to clear, neutral and disabled otherwise. */}
       <button
         type="button"
-        className={`btn small ev-clear ${result.evaluation.comparisons.length > 0 ? 'has-items' : ''}`}
-        disabled={result.evaluation.comparisons.length === 0}
-        onClick={clearAllComparisons}
+        className={`btn small ev-clear ${prefs.pinned.length > 0 ? 'has-items' : ''}`}
+        disabled={prefs.pinned.length === 0}
+        onClick={clearAllPinned}
       >
-        Clear comparison players
+        Clear pinned players
       </button>
     </div>
   );
@@ -221,7 +214,7 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
       <BenchmarkBar
         benchmark={result?.evaluation.benchmark}
         choice={choice}
-        comparisons={result?.evaluation.comparisons ?? []}
+        comparisons={pinnedSubjects.filter((s) => s.source === 'comparison')}
         onChange={setBenchmark}
         season={season}
         seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
@@ -247,7 +240,6 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
             comparisons={result.evaluation.comparisons}
             benchmark={result.evaluation.benchmark}
             teamOf={teamOf}
-            onRemoveComparison={removeComparison}
             pinnedRows={pinnedSubjects}
             onTogglePin={onTogglePin}
             emptyRoster={state.roster.length === 0}
@@ -276,8 +268,6 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
           benchmark={result.evaluation.benchmark}
           seasonText={label}
           compare={compare}
-          comparisonIds={new Set(prefs.comparisons)}
-          onRemoveComparison={removeComparison}
           totals={totals}
           raw={raw}
           rosterNhlIds={result.rosterNhlIds}
@@ -644,14 +634,13 @@ function RosterPanel(props: {
   comparisons: EvaluatedSubject[];
   benchmark: Benchmark;
   teamOf: (nhlId: number | undefined, line?: SkaterStatLine) => string;
-  onRemoveComparison: (id: number) => void;
   /** Pinned players (any skater with stats), in pin order, shown above the roster rows. */
   pinnedRows: EvaluatedSubject[];
   onTogglePin: (id: number) => void;
   emptyRoster: boolean;
   onGoRoster: () => void;
   goalies: string[];
-  /** Compare a player / Clear comparison players: a row under the stat groups, above the table (2026-11-26). */
+  /** Compare a player / Clear pinned players: a row under the stat groups, above the table (2026-11-26). */
   compare: React.ReactNode;
   sortBasis: SortBasis;
   onSortBasis: (v: SortBasis) => void;
@@ -716,11 +705,6 @@ function RosterPanel(props: {
         <th scope="row" className="sticky">
           <span className="ev-name">
             <span>{s.name}</span>
-            {kind === 'comparison' && s.nhlId !== undefined && props.comparisons.some((c) => c.nhlId === s.nhlId) && (
-              <button className="icon-btn ev-remove" aria-label={`Remove ${s.name} from comparison`} title="Remove from comparison" onClick={() => props.onRemoveComparison(s.nhlId!)}>
-                ✕
-              </button>
-            )}
           </span>
           <span className="ev-meta">
             {s.stats ? `${POSITION_SHORT[s.stats.position]} · ` : ''}
@@ -1067,11 +1051,8 @@ function RankingsPanel(props: {
   benchmark: Benchmark;
   rosterNhlIds: ReadonlySet<number>;
   seasonText: string;
-  /** Compare a player / Clear comparison players, shared with My Players (2026-12-01). */
+  /** Compare a player / Clear pinned players, shared with My Players (2026-12-01). */
   compare: React.ReactNode;
-  /** Comparison players (saved with the evaluator preferences, never on the roster): listed whatever Min GP and position say, and ranked with everyone. */
-  comparisonIds: ReadonlySet<number>;
-  onRemoveComparison: (id: number) => void;
   /** Your players on IR (by NHL id): "[IR]" after their team, as in My Players. */
   irNhlIds: ReadonlySet<number>;
   minGamesPlayed: number;
@@ -1145,7 +1126,7 @@ function RankingsPanel(props: {
     if (mixed) {
       const normalized = !props.totals && props.sortBasis === 'normalized';
       const items: Omit<RankedRow, 'rank'>[] = [
-        ...props.skaters.filter((s) => s.gamesPlayed >= props.minGamesPlayed || props.comparisonIds.has(s.nhlId)).map((s) => ({ nhlId: s.nhlId, name: s.name, gamesPlayed: s.gamesPlayed, onRoster: props.rosterNhlIds.has(s.nhlId), line: s })),
+        ...props.skaters.filter((s) => s.gamesPlayed >= props.minGamesPlayed).map((s) => ({ nhlId: s.nhlId, name: s.name, gamesPlayed: s.gamesPlayed, onRoster: props.rosterNhlIds.has(s.nhlId), line: s })),
         ...goalies.map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(g.nhlId), goalie: g })),
       ];
       const value = (r: Omit<RankedRow, 'rank'>): number | null => {
@@ -1156,7 +1137,7 @@ function RankingsPanel(props: {
         const actual = statValue(r.line!, key as StatKey);
         return actual !== null && scaled && normalized ? adjustedValue(actual, r.line!.gamesPlayed, bm.available ? bm.gamesPlayed : undefined) : actual;
       };
-      return rankMixed(items, value, direction, (r) => !!r.line && r.line.gamesPlayed < props.minGamesPlayed);
+      return rankMixed(items, value, direction);
     }
     return rankPlayers(props.skaters, {
       stat: researchSort ? 'points' : (key as StatKey),
@@ -1166,13 +1147,12 @@ function RankingsPanel(props: {
           : undefined,
       benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
       rosterNhlIds: props.rosterNhlIds,
-      alwaysInclude: props.comparisonIds,
       minGamesPlayed: props.minGamesPlayed,
       positions: position === 'all' || position === 'G' ? undefined : [position],
       direction,
       sortBy: props.totals ? 'actual' : props.sortBasis,
     }).map((r) => ({ rank: r.rank, nhlId: r.nhlId, name: r.name, gamesPlayed: r.gamesPlayed, onRoster: r.onRoster, line: byId.get(r.nhlId) }));
-  }, [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, goalieSort, scaled, props.rater, byId, props.comparisonIds]);
+  }, [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, goalieSort, scaled, props.rater, byId]);
   useEffect(() => setShown(PAGE), [stat, position, direction, props.minGamesPlayed, props.sortBasis]);
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.
   const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
@@ -1192,17 +1172,11 @@ function RankingsPanel(props: {
                   const line = r.line;
                   const subject = line ? evaluateSubject({ source: 'comparison', nhlId: r.nhlId, name: r.name, status: 'ok', stats: line }, bm) : undefined;
                   return (
-                    <tr key={r.nhlId} className={r.onRoster ? 'roster-row' : props.comparisonIds.has(r.nhlId) ? 'cmp-player' : undefined}>
+                    <tr key={r.nhlId} className={r.onRoster ? 'roster-row' : undefined}>
                       <td className="n muted rk">{r.rank ?? '—'}</td>
                       <th scope="row" className="sticky">
                         <span className="ev-name">
                           <span>{r.name}</span>
-                          {/* A comparison player (not on your roster): the same ✕ as My Players removes it from the comparison. */}
-                          {!r.onRoster && props.comparisonIds.has(r.nhlId) && (
-                            <button className="icon-btn ev-remove" aria-label={`Remove ${r.name} from comparison`} title="Remove from comparison" onClick={() => props.onRemoveComparison(r.nhlId)}>
-                              ✕
-                            </button>
-                          )}
                         </span>
                         <span className="ev-meta">
                           {line ? `${POSITION_SHORT[line.position]} · ${props.teamOf(r.nhlId, line)}` : `G · ${r.goalie!.team}`}

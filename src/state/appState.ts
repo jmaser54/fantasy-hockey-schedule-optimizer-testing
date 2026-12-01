@@ -30,6 +30,12 @@ export interface AppState {
   /** The league's scoring categories (drive the Stats Normalizer, Player Rankings and Player Rater); unconfirmed defaults until the user saves League Settings. */
   scoring: ScoringSettings;
   periods: Period[];
+  /**
+   * The user has seen the playoff round dates and saved League Settings (2026-12-01). The default dates keep the app working but may not be the
+   * user's league's playoff weeks, so until this is true League Settings asks for a review; it is not a missing or invalid setting and does not
+   * set `setupNeeds`. Saving League Settings confirms it. Saves from before this field count as reviewed once the user had confirmed settings or changed the dates.
+   */
+  periodsReviewed: boolean;
   custom: { start: ISODate; end: ISODate };
   selection: Selection;
   roster: RosterEntry[];
@@ -67,6 +73,7 @@ export function initialState(): AppState {
     league: structuredClone(NEW_USER_LEAGUE),
     scoring: structuredClone(DEFAULT_SCORING),
     periods: structuredClone(DEFAULT_PERIODS),
+    periodsReviewed: false,
     custom: { start: DEFAULT_PERIODS[0]!.start, end: DEFAULT_PERIODS[DEFAULT_PERIODS.length - 1]!.end },
     selection: DEFAULT_PERIODS[0]!.id,
     roster: [],
@@ -132,7 +139,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'setPeriods': {
       const ids = new Set(action.periods.map((p) => p.id));
       const selection = state.selection === 'all' || state.selection === 'custom' || ids.has(state.selection) ? state.selection : 'all';
-      return { ...state, periods: action.periods, selection };
+      return { ...state, periods: action.periods, periodsReviewed: true, selection };
     }
     case 'setLeague':
       // Roster and lineups are kept; conflicts are reported for the user to resolve.
@@ -315,6 +322,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     // Saves from before scoring categories existed load as the preselected, unconfirmed default.
     scoring: loadScoring(data.scoring),
     periods: periods ?? base.periods,
+    periodsReviewed: false, // set below
     custom,
     selection: typeof data.selection === 'string' ? data.selection : base.selection,
     roster: roster ?? [],
@@ -322,6 +330,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),
   };
+  state.periodsReviewed = typeof data.periodsReviewed === 'boolean' ? data.periodsReviewed : state.scoring.confirmed || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';
   return { state, ...(problems.length ? { notice: `Some saved ${problems.join(' and ')} couldn't be restored and were reset to defaults.` } : {}) };
 }

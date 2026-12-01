@@ -348,8 +348,6 @@ export interface RankingOptions {
    * unadjusted total. Displayed values are the same either way.
    */
   sortBy?: 'normalized' | 'actual';
-  /** NHL ids to list whatever Min GP and position say (comparison players, 2026-12-01); the filters still decide who else is listed and everyone's rank. */
-  alwaysInclude?: ReadonlySet<number>;
   /** Rank on a value that isn't a stat (the Player Rater columns, 2026-11-29); `stat` is then ignored. */
   custom?: (s: SkaterStatLine) => { actual: number | null; value: number | null };
 }
@@ -382,9 +380,8 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
   const minGp = opts.minGamesPlayed ?? DEFAULT_RANKING_MIN_GP;
   const positions = opts.positions ? new Set(opts.positions) : undefined;
   const sign = opts.direction === 'asc' ? 1 : -1;
-  const passes = (s: SkaterStatLine) => s.gamesPlayed >= minGp && (!positions || positions.has(s.position));
   const rows: RankedPlayer[] = skaters
-    .filter((s) => passes(s) || !!opts.alwaysInclude?.has(s.nhlId))
+    .filter((s) => s.gamesPlayed >= minGp && (!positions || positions.has(s.position)))
     .map((s) => {
       if (opts.custom) {
         const c = opts.custom(s);
@@ -410,20 +407,12 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
     if (x === null || y === null) return x === y ? tieOrder(a, b) : x === null ? 1 : -1;
     return x !== y ? sign * (x - y) : tieOrder(a, b);
   });
-  // Ranks are the ones the filtered list would have: an always-included player that the filters leave out is placed by value and
-  // gets the rank it would hold there, without pushing anyone else down.
-  const byId = new Map(skaters.map((s) => [s.nhlId, s]));
-  let counted = 0;
-  let prev: { value: number; rank: number } | null = null;
-  for (const r of rows) {
-    const k = key(r);
-    const extra = !passes(byId.get(r.nhlId)!);
-    if (k !== null) {
-      r.rank = prev && prev.value === k ? prev.rank : counted + 1;
-      if (!extra) prev = { value: k, rank: r.rank };
-    }
-    if (!extra) counted++;
-  }
+  let prev: number | null = null;
+  rows.forEach((r, i) => {
+    if (key(r) === null) return;
+    r.rank = prev !== null && key(rows[i - 1]!) === key(r) ? prev : i + 1;
+    prev = r.rank;
+  });
   return rows;
 }
 

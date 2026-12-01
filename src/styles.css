@@ -715,9 +715,6 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
 /* My Players (2026-11-30): the reverse of Player Rankings. Your players stay white; comparison players (and any other skater pinned there) get the blue shading. */
 .eval-table tr.cmp-row > * { background: var(--roster-row); }
-/* Player Rankings (2026-12-01): a comparison player (not on your roster) is told apart from your blue-shaded players by a light sand row and an accent bar beside the name; the ✕ removes it, as in My Players. */
-.eval-table tr.cmp-player > * { background: #f7f3e6; }
-.eval-table tr.cmp-player > th.sticky { box-shadow: inset 3px 0 0 var(--accent); }
 .eval-foot { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
 .ev-search { flex: none; max-width: 360px; }
 /* Comparison controls (2026-11-26): one row under the stat groups, above the table; Clear sits to the right. */
@@ -961,3 +958,10 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow: 0 0 0 1px #b45309; }
 .slot-row span.needs-fill { outline: 1px solid #b45309; outline-offset: 2px; border-radius: 6px; }
 .cat-grid.needs-fill { outline: 1px solid #b45309; outline-offset: 6px; border-radius: 6px; margin: 8px 6px; }
+/* League Settings (2026-12-01): the one Save sits in a bar pinned to the bottom of the viewport while the page is open; the playoff dates are defaults to review (blue, not the amber of missing fields). */
+.settings-actions { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -4px 12px rgb(15 23 42 / 8%); }
+.settings-actions-note { margin-right: auto; font-size: 12px; font-weight: 600; color: #92400e; min-width: 0; }
+.review-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #e0efff; color: #0b4f99; font-size: 11px; font-weight: 700; vertical-align: 2px; }
+.review-note { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #eef6ff; border: 1px solid #b6d4f5; border-left: 4px solid var(--accent); font-size: 13px; }
+.settings-actions .btn { white-space: nowrap; }
+@media (max-width: 600px) { .settings-actions { flex-wrap: wrap; gap: 6px 8px; padding-top: 8px; padding-left: 12px; padding-right: 12px; } .settings-actions-note { flex: 1 0 100%; } .settings-actions .btn { flex: 0 0 auto; } .settings-actions .btn.primary { flex: 1 1 0; } .settings-actions .btn.ghost { padding-left: 4px; padding-right: 4px; font-size: 13px; } }

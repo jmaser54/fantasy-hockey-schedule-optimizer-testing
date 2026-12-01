@@ -193,25 +193,18 @@ export const availableGroups = (selected: readonly string[], research: boolean) 
  * Rank rows on one value, highest first ('desc') or lowest first ('asc'); ties share a rank and list by GP (desc) then name;
  * rows without a value are listed last, unranked. Used by the mixed skater and goalie table in Player Rankings.
  */
-export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows: readonly T[], valueOf: (r: T) => number | null, dir: 'desc' | 'asc', isExtra?: (r: T) => boolean): (T & { rank: number | null })[] {
+export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows: readonly T[], valueOf: (r: T) => number | null, dir: 'desc' | 'asc'): (T & { rank: number | null })[] {
   const sign = dir === 'desc' ? -1 : 1;
   const keyed = rows.map((r) => ({ r, v: valueOf(r) }));
   keyed.sort((a, b) => {
     if (a.v === null || b.v === null) return a.v === b.v ? b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name) : a.v === null ? 1 : -1;
     return a.v !== b.v ? sign * (a.v - b.v) : b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name);
   });
-  // `isExtra` rows (comparison players the filters would leave out) are placed by value and take the rank they would hold in the
-  // filtered list, without counting toward anyone else's rank.
-  let counted = 0;
   let prev: { v: number; rank: number } | null = null;
-  return keyed.map(({ r, v }) => {
-    const extra = !!isExtra?.(r);
-    let rank: number | null = null;
-    if (v !== null) {
-      rank = prev && prev.v === v ? prev.rank : counted + 1;
-      if (!extra) prev = { v, rank };
-    }
-    if (!extra) counted++;
+  return keyed.map(({ r, v }, i) => {
+    if (v === null) return { ...r, rank: null };
+    const rank = prev && prev.v === v ? prev.rank : i + 1;
+    prev = { v, rank };
     return { ...r, rank };
   });
 }
