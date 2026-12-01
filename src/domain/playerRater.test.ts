@@ -201,3 +201,72 @@ describe('ratePeriod with the recommended default categories (2026-11-30)', () =
     expect(a.total).toBeCloseTo(Object.values(a.cats).reduce((s, v) => s + (v ?? 0), 0), 10);
   });
 });
+
+describe('rolling pace ratings (PR7, PR15, PR30 normalized; 2026-11-30)', () => {
+  // Season: a 1.0 and b 2.0 points per game set the pace scale (10+ GP); c has 9 GP, so it is rated but doesn't set it.
+  const season: RaterPeriod = {
+    skaters: { a: sk({ gp: 20, pts: 20 }), b: sk({ gp: 10, pts: 20 }), c: sk({ gp: PACE_MIN_GP - 1, pts: 27 }) },
+    goalies: { g1: gl({}) },
+  };
+  const week: RaterPeriod = {
+    skaters: { a: sk({ gp: 2, pts: 4 }), c: sk({ gp: 1, pts: 1 }) }, // a 2.0 per game; c 1.0; b has no game in the window
+    goalies: { g1: gl({ gp: 2 }) },
+  };
+  const cats = { skater: ['pts'] as const, goalie: ['w'] as const };
+
+  it('rates the window\'s per-game rates on the season pace scale, for every skater with a game in the window', () => {
+    const r = ratePeriod(week, { skater: ['pts'], goalie: ['w'] }, { perGame: true, scale: season });
+    const seasonRates = [1, 2]; // per game, skaters with PACE_MIN_GP+ season games only (c is excluded)
+    expect(r.pools.skaters).toBe(2);
+    expect(r.byId.get('a')!.cats.pts).toBeCloseTo(z(seasonRates, 2), 10);
+    expect(r.byId.get('c')!.cats.pts).toBeCloseTo(z(seasonRates, 1), 10);
+    expect(r.byId.has('b')).toBe(false); // no game in the window
+    expect(r.byId.has('g1')).toBe(false); // goalies have no pace rating
+  });
+  it('is not the regular rating relabelled: it reads per game on a different scale', () => {
+    const normalized = ratePeriod(week, { skater: ['pts'], goalie: [] }, { perGame: true, scale: season }).byId.get('a')!.total;
+    const regular = ratePeriod(week, { skater: ['pts'], goalie: [] }, { seasonPool: season }).byId.get('a')!.total;
+    expect(normalized).not.toBeCloseTo(regular, 3);
+  });
+  it('a player\'s pace does not depend on how many games the window holds, only on his rate', () => {
+    const one: RaterPeriod = { skaters: { a: sk({ gp: 1, pts: 2 }) }, goalies: {} };
+    const four: RaterPeriod = { skaters: { a: sk({ gp: 4, pts: 8 }) }, goalies: {} };
+    const x = ratePeriod(one, { skater: ['pts'], goalie: [] }, { perGame: true, scale: season }).byId.get('a')!.total;
+    const y = ratePeriod(four, { skater: ['pts'], goalie: [] }, { perGame: true, scale: season }).byId.get('a')!.total;
+    expect(x).toBeCloseTo(y, 10);
+  });
+  it('a category missing for most players in the window is left out of the window\'s pace too', () => {
+    const noFow: RaterPeriod = { skaters: { a: sk({ gp: 2, fow: null }), c: sk({ gp: 1, fow: null }) }, goalies: {} };
+    const r = ratePeriod(noFow, { skater: ['fow'], goalie: [] }, { perGame: true, scale: season });
+    expect(r.unavailable).toEqual(['fow']);
+  });
+  it('rateLeague adds pace7 / pace15 / pace30 from the published window totals; the existing values are unchanged', () => {
+    const row = (gp: number, pts: number) => [gp, 0, pts, pts, 0, 0, 0, 0, 0, 0, 0, 0, gp * 900, 0, 0, 0, 0, 0] as PlayerRaterFile['skaters'][string]['s'];
+    const file: PlayerRaterFile = {
+      version: 2, season: '20262027', generatedAt: '2026-11-30T00:00:00Z', gamesThrough: '2026-11-29',
+      periods: { d30: { from: '2026-10-31', to: '2026-11-29' }, d15: { from: '2026-11-15', to: '2026-11-29' }, d7: { from: '2026-11-23', to: '2026-11-29' }, seasonFetchedAt: '' },
+      skaters: {
+        'nhl-1': { pos: 'F', s: row(20, 20), d30: row(12, 12), d15: row(6, 12), d7: row(2, 4) },
+        'nhl-2': { pos: 'D', s: row(10, 20), d30: row(10, 20), d15: row(5, 5) },
+        'nhl-3': { pos: 'F', s: row(9, 27), d7: row(1, 1) },
+      },
+      goalies: { 'nhl-50': { s: [15, 15, 9, 400, 440, 40, 54000, 2], d7: [2, 2, 1, 50, 55, 5, 7200, 0] } },
+    };
+    const r = rateLeague(file, { skater: ['pts'], goalie: ['w'] });
+    const a = r.byId.get('nhl-1')!;
+    expect(a.pace7).toBeCloseTo(z([1, 2], 2), 10); // 4 points in 2 games on the season scale
+    expect(a.pace15).toBeCloseTo(z([1, 2], 2), 10);
+    expect(a.pace30).toBeCloseTo(z([1, 2], 1), 10);
+    expect(a.pace).toBeCloseTo(z([1, 2], 1), 10);
+    expect(a.pr7).not.toBeCloseTo(a.pace7!, 3);
+    expect(r.byId.get('nhl-2')!.pace7).toBeNull(); // no games in the window
+    expect(r.byId.get('nhl-3')!.pace7).toBeCloseTo(z([1, 2], 1), 10); // 9 season games: rated, but not setting the scale
+    expect(r.byId.get('nhl-3')!.pace30).toBeNull();
+    const g = r.byId.get('nhl-50')!;
+    expect([g.pace, g.pace7, g.pace15, g.pace30]).toEqual([null, null, null, null]);
+    expect(g.pr7).not.toBeNull(); // the goalie's regular ratings are unchanged
+    // the regular ratings are exactly what they were
+    expect(a.pr).toBeCloseTo(z([20, 20, 27], 20), 10);
+    expect(cats.skater).toEqual(['pts']);
+  });
+});

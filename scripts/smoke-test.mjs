@@ -449,6 +449,24 @@ try {
   await page.waitForFunction(() => ![...document.querySelectorAll('.rank-table tbody td')].some((td) => td.textContent === '…'), null, { timeout: 30_000 });
   const mcCells = await mcRow.locator('td').allInnerTexts();
   if (!mcCells.some((t) => /^-?\d+\.\d\d(\s|$)/.test(t.trim()))) fail(`no Player Rater value for the roster player: ${mcCells.join(' | ')}`);
+  // Rolling pace (2026-11-30): PR7, PR15, PR30 and PR each have a regular and a normalized value that follow Stat Display; %ROST never changes.
+  const raterHeads = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+  const mcRaterCells = async (mode) => {
+    await page.getByRole('button', { name: /^Stat display/ }).click();
+    await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
+    return (await page.locator('.rank-table tbody tr', { hasText: 'Connor McDavid' }).first().locator('td').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  };
+  const regularR = await mcRaterCells('Regular Stats Only');
+  const normalizedR = await mcRaterCells('Normalized Stats Only');
+  const bothR = await mcRaterCells('Regular + Normalized Stats');
+  const ratingAt = ['PR7', 'PR15', 'PR30', 'PR'].map((h) => raterHeads.indexOf(h) - 1); // the Player cell is a th, so td index = header index - 1
+  const num = /^-?\d+\.\d\d$/;
+  if (!ratingAt.every((i) => i >= 0 && num.test(regularR[i]) && num.test(normalizedR[i]))) fail(`PR7/PR15/PR30/PR are not single numbers in Regular / Normalized Stats Only: ${regularR} | ${normalizedR}`);
+  if (ratingAt.every((i) => regularR[i] === normalizedR[i])) fail('the normalized Player Rater values equal the regular ones');
+  if (!ratingAt.every((i) => bothR[i] === `${normalizedR[i]} ${regularR[i]}`)) fail(`Regular + Normalized Stats is not normalized over regular: ${bothR}`);
+  const rostAt = raterHeads.indexOf('%ROST') - 1;
+  if (![regularR, normalizedR, bothR].every((c) => /%$/.test(c[rostAt]))) fail('%ROST is missing in a Stat Display mode');
+  console.log(`rolling pace OK: McDavid regular ${ratingAt.map((i) => regularR[i]).join(' / ')}, normalized ${ratingAt.map((i) => normalizedR[i]).join(' / ')} (PR7 / PR15 / PR30 / PR); %ROST in all modes`);
   await page.getByRole('button', { name: 'G', exact: true }).click();
   await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
   if ((await page.locator('.rank-table tbody tr').count()) < 20) fail('Player Rankings G lists too few goalies');
