@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { nextInOrder } from './enterNext.ts';
+import { isPlainEnter, nextInOrder } from './enterNext.ts';
 
 describe('nextInOrder', () => {
   const fields = ['name', 'count', 'name2', 'count2'];
@@ -11,6 +11,16 @@ describe('nextInOrder', () => {
   it('returns nothing after the last field, so Enter keeps its default there', () => {
     expect(nextInOrder(fields, 'count2')).toBeUndefined();
     expect(nextInOrder(fields, 'other')).toBeUndefined();
+  });
+});
+
+describe('isPlainEnter', () => {
+  const k = (key: string, mod = {}) => ({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mod });
+  it('accepts Enter and rejects other keys and modified Enter', () => {
+    expect(isPlainEnter(k('Enter'))).toBe(true);
+    expect(isPlainEnter(k('a'))).toBe(false);
+    expect(isPlainEnter(k('Enter', { shiftKey: true }))).toBe(false);
+    expect(isPlainEnter(k('Enter', { metaKey: true }))).toBe(false);
   });
 });
 

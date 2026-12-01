@@ -1239,6 +1239,16 @@ try {
     const walked = [await focused()];
     for (let i = 1; i < expected.length; i++) { await ep.keyboard.press('Enter'); walked.push(await focused()); }
     if (walked.join('|') !== expected.join('|')) fail(`Enter in League Settings walks ${walked.join(' > ')}, expected ${expected.join(' > ')}`);
+    // Every row, both fields, also while the browser reports a composition (phone predictive text on the name fields): a synthetic Enter keydown with isComposing.
+    await ep.locator('#rs').focus();
+    const composed = [await focused()];
+    for (let i = 1; i < expected.length; i++) {
+      await ep.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })));
+      composed.push(await focused());
+    }
+    if (composed.join('|') !== expected.join('|')) fail(`Enter during a composition walks ${composed.join(' > ')}, expected ${expected.join(' > ')}`);
+    const eachRow = await ep.locator('.slot-row').count();
+    if (eachRow !== 3) fail(`expected 3 slot rows, saw ${eachRow}`);
     const hints = await ep.evaluate(() => [...document.querySelectorAll('[data-enter-group="league"]')].map((e) => e.getAttribute('enterkeyhint')));
     if (hints.slice(0, -1).some((h) => h !== 'next') || hints.at(-1) !== 'done') fail(`enterkeyhint on the Daily Lineup Slots form: ${hints}`);
     await ep.keyboard.press('Enter'); // last field: nothing moves, nothing is submitted
