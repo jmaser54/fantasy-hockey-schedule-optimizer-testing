@@ -44,6 +44,26 @@ export const RESEARCH_COLUMNS: { key: ResearchKey; short: string; title: string 
 export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
 export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 
+/** What the Player Rater column sorts need from the rater (a structural subset of `RaterView`). */
+export interface RatingSource {
+  of: (nhlId: number | undefined) => { pr: number | null; pr7: number | null; pr15: number | null; pr30: number | null; norm: number | null; norm7: number | null; norm15: number | null; norm30: number | null } | undefined;
+  rostered: (nhlId: number | undefined) => number | null;
+}
+
+/**
+ * The one place that picks the value a Player Rater column header sorts by (My Players, Player Rankings single position and All):
+ * under Normalized Stats PR, PR7, PR15 and PR30 sort by their normalized rating (the regular one where there is none, e.g. goalies),
+ * under Regular Stats by the regular rating. %ROST is the same either way. Stat Display never affects it.
+ */
+export function researchValue(rater: RatingSource, nhlId: number | undefined, key: ResearchKey, normalized: boolean): number | null {
+  if (key === 'rost') return rater.rostered(nhlId);
+  const v = rater.of(nhlId);
+  if (!v) return null;
+  if (!normalized) return v[key];
+  const norm = { pr: v.norm, pr7: v.norm7, pr15: v.norm15, pr30: v.norm30 }[key];
+  return norm ?? v[key];
+}
+
 /** "20242025" → "2024–25". */
 export const seasonLabel = (season: string): string => `${season.slice(0, 4)}–${season.slice(6)}`;
 

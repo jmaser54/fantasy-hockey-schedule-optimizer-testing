@@ -23,7 +23,7 @@ import type { GoalieCategory } from '../domain/scoring.ts';
 import { clearComparisons, loadEvaluatorPrefs, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
@@ -419,16 +419,6 @@ const REASON: Record<string, string> = {
 };
 
 type SortState = { key: StatKey | ResearchKey; dir: 'desc' | 'asc' } | null;
-
-/** A Player Rater / % rostered value for sorting: PR, PR7, PR15 and PR30 sort by their normalized rating under Normalized Stats. */
-function researchValue(rater: RaterView, nhlId: number | undefined, key: ResearchKey, normalized: boolean): number | null {
-  if (key === 'rost') return rater.rostered(nhlId);
-  const v = rater.of(nhlId);
-  if (!v) return null;
-  if (!normalized) return v[key];
-  const norm = { pr: v.norm, pr7: v.norm7, pr15: v.norm15, pr30: v.norm30 }[key];
-  return norm ?? v[key];
-}
 
 /** Player Rater column headers (Research group, 2026-11-29): PR7, PR15, PR30, PR, %ROST, sortable like the stat headers. */
 function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void; /** A thin line before the first column, where the Research group starts. */ divider?: boolean }) {
@@ -1130,8 +1120,8 @@ function RankingsPanel(props: {
         ...goalies.map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(g.nhlId), goalie: g })),
       ];
       const value = (r: Omit<RankedRow, 'rank'>): number | null => {
-        // The regular season rating, not the normalized one: goalies have none, so skaters and goalies compare on the same rating.
-        if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, false);
+        // Under Normalized Stats the skater's normalized rating; goalies have none, so researchValue falls back to their regular rating.
+        if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, normalized);
         if (r.goalie) return goalieSort ? r.goalie[key] : null;
         if (goalieSort) return null;
         const actual = r.line![key as StatKey];

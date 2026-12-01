@@ -471,6 +471,46 @@ try {
   await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
   if ((await page.locator('.rank-table tbody tr').count()) < 20) fail('Player Rankings G lists too few goalies');
   await page.getByRole('button', { name: 'All', exact: true }).first().click();
+  // Sort by (2026-12-01 fix): in the All table (skaters + goalies) clicking PR7 / PR15 / PR30 / PR sorts by the regular rating under
+  // Regular Stats and by the normalized rating under Normalized Stats. Stat Display is set to match so the shown column is the sort value.
+  const pickMenu = async (menu, item) => {
+    await page.getByRole('button', { name: new RegExp(`^${menu}`) }).click();
+    await page.getByRole('menuitemradio', { name: item, exact: true }).click();
+  };
+  const sortedBy = async (head, dir) => {
+    const at = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf(head) - 1;
+    const click = () => page.evaluate((h) => [...document.querySelectorAll('.sh-head th')].find((e) => new RegExp(`^${h}(\\s|$)`).test(e.textContent))?.click(), head);
+    const first = async () => (await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 12).map((tr) => parseFloat(tr.querySelectorAll('td')[i].textContent.replace(/[^0-9.\-]/g, ''))), at));
+    // Whatever order the table is in, click the header until the column runs the wanted way (a header click toggles the direction).
+    let v = [];
+    for (let i = 0; i < 3; i++) {
+      await click();
+      await page.waitForTimeout(300);
+      v = await first();
+      if (v.every((x, j) => j === 0 || (dir === 'desc' ? v[j - 1] >= x : v[j - 1] <= x))) break;
+    }
+    return v;
+  };
+  const monotone = (v, dir) => v.every((x, i) => i === 0 || (dir === 'desc' ? v[i - 1] >= x : v[i - 1] <= x));
+  for (const head of ['PR7', 'PR15', 'PR30', 'PR']) {
+    const orders = {};
+    for (const [basis, label] of [['normalized', 'Normalized Stats'], ['regular', 'Regular Stats']]) {
+      for (const dir of ['desc', 'asc']) {
+        await pickMenu('Sort columns by', label);
+        await pickMenu('Stat display', `${label} Only`);
+        const v = await sortedBy(head, dir);
+        if (!monotone(v, dir)) fail(`${head} under Sort by ${label} is not sorted by the ${basis} rating (${dir}): ${v.join(', ')}`);
+        if (dir === 'desc') orders[basis] = v.join(',');
+      }
+    }
+    if (orders.normalized === orders.regular) fail(`${head}: Sort by Normalized and Regular Stats gave the same order`);
+  }
+  console.log('player rater sorting OK: PR7, PR15, PR30 and PR header sorts follow Sort by (Regular / Normalized), both directions');
+  // Back to the defaults, and the All table's default order (choosing a position resets the sort), for the steps that follow.
+  await pickMenu('Sort columns by', 'Normalized Stats');
+  await pickMenu('Stat display', 'Regular + Normalized Stats');
+  await page.getByRole('button', { name: 'G', exact: true }).click();
+  await page.getByRole('button', { name: 'All', exact: true }).first().click();
   console.log(`player rater OK: ${researchHead.join(', ')}; McDavid ${mcCells.slice(2).join(' / ').replace(/\s+/g, ' ')}; goalies listed`);
   // Persistent table header (2026-11-24): scrolled down and sideways, the header stays under the tab bar
   // and lines up with its columns (scroll-driven; browsers without it show the normal header row).
