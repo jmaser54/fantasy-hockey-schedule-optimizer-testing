@@ -6,9 +6,10 @@ import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../dat
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
 import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
 import { isLeagueComplete } from '../domain/league.ts';
+import { describeGaps } from '../domain/setupGaps.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import type { ISODate, Player } from '../domain/types.ts';
-import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, setupNeeds } from '../state/appState.ts';
+import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
 import brandSymbol from '../assets/playoff-planner-symbol.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
@@ -147,6 +148,10 @@ export function App() {
   }, [about]);
   // Muted "needs your input" marks on League Settings and Roster (2026-11-26), each cleared only by completing it.
   const needs = setupNeeds(state);
+  // What each "!" is waiting for (2026-12-01): League Settings names its incomplete fields, My Roster says it is empty; the My Team area lists both.
+  const leagueText = needs.league ? `League Settings is incomplete: ${describeGaps(leagueSetupGaps(state))}.` : '';
+  const rosterText = needs.roster ? 'My Roster is empty: add at least one player.' : '';
+  const teamText = [leagueText, rosterText].filter(Boolean).join(' ');
 
   return (
     <>
@@ -167,6 +172,8 @@ export function App() {
                 key={a.id}
                 type="button"
                 className="area"
+                title={a.id === 'team' && teamText ? teamText : undefined}
+                aria-describedby={a.id === 'team' && teamText ? 'needs-team' : undefined}
                 aria-current={area === a.id ? 'true' : undefined}
                 onClick={() => area !== a.id && go(lastTab.current[a.id] ?? a.first)}
               >
@@ -175,9 +182,9 @@ export function App() {
               </button>
             ))}
           </nav>
-          <span id="needs-input" hidden>
-            Needs your input
-          </span>
+          <span id="needs-team" hidden>{teamText}</span>
+          <span id="needs-league" hidden>{leagueText}</span>
+          <span id="needs-roster" hidden>{rosterText}</span>
         </div>
         <div className="topbar-inner tabbar-row">
           <nav className={`tabs ${area}-tabs`} role="tablist" aria-label={AREAS.find((a) => a.id === area)!.label}>
@@ -190,7 +197,8 @@ export function App() {
                   role="tab"
                   className="tab"
                   aria-selected={!about && tab === t.id}
-                  aria-describedby={mark ? 'needs-input' : undefined}
+                  title={mark ? (t.id === 'roster' ? rosterText : leagueText) : undefined}
+                  aria-describedby={mark ? (t.id === 'roster' ? 'needs-roster' : 'needs-league') : undefined}
                   onClick={() => go(t.id)}
                 >
                   {t.label}
@@ -520,7 +528,7 @@ function CustomEditor({ customPeriods, setCustomPeriods, customTotal, setCustomT
   );
 }
 
-/** Small, muted "!" marking a section that still needs the user's input (described by #needs-input). */
+/** Small, muted "!" marking a section that still needs the user's input (described by the button.s title and #needs-league / #needs-roster). */
 function NeedsMark() {
   return (
     <span className="needs-mark" aria-hidden="true">

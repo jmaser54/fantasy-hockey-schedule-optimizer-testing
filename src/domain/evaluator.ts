@@ -15,10 +15,18 @@ import type { Player, RosterEntry } from './types.ts';
 // Statistic definitions (Confirmed V1 list, 2026-11-20)
 
 export const SCALED_STATS = ['goals', 'assists', 'points', 'ppPoints', 'shPoints', 'shots', 'penaltyMinutes', 'hits', 'blockedShots', 'faceoffWins'] as const;
+/**
+ * League Settings category columns added 2026-12-01 (the categories that had no column): counting stats, normalized like the others.
+ * Their numbers come from `withCategoryStats` (src/domain/categoryStats.ts) and can be null (not available for a completed season).
+ */
+export const CATEGORY_STATS = ['ppGoals', 'ppAssists', 'shGoals', 'shAssists', 'stGoals', 'stAssists', 'stPoints', 'gameWinningGoals', 'hatTricks', 'defPoints', 'faceoffLosses'] as const;
+export type CategoryStatKey = (typeof CATEGORY_STATS)[number];
 export const UNCHANGED_STATS = ['gamesPlayed', 'plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame'] as const;
-export type ScaledStatKey = (typeof SCALED_STATS)[number];
+export type ScaledStatKey = (typeof SCALED_STATS)[number] | CategoryStatKey;
 export type UnchangedStatKey = (typeof UNCHANGED_STATS)[number];
 export type StatKey = ScaledStatKey | UnchangedStatKey;
+/** A skater's value for a stat; null when it isn't available (see CATEGORY_STATS). */
+export const statValue = (s: SkaterStatLine, key: StatKey): number | null => s[key] ?? null;
 
 export interface StatDefinition {
   key: StatKey;
@@ -48,9 +56,20 @@ export const STAT_DEFINITIONS: readonly StatDefinition[] = [
   { key: 'faceoffWins', label: 'Faceoff wins', treatment: 'scaled', unit: 'count', nullable: false },
   { key: 'faceoffWinPct', label: 'Faceoff percentage', treatment: 'unchanged', unit: 'fraction', nullable: true },
   { key: 'toiPerGame', label: 'Time on ice per game', treatment: 'unchanged', unit: 'seconds', nullable: false },
+  { key: 'ppGoals', label: 'Power-play goals', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'ppAssists', label: 'Power-play assists', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'shGoals', label: 'Short-handed goals', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'shAssists', label: 'Short-handed assists', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'stGoals', label: 'Special teams goals', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'stAssists', label: 'Special teams assists', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'stPoints', label: 'Special teams points', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'gameWinningGoals', label: 'Game-winning goals', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'hatTricks', label: 'Hat tricks', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'defPoints', label: 'Defensemen points', treatment: 'scaled', unit: 'count', nullable: true },
+  { key: 'faceoffLosses', label: 'Faceoffs lost', treatment: 'scaled', unit: 'count', nullable: true },
 ];
 
-const SCALED = new Set<StatKey>(SCALED_STATS);
+const SCALED = new Set<StatKey>([...SCALED_STATS, ...CATEGORY_STATS]);
 export const isScaledStat = (key: StatKey): key is ScaledStatKey => SCALED.has(key);
 
 /**
@@ -244,15 +263,19 @@ export function resolveBenchmark(choice: BenchmarkChoice, rosterSkaters: readonl
 
 export interface EvaluatedSubject extends Subject {
   /** Adjusted counting stats; null when the subject has no stats or the benchmark is unavailable. */
-  adjusted: Record<ScaledStatKey, number> | null;
+  adjusted: Partial<Record<ScaledStatKey, number>> | null;
 }
 
 export function evaluateSubject(subject: Subject, benchmark: Benchmark): EvaluatedSubject {
   if (subject.status !== 'ok' || !subject.stats || !benchmark.available) return { ...subject, adjusted: null };
   const s = subject.stats;
-  const adjusted = {} as Record<ScaledStatKey, number>;
+  const adjusted: Partial<Record<ScaledStatKey, number>> = {};
   // Full season: the reported totals (each player's own GP as the benchmark).
-  for (const key of SCALED_STATS) adjusted[key] = benchmark.basis === 'full-season' ? s[key] : adjustedValue(s[key], s.gamesPlayed, benchmark.gamesPlayed)!;
+  for (const key of [...SCALED_STATS, ...CATEGORY_STATS]) {
+    const v = statValue(s, key);
+    if (v === null) continue; // not available (e.g. a completed season): no normalized value
+    adjusted[key] = benchmark.basis === 'full-season' ? v : adjustedValue(v, s.gamesPlayed, benchmark.gamesPlayed)!;
+  }
   return { ...subject, adjusted };
 }
 
@@ -306,7 +329,7 @@ export const DEFAULT_RANKING_MIN_GP = 0;
  * denominator). PIM and +/- are included and, like the others, can be sorted either way:
  * a ranking is a statistical ordering, not a claim that higher is better for fantasy.
  */
-export const RANKING_STATS: readonly StatKey[] = [...SCALED_STATS, 'plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame'];
+export const RANKING_STATS: readonly StatKey[] = [...SCALED_STATS, ...CATEGORY_STATS, 'plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame'];
 
 export interface RankingOptions {
   stat: StatKey;
@@ -325,6 +348,8 @@ export interface RankingOptions {
    * unadjusted total. Displayed values are the same either way.
    */
   sortBy?: 'normalized' | 'actual';
+  /** NHL ids to list whatever Min GP and position say (comparison players, 2026-12-01); the filters still decide who else is listed and everyone's rank. */
+  alwaysInclude?: ReadonlySet<number>;
   /** Rank on a value that isn't a stat (the Player Rater columns, 2026-11-29); `stat` is then ignored. */
   custom?: (s: SkaterStatLine) => { actual: number | null; value: number | null };
 }
@@ -357,14 +382,15 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
   const minGp = opts.minGamesPlayed ?? DEFAULT_RANKING_MIN_GP;
   const positions = opts.positions ? new Set(opts.positions) : undefined;
   const sign = opts.direction === 'asc' ? 1 : -1;
+  const passes = (s: SkaterStatLine) => s.gamesPlayed >= minGp && (!positions || positions.has(s.position));
   const rows: RankedPlayer[] = skaters
-    .filter((s) => s.gamesPlayed >= minGp && (!positions || positions.has(s.position)))
+    .filter((s) => passes(s) || !!opts.alwaysInclude?.has(s.nhlId))
     .map((s) => {
       if (opts.custom) {
         const c = opts.custom(s);
         return { rank: null, nhlId: s.nhlId, name: s.name, position: s.position, teams: s.teams, gamesPlayed: s.gamesPlayed, actual: c.actual, value: c.value, onRoster: opts.rosterNhlIds?.has(s.nhlId) ?? false };
       }
-      const actual = s[opts.stat];
+      const actual = statValue(s, opts.stat);
       return {
         rank: null,
         nhlId: s.nhlId,
@@ -384,12 +410,20 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
     if (x === null || y === null) return x === y ? tieOrder(a, b) : x === null ? 1 : -1;
     return x !== y ? sign * (x - y) : tieOrder(a, b);
   });
-  let prev: number | null = null;
-  rows.forEach((r, i) => {
-    if (key(r) === null) return;
-    r.rank = prev !== null && key(rows[i - 1]!) === key(r) ? prev : i + 1;
-    prev = r.rank;
-  });
+  // Ranks are the ones the filtered list would have: an always-included player that the filters leave out is placed by value and
+  // gets the rank it would hold there, without pushing anyone else down.
+  const byId = new Map(skaters.map((s) => [s.nhlId, s]));
+  let counted = 0;
+  let prev: { value: number; rank: number } | null = null;
+  for (const r of rows) {
+    const k = key(r);
+    const extra = !passes(byId.get(r.nhlId)!);
+    if (k !== null) {
+      r.rank = prev && prev.value === k ? prev.rank : counted + 1;
+      if (!extra) prev = { value: k, rank: r.rank };
+    }
+    if (!extra) counted++;
+  }
   return rows;
 }
 

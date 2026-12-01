@@ -1,7 +1,7 @@
 import type { SkaterPositionCode, SkaterStatLine } from '../data/format.ts';
-import type { StatKey } from '../domain/evaluator.ts';
+import { CATEGORY_STATS, statValue, type StatKey } from '../domain/evaluator.ts';
 import { normalizeName } from '../domain/names.ts';
-import type { ScoringSkaterCategory } from '../domain/scoring.ts';
+import type { GoalieCategory, ScoringSkaterCategory } from '../domain/scoring.ts';
 
 /** Player Evaluator display helpers (pure). Layout choices here are prototype defaults, easy to change. */
 
@@ -21,13 +21,25 @@ export const STAT_SHORT: Record<StatKey, string> = {
   faceoffWins: 'FOW',
   faceoffWinPct: 'FO%',
   toiPerGame: 'TOI',
+  ppGoals: 'PPG',
+  ppAssists: 'PPA',
+  shGoals: 'SHG',
+  shAssists: 'SHA',
+  stGoals: 'STPG',
+  stAssists: 'STPA',
+  stPoints: 'STP',
+  gameWinningGoals: 'GWG',
+  hatTricks: 'HAT',
+  defPoints: 'DEF',
+  faceoffLosses: 'FOL',
 };
 
 export type StatGroupId = 'scoring' | 'peripherals' | 'rates' | 'research' | 'all';
 /** Research (2026-11-29): the Player Rater and ESPN % rostered columns, after the stat groups and in All. */
 export const STAT_GROUPS: { id: StatGroupId; label: string; stats: StatKey[] }[] = [
-  { id: 'scoring', label: 'Scoring', stats: ['goals', 'assists', 'points', 'ppPoints', 'shPoints'] },
-  { id: 'peripherals', label: 'Peripherals', stats: ['shots', 'hits', 'blockedShots', 'penaltyMinutes', 'faceoffWins'] },
+  // Every scoring category has a column (2026-12-01), in League Settings order within its group.
+  { id: 'scoring', label: 'Scoring', stats: ['goals', 'assists', 'points', 'ppGoals', 'ppAssists', 'ppPoints', 'shGoals', 'shAssists', 'shPoints', 'stGoals', 'stAssists', 'stPoints', 'gameWinningGoals', 'hatTricks', 'defPoints'] },
+  { id: 'peripherals', label: 'Peripherals', stats: ['shots', 'hits', 'blockedShots', 'penaltyMinutes', 'faceoffWins', 'faceoffLosses'] },
   { id: 'rates', label: 'Rates', stats: ['plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame'] },
 ];
 STAT_GROUPS.push({ id: 'research', label: 'Research', stats: [] }, { id: 'all', label: 'All', stats: STAT_GROUPS.flatMap((g) => g.stats) });
@@ -79,8 +91,8 @@ export const formatAdjusted = (v: number, decimals = 2): string => v.toFixed(dec
 export const adjustedDecimals = (basis: string | undefined): number => (basis === 'per-game' ? 3 : 2);
 
 /** A reported value: counts as integers, +/- signed, percentages to one decimal, TOI as m:ss. */
-export function formatStat(key: StatKey, v: number | null): string {
-  if (v === null) return '—';
+export function formatStat(key: StatKey, v: number | null | undefined): string {
+  if (v === null || v === undefined) return '—';
   if (key === 'shootingPct' || key === 'faceoffWinPct') return `${(v * 100).toFixed(1)}%`;
   if (key === 'toiPerGame') {
     const s = Math.round(v);
@@ -131,7 +143,7 @@ export function mergeComparisons<T extends Row>(roster: readonly T[], comparison
 export function rowValue(r: Row, key: StatKey, scaled: boolean): number | null {
   if (!r.stats) return null;
   if (scaled) return r.adjusted?.[key] ?? null;
-  return r.stats[key];
+  return r.stats[key] ?? null;
 }
 
 /** Sort rows with stats on one column (missing values last); rows without stats stay at the end, in order. */
@@ -156,6 +168,8 @@ export function sortRows<T extends Row>(rows: readonly T[], key: StatKey, dir: '
 export const STAT_CATEGORY: Partial<Record<StatKey, ScoringSkaterCategory>> = {
   goals: 'g', assists: 'a', points: 'pts', ppPoints: 'ppp', shPoints: 'shp', shots: 'sog', hits: 'hit', blockedShots: 'blk',
   penaltyMinutes: 'pim', faceoffWins: 'fow', plusMinus: 'pm', toiPerGame: 'atoi',
+  ppGoals: 'ppg', ppAssists: 'ppa', shGoals: 'shg', shAssists: 'sha', stGoals: 'stpg', stAssists: 'stpa', stPoints: 'stp',
+  gameWinningGoals: 'gwg', hatTricks: 'hat', defPoints: 'def', faceoffLosses: 'fol',
 };
 
 /** The stat columns whose category is selected in League Settings, in their original order. */
@@ -165,6 +179,12 @@ export const visibleStats = (stats: readonly StatKey[], selected: readonly strin
     return c !== undefined && selected.includes(c);
   });
 
+/** Selected category columns with no number for any listed player (e.g. PPG in a completed season's file): said once under the table, never silently dashes. */
+export function unavailableStats(shown: readonly StatKey[], lines: readonly SkaterStatLine[]): StatKey[] {
+  const cat = new Set<StatKey>(CATEGORY_STATS);
+  return lines.length === 0 ? [] : shown.filter((k) => cat.has(k) && lines.every((l) => statValue(l, k) === null));
+}
+
 /** Stat groups to offer: Research when available, All always, the others only if they keep a column. */
 export const availableGroups = (selected: readonly string[], research: boolean) =>
   STAT_GROUPS.filter((g) => (g.id === 'research' ? research : g.id === 'all' || visibleStats(g.stats, selected).length > 0));
@@ -173,18 +193,41 @@ export const availableGroups = (selected: readonly string[], research: boolean) 
  * Rank rows on one value, highest first ('desc') or lowest first ('asc'); ties share a rank and list by GP (desc) then name;
  * rows without a value are listed last, unranked. Used by the mixed skater and goalie table in Player Rankings.
  */
-export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows: readonly T[], valueOf: (r: T) => number | null, dir: 'desc' | 'asc'): (T & { rank: number | null })[] {
+export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows: readonly T[], valueOf: (r: T) => number | null, dir: 'desc' | 'asc', isExtra?: (r: T) => boolean): (T & { rank: number | null })[] {
   const sign = dir === 'desc' ? -1 : 1;
   const keyed = rows.map((r) => ({ r, v: valueOf(r) }));
   keyed.sort((a, b) => {
     if (a.v === null || b.v === null) return a.v === b.v ? b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name) : a.v === null ? 1 : -1;
     return a.v !== b.v ? sign * (a.v - b.v) : b.r.gamesPlayed - a.r.gamesPlayed || a.r.name.localeCompare(b.r.name);
   });
+  // `isExtra` rows (comparison players the filters would leave out) are placed by value and take the rank they would hold in the
+  // filtered list, without counting toward anyone else's rank.
+  let counted = 0;
   let prev: { v: number; rank: number } | null = null;
-  return keyed.map(({ r, v }, i) => {
-    if (v === null) return { ...r, rank: null };
-    const rank = prev && prev.v === v ? prev.rank : i + 1;
-    prev = { v, rank };
+  return keyed.map(({ r, v }) => {
+    const extra = !!isExtra?.(r);
+    let rank: number | null = null;
+    if (v !== null) {
+      rank = prev && prev.v === v ? prev.rank : counted + 1;
+      if (!extra) prev = { v, rank };
+    }
+    if (!extra) counted++;
     return { ...r, rank };
   });
 }
+
+export type GoalieCol = 'gp' | 'gs' | 'w' | 'l' | 'otl' | 'so' | 'sv' | 'ga' | 'gaa' | 'svpct';
+/** `cat`: the goalie scoring category behind the column (League Settings); `group`: the stat group it belongs to in the mixed table. */
+export const GOALIE_COLS: { key: GoalieCol; short: string; title: string; cat?: GoalieCategory; group?: StatGroupId }[] = [
+  { key: 'gp', short: 'GP', title: 'Games played' },
+  // Every goalie scoring category has a column (2026-12-01; GS, L, OTL, SO and GA had none), in the group it belongs to.
+  { key: 'gs', short: 'GS', title: 'Games started', cat: 'gs', group: 'scoring' },
+  { key: 'w', short: 'W', title: 'Wins', cat: 'w', group: 'scoring' },
+  { key: 'l', short: 'L', title: 'Losses', cat: 'l', group: 'scoring' },
+  { key: 'otl', short: 'OTL', title: 'Overtime losses', cat: 'otl', group: 'scoring' },
+  { key: 'so', short: 'SO', title: 'Shutouts', cat: 'so', group: 'scoring' },
+  { key: 'sv', short: 'SV', title: 'Saves', cat: 'sv', group: 'peripherals' },
+  { key: 'ga', short: 'GA', title: 'Goals against', cat: 'ga', group: 'peripherals' },
+  { key: 'gaa', short: 'GAA', title: 'Goals-against average', cat: 'gaa', group: 'rates' },
+  { key: 'svpct', short: 'SV%', title: 'Save percentage', cat: 'svpct', group: 'rates' },
+];

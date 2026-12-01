@@ -2,6 +2,7 @@ import { isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
+import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
 /**
@@ -49,6 +50,9 @@ export const EMPTY_SCENARIO: Scenario = { drops: [], adds: [] };
 export function setupNeeds(state: Pick<AppState, 'league' | 'roster' | 'scoring'>): { league: boolean; roster: boolean } {
   return { league: !isLeagueComplete(state.league) || !isScoringComplete(state.scoring), roster: state.roster.length === 0 };
 }
+
+/** What exactly the League Settings "!" is waiting for (empty when complete; non-empty exactly when `setupNeeds(...).league`). */
+export const leagueSetupGaps = (state: Pick<AppState, 'league' | 'scoring'>): SetupGap[] => leagueGaps(state.league, state.scoring);
 
 /** All setup is complete: roster, league and confirmed scoring categories. Unused by the current UI (the Custom Insights page was removed 2026-11-30); kept for the future Insights Engine. */
 export function customInsightsReady(state: Pick<AppState, 'league' | 'roster' | 'scoring'>): boolean {

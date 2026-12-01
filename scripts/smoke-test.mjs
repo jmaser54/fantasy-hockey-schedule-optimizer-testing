@@ -348,6 +348,18 @@ try {
   if ((await mark(settingsTab)) !== 1 || (await mark(teamArea)) !== 1) fail('League Settings / My Team mark missing while league settings are blank');
   await page.getByRole('tab', { name: /^League Settings/ }).click();
   if (!page.url().endsWith('#league-settings')) fail(`League Settings is not at #league-settings: ${page.url()}`);
+  // 2026-12-01: the "!" says what is incomplete and where: tooltips name the blank fields, League Settings outlines them and lists them in a note,
+  // and the roster (which has a player here) is a separate mark.
+  const settingsHint = (await page.locator(settingsTab).getAttribute('title')) ?? '';
+  if (!/League Settings is incomplete: .*Roster Size.*IR Slots.*slot counts.*Scoring Categories/.test(settingsHint)) fail(`League Settings tooltip does not name the incomplete fields: ${settingsHint}`);
+  if (/My Roster/.test(settingsHint) || (await page.locator(rosterTab).getAttribute('title'))) fail('the League Settings / My Roster tooltips are mixed up');
+  if (!/League Settings is incomplete/.test((await page.locator(teamArea).getAttribute('title')) ?? '')) fail('the My Team tooltip does not mention League Settings');
+  if (!/Still needed: Roster Size, IR Slots/.test(await page.locator('.needs-note').innerText())) fail('League Settings does not list what is still needed');
+  const outlined = () => page.locator('.settings-page .needs-fill').count();
+  const outlinedAtFirst = await outlined();
+  if (outlinedAtFirst < 4 || !(await page.locator('#rs.needs-fill, #ir.needs-fill').count())) fail(`incomplete League Settings fields are not outlined (${outlinedAtFirst})`);
+  await page.locator('#rs').fill('18');
+  if ((await outlined()) >= outlinedAtFirst || (await page.locator('#rs.needs-fill').count())) fail('an outlined field stays outlined after it is filled in');
   // Discard changes restores the saved (blank) values.
   await page.locator('#rs').fill('18');
   await page.getByRole('button', { name: 'Discard changes' }).click();
@@ -362,6 +374,7 @@ try {
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
   if ((await mark(settingsTab)) !== 0 || (await mark(teamArea)) !== 0) fail('League Settings / My Team mark still shown after completing league settings');
+  if ((await page.locator('.needs-note').count()) || (await outlined()) || (await page.locator(settingsTab).getAttribute('title')) || (await page.locator(teamArea).getAttribute('title'))) fail('League Settings still shows an incomplete note, outline or tooltip once complete');
   // Confirming the prompt discards the edits and navigates.
   await page.locator('#ir').fill('5');
   await page.getByRole('tab', { name: /^My Roster/ }).click();
@@ -690,6 +703,103 @@ try {
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
   if (!(await page.locator('.panel-head .legend', { hasText: 'You have players on this team' }).isVisible())) fail('the Grid blue-dot legend is not visible with a roster');
   console.log('grid legend OK: "You have players on this team" shown beside the blue dots');
+
+  // Comparison players on Player Rankings (2026-12-01): the same saved comparison players and search as My Players. A comparison player that Min GP
+  // leaves out is still listed, placed by the sort (Regular or Normalized Stats), styled apart from rostered players, and never joins the roster.
+  {
+    const stats = JSON.parse(await readFile('public/data/skater-stats.json', 'utf8')).skaters;
+    const cand = stats.filter((x) => x.gamesPlayed >= 1 && x.gamesPlayed <= 4 && x.assists >= 2).sort((a, b) => b.assists / b.gamesPlayed - a.assists / a.gamesPlayed)[0];
+    if (!cand) fail('no low-GP skater with assists in the snapshot to compare');
+    let minGp = 1;
+    while (stats.filter((x) => x.gamesPlayed >= minGp + 1).length >= 8 && stats.filter((x) => x.gamesPlayed >= minGp).length > 40) minGp++;
+    if (minGp <= cand.gamesPlayed) fail(`Min GP ${minGp} does not exclude ${cand.name} (${cand.gamesPlayed} GP)`);
+    const rosterBefore = await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
+    await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await page.getByLabel(/Min GP/).fill(String(minGp));
+    await page.getByLabel('Add a comparison player').fill(cand.name.split(' ').at(-1));
+    await page.locator('.suggest li', { hasText: cand.name }).first().click();
+    const cmpRow = page.locator('.rank-table tbody tr.cmp-player');
+    await cmpRow.first().waitFor({ timeout: 10_000 });
+    if ((await cmpRow.count()) !== 1 || !(await cmpRow.first().innerText()).includes(cand.name)) fail('the comparison player is not listed once on Player Rankings');
+    if (!(await cmpRow.locator('.ev-remove').count())) fail('the comparison row has no remove button');
+    if ((await page.locator('.rank-table tbody tr.roster-row.cmp-player').count()) !== 0) fail('a comparison row is styled as a roster row');
+    const pick = async (menu, item) => {
+      await page.getByRole('button', { name: new RegExp(`^${menu}`) }).click();
+      await page.getByRole('menuitemradio', { name: item, exact: true }).click();
+    };
+    const headAt = async (h) => (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf(h) - 1;
+    const where = {};
+    for (const [basis, label] of [['normalized', 'Normalized Stats'], ['regular', 'Regular Stats']]) {
+      await pick('Sort columns by', label);
+      await pick('Stat display', `${label} Only`);
+      for (const dir of ['desc', 'asc']) {
+        let at = -1;
+        let vals = [];
+        for (let i = 0; i < 3; i++) {
+          await page.evaluate(() => [...document.querySelectorAll('.sh-head th')].find((e) => /^A(\s|$)/.test(e.textContent))?.click());
+          await page.waitForTimeout(250);
+          const col = await headAt('A');
+          ({ vals, at } = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, c) => ({ vals: trs.map((tr) => parseFloat(tr.querySelectorAll('td')[c].textContent.replace(/[^0-9.\-]/g, ''))), at: trs.findIndex((tr) => tr.classList.contains('cmp-player')) }), col));
+          if (vals.every((x, j) => j === 0 || (dir === 'desc' ? vals[j - 1] >= x : vals[j - 1] <= x))) break;
+        }
+        if (!vals.every((x, j) => j === 0 || (dir === 'desc' ? vals[j - 1] >= x : vals[j - 1] <= x))) fail(`Player Rankings ${basis} ${dir}: A column is not sorted with the comparison player in it`);
+        if (at < 0) fail(`the comparison player is missing from the ${basis} ${dir} order`);
+        where[`${basis}-${dir}`] = at;
+      }
+    }
+    // Few games, many per game: near the top when sorted on the normalized value, near the bottom on the actual total.
+    if (!(where['normalized-desc'] < where['regular-desc'])) fail(`the comparison player's place does not follow Sort by (normalized ${where['normalized-desc']}, regular ${where['regular-desc']})`);
+    await pick('Sort columns by', 'Normalized Stats');
+    await pick('Stat display', 'Regular + Normalized Stats');
+    // The same comparison player shows on My Players (shaded as there) and is removed with its ✕; the roster is untouched.
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    await page.locator('.eval-table tbody tr.cmp-row', { hasText: cand.name }).waitFor({ timeout: 10_000 });
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.locator('.rank-table tbody tr.cmp-player .ev-remove').click();
+    if (await page.locator('.rank-table tbody tr.cmp-player').count()) fail('the ✕ did not remove the comparison player');
+    if ((await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey)) !== rosterBefore) fail('a comparison player changed the saved roster');
+    await page.getByLabel(/Min GP/).fill('0');
+    console.log(`player rankings comparison OK: ${cand.name} (${cand.gamesPlayed} GP) listed under Min GP ${minGp}, sorted by Regular and Normalized Stats (row ${where['normalized-desc']} vs ${where['regular-desc']}), shared with My Players, not on the roster`);
+  }
+
+  // League Settings is the source of truth for the categories shown (2026-12-01): selecting D points (and the goalie stats that had no column)
+  // adds DEF and GS / L / OTL / GA columns to Player Rankings and My Players; unselecting removes them, and nothing unselected is shown.
+  {
+    const setCats = async (labels, on) => {
+      await page.getByRole('button', { name: 'My Team', exact: true }).click();
+      await page.getByRole('tab', { name: /^League Settings/ }).click();
+      for (const l of labels) await page.getByRole('checkbox', { name: new RegExp(`^${l}`) }).setChecked(on);
+      await page.getByRole('button', { name: 'Save' }).click();
+    };
+    const rankHeads = async (tab) => {
+      await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+      await page.getByRole('tab', { name: tab }).click();
+      await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      return (await page.locator('.eval-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+    };
+    for (const tab of ['Player Rankings', 'My Players']) {
+      const h0 = await rankHeads(tab);
+      if (['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA', 'FOL'].some((x) => h0.includes(x))) fail(`${tab}: an unselected category is shown: ${h0.join(',')}`);
+    }
+    await setCats(['Defensemen points', 'Power-play goals', 'Game-winning goals', 'Games started', 'Losses', 'Overtime losses', 'Goals against'], true);
+    const headsRank = await rankHeads('Player Rankings');
+    for (const x of ['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA', 'SO']) if (!headsRank.includes(x)) fail(`Player Rankings lacks a selected category column ${x}: ${headsRank.join(',')}`);
+    // D points are a defenseman's points; forwards count 0.
+    const defAt = headsRank.indexOf('DEF') - 1;
+    const metaDef = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, c) => trs.filter((tr) => tr.querySelector('.ev-meta') && !/^G ·/.test(tr.querySelector('.ev-meta').textContent)).slice(0, 60).map((tr) => [tr.querySelector('.ev-meta').textContent.split(' · ')[0], tr.querySelectorAll('td')[c].textContent]), defAt);
+    if (!metaDef.some(([pos, v]) => pos === 'D' && parseFloat(v) > 0)) fail('no defenseman has D points in Player Rankings');
+    if (metaDef.some(([pos, v]) => pos !== 'D' && parseFloat(v) !== 0)) fail('a forward has D points');
+    const headsMine = await rankHeads('My Players');
+    for (const x of ['DEF', 'PPG', 'GWG']) if (!headsMine.includes(x)) fail(`My Players lacks a selected category column ${x}`);
+    await setCats(['Defensemen points', 'Power-play goals', 'Game-winning goals', 'Games started', 'Losses', 'Overtime losses', 'Goals against'], false);
+    for (const tab of ['Player Rankings', 'My Players']) {
+      const h1 = await rankHeads(tab);
+      if (['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA'].some((x) => h1.includes(x))) fail(`${tab}: an unselected category is still shown after unselecting: ${h1.join(',')}`);
+    }
+    console.log('scoring categories OK: D points, PPG, GWG and the goalie GS / L / OTL / GA columns follow League Settings on Player Rankings and My Players; unselected ones are not shown; forwards count 0 D points');
+  }
 
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
