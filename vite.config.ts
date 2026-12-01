@@ -41,10 +41,26 @@ function ocrAssets(): Plugin {
   };
 }
 
+/**
+ * Social sharing image (2026-12-01): og:image / twitter:image need an absolute URL. In the deploy workflow it is built from the repository owner and
+ * BASE_PATH, so each site (Testing, Live) points at its own copy of public/og-image.png; elsewhere (local builds) it is the base-relative path.
+ */
+function ogImageUrl(): Plugin {
+  return {
+    name: 'og-image-url',
+    transformIndexHtml(html) {
+      const base = process.env.BASE_PATH || '/';
+      const owner = process.env.GITHUB_REPOSITORY?.split('/')[0];
+      const url = process.env.SITE_URL ?? (owner ? `https://${owner}.github.io${base}` : base);
+      return html.replaceAll('__OG_IMAGE_URL__', `${url.replace(/\/?$/, '/')}og-image.png`);
+    },
+  };
+}
+
 export default defineConfig({
   // GitHub Pages serves the app from /<repo>/; the deploy workflow sets BASE_PATH.
   base: process.env.BASE_PATH || '/',
-  plugins: [react(), ocrAssets()],
+  plugins: [react(), ocrAssets(), ogImageUrl()],
   test: {
     globals: true,
     environment: 'node',

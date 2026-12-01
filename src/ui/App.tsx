@@ -10,7 +10,8 @@ import { describeGaps } from '../domain/setupGaps.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import type { ISODate, Player } from '../domain/types.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
-import brandSymbol from '../assets/playoff-planner-symbol.svg';
+import brandLogoPng from '../assets/playoff-planner-logo.png';
+import brandLogoWebp from '../assets/playoff-planner-logo.webp';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
@@ -159,7 +160,11 @@ export function App() {
         <div className="topbar-inner">
           {/* Approved horizontal lockup: the unmodified symbol file beside the name in the site's own font. */}
           <div className="brand">
-            <img src={brandSymbol} alt="" width={36} height={36} />
+            {/* The approved logo (brand/playoff-planner-logo-original.jpeg), 4x the displayed size: lossless WebP with a PNG fallback. */}
+            <picture>
+              <source srcSet={brandLogoWebp} type="image/webp" />
+              <img src={brandLogoPng} alt="" width={40} height={36} />
+            </picture>
             <span>Playoff Planner</span>
           </div>
         </div>

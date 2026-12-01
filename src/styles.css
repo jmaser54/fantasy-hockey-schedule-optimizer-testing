@@ -58,7 +58,8 @@ button { cursor: pointer; }
 /* Brand lockup (approved 2026-11-30, all deep slate). --mark is the symbol file's box; the type size and gap
    keep the approved proportions: capitals 250/568 and gap 150/568 of the mark's height. */
 .brand { --mark: 36px; display: flex; align-items: center; gap: calc(var(--mark) * 0.238); margin-right: auto; font-weight: 600; font-size: calc(var(--mark) * 0.555); line-height: 1; letter-spacing: -0.012em; white-space: nowrap; color: var(--text); }
-.brand img { display: block; flex: none; width: var(--mark); height: var(--mark); }
+.brand picture { display: block; flex: none; line-height: 0; }
+.brand img { display: block; width: calc(var(--mark) * 159 / 144); height: var(--mark); } /* the logo's own proportions (159:144); never stretched */
 .tabs { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
 .tab {
   border: 0; background: none; padding: 8px 12px 10px; color: var(--muted); font-weight: 600;
