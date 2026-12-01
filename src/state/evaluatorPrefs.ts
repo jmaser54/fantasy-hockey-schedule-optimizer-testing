@@ -20,7 +20,8 @@ export function evaluatorPrefsKeyFor(baseUrl: string): string {
   return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-evaluator-testing:v1' : 'playoff-evaluator:v1';
 }
 export const EVALUATOR_PREFS_KEY = evaluatorPrefsKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
-export const EVALUATOR_PREFS_VERSION = 2;
+/** Version 3 (2026-12-01): the rankings' Min GP default became 0 and 0 is a valid value; a version-2 save always carried the old default 10, so it is not read as a choice. */
+export const EVALUATOR_PREFS_VERSION = 3;
 
 export interface EvaluatorPrefs {
   version: number;
@@ -71,7 +72,7 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   const comparisons = Array.isArray(data.comparisons) ? [...new Set(data.comparisons.filter(isId))] : base.comparisons;
   const pinned = Array.isArray(data.pinned) ? [...new Set(data.pinned.filter(isId))] : base.pinned;
   const minGp = data.minGamesPlayed;
-  const minGamesPlayed = Number.isInteger(minGp) && (minGp as number) >= 1 && (minGp as number) <= SEASON_GAMES ? (minGp as number) : base.minGamesPlayed;
+  const minGamesPlayed = typeof data.version === 'number' && data.version >= 3 && Number.isInteger(minGp) && (minGp as number) >= 0 && (minGp as number) <= SEASON_GAMES ? (minGp as number) : base.minGamesPlayed;
   let benchmark = loadBenchmark(data.benchmark) ?? base.benchmark;
   if (benchmark.kind === 'roster-max' && !(typeof data.version === 'number' && data.version >= 2)) benchmark = base.benchmark;
   // A season that is no longer offered (or anything unreadable) falls back to the current season.
