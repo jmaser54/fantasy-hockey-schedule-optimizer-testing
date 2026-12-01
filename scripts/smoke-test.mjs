@@ -356,7 +356,7 @@ try {
   const box = await collapse.boundingBox();
   if (!box || box.width < 40 || box.height < 40) fail(`collapse chevron tap target too small: ${JSON.stringify(box)}`);
   await collapse.click();
-  const reopen = page.locator('.roster-body').getByRole('button', { name: 'Add Players', exact: true });
+  const reopen = page.locator('.roster-head').getByRole('button', { name: 'Add Players', exact: true });
   if ((await page.locator('.mode-switch').count()) || !(await reopen.isVisible()) || (await reopen.getAttribute('aria-expanded')) !== 'false') fail('the collapse chevron did not fold the entry tools into Add Players');
   await reopen.click();
   if (!(await page.locator('.mode-switch').isVisible())) fail('Add Players did not reopen the entry tools');
@@ -946,6 +946,58 @@ try {
     if ((await mp.locator('.expand-row').count()) !== 1) fail('tapping a Team Schedules row no longer expands it');
     await mctx.close();
     console.log(`swipes OK: ${total} swipes starting over headers, pinned rows, pinned columns, names, buttons and plain cells scrolled My Players, Player Rankings (All and D), Grid, Lineup and Team Schedules on a 390px phone with no accidental tap; Team Schedules keeps # and Team pinned (left ${a.rk}/${a.team}px before and after scrolling 400px) and a tap still expands a row`);
+  }
+
+  // My Roster header and the seven-day Lineup grid on phones (2026-12-01): My Roster's title row, Add Players, Clear Roster and View Lineup share one row (one row less above
+  // the players); the Team Schedule grid shows all seven days of a week at iPhone widths with no sideways scrolling, nothing clipped, the player column and day headers intact.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    for (const [w, h] of [[402, 874], [390, 844], [360, 800]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, saved]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
+      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const head = await pg.evaluate(() => {
+        const bs = [...document.querySelectorAll('.roster-head button')].map((b) => ({ t: b.textContent.trim(), mid: Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2), right: b.getBoundingClientRect().right }));
+        const card = document.querySelector('.roster-head').closest('.panel').getBoundingClientRect();
+        return { bs, cardRight: card.right, over: document.documentElement.scrollWidth - innerWidth, h2: document.querySelector('.roster-head h2').textContent };
+      });
+      const names = head.bs.map((b) => b.t).join('|');
+      if (!/Add Players/.test(names) || !/Clear Roster/.test(names) || !/View Lineup/.test(names)) fail(`${w}px My Roster header lacks a control: ${names}`);
+      if (Math.max(...head.bs.map((b) => b.mid)) - Math.min(...head.bs.map((b) => b.mid)) > 3) fail(`${w}px My Roster header controls are not on one row: ${JSON.stringify(head.bs)}`);
+      if (head.bs.some((b) => b.right > head.cardRight - 4) || head.over > 0 || head.h2 !== 'Roster') fail(`${w}px My Roster header overflows or lost its title: ${JSON.stringify(head)}`);
+      await pg.getByRole('button', { name: 'Add Players' }).first().click();
+      await pg.locator('#roster-entry').waitFor();
+      if (!(await pg.locator('.roster-head').getByRole('button', { name: 'Clear Roster' }).count()) || !(await pg.getByRole('button', { name: 'Collapse player tools' }).count())) fail(`${w}px: Clear Roster left the header or the entry tools did not open`);
+      await pg.getByRole('button', { name: 'Collapse player tools' }).click();
+      await pg.goto(`${base}#lineup`, { waitUntil: 'domcontentloaded' });
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.locator('.sh-scroll.sg-scroll .sg-cell').first().waitFor({ timeout: 30_000 });
+      await pg.waitForTimeout(800);
+      const g = await pg.evaluate(() => {
+        const sc = document.querySelector('.sh-scroll.sg-scroll');
+        const sr = sc.getBoundingClientRect();
+        const cells = [...sc.querySelectorAll('.sg-cell')];
+        return {
+          days: sc.querySelectorAll('thead .sg-date').length,
+          sw: sc.scrollWidth, cw: sc.clientWidth, over: document.documentElement.scrollWidth - innerWidth,
+          clipped: cells.filter((c) => c.scrollWidth > c.clientWidth + 0.5 || c.getBoundingClientRect().right > sr.right + 0.5).length,
+          cut: [...sc.querySelectorAll('.sg-pname')].filter((n) => n.scrollHeight > n.clientHeight + 1).length,
+          fit: [...sc.querySelectorAll('.sg-fit')].filter((e) => e.scrollWidth > e.clientWidth + 0.5).length,
+          min: Math.min(...[...sc.querySelectorAll('thead .sg-date')].map((e) => e.getBoundingClientRect().width)),
+          legend: !!sc.querySelector('.sg-legend'), stars: sc.querySelectorAll('.sg-name-in .star').length,
+        };
+      });
+      if (g.days !== 7 || g.sw > g.cw + 1 || g.over > 0) fail(`${w}px Lineup: the week does not fit without sideways scrolling: ${JSON.stringify(g)}`);
+      if (g.clipped || g.cut || g.fit || g.min < 34 || !g.legend || !g.stars) fail(`${w}px Lineup: clipped or cramped content: ${JSON.stringify(g)}`);
+      // The cells are still the same controls: tapping a game opens that player's sheet.
+      await pg.locator('.sg-cell').first().tap();
+      await pg.locator('.sheet').waitFor({ timeout: 10_000 });
+      await ctx.close();
+    }
+    console.log('phone layout OK: My Roster header controls share one row at 402, 390 and 360px (title kept for screen readers) and the entry tools still open; the Lineup week shows all 7 days with no sideways scrolling or clipped chips/names, day columns at least 34px, cells still open the sheet');
   }
 
   // League Settings is the source of truth for the categories shown (2026-12-01): selecting D points (and the goalie stats that had no column)

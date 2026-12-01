@@ -99,6 +99,11 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .panel-body.roster-body { gap: 12px; padding-top: 8px; }
 /* My Roster action row (2026-11-26): Add Players, then Clear Roster to its right; wraps only if it must. */
 .roster-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* My Roster header (2026-12-01): title, actions and View Lineup on one row; no rule under it when there is nothing below (entry tools folded, no notice). */
+.roster-head h2 { margin-right: 0; }
+.roster-head .roster-actions { margin-left: 8px; }
+.roster-head .roster-lineup-btn { margin-left: auto; }
+.roster-head.solo { border-bottom: 0; }
 /* The entry tools' switcher, with the collapse chevron at its right once the roster has players (2026-11-26). */
 .entry-head { display: flex; align-items: center; gap: 8px; }
 .entry-head .mode-switch { flex: 1 1 auto; min-width: 0; }
@@ -411,7 +416,20 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
 .sg-cell.here { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
 .sg-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 600px) {
-  .sg { --sg-name: 118px; --sg-col: 44px; }
+  /* Seven days on a phone (2026-12-01): the player column is narrower and the date columns share whatever width is left, so a week fits an iPhone-width screen
+     (at 360px each day is about 36px, at 402px about 43px) with no sideways scrolling. A longer range (e.g. a custom one) is as wide as its days need at 36px each
+     and scrolls sideways as before; the player column stays pinned. */
+  .sg { --sg-name: 106px; --sg-col: 36px; }
+  .sg-table { width: max(100%, calc(var(--sg-name) + var(--sg-cols) * var(--sg-col))); }
+  .sg-col-date { width: auto; }
+  .sg-name-in .star { width: 20px; }
+  .sg-name { padding-right: 3px; }
+  .sg-pname { font-size: 12px; }
+  .sg-td { padding: 2px 1px; }
+}
+@media (max-width: 380px) {
+  .sg-fit { font-size: 12px; letter-spacing: -0.02em; }
+  .sg-cell { font-size: 10px; letter-spacing: -0.05em; }
 }
 /* Contextual sheet: a bottom sheet on phones, a side panel on wider screens. */
 .sheet-layer { position: fixed; inset: 0; z-index: 50; }
@@ -620,9 +638,15 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .review-row .opts { grid-column: 2 / -1; }
 
   .roster-table thead { display: none; }
+  /* Phones (2026-12-01): one header row, Add Players and Clear Roster at the left and View Lineup at the right. The "Roster" title is kept for screen readers but not drawn:
+     the tab right above already reads "My Roster 17". A player row is also a little tighter (6px above and below, 3px between its lines). */
+  .roster-head { padding: 8px 12px; gap: 6px; flex-wrap: nowrap; }
+  .roster-head h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .roster-head .roster-actions { margin-left: 0; gap: 6px; flex-wrap: nowrap; }
+  .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 10px; padding-right: 10px; font-size: 13px; white-space: nowrap; }
   .roster-table tbody tr:not(.missing) {
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'name team games games' 'elig elig status remove' 'rater rater rater rater';
-    align-items: center; gap: 4px 8px; padding: 8px 4px 8px 10px; border-bottom: 1px solid var(--border);
+    align-items: center; gap: 3px 8px; padding: 6px 4px 6px 10px; border-bottom: 1px solid var(--border);
   }
   .roster-table tbody tr:not(.missing) td { border: 0; padding: 0; }
   .roster-table .r-name { grid-area: name; white-space: normal; font-weight: 600; }
@@ -636,6 +660,11 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .roster-table .r-pr { display: none; }
   .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
   .roster-table .r-rater > span { white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .roster-head { padding-left: 10px; padding-right: 10px; gap: 5px; }
+  .roster-head .roster-actions { gap: 5px; }
+  .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 8px; padding-right: 8px; font-size: 12.5px; }
 }
 /* Very narrow phones (≤ 340px): the Games Optimizer tabs still fit on one line. */
 @media (max-width: 340px) {
