@@ -420,12 +420,14 @@ const REASON: Record<string, string> = {
 
 type SortState = { key: StatKey | ResearchKey; dir: 'desc' | 'asc' } | null;
 
-/** A Player Rater / % rostered value for sorting: PR sorts by its pace (per-game) value under Normalized Stats. */
+/** A Player Rater / % rostered value for sorting: PR, PR7, PR15 and PR30 sort by their pace (per-game) value under Normalized Stats. */
 function researchValue(rater: RaterView, nhlId: number | undefined, key: ResearchKey, normalized: boolean): number | null {
   if (key === 'rost') return rater.rostered(nhlId);
   const v = rater.of(nhlId);
   if (!v) return null;
-  return key === 'pr' && normalized ? (v.pace ?? v.pr) : v[key];
+  if (!normalized) return v[key];
+  const pace = { pr: v.pace, pr7: v.pace7, pr15: v.pace15, pr30: v.pace30 }[key];
+  return pace ?? v[key];
 }
 
 /** Player Rater column headers (Research group, 2026-11-29): PR7, PR15, PR30, PR, %ROST, sortable like the stat headers. */
@@ -436,7 +438,7 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
         <th
           key={c.key}
           className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
-          title={`${c.title}${c.key === 'pr' ? ' — per-game pace, season rating below' : ''}. Uses your League Settings categories. Click to sort.`}
+          title={`${c.title}${c.key === 'rost' ? '' : ' — per-game pace, regular rating below'}. Uses your League Settings categories. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
           onClick={() => onSort(c.key)}
         >
@@ -448,31 +450,49 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
   );
 }
 
-/** Player Rater cells: PR shows the pace rating (bold) over the season rating, like the normalized/actual stat cells. */
+/**
+ * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the pace (per-game, "normalized")
+ * rating bold over the regular rating, either alone, or just the regular rating where there is no pace (goalies, past seasons).
+ */
+function RatingCell({ regular, pace, display, title, className = '', wait }: { regular: number | null | undefined; pace: number | null | undefined; display: StatDisplay; title: string; className?: string; wait?: string }) {
+  if (wait || pace === null || pace === undefined) return <td className={`n${className}`}>{wait ?? formatRating(regular)}</td>;
+  if (display === 'actual') {
+    // Regular Stats Only: the regular rating alone, as the actual stats are (like the None benchmark's single bold number).
+    return (
+      <td className={`n ev-raw${className}`} title={title}>
+        <b>{formatRating(regular)}</b>
+      </td>
+    );
+  }
+  return (
+    <td className={`n ev-cell${className}`} title={title}>
+      <b>{formatRating(pace)}</b>
+      {display === 'both' && <span className="ev-actual">{formatRating(regular)}</span>}
+    </td>
+  );
+}
+
+/** Player Rater cells (PR7, PR15, PR30, PR, %ROST). %ROST is ownership, not a rating, so Stat Display never changes it. */
 function ResearchCells({ rater, nhlId, totals, divider, display = 'both' }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay }) {
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
+  const cell = (regular: number | null | undefined, pace: number | null | undefined, what: string, className = '') => (
+    <RatingCell
+      regular={regular}
+      pace={totals ? null : pace}
+      display={display}
+      className={className}
+      wait={wait}
+      title={pace === null || pace === undefined ? '' : `Pace (per game) ${pace.toFixed(2)} · ${what} ${formatRating(regular)}`}
+    />
+  );
   return (
     <>
-      <td className={`n${divider ? ' grp-start' : ''}`}>{wait ?? formatRating(v?.pr7)}</td>
-      <td className="n">{wait ?? formatRating(v?.pr15)}</td>
-      <td className="n">{wait ?? formatRating(v?.pr30)}</td>
-      {!totals && v?.pace !== null && v?.pace !== undefined ? (
-        display === 'actual' ? (
-          // Regular Only: the season rating alone, as the actual stats are (like the None benchmark's single bold number).
-          <td className="n ev-raw" title={`Pace (per game) ${v.pace.toFixed(2)} · season ${formatRating(v.pr)}`}>
-            <b>{formatRating(v.pr)}</b>
-          </td>
-        ) : (
-          <td className="n ev-cell" title={`Pace (per game) ${v.pace.toFixed(2)} · season ${formatRating(v.pr)}`}>
-            <b>{formatRating(v.pace)}</b>
-            {display === 'both' && <span className="ev-actual">{formatRating(v.pr)}</span>}
-          </td>
-        )
-      ) : (
-        <td className="n">{wait ?? formatRating(v?.pr)}</td>
-      )}
+      {cell(v?.pr7, v?.pace7, 'last 7 days', divider ? ' grp-start' : '')}
+      {cell(v?.pr15, v?.pace15, 'last 15 days')}
+      {cell(v?.pr30, v?.pace30, 'last 30 days')}
+      {cell(v?.pr, v?.pace, 'season')}
       {/* %ROST values carry their % (2026-11-30): the header is wider than the values, and right-aligned values that are narrower than the header leave a wider gap before the column than between the others. */}
       <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>
     </>
