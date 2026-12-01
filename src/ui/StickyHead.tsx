@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { forwardSwipe } from './swipeForward.ts';
 
 /**
  * A table with a persistent header and natural scrolling (2026-11-24), shared by the Schedule grid,
@@ -16,6 +17,10 @@ import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, ty
  *   the tab bar height, and, for tables with automatic column widths, the column widths of the copy.
  * - Without scroll-driven animations (older browsers) the strip is hidden and the table's own header
  *   row shows instead: aligned, just not sticky.
+ * - Swiping sideways from anywhere on the strip (sort headers, pinned rows, their names and pin buttons) scrolls the table too
+ *   (`forwardSwipe`, 2026-12-01): the strip is a separate layer, so the browser would otherwise not scroll the table from it. The
+ *   strip only declares `touch-action: pan-y`; JavaScript just forwards a sideways drag (and a sideways wheel) to the scroller's
+ *   `scrollLeft`, drops the click that would follow a swipe, and never moves anything itself. Taps work as before.
  * The table's own header row stays in place under the strip (invisible) to keep the column widths and
  * space; the strip is the visible, interactive header.
  * - Pinned rows (`pinned`, 2026-11-30) ride in the same strip, under the header, so they stay on screen while
@@ -48,6 +53,7 @@ export function StickyHeadTable(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const strip = useRef<HTMLTableElement>(null);
+  const headWrap = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -87,6 +93,9 @@ export function StickyHeadTable(props: {
     };
   });
 
+  // A sideways swipe or wheel on the header strip scrolls the table (see the component comment).
+  useEffect(() => (headWrap.current && scroller.current ? forwardSwipe(headWrap.current, scroller.current) : undefined), []);
+
   // With passThrough, clicks land on whatever is under the header; drop those inside the visible header.
   const dropHeaderClicks = (e: MouseEvent) => {
     const r = strip.current?.parentElement?.getBoundingClientRect();
@@ -98,7 +107,7 @@ export function StickyHeadTable(props: {
 
   return (
     <div className={`sh ${props.passThrough ? 'sh-pass' : ''}`} ref={root} style={{ timelineScope: name, '--sh-tl': name } as CSSProperties}>
-      <div className="sh-head">
+      <div className="sh-head" ref={headWrap}>
         <div className="sh-clip">
           <table ref={strip} className={`${props.tableClass} sh-strip`}>
             {props.colgroup}

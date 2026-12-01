@@ -102,6 +102,12 @@ export function formatStat(key: StatKey, v: number | null | undefined): string {
   return String(v);
 }
 
+/**
+ * The players the "Compare a player" search leaves out: only those already pinned (2026-12-01). Players on your roster stay searchable, so they can be found
+ * and pinned from Player Rankings like anyone else (before, the roster was excluded because comparison players were separate from it).
+ */
+export const compareSearchExclude = (pinned: readonly number[]): ReadonlySet<number> => new Set(pinned);
+
 /** Skaters in the stats snapshot whose name contains every word of the query. */
 export function searchSkaters(query: string, skaters: readonly SkaterStatLine[], exclude: ReadonlySet<number>, limit = 8): SkaterStatLine[] {
   const words = normalizeName(query).split(' ').filter(Boolean);

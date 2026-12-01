@@ -166,6 +166,10 @@ tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transpa
 /* Selected window column: emphasized text; tables keep a plain background (no shading). */
 .col-selected { font-weight: 700; color: var(--text); }
 th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
+/* Team Schedules (2026-12-01): the # and Team columns stay pinned at the left while the rest scrolls sideways (the persistent header copy holds them too: .sh-strip .rk / .sticky). */
+table.team-table .rk { position: sticky; left: 0; z-index: 1; box-sizing: border-box; width: 38px; min-width: 38px; max-width: 38px; padding-left: 6px; padding-right: 6px; background: var(--surface); }
+table.team-table .sticky { position: sticky; left: 38px; z-index: 1; background: var(--surface); text-align: left; border-right: 1px solid var(--border); }
+table.team-table tbody tr:hover td.rk, table.team-table tbody tr:hover td.sticky { background: var(--surface-2); }
 .team-cell { display: flex; align-items: center; gap: 8px; }
 .team-abbr { font-weight: 700; width: 38px; }
 /* Team row expansion cue (2026-11-26): a small muted chevron after the name; points down when open. */
@@ -793,6 +797,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .sh-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: none; }
 /* A header without controls passes touches and the wheel to the scroller under it (Schedule, 2026-11-28). */
 .sh-pass .sh-head { pointer-events: none; }
+/* The header strip is its own layer: it takes vertical pans natively and hands sideways ones to JavaScript, which scrolls the table (swipeForward.ts, 2026-12-01). */
+.sh-head { touch-action: pan-y; }
 .sh-head { display: none; }
 @supports (animation-timeline: scroll()) {
   .sh-head { display: block; position: sticky; top: var(--sh-top, 0px); height: var(--sh-h, 0px); margin-bottom: calc(-1 * var(--sh-h, 0px)); z-index: 6; }

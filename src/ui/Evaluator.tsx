@@ -23,7 +23,7 @@ import type { Player } from '../domain/types.ts';
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { defaultRankKey, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { compareSearchExclude, defaultRankKey, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
@@ -199,7 +199,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // Compare a player / Clear pinned players: the same control and the same shared pinned list on My Players and Player Rankings (2026-12-01).
   const compare = result && statsFile && (
     <div className="ev-cmp-row">
-      <ComparisonSearch skaters={statsFile.skaters} exclude={new Set([...result.rosterNhlIds, ...prefs.pinned])} teamOf={teamOf} onAdd={pinFromSearch} />
+      <ComparisonSearch skaters={statsFile.skaters} exclude={compareSearchExclude(prefs.pinned)} teamOf={teamOf} onAdd={pinFromSearch} />
       {/* Always shown (2026-11-26): crimson outline when there is something to clear, neutral and disabled otherwise. */}
       <button
         type="button"

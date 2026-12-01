@@ -847,6 +847,107 @@ try {
     console.log(`pinned comparison OK: ${cand.name} (${cand.gamesPlayed} GP, outside Min GP ${minGp}) and ${third} pinned from the search sit at the top without moving any rank, one list on both tabs, unpinned singly, Clear pinned players empties both tabs, no comparison shading`);
   }
 
+  // Player Rankings search finds players on your own roster (2026-12-01; they were left out of the compare search): choosing one pins it through the shared pinned list,
+  // it shows pinned (roster-shaded) on both tabs, and the pin control unpins it again.
+  {
+    await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await page.getByLabel('Add a comparison player').fill('McDavid');
+    await page.locator('.suggest li', { hasText: 'Connor McDavid' }).first().click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].some((tr) => tr.textContent.includes('Connor McDavid')), null, { timeout: 10_000 });
+    if (!(await page.locator('.rank-table tbody.pinned-rows tr.roster-row', { hasText: 'Connor McDavid' }).count())) fail('a pinned rostered player is not shown with the roster shading');
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    if (!(await page.locator('.eval-table tbody.pinned-rows tr', { hasText: 'Connor McDavid' }).count())) fail('a rostered player pinned from the Player Rankings search is missing on My Players');
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    await page.evaluate(() => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].find((tr) => tr.textContent.includes('Connor McDavid')).querySelector('button.ev-pin').click());
+    if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Connor McDavid' }).count()) fail('the pin control did not unpin a rostered player');
+    if (!(await page.getByRole('button', { name: 'Clear pinned players' }).isDisabled())) fail('Clear pinned players is enabled with nothing pinned');
+    console.log('rostered search OK: Connor McDavid (on the roster) is found in the Player Rankings search, pinned with the roster shading on both tabs, and unpinned with the pin control');
+  }
+
+  // Horizontal swipes (2026-12-01): on a phone, a sideways swipe scrolls a table wherever it starts (sort headers, pinned rows, the pinned first column, names, buttons) and
+  // never counts as a tap. Real touch gestures through the DevTools protocol. Also: Team Schedules keeps its # and Team columns pinned while the rest scrolls.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    await mctx.addInitScript(([k, v, pk, pv]) => { if (localStorage.getItem(k) === null) { localStorage.setItem(k, v); localStorage.setItem(pk, pv); } }, [siteKey, saved, siteKey.replace('optimizer', 'evaluator'), JSON.stringify({ version: 3, pinned: [8478402, 8477934], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' })]);
+    const mp = await mctx.newPage();
+    const cdp = await mctx.newCDPSession(mp);
+    await mp.addInitScript(() => { window.__clicks = []; document.addEventListener('click', (e) => window.__clicks.push(e.target.tagName), true); });
+    const swipe = async (x, y, dx) => {
+      const t = (type, px) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y, id: 1 }] });
+      await t('touchStart', x);
+      for (let i = 1; i <= 10; i++) { await t('touchMove', x + (dx * i) / 10); await mp.waitForTimeout(12); }
+      await t('touchEnd', x + dx);
+      await mp.waitForTimeout(500);
+    };
+    // Where to start, for each table: the visible header, a pinned row in the header strip, the pinned first column, a name, a button, a plain cell.
+    const targetsOf = (sc) => mp.evaluate((sc) => {
+      const scroller = document.querySelector(sc);
+      const root = scroller.closest('.sh');
+      window.scrollTo(0, Math.max(0, scroller.getBoundingClientRect().top + scrollY - 200));
+      const bar = document.querySelector('.tabbar').getBoundingClientRect().bottom;
+      const strip = root.querySelector('.sh-head');
+      const stripH = strip ? strip.getBoundingClientRect().height : 0;
+      const at = (label, e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 6 && b.height > 6 && b.left >= 0 && b.right <= innerWidth && b.top >= bar + stripH + 2 && b.bottom <= innerHeight ? { label, x: Math.round(b.left + Math.min(b.width / 2, 22)), y: Math.round(b.top + b.height / 2) } : null; };
+      const th = [...root.querySelectorAll('.sh-head th')].find((e) => e.getBoundingClientRect().width > 6 && e.getBoundingClientRect().left >= 0);
+      const hb = th.getBoundingClientRect();
+      const body = scroller.querySelector('tbody:not(.pinned-rows)');
+      const pinnedRow = root.querySelector('.sh-head tbody.pinned-rows th.sticky .ev-name span');
+      const pb = pinnedRow && pinnedRow.getBoundingClientRect();
+      return [
+        { label: 'sort header', x: Math.round(hb.left + Math.min(hb.width / 2, 22)), y: Math.round(hb.top + hb.height / 2) },
+        pb ? { label: 'pinned row name', x: Math.round(pb.left + 10), y: Math.round(pb.top + pb.height / 2) } : null,
+        at('first-column cell', body.querySelector('th.sticky, td.sticky, .sg-name')),
+        at('name text', body.querySelector('.ev-name span, .team-abbr')),
+        at('button / pin control', body.querySelector('button')),
+        at('plain cell', body.querySelector('td:nth-child(3)')),
+      ].filter(Boolean);
+    }, sc);
+    const swipeAll = async (label, sc, prep) => {
+      let n = 0;
+      for (const t of await targetsOf(sc)) {
+        await mp.evaluate((sc) => { document.querySelector(sc).scrollLeft = 0; window.__clicks.length = 0; }, sc);
+        await mp.waitForTimeout(120);
+        const before = await mp.evaluate(() => ({ pins: document.querySelectorAll('button.ev-pin[aria-pressed="true"]').length, sorted: [...document.querySelectorAll('[aria-sort="ascending"],[aria-sort="descending"]')].map((e) => e.textContent.trim()).join('|'), expanded: document.querySelectorAll('.expand-row, .sg-expand').length }));
+        await swipe(Math.min(t.x + 140, 340), t.y, -130);
+        const r = await mp.evaluate((sc) => { const e = document.querySelector(sc); return { left: e.scrollLeft, max: e.scrollWidth - e.clientWidth, clicks: window.__clicks.length, over: document.documentElement.scrollWidth - innerWidth, pins: document.querySelectorAll('button.ev-pin[aria-pressed="true"]').length, sorted: [...document.querySelectorAll('[aria-sort="ascending"],[aria-sort="descending"]')].map((e) => e.textContent.trim()).join('|'), expanded: document.querySelectorAll('.expand-row, .sg-expand').length }; }, sc);
+        if (r.left < Math.min(30, r.max * 0.5)) fail(`${label}: a swipe starting over the ${t.label} did not scroll the table (scrollLeft ${r.left} of ${r.max})`);
+        if (r.clicks || r.over > 0 || r.pins !== before.pins || r.sorted !== before.sorted || r.expanded !== before.expanded) fail(`${label}: a swipe starting over the ${t.label} was taken for a tap or widened the page (${JSON.stringify({ clicks: r.clicks, over: r.over, pins: [before.pins, r.pins], sorted: [before.sorted, r.sorted] })})`);
+        n++;
+      }
+      return n;
+    };
+    const go = async (hash, ready) => { await mp.goto(`${base}${hash}`, { waitUntil: 'domcontentloaded' }); await mp.reload({ waitUntil: 'domcontentloaded' }); await mp.locator(ready).first().waitFor({ timeout: 30_000 }); await mp.waitForTimeout(1200); };
+    let total = 0;
+    await go('#evaluator', '.eval-table tbody tr');
+    total += await swipeAll('My Players', '.sh-scroll.table-wrap');
+    await go('#player-rankings', '.rank-table tbody tr');
+    total += await swipeAll('Player Rankings (All)', '.sh-scroll.table-wrap');
+    await mp.getByRole('button', { name: 'D', exact: true }).click();
+    await mp.locator('.rank-table tbody tr').first().waitFor();
+    total += await swipeAll('Player Rankings (D)', '.sh-scroll.table-wrap');
+    await go('#grid', '.sgrid tbody tr');
+    total += await swipeAll('Grid', '.sh-scroll.grid-wrap');
+    await go('#lineup', '.lu-summary, .sg-scroll');
+    total += await swipeAll('Lineup', '.sh-scroll');
+    // Team Schedules: # and Team stay pinned; swipes from the pinned cells, the chevron and the rows scroll without expanding a row or re-sorting. (The table fits a phone, so it is widened here.)
+    await go('#rankings', 'table.team-table tbody tr');
+    await mp.evaluate(() => { document.querySelector('table.team-table:not(.sh-strip)').style.minWidth = '900px'; window.dispatchEvent(new Event('resize')); });
+    await mp.waitForTimeout(400);
+    const pinnedAt = (left) => mp.evaluate((left) => { const sc = document.querySelector('.sh-scroll.table-wrap'); sc.scrollLeft = left; return new Promise((r) => setTimeout(() => { const o = sc.getBoundingClientRect().left; r({ rk: Math.round(sc.querySelector('tbody td.rk').getBoundingClientRect().left - o), team: Math.round(sc.querySelector('tbody td.sticky').getBoundingClientRect().left - o), head: Math.round(document.querySelector('.sh-head th.sticky').getBoundingClientRect().left - o), sl: sc.scrollLeft }); }, 300)); }, left);
+    const a = await pinnedAt(0);
+    const c = await pinnedAt(400);
+    if (c.sl < 300 || c.rk !== a.rk || c.team !== a.team || c.head !== a.head) fail(`Team Schedules did not keep # and Team pinned: ${JSON.stringify(a)} → ${JSON.stringify(c)}`);
+    total += await swipeAll('Team Schedules', '.sh-scroll.table-wrap');
+    await mp.evaluate(() => { document.querySelector('.sh-scroll.table-wrap').scrollLeft = 0; });
+    await mp.locator('table.team-table:not(.sh-strip) tbody tr').nth(2).locator('.team-abbr').click();
+    if ((await mp.locator('.expand-row').count()) !== 1) fail('tapping a Team Schedules row no longer expands it');
+    await mctx.close();
+    console.log(`swipes OK: ${total} swipes starting over headers, pinned rows, pinned columns, names, buttons and plain cells scrolled My Players, Player Rankings (All and D), Grid, Lineup and Team Schedules on a 390px phone with no accidental tap; Team Schedules keeps # and Team pinned (left ${a.rk}/${a.team}px before and after scrolling 400px) and a tap still expands a row`);
+  }
+
   // League Settings is the source of truth for the categories shown (2026-12-01): selecting D points (and the goalie stats that had no column)
   // adds DEF and GS / L / OTL / GA columns to Player Rankings and My Players; unselecting removes them, and nothing unselected is shown.
   {

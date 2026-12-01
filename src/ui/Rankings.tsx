@@ -127,8 +127,8 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
           scrollClass="table-wrap"
           head={
               <tr>
-                <th className="n">#</th>
-                {sortTh('team', 'Team', 'Team name')}
+                <th className="n rk">#</th>
+                {sortTh('team', 'Team', 'Team name', 'sticky')}
                 {gameCols.map((c) => (
                   <Fragment key={c.key}>{sortTh(c.key, c.label, c.title)}</Fragment>
                 ))}
@@ -144,8 +144,8 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
                 return (
                   <Fragment key={r.team}>
                     <tr onClick={() => toggle(r.team, 'games')} style={{ cursor: 'pointer' }}>
-                      <td className="n muted">{idx + 1}</td>
-                      <td>
+                      <td className="n muted rk">{idx + 1}</td>
+                      <td className="sticky">
                         <div className="team-cell">
                           <span className="team-abbr">{r.team}</span>
                           <span className="muted small">{data.teams.find((t) => t.id === r.team)?.name}</span>
