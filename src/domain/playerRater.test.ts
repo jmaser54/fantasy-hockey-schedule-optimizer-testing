@@ -270,3 +270,58 @@ describe('rolling pace ratings (PR7, PR15, PR30 normalized; 2026-11-30)', () => 
     expect(cats.skater).toEqual(['pts']);
   });
 });
+
+describe('a skater at the window maximum (the Kirill Kaprizov PR7 case, 2026-12-01)', () => {
+  // Kaprizov played 4 games in the 7-day window, the most any skater did, so his per-game amounts x 4 are exactly his totals.
+  // His normalized PR7 still differs from his regular PR7: both are z-scores, and the two ratings are scored against different
+  // distributions (7-day totals of everyone who played this season, idle skaters counting 0, versus the season's per-game rates
+  // of skaters with 10+ games). No games-played benchmark is involved in either, so no benchmark could make them match.
+  const season: RaterPeriod = {
+    skaters: {
+      k: sk({ gp: 20, pts: 30 }), // the max-GP skater of the window: 1.5 per game
+      a: sk({ gp: 20, pts: 10 }), b: sk({ gp: 20, pts: 20 }), c: sk({ gp: 20, pts: 40 }), d: sk({ gp: 20, pts: 50 }),
+      idle: sk({ gp: 15, pts: 15 }), // played this season, not in the window: counts 0 in the regular pool
+    },
+    goalies: {},
+  };
+  const week: RaterPeriod = {
+    skaters: { k: sk({ gp: 4, pts: 6 }), a: sk({ gp: 3, pts: 1 }), b: sk({ gp: 3, pts: 3 }), c: sk({ gp: 2, pts: 4 }), d: sk({ gp: 1, pts: 2 }) },
+    goalies: {},
+  };
+  const cats = { skater: ['pts'] as const, goalie: [] as const };
+  const regular = (p: RaterPeriod) => ratePeriod(p, { skater: ['pts'], goalie: [] }, { seasonPool: season }).byId;
+  const pace = (p: RaterPeriod) => ratePeriod(p, { skater: ['pts'], goalie: [] }, { perGame: true, scale: season }).byId;
+
+  it('his normalized inputs equal his regular inputs: per game x the window maximum is his totals', () => {
+    const k = week.skaters.k!;
+    expect((k.pts! / k.gp) * 4).toBe(k.pts);
+    expect(Math.max(...Object.values(week.skaters).map((s) => s.gp))).toBe(k.gp);
+  });
+  it('each rating is the z-score of his input on its own distribution, and the two differ', () => {
+    const windowTotals = [6, 1, 3, 4, 2, 0]; // everyone who played this season: idle counts 0
+    const seasonRates = [30, 10, 20, 40, 50].map((p) => p / 20); // per game, skaters with 10+ season GP (idle has 15 GP: included)
+    const withIdle = [...seasonRates, 15 / 15];
+    expect(regular(week).get('k')!.cats.pts).toBeCloseTo(z(windowTotals, 6), 10);
+    expect(pace(week).get('k')!.cats.pts).toBeCloseTo(z(withIdle, 6 / 4), 10);
+    expect(Math.abs(regular(week).get('k')!.total - pace(week).get('k')!.total)).toBeGreaterThan(0.1);
+  });
+  it('the two ratings coincide exactly when the two distributions coincide (nothing else separates them)', () => {
+    // Everyone plays 4 games in the window at exactly his season per-game rate, so window totals = per-game x 4 for the whole pool.
+    const s: RaterPeriod = { skaters: { a: sk({ gp: 20, pts: 20 }), b: sk({ gp: 20, pts: 40 }), c: sk({ gp: 20, pts: 60 }), d: sk({ gp: 20, pts: 80 }) }, goalies: {} };
+    const w: RaterPeriod = { skaters: { a: sk({ gp: 4, pts: 4 }), b: sk({ gp: 4, pts: 8 }), c: sk({ gp: 4, pts: 12 }), d: sk({ gp: 4, pts: 16 }) }, goalies: {} };
+    const reg = ratePeriod(w, { skater: ['pts'], goalie: [] }, { seasonPool: s }).byId;
+    const pc = ratePeriod(w, { skater: ['pts'], goalie: [] }, { perGame: true, scale: s }).byId;
+    for (const id of ['a', 'b', 'c', 'd']) expect(pc.get(id)!.total).toBeCloseTo(reg.get(id)!.total, 10);
+    // Add one idle skater (nothing else changes for the normalized rating) and the regular rating moves while the normalized one does not.
+    const s2: RaterPeriod = { skaters: { ...s.skaters, idle: sk({ gp: 20, pts: 20 }) }, goalies: {} };
+    const reg2 = ratePeriod(w, { skater: ['pts'], goalie: [] }, { seasonPool: s2 }).byId;
+    expect(reg2.get('d')!.total).not.toBeCloseTo(reg.get('d')!.total, 3);
+  });
+  it('there is no games-played benchmark: the same rate over 1, 2 or 4 games rates the same', () => {
+    const w: RaterPeriod = { skaters: { one: sk({ gp: 1, pts: 2 }), two: sk({ gp: 2, pts: 4 }), four: sk({ gp: 4, pts: 8 }) }, goalies: {} };
+    const r = pace(w);
+    expect(r.get('one')!.total).toBeCloseTo(r.get('four')!.total, 10);
+    expect(r.get('two')!.total).toBeCloseTo(r.get('four')!.total, 10);
+    expect(cats.skater).toEqual(['pts']);
+  });
+});
