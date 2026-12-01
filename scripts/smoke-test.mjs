@@ -154,7 +154,7 @@ async function fetchSeason({ season, teamGames }) {
   fail(`${url} not served (${last})`);
 }
 
-/** Names of the points leaders (ties included) among skaters with at least `minGp` games: Player Rankings' default order (Min GP 0 since 2026-12-01, 10 before). */
+/** Names of the leaders (ties included) on a value among skaters with at least `minGp` games: a completed season's default order in Player Rankings (no Player Rater there: the first selected category, Goals for the default league, since 2026-12-01; Points before; Min GP 0 since 2026-12-01, 10 before). */
 function leaders(skaters, value, minGp = 0) {
   const pool = skaters.filter((x) => x.gamesPlayed >= minGp);
   const best = Math.max(...pool.map(value));
@@ -200,12 +200,12 @@ async function checkHistoricalSeasons(rosterSaved) {
     if ((await benchSelect.inputValue()) !== 'full-season') await benchSelect.selectOption('full-season');
     if (!/Full-season totals/.test(await page.locator('.bench-main').innerText())) fail(`${h.season}: Full season not shown as season totals`);
     const top = await firstRowName();
-    if (!leaders(file.skaters, (x) => x.points).has(top)) fail(`${h.season} Full season: ${top} is not the season's points leader in the snapshot`);
+    if (!leaders(file.skaters, (x) => x.goals).has(top)) fail(`${h.season} Full season: ${top} is not the season's goals leader in the snapshot (the first selected category, as Points is not selected)`);
     if (await page.locator('.rank-table tbody tr').first().locator('.ev-cell').count()) fail(`${h.season} Full season: cells show normalized values`);
     await benchSelect.selectOption('per-game');
     await page.locator('.bench-main', { hasText: /per game played/i }).waitFor({ timeout: 10_000 });
     const perGameTop = await firstRowName();
-    if (!leaders(file.skaters, (x) => x.points / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's points-per-game leader in the snapshot`);
+    if (!leaders(file.skaters, (x) => x.goals / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's goals-per-game leader in the snapshot`);
     const cell = await page.locator('.rank-table tbody tr').first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
     console.log(`historical ${seasonLabel(h.season)} OK: Full season leader ${top}; Per game leader ${perGameTop}`);
@@ -522,6 +522,19 @@ try {
   const prCells = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 12).map((tr) => { const td = tr.querySelectorAll('td')[i]; return [parseFloat((td.querySelector('b') ?? td).textContent), parseFloat((td.querySelector('span') ?? td).textContent)]; }), prAt);
   const dflt = await prCells();
   if (!dflt.every(([n, r], i) => Number.isFinite(n) && Number.isFinite(r) && (i === 0 || dflt[i - 1][0] >= n))) fail(`the default order is not the normalized PR, with the regular value beside it: ${JSON.stringify(dflt)}`);
+  // The default order is the normalized Player Rater for every position as well as All (the league here does not score Points, so a Points default would show).
+  const prOrder = async () => {
+    const at = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf('PR') - 1;
+    return page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 15).map((tr) => { const td = tr.querySelectorAll('td')[i]; return parseFloat((td.querySelector('b') ?? td).textContent); }), at);
+  };
+  for (const pos of ['C', 'LW', 'RW', 'D', 'G', 'All']) {
+    await page.getByRole('button', { name: pos, exact: true }).first().click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const v = await prOrder();
+    if (v.length < 5 || !v.every((x, i) => Number.isFinite(x) && (i === 0 || v[i - 1] >= x))) fail(`the default order of ${pos} is not the Player Rater, highest first: ${v}`);
+    const marked = (await page.locator('.rank-table .sh-under th[aria-sort]').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).join();
+    if (marked !== 'PR') fail(`${pos}: the column marked as sorted by default is ${marked || 'none'}, not PR`);
+  }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
@@ -845,6 +858,38 @@ try {
       if (['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA'].some((x) => h1.includes(x))) fail(`${tab}: an unselected category is still shown after unselecting: ${h1.join(',')}`);
     }
     console.log('scoring categories OK: D points, PPG, GWG and the goalie GS / L / OTL / GA columns follow League Settings on Player Rankings and My Players; unselected ones are not shown; forwards count 0 D points');
+  }
+
+  // Playoff-date review for saves that already exist (2026-12-01): only an explicit confirmation or customized dates count; confirmed scoring does not.
+  {
+    const league = { rosterSize: 20, irSlots: 2, slots: [{ id: 'c', label: 'C', count: 2, accepts: ['C'] }, { id: 'lw', label: 'LW', count: 2, accepts: ['LW'] }, { id: 'rw', label: 'RW', count: 2, accepts: ['RW'] }, { id: 'd', label: 'D', count: 4, accepts: ['D'] }, { id: 'g', label: 'G', count: 2, accepts: ['G'] }] };
+    const periods = [{ id: 'r1', name: 'Round 1', start: '2027-02-22', end: '2027-03-07' }, { id: 'r2', name: 'Round 2', start: '2027-03-08', end: '2027-03-21' }, { id: 'r3', name: 'Round 3', start: '2027-03-22', end: '2027-04-04' }];
+    const scoring = { skater: ['g', 'a'], goalie: ['w'], confirmed: true };
+    const base0 = { version: 1, league, scoring, periods, roster: [], customPlayers: [], manual: {}, selection: 'r1' };
+    const cases = [
+      ['an existing save with confirmed scoring and default dates (no flag)', base0, true],
+      ['an existing save with an explicit "not reviewed"', { ...base0, periodsReviewed: false }, true],
+      ['an existing save with customized dates', { ...base0, periods: periods.map((p, i) => (i === 0 ? { ...p, start: '2027-02-15' } : p)) }, false],
+      ['an existing save that confirmed its settings (explicit flag)', { ...base0, periodsReviewed: true }, false],
+    ];
+    for (const [label, save, prompted] of cases) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await ctx.addInitScript(([k, v]) => localStorage.getItem(k) === null && localStorage.setItem(k, v), [siteKey, JSON.stringify(save)]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.settings-page').waitFor({ timeout: 30_000 });
+      const shown = (await pg.locator('.review-note').count()) === 1 && (await pg.locator('.review-badge').count()) === 1;
+      if (shown !== prompted) fail(`playoff-date review for ${label}: prompt ${shown ? 'shown' : 'not shown'}, expected ${prompted ? 'shown' : 'not shown'}`);
+      if (prompted) {
+        await pg.getByRole('button', { name: 'Save League Settings' }).click();
+        if (await pg.locator('.review-note').count()) fail(`the review prompt stayed after saving (${label})`);
+        await pg.reload({ waitUntil: 'domcontentloaded' });
+        await pg.locator('.settings-page').waitFor({ timeout: 30_000 });
+        if (await pg.locator('.review-note').count()) fail(`the review prompt came back after a reload (${label})`);
+      }
+      await ctx.close();
+    }
+    console.log('playoff review OK: shown for default dates without an explicit confirmation (new users and existing saves, confirmed scoring or not), not for customized dates or after Save, and Save stops it for good');
   }
 
   // Report GA4 page views for the initial load plus tab switches.

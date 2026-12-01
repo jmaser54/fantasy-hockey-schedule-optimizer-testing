@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from '../domain/categoryStats.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from '../domain/scoring.ts';
-import { availableGroups, GOALIE_COLS, STAT_CATEGORY, STAT_GROUPS, STAT_SHORT, unavailableStats, visibleStats } from './evaluatorFormat.ts';
+import { availableGroups, defaultRankKey, GOALIE_COLS, STAT_CATEGORY, STAT_GROUPS, STAT_SHORT, unavailableStats, visibleStats } from './evaluatorFormat.ts';
 
 const allSkater = SKATER_CATEGORIES.map((c) => c.id);
 const allGoalie = GOALIE_CATEGORIES.map((c) => c.id);
@@ -54,5 +54,18 @@ describe('League Settings categories reach every player-stat table', () => {
     expect(unavailableStats(shown, cur)).toEqual([]);
     expect(unavailableStats(shown, past)).toEqual(['ppGoals', 'gameWinningGoals', 'hatTricks', 'faceoffLosses']);
     expect(unavailableStats(shown, [])).toEqual([]);
+  });
+
+  it('the default ranking order is the Player Rater, whichever categories are selected, and never an unselected Points', () => {
+    for (const selected of [['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'], ['def'], ['hit'], ['pts', 'g'], []] as const) {
+      expect(defaultRankKey(true, selected)).toBe('pr'); // the same for All and every position: the key does not depend on the position
+    }
+  });
+  it('without a Player Rater (completed seasons) the fallback is Points only when Points is selected, else the first selected category', () => {
+    expect(defaultRankKey(false, ['g', 'a', 'pts'])).toBe('points');
+    expect(defaultRankKey(false, ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'])).toBe('goals'); // Points not selected
+    expect(defaultRankKey(false, ['a', 'sog'])).toBe('assists');
+    expect(defaultRankKey(false, ['def'])).toBe('defPoints');
+    expect(defaultRankKey(false, [])).toBe('points');
   });
 });

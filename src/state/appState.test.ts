@@ -383,11 +383,23 @@ describe('playoff dates review (2026-12-01)', () => {
     expect(deserialize(serialize(s)).state.periodsReviewed).toBe(true);
     expect(deserialize(serialize(initialState())).state.periodsReviewed).toBe(false);
   });
-  it('saves from before the flag: reviewed once settings were confirmed or the dates were changed; untouched defaults still ask', () => {
-    const base = { league: DEFAULT_LEAGUE, roster: [], periods: DEFAULT_PERIODS };
-    expect(deserialize(JSON.stringify({ ...base, scoring: { ...DEFAULT_SCORING, confirmed: true } })).state.periodsReviewed).toBe(true);
-    expect(deserialize(JSON.stringify({ ...base, scoring: DEFAULT_SCORING })).state.periodsReviewed).toBe(false);
-    expect(deserialize(JSON.stringify({ ...base, scoring: DEFAULT_SCORING, periods: [{ id: 'p', name: 'W', start: '2027-03-01', end: '2027-03-07' }] })).state.periodsReviewed).toBe(true);
-    expect(deserialize(JSON.stringify({ ...base, periodsReviewed: false, scoring: { ...DEFAULT_SCORING, confirmed: true } })).state.periodsReviewed).toBe(false); // an explicit value wins
+  it('existing saves: reviewed only by an explicit confirmation or by dates that differ from the defaults, never inferred from other settings', () => {
+    const base = { league: DEFAULT_LEAGUE, roster: [{ playerId: 'x', onIr: false }], periods: DEFAULT_PERIODS };
+    const reviewed = (o: object) => deserialize(JSON.stringify({ ...base, ...o })).state.periodsReviewed;
+    const custom = [{ id: 'p', name: 'W', start: '2027-03-01', end: '2027-03-07' }];
+    // Confirmed categories, a saved league and a roster say nothing about the dates: the prompt shows.
+    expect(reviewed({ scoring: { ...DEFAULT_SCORING, confirmed: true } })).toBe(false);
+    expect(reviewed({ scoring: { ...DEFAULT_SCORING, confirmed: true }, periodsReviewed: false })).toBe(false);
+    expect(reviewed({ scoring: DEFAULT_SCORING })).toBe(false);
+    expect(deserialize(JSON.stringify({ ...base })).state.periodsReviewed).toBe(false); // no scoring saved at all
+    // Dates that differ from the defaults are already customized, with or without the flag.
+    expect(reviewed({ scoring: { ...DEFAULT_SCORING, confirmed: true }, periods: custom })).toBe(true);
+    expect(reviewed({ scoring: DEFAULT_SCORING, periods: custom, periodsReviewed: false })).toBe(true);
+    // An explicit confirmation, even with the default dates, stays.
+    expect(reviewed({ scoring: DEFAULT_SCORING, periodsReviewed: true })).toBe(true);
+    // The explicit confirmation is made by saving League Settings, and survives a reload.
+    const saved = reducer(deserialize(JSON.stringify({ ...base, scoring: { ...DEFAULT_SCORING, confirmed: true } })).state, { type: 'setPeriods', periods: structuredClone(DEFAULT_PERIODS) });
+    expect(saved.periodsReviewed).toBe(true);
+    expect(deserialize(serialize(saved)).state.periodsReviewed).toBe(true);
   });
 });

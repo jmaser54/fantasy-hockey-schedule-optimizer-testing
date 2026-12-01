@@ -179,6 +179,14 @@ export const visibleStats = (stats: readonly StatKey[], selected: readonly strin
     return c !== undefined && selected.includes(c);
   });
 
+/**
+ * The ranking order when no column was clicked (owner decision 2026-12-01): the Player Rater, the same for All and every position, so the order never
+ * rests on a stat the league does not score. Only a season without a Player Rater (completed seasons) falls back to a stat: Points when it is a selected
+ * category, otherwise the first selected category's column.
+ */
+export const defaultRankKey = (hasRater: boolean, selected: readonly string[]): StatKey | 'pr' =>
+  hasRater ? 'pr' : visibleStats(['points', ...STAT_GROUPS.find((g) => g.id === 'all')!.stats], selected)[0] ?? 'points';
+
 /** Selected category columns with no number for any listed player (e.g. PPG in a completed season's file): said once under the table, never silently dashes. */
 export function unavailableStats(shown: readonly StatKey[], lines: readonly SkaterStatLine[]): StatKey[] {
   const cat = new Set<StatKey>(CATEGORY_STATS);
