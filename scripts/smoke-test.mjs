@@ -288,7 +288,37 @@ async function checkBrand() {
     }
     if (last !== 'ok') fail(`${url} not served as an image (${last})`);
   }
-  console.log(`brand OK: header lockup rendered, ${icons.length} icons served`);
+  // The approved logo (2026-12-01): in the header at the logo's own proportions (159:144; never stretched), crisp (served at 4x its size), on desktop and phone.
+  for (const [width, height, mark] of [[390, 800, 32], [1280, 900, 36]]) {
+    await page.setViewportSize({ width, height });
+    const logo = await img.evaluate((e) => { const b = e.getBoundingClientRect(); return { w: b.width, h: b.height, nw: e.naturalWidth, nh: e.naturalHeight, src: e.currentSrc }; });
+    if (Math.abs(logo.h - mark) > 0.5 || Math.abs(logo.w / logo.h - logo.nw / logo.nh) > 0.01 || logo.nh < logo.h * 3) fail(`header logo at ${width}px is stretched, the wrong size or soft: ${JSON.stringify(logo)}`);
+  }
+  // Web app manifest and its icons resolve, and are the sizes they declare.
+  const pngSize = async (url) => { const b = Buffer.from(await (await fetch(url, { cache: 'no-store' })).arrayBuffer()); return b.readUInt32BE(1) === 0x504e47 || b.toString('latin1', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : undefined; };
+  const manifestUrl = await page.locator('link[rel="manifest"]').evaluate((e) => e.href);
+  const manifestRes = await fetch(manifestUrl, { cache: 'no-store' });
+  if (!manifestRes.ok) fail(`the web manifest is not served (${manifestRes.status})`);
+  const manifest = await manifestRes.json();
+  if (manifest.name !== 'Playoff Planner' || manifest.display !== 'standalone' || !manifest.icons?.length) fail(`the web manifest is incomplete: ${JSON.stringify(manifest).slice(0, 200)}`);
+  for (const icon of manifest.icons) {
+    const url = new URL(icon.src, manifestUrl).href;
+    const size = await pngSize(url);
+    if (!size || `${size[0]}x${size[1]}` !== icon.sizes) fail(`manifest icon ${icon.src} (${icon.purpose}) is not a ${icon.sizes} PNG: ${size}`);
+  }
+  if (!manifest.icons.some((i) => i.purpose === 'maskable') || !manifest.icons.some((i) => i.sizes === '192x192') || !manifest.icons.some((i) => i.sizes === '512x512')) fail('the manifest lacks the 192, 512 or maskable icon');
+  // Social sharing: og:image and twitter:image are absolute and point at this site's own 1200x630 image.
+  const meta = await page.evaluate(() => ({ og: document.querySelector('meta[property="og:image"]')?.content, tw: document.querySelector('meta[name="twitter:image"]')?.content, card: document.querySelector('meta[name="twitter:card"]')?.content, w: document.querySelector('meta[property="og:image:width"]')?.content, h: document.querySelector('meta[property="og:image:height"]')?.content }));
+  const expected = new URL('og-image.png', base).href;
+  if (new URL(meta.og ?? '', base).href !== expected || new URL(meta.tw ?? '', base).href !== expected) fail(`og:image / twitter:image do not point at this site's og-image.png: ${JSON.stringify(meta)}`);
+  if (/^https?:/.test(base) && !/^https?:\/\//.test(meta.og) && new URL(base).hostname.endsWith('github.io')) fail(`og:image is not an absolute URL on the deployed site: ${meta.og}`);
+  const og = await pngSize(expected);
+  if (!og || og[0] !== 1200 || og[1] !== 630 || meta.card !== 'summary_large_image' || meta.w !== '1200' || meta.h !== '630') fail(`the social image is not the declared 1200x630 PNG: ${og} ${JSON.stringify(meta)}`);
+  for (const icon of [['favicon-16x16.png', '16,16'], ['favicon-32x32.png', '32,32'], ['favicon-48x48.png', '48,48'], ['apple-touch-icon.png', '180,180']]) {
+    const size = await pngSize(new URL(icon[0], base).href);
+    if (String(size) !== icon[1]) fail(`${icon[0]} is ${size}, expected ${icon[1]}`);
+  }
+  console.log(`brand OK: approved logo in the header at its own proportions (desktop and phone), ${icons.length} icon links and ${manifest.icons.length} manifest icons served at their declared sizes, og:image / twitter:image absolute on this site (1200x630)`);
 }
 
 try {
