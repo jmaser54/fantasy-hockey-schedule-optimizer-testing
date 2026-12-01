@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PlayerRaterFile, SkaterStatsFile } from './format.ts';
-import { newSnapshotId, pairProblems, SNAPSHOT_ID_PATTERN, snapshotMismatch } from './snapshot.ts';
+import { newSnapshotId, pairProblems, SNAPSHOT_ID_PATTERN, SNAPSHOT_IDS_REQUIRED, snapshotMismatch } from './snapshot.ts';
 import { validatePlayerRater, validateSkaterStats } from './validate.ts';
 
 const ID = '20261201T061112Z-a3f9c2e1';
@@ -56,10 +56,13 @@ describe('pairProblems', () => {
     expect(pairProblems(stats({ snapshotId: 'abc' }), rater(), { requireIds: true }).join()).toMatch(/malformed snapshotId/);
     expect(pairProblems(stats({}, { 1: 20, 2: 0 }), rater({}, { 1: 20 }), { requireIds: true })).toEqual([]);
   });
-  it('the committed files agree (ids once they exist)', () => {
+  it('the committed files are one snapshot, with ids (required since the first coordinated publication)', () => {
+    expect(SNAPSHOT_IDS_REQUIRED).toBe(true);
     const s = JSON.parse(readFileSync('public/data/skater-stats.json', 'utf8'));
     const r = JSON.parse(readFileSync('public/data/player-rater.json', 'utf8'));
-    expect(pairProblems(s, r, { requireIds: false })).toEqual([]);
+    expect(pairProblems(s, r)).toEqual([]);
+    expect(s.snapshotId).toBe(r.snapshotId);
+    expect(r.statsFetchedAt).toBe(s.fetchedAt);
   });
 });
 

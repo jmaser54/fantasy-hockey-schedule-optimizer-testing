@@ -9,10 +9,10 @@
 import type { PlayerRaterFile, SkaterStatsFile } from './format.ts';
 
 /**
- * Whether files without a snapshot id are errors. False only while the first coordinated publication is pending (the committed files predate the ids);
- * it is set to true once that publication has succeeded, and from then on a missing id fails CI and the deploy gate.
+ * Whether files without a snapshot id are errors. True since the first coordinated publication (2026-12-01, snapshot 20261201T171728Z-cf6f3042): from then on a
+ * missing id fails the publish job, CI, the deploy gate and the smoke test. Do not turn it off.
  */
-export const SNAPSHOT_IDS_REQUIRED = false;
+export const SNAPSHOT_IDS_REQUIRED = true;
 
 /** `<UTC time of the fetch, compact>-<8 random hex>`, e.g. 20261201T061112Z-a3f9c2e1. */
 export const SNAPSHOT_ID_PATTERN = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
