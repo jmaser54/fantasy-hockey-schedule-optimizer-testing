@@ -24,7 +24,8 @@ import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, toggleP
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { defaultRankKey, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
-import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
+import { snapshotMismatch } from '../data/snapshot.ts';
+import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
  * Player Evaluator (first functional prototype). Reads the saved roster, never changes it, and keeps
@@ -36,10 +37,10 @@ type StatsStatus = { state: 'loading' } | { state: 'error'; message: string } | 
 
 /** One request per season per page load; completed seasons are fetched only when first selected. */
 const statsRequests = new Map<string, Promise<SkaterStatsFile>>();
-function requestStats(season: string, historical?: { teamGames: number }): Promise<SkaterStatsFile> {
+function requestStats(season: string, historical?: { teamGames: number }, cacheBust = false): Promise<SkaterStatsFile> {
   let req = statsRequests.get(season);
   if (!req) {
-    req = loadSkaterStats(undefined, { season, historical }).catch((err: unknown) => {
+    req = loadSkaterStats(undefined, { season, historical, cacheBust }).catch((err: unknown) => {
       statsRequests.delete(season); // allow a retry
       throw err;
     });
@@ -57,11 +58,22 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
   const { data } = useApp();
   const [status, setStatus] = useState<StatsStatus>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // The stats and the Player Rater are one snapshot (src/data/snapshot.ts). If they carry different snapshot ids, both are fetched again once; if they still
+  // differ the Player Rater is left out of this view (see `Evaluator`). Only this view uses both files; My Roster reads the Player Rater alone.
+  const [snapshotRetried, setSnapshotRetried] = useState(false);
+  const onSnapshotMismatch = () => {
+    if (snapshotRetried) return;
+    console.warn('Stats and Player Rater carry different snapshot ids; fetching both again once.');
+    setSnapshotRetried(true);
+    statsRequests.delete(data.season);
+    resetPlayerRaterCache();
+    setAttempt((a) => a + 1);
+  };
 
   useEffect(() => {
     let live = true;
     setStatus({ state: 'loading' });
-    requestStats(data.season)
+    requestStats(data.season, undefined, snapshotRetried && attempt > 0)
       .then((file) => live && setStatus({ state: 'ready', file }))
       .catch((err: Error) => live && setStatus({ state: 'error', message: err.message }));
     return () => {
@@ -79,12 +91,19 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
         </button>
       </div>
     );
-  return <Evaluator file={status.file} page={page} onGoRoster={onGoRoster} />;
+  return <Evaluator file={status.file} page={page} onGoRoster={onGoRoster} onSnapshotMismatch={onSnapshotMismatch} />;
 }
 
-function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void }) {
+function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void }) {
   const { state, data, toast, resolve } = useApp();
-  const rater = usePlayerRater();
+  const raterLoaded = usePlayerRater();
+  // Different snapshot ids: never show ratings beside stats from another snapshot. The view asks for one refetch of both; if the ids still differ the Player
+  // Rater stays unavailable here (the same state as a past season: the stat columns remain, the Research columns and goalies are left out).
+  const idMismatch = raterLoaded.ready && !!raterLoaded.file && snapshotMismatch(file.snapshotId, raterLoaded.file.snapshotId);
+  useEffect(() => {
+    if (idMismatch) onSnapshotMismatch();
+  }, [idMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rater = idMismatch ? undefined : raterLoaded;
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved).
   const [sortBasis, setSortBasis] = useState<SortBasis>('normalized');
@@ -118,9 +137,9 @@ function Evaluator({ file, page, onGoRoster }: { file: SkaterStatsFile; page: Ev
   const shown = !historical ? file : histStatus.state === 'ready' && histStatus.file.season === season ? histStatus.file : null;
   // The League Settings category columns (PPG, DEF, HAT ...) are filled in once here, so every table, comparison row and ranking reads the same numbers.
   const hatTricks = useMemo<HatTricks | undefined>(() => {
-    const f = rater.file;
+    const f = rater?.file;
     return historical || !f ? undefined : (id) => { const row = f.skaters[`nhl-${id}`]?.s; return row ? (row[17] ?? null) : null; };
-  }, [rater.file, historical]);
+  }, [rater?.file, historical]);
   const statsFile = useMemo(() => (shown ? { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) } : null), [shown, hatTricks]);
   const choice = historical ? histChoice : prefs.benchmark;
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);

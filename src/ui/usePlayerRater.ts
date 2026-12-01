@@ -7,6 +7,13 @@ import { useApp } from './context.ts';
 
 type Loaded = { file?: PlayerRaterFile; ownership?: OwnershipData };
 let cache: Promise<Loaded> | undefined;
+let bustNext = false;
+
+/** Forget the loaded Player Rater so the next use fetches it again, cache-busted (the Stats Normalizer's one refetch on a snapshot id mismatch). Nothing else is cleared. */
+export function resetPlayerRaterCache(): void {
+  cache = undefined;
+  bustNext = true;
+}
 
 export interface RaterView {
   /** False until the files have loaded (columns show "…" until then). */
@@ -27,7 +34,9 @@ export function usePlayerRater(): RaterView {
   const { data, state } = useApp();
   const [loaded, setLoaded] = useState<Loaded>();
   useEffect(() => {
-    cache ??= Promise.all([loadPlayerRater(data.season), loadOwnership(data.season)]).then(([file, ownership]) => ({ file, ownership }));
+    const cacheBust = bustNext;
+    bustNext = false;
+    cache ??= Promise.all([loadPlayerRater(data.season, undefined, { cacheBust }), loadOwnership(data.season)]).then(([file, ownership]) => ({ file, ownership }));
     let live = true;
     void cache.then((d) => {
       if (!d.file) cache = undefined; // a failed or missing load is tried again on the next page that needs it

@@ -4,6 +4,7 @@ import { validatePlayerRater } from '../validate.ts';
 import type { GameRecord, SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import { emptyWindow } from './insightsWindow.ts';
+import { pairProblems } from '../snapshot.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
 
 // team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp, gwg, fow, fol
@@ -52,6 +53,21 @@ describe('buildPlayerRater', () => {
     expect(file.skaters['nhl-2']!.s!.slice(13)).toEqual([null, null, null, null, 0]);
     expect(file.goalies['nhl-50']!.s).toEqual([15, 15, 9, 400, 440, 40, 54000, 2, 4, 2]);
     expect(file.goalies['nhl-51']).toBeUndefined();
+  });
+  it('copies the stats file\'s snapshot id and fetch time (never generates them), and the pair check agrees', () => {
+    const id = '20261201T061112Z-a3f9c2e1';
+    const st = { ...stats(), snapshotId: id };
+    const f = buildPlayerRater({ state, season, skaterStats: st, players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights: target });
+    expect(f.snapshotId).toBe(id);
+    expect(f.statsFetchedAt).toBe(st.fetchedAt);
+    expect(pairProblems(st, f, { requireIds: true })).toEqual([]);
+    // Another snapshot's stats beside this rater is a hard mismatch, even with identical GP.
+    expect(pairProblems({ ...st, snapshotId: '20261201T121112Z-0b1c2d3e' }, f, { requireIds: true }).join()).toMatch(/snapshot mismatch/);
+    // A stats file without an id yields a rater without one (a legacy publication), still carrying the fetch time.
+    expect(file.snapshotId).toBeUndefined();
+    expect(file.statsFetchedAt).toBe(stats().fetchedAt);
+    // sameRaterContent treats a new snapshot as new content, so every refresh rewrites the pair.
+    expect(sameRaterContent(f, { ...f, snapshotId: '20261201T121112Z-0b1c2d3e' })).toBe(false);
   });
   it('season HAT is published only when the tally holds every game night so far (start or a gap in the middle)', () => {
     expect(build(state, ['2026-10-01', ...target]).skaters['nhl-1']!.s![17]).toBeNull(); // an earlier night not tallied

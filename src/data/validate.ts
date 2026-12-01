@@ -3,6 +3,7 @@
  * refresh script (a failing check aborts the write) and by the app at load
  * time (a failing check is surfaced as a data-status error, never ignored).
  */
+import { SNAPSHOT_ID_PATTERN } from './snapshot.ts';
 import { PP_RULE } from '../domain/insightsSettings.ts';
 import { isValidISODate } from '../domain/dates.ts';
 import { POSITIONS } from '../domain/types.ts';
@@ -130,6 +131,7 @@ export function validateSkaterStats(
   else if (opts.season && data.season !== opts.season) errors.push(`Skater stats are for season ${data.season}; expected ${opts.season}.`);
   if (data.gameType !== 2) errors.push(`Skater stats are for game type ${String(data.gameType)}; expected 2 (regular season).`);
   if (typeof data.fetchedAt !== 'string' || Number.isNaN(Date.parse(data.fetchedAt))) errors.push('Skater stats file has no valid fetchedAt.');
+  if (data.snapshotId !== undefined && (typeof data.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(data.snapshotId))) errors.push('Skater stats file has a malformed snapshotId.');
   if (!Array.isArray(data.skaters)) return { errors: [...errors, 'Skater stats file has no skaters.'], warnings };
   const file = data as unknown as SkaterStatsFile;
   const ids = new Set<number>();
@@ -231,6 +233,8 @@ export function validatePlayerRater(data: unknown, opts: { season?: string } = {
   if (typeof data.season !== 'string' || !/^\d{8}$/.test(data.season)) errors.push('Player Rater file has no season.');
   else if (opts.season && data.season !== opts.season) errors.push(`Player Rater file is for season ${data.season}; expected ${opts.season}.`);
   if (typeof data.generatedAt !== 'string' || Number.isNaN(Date.parse(data.generatedAt))) errors.push('Player Rater file has no valid generatedAt.');
+  if (data.snapshotId !== undefined && (typeof data.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(data.snapshotId))) errors.push('Player Rater file has a malformed snapshotId.');
+  if (data.statsFetchedAt !== undefined && (typeof data.statsFetchedAt !== 'string' || Number.isNaN(Date.parse(data.statsFetchedAt)))) errors.push('Player Rater file has no valid statsFetchedAt.');
   if (data.gamesThrough !== null && (typeof data.gamesThrough !== 'string' || !ISO_DAY.test(data.gamesThrough))) errors.push('Player Rater gamesThrough is not a date.');
   if (!isObj(data.periods)) errors.push('Player Rater file has no periods.');
   if (!isObj(data.skaters) || !isObj(data.goalies)) return { errors: [...errors, 'Player Rater file has no skaters or goalies.'], warnings };

@@ -1,110 +1,195 @@
 name: Refresh NHL data
 
+# One refresh, one snapshot, one commit (2026-12-01; docs/PROJECT_SOURCE_OF_TRUTH.md §K "Data refresh consistency").
+#
+#   fetch   (no secrets, contents: read)  pins the commit it runs on, fetches the NHL / ESPN data, gives the refresh one
+#                                         unique snapshotId (written into skater-stats.json) and uploads the public data
+#                                         with a manifest (hashes, commit, snapshot id) as an artifact. Commits nothing.
+#   publish (data-refresh environment)    checks the artifact and the guards against the branch, builds the Player Rater from
+#                                         that exact stats file (it copies the snapshot id), validates the pair, and makes ONE
+#                                         commit of the whole snapshot. Any failure before that commit publishes nothing:
+#                                         the previous complete snapshot stays.
+#   deploy                                runs only if the publish job pushed a commit.
+#
+# Guards in the publish job (scripts/snapshot-guards.ts): the artifact matches its manifest; pipeline code has not changed since
+# the fetch ran (otherwise this snapshot is dropped, and a new run is started if that change would not start one itself); the
+# snapshot is not already published; and it is strictly newer than the published stats. A "Re-run failed jobs" of the publish job
+# re-applies all of them against the branch as it is then, and refuses an artifact older than an hour. Anything else (a failed
+# fetch, "Re-run all jobs", a new run) starts again with a fresh complete fetch and a new snapshot id.
+#
+# Triggers: four scheduled runs a day (GitHub often starts them late or skips them), manual runs, and pushes that change the
+# pipeline itself. Runs are serialized (the concurrency group below); a pending run may be replaced by a newer one, which is fine
+# because every run starts with its own fresh fetch. Manual runs can be dry runs, and dry runs can simulate failures (see inputs).
 on:
   schedule:
-    # Four times a day (UTC): GitHub often starts scheduled runs hours late or skips
-    # them, so one daily run could leave stats a full day behind. 08:17 UTC (~3am
-    # Eastern) picks up the previous night's games; the others are catch-ups.
+    # Four times a day (UTC): 08:17 UTC (~3am Eastern) picks up the previous night's games; the others are catch-ups.
     # Runs on the default branch.
     - cron: '17 2,8,14,20 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: do everything except commit, push and save the private history (the would-be files are uploaded as an artifact).'
+        type: boolean
+        default: false
+      simulate:
+        description: 'Dry runs only: simulate a failure to prove nothing is published.'
+        type: choice
+        default: none
+        options: [none, fetch_failure, rater_failure, mismatch, main_advanced, stale_artifact]
   push:
+    # Only changes to how the data is produced (keep in step with PUSH_TRIGGER_PATTERNS in src/data/pipeline/snapshotArtifact.ts; a test checks).
     paths:
-      - 'scripts/refresh-data.ts'
-      - 'src/data/**'
+      - 'src/data/pipeline/**'
+      - 'src/data/snapshot.ts'
+      - 'src/data/validate.ts'
+      - 'src/data/format.ts'
+      - 'scripts/refresh-*.ts'
+      - 'scripts/snapshot-*.ts'
       - '.github/workflows/refresh-data.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: refresh-data-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  refresh:
+  fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     outputs:
-      changed: ${{ steps.commit.outputs.changed }}
+      snapshot_id: ${{ steps.manifest.outputs.snapshot_id }}
+      artifact: snapshot-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Simulations are for dry runs only
+        if: inputs.simulate != '' && inputs.simulate != 'none' && inputs.dry_run != true
+        run: |
+          echo "::error::simulate=${{ inputs.simulate }} is only allowed with dry_run"
+          exit 1
+      # The exact commit that started this run, so the publish job can tell whether the pipeline code has moved since.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Fetch, reconcile and validate
+      - name: Simulated fetch failure
+        if: inputs.simulate == 'fetch_failure'
+        run: |
+          echo "::error::simulated fetch failure"
+          exit 1
+      - name: Fetch, reconcile and validate (stats are required: any failure ends the run)
         run: npm run data:refresh
       - name: Upload raw responses and report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: data-raw
+          name: data-raw-${{ github.run_id }}-${{ github.run_attempt }}
           path: data-raw/
           if-no-files-found: ignore
-      - name: Commit updated data
-        id: commit
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git add public/data
-          if git diff --cached --quiet; then
-            echo "No data changes."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            git commit -m "data: refresh NHL schedule, player directory and skater stats"
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+          retention-days: 3
+      - name: Collect the snapshot and its manifest
+        id: manifest
+        run: node --experimental-strip-types --no-warnings scripts/snapshot-manifest.ts
+      - name: Upload the snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: snapshot/
+          if-no-files-found: error
+          retention-days: 1
 
-  # Insights data (testing, V1): keeps a rolling window of game nights in the private repository
-  # jmaser54/playoff-planner-data and writes the derived data/derived/insights-inputs.json (committed, not
-  # published on the site; the public player-rater.json is written by the same run). Only this
-  # job gets DATA_REPO_TOKEN (data-refresh environment, main only), and only on scheduled or manual
-  # runs; no pull-request workflow uses it. It uploads no artifacts and logs only counts and dates.
-  # A failure here never changes the refresh job's data.
-  insights:
-    needs: refresh
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+  # Player Rater (testing, V1): the private repository jmaser54/playoff-planner-data keeps a rolling window of game nights. Only this
+  # job gets DATA_REPO_TOKEN (data-refresh environment, main only). It uploads no artifacts and logs only counts and dates.
+  publish:
+    needs: fetch
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: data-refresh
     permissions:
       contents: write
+      actions: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
+    env:
+      DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+      SIMULATE: ${{ inputs.dry_run == true && inputs.simulate || 'none' }}
     steps:
+      # The branch as it is now; the fetch job's commit is in the history, so the guards can compare the two.
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Download the snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.fetch.outputs.artifact }}
+          path: snapshot
+      - name: Check the artifact and the guards, then copy the snapshot into public/data
+        id: guards
+        run: node --experimental-strip-types --no-warnings scripts/snapshot-guards.ts verify --apply
+      - name: Not publishing this snapshot
+        if: steps.guards.outputs.verdict != 'proceed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ steps.guards.outputs.verdict }}
+          REASON: ${{ steps.guards.outputs.reason }}
+          REDISPATCH: ${{ steps.guards.outputs.redispatch }}
+        run: |
+          echo "::notice title=Snapshot not published ($VERDICT)::$REASON"
+          if [ "$REDISPATCH" = "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "A pipeline change that does not start a refresh by itself landed during this run: starting a fresh one."
+            gh workflow run refresh-data.yml --ref main
+          fi
       - name: Check for the data repository token
-        id: token
+        if: steps.guards.outputs.verdict == 'proceed'
         env:
           DATA_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
         run: |
-          if [ -n "$DATA_TOKEN" ]; then echo "available=true" >> "$GITHUB_OUTPUT"; else echo "available=false" >> "$GITHUB_OUTPUT"; echo "::warning::DATA_REPO_TOKEN unavailable; insights skipped"; fi
+          if [ -z "$DATA_TOKEN" ]; then
+            echo "::error::DATA_REPO_TOKEN unavailable: the Player Rater cannot be built, so nothing is published"
+            exit 1
+          fi
       - name: Check out the private data repository
-        if: steps.token.outputs.available == 'true'
+        if: steps.guards.outputs.verdict == 'proceed'
         uses: actions/checkout@v4
         with:
           repository: jmaser54/playoff-planner-data
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: .insights-state
-      - name: Refresh Insights inputs
-        if: steps.token.outputs.available == 'true'
+      - name: Build the Player Rater from this snapshot (a required step; insights-inputs.json is not)
+        if: steps.guards.outputs.verdict == 'proceed'
         env:
           INSIGHTS_STATE_DIR: .insights-state/testing
+          SIMULATE_RATER_FAILURE: ${{ env.SIMULATE == 'rater_failure' && '1' || '' }}
         run: npm run data:insights
+      - name: Simulated mismatch (dry runs only)
+        if: steps.guards.outputs.verdict == 'proceed' && env.SIMULATE == 'mismatch'
+        run: |
+          node -e "
+            const fs = require('fs');
+            const f = 'public/data/player-rater.json';
+            const r = JSON.parse(fs.readFileSync(f, 'utf8'));
+            const [id, e] = Object.entries(r.skaters)[0];
+            e.s[0] += 1;
+            fs.writeFileSync(f, JSON.stringify(r));
+            console.log('Simulated: raised ' + id + ' season GP by one in player-rater.json');
+          "
+      - name: Validate the data and the stats / Player Rater pair (hard gate)
+        if: steps.guards.outputs.verdict == 'proceed'
+        run: node --experimental-strip-types --no-warnings scripts/check-data.ts
       - name: Save game-night history to the private repository
-        if: steps.token.outputs.available == 'true'
+        if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN != 'true'
         working-directory: .insights-state
         run: |
           git config user.name "github-actions[bot]"
@@ -117,29 +202,72 @@ jobs:
             git push -q origin HEAD:main
             echo "History saved."
           fi
-      - name: Commit Insights inputs and the public Player Rater file
+      - name: Dry run summary
+        if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN == 'true'
+        run: |
+          echo "Dry run: nothing is committed, pushed or saved. The snapshot that would be published:"
+          git status --short
+          node -e "
+            const s = require('./public/data/skater-stats.json');
+            const r = require('./public/data/player-rater.json');
+            console.log('stats  ', s.snapshotId, s.fetchedAt);
+            console.log('rater  ', r.snapshotId, r.statsFetchedAt, 'generated', r.generatedAt, 'through', r.gamesThrough);
+          "
+          mkdir -p dry-run
+          cp public/data/skater-stats.json public/data/player-rater.json dry-run/
+      - name: Upload the would-be files (dry run)
+        if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dry-run/
+          retention-days: 1
+      - name: Commit the whole snapshot once, push with a bounded retry
         id: commit
+        if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN != 'true'
+        env:
+          SNAPSHOT_ID: ${{ steps.guards.outputs.snapshot_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          git add public/data
           git add data/derived/insights-inputs.json 2>/dev/null || true
-          git add public/data/player-rater.json 2>/dev/null || true
           if git diff --cached --quiet; then
-            echo "No insights changes."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            git commit -m "data: refresh insights inputs"
-            git pull --rebase origin main
-            git push origin HEAD:main
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Nothing to commit."
+            exit 0
           fi
+          git commit -m "data: refresh snapshot $SNAPSHOT_ID (NHL schedule, players, skater stats, Player Rater)"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Push rejected (attempt $attempt): the branch moved. Re-checking every guard against it."
+            git fetch origin main
+            RECHECK="$RUNNER_TEMP/recheck.out"
+            : > "$RECHECK"
+            GITHUB_OUTPUT="$RECHECK" node --experimental-strip-types --no-warnings scripts/snapshot-guards.ts recheck --main-ref origin/main
+            if ! grep -q '^verdict=proceed$' "$RECHECK"; then
+              echo "::notice title=Snapshot not published::the guards no longer hold after the branch moved ($(grep '^reason=' "$RECHECK" | cut -d= -f2-))"
+              exit 0
+            fi
+            if ! git rebase origin/main; then
+              git rebase --abort
+              echo "::error::the branch moved and the snapshot no longer applies cleanly; nothing was published"
+              exit 1
+            fi
+            node --experimental-strip-types --no-warnings scripts/check-data.ts
+          done
+          echo "::error::could not push the snapshot after 3 attempts; nothing was published"
+          exit 1
 
-  # Pushes made with GITHUB_TOKEN don't trigger other workflows, so redeploy
-  # the site here whenever the snapshot changed. The deploy workflow itself
-  # skips non-default branches and repositories without Pages enabled.
+  # Pushes made with GITHUB_TOKEN don't trigger other workflows, so redeploy the site here whenever a snapshot was published.
+  # The deploy workflow itself skips non-default branches and repositories without Pages enabled; its build validates the data
+  # again (including the stats / Player Rater pair) before anything is deployed.
   deploy:
-    needs: [refresh, insights]
-    if: always() && (needs.refresh.outputs.changed == 'true' || needs.insights.outputs.changed == 'true')
+    needs: [fetch, publish]
+    if: needs.publish.outputs.changed == 'true'
     permissions:
       contents: read
       pages: write

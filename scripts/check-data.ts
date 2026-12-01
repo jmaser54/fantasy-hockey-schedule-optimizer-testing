@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
 import { HISTORICAL_SEASONS, skaterStatsPath } from '../src/data/format.ts';
+import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
@@ -108,3 +109,18 @@ if (raterRaw !== undefined) {
   console.log(`OK: player rater inputs for ${Object.keys(pr.skaters).length} skaters, ${Object.keys(pr.goalies).length} goalies; periods through ${pr.gamesThrough ?? '-'}`);
 }
 
+// The stats / Player Rater pair (2026-12-01): one snapshot, proven by the snapshot ids (primary) and by every skater's season GP (independent). A hard gate
+// here, which CI and the deploy build both run, so a mismatched pair can neither be merged green nor published.
+if (statsRaw !== undefined && raterRaw !== undefined) {
+  const problems = pairProblems(JSON.parse(statsRaw), JSON.parse(raterRaw), { requireIds: SNAPSHOT_IDS_REQUIRED });
+  if (problems.length) {
+    console.error(`skater-stats.json and player-rater.json are not one snapshot:\n${problems.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  const st = JSON.parse(statsRaw);
+  const pr = JSON.parse(raterRaw);
+  console.log(`OK: stats and Player Rater are one snapshot (stats ${st.snapshotId ?? 'no id yet'} fetched ${st.fetchedAt}; rater ${pr.snapshotId ?? 'no id yet'} from stats fetched ${pr.statsFetchedAt ?? 'n/a'}); season GP agrees for ${Object.keys(pr.skaters).length} skaters`);
+} else if (SNAPSHOT_IDS_REQUIRED) {
+  console.error('skater-stats.json and player-rater.json must both be present.');
+  process.exit(1);
+}
