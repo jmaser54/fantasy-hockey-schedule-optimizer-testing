@@ -82,7 +82,7 @@ jobs:
         run: |
           echo "::error::simulated fetch failure"
           exit 1
-      - name: Fetch, reconcile and validate (stats are required: any failure ends the run)
+      - name: Fetch, reconcile and validate (stats are required, so any failure ends the run)
         run: npm run data:refresh
       - name: Upload raw responses and report
         if: always()
