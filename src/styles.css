@@ -427,9 +427,14 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
   .sg-pname { font-size: 12px; }
   .sg-td { padding: 2px 1px; }
 }
-@media (max-width: 380px) {
-  .sg-fit { font-size: 12px; letter-spacing: -0.02em; }
+@media (max-width: 430px) {
+  .sg { --sg-name: 108px; }
+  .sg-pname { font-size: 11.5px; }
   .sg-cell { font-size: 10px; letter-spacing: -0.05em; }
+}
+@media (max-width: 380px) {
+  .sg-fit { font-size: 11px; letter-spacing: -0.03em; }
+  .sg-cell { font-size: 9.5px; }
 }
 /* Contextual sheet: a bottom sheet on phones, a side panel on wider screens. */
 .sheet-layer { position: fixed; inset: 0; z-index: 50; }
@@ -661,10 +666,14 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
   .roster-table .r-rater > span { white-space: nowrap; }
 }
+/* iPhone widths and narrower (2026-12-01): sized to still fit one row with a wide fallback font (DejaVu Sans, what the CI runner draws), so it has room to spare with SF Pro. */
+@media (max-width: 430px) {
+  .roster-head { padding-left: 10px; padding-right: 10px; gap: 4px; }
+  .roster-head .roster-actions { gap: 4px; }
+  .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 7px; padding-right: 7px; font-size: 12px; }
+}
 @media (max-width: 380px) {
-  .roster-head { padding-left: 10px; padding-right: 10px; gap: 5px; }
-  .roster-head .roster-actions { gap: 5px; }
-  .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 8px; padding-right: 8px; font-size: 12.5px; }
+  .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 6px; padding-right: 6px; font-size: 11.5px; }
 }
 /* Very narrow phones (≤ 340px): the Games Optimizer tabs still fit on one line. */
 @media (max-width: 340px) {
