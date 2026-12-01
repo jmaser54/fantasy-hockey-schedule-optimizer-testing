@@ -1,6 +1,7 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
-import { DEFAULT_LEAGUE, DEFAULT_PERIODS, validateLeague, validatePeriod } from '../domain/league.ts';
-import { GOALIE_CATEGORIES, SKATER_CATEGORIES, type ScoringSettings } from '../domain/scoring.ts';
+import { describeGaps, leagueGaps } from '../domain/setupGaps.ts';
+import { DEFAULT_LEAGUE, DEFAULT_PERIODS, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
+import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSettings } from '../domain/scoring.ts';
 import type { LeagueConfig, Period } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PosToggles } from './common.tsx';
@@ -51,6 +52,11 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
   const filledActive = league.slots.reduce((n, s) => n + (Number.isNaN(s.count) ? 0 : s.count), 0);
   const periodErrors = periods.map(validatePeriod);
   const scoringError = scoring.skater.length === 0 ? 'Choose at least one skater category.' : null;
+  // What is still incomplete in the draft (2026-12-01): drives the banner and the amber field highlights, and clears as each field is filled in.
+  const gaps = leagueGaps(league, scoring);
+  const gapIds = new Set(gaps.map((g) => g.id));
+  const need = (id: string) => (gapIds.has(id) ? 'needs-fill' : undefined);
+  const savedIncomplete = !isLeagueComplete(base.league) || !isScoringComplete(base.scoring);
   const hasErrors = leagueErrors.length > 0 || periodErrors.some(Boolean) || periods.length === 0 || !!scoringError;
 
   // Saving confirms the scoring categories shown (the user has reviewed them on this page).
@@ -74,6 +80,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     else set.delete(id);
     setScoring({ ...scoring, [kind]: order.map((c) => c.id).filter((x) => set.has(x)) });
   };
+  const roster0 = state.roster.length === 0;
   const num = (v: string) => (v === '' ? NaN : Math.floor(Number(v)));
   const updSlot = (i: number, patch: Partial<LeagueConfig['slots'][number]>) =>
     setLeague({ ...league, slots: league.slots.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
@@ -86,14 +93,29 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           <h2>League Settings</h2>
         </div>
         <div className="panel-body">
+          {/* Only while something is incomplete: names it, and the fields themselves are outlined in amber. */}
+          {gaps.length > 0 && (
+            <p className="needs-note" role="status">
+              <span className="needs-mark" aria-hidden="true">!</span>
+              <span>
+                <b>Still needed:</b> {describeGaps(gaps)}. {roster0 ? 'Your roster is separate: add players in My Roster.' : ''}
+              </span>
+            </p>
+          )}
+          {gaps.length === 0 && savedIncomplete && (
+            <p className="needs-note" role="status">
+              <span className="needs-mark" aria-hidden="true">!</span>
+              <span>Every field is filled in. Press Save to finish.</span>
+            </p>
+          )}
           <div className="form-row">
             <div className="field">
               <label htmlFor="rs">Roster Size (excluding IR)</label>
-              <input id="rs" type="number" min={1} value={Number.isNaN(league.rosterSize) ? '' : league.rosterSize} onChange={(e) => setLeague({ ...league, rosterSize: num(e.target.value) })} />
+              <input id="rs" className={need('rosterSize')} aria-invalid={gapIds.has('rosterSize') || undefined} type="number" min={1} value={Number.isNaN(league.rosterSize) ? '' : league.rosterSize} onChange={(e) => setLeague({ ...league, rosterSize: num(e.target.value) })} />
             </div>
             <div className="field">
               <label htmlFor="ir">IR Slots (extra)</label>
-              <input id="ir" type="number" min={0} value={Number.isNaN(league.irSlots) ? '' : league.irSlots} onChange={(e) => setLeague({ ...league, irSlots: num(e.target.value) })} />
+              <input id="ir" className={need('irSlots')} aria-invalid={gapIds.has('irSlots') || undefined} type="number" min={0} value={Number.isNaN(league.irSlots) ? '' : league.irSlots} onChange={(e) => setLeague({ ...league, irSlots: num(e.target.value) })} />
             </div>
           </div>
 
@@ -102,9 +124,9 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           </h3>
           {league.slots.map((s, i) => (
             <div className="slot-row" key={i}>
-              <input aria-label="Slot name" value={s.label} onChange={(e) => updSlot(i, { label: e.target.value })} />
-              <input aria-label={`${s.label} count`} type="number" min={0} value={Number.isNaN(s.count) ? '' : s.count} onChange={(e) => updSlot(i, { count: num(e.target.value) })} />
-              <span>
+              <input aria-label="Slot name" className={need(`slot:${i}:name`)} value={s.label} onChange={(e) => updSlot(i, { label: e.target.value })} />
+               <input aria-label={`${s.label} count`} className={need(`slot:${i}:count`)} aria-invalid={gapIds.has(`slot:${i}:count`) || undefined} type="number" min={0} value={Number.isNaN(s.count) ? '' : s.count} onChange={(e) => updSlot(i, { count: num(e.target.value) })} />
+              <span className={need(`slot:${i}:positions`)}>
                 <PosToggles value={s.accepts} onChange={(accepts) => updSlot(i, { accepts })} />
               </span>
               <button className="icon-btn" aria-label={`Remove ${s.label}`} onClick={() => setLeague({ ...league, slots: league.slots.filter((_, k) => k !== i) })}>
@@ -131,13 +153,16 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
 
           <h3>
             Scoring Categories{' '}
-            {!base.scoring.confirmed && (
-              <span className="needs-mark" aria-hidden="true">
-                !
-              </span>
+            {gapIds.has('scoring') && (
+              <>
+                <span className="needs-mark" aria-hidden="true">
+                  !
+                </span>{' '}
+                <span className="needs-hint">{scoring.skater.length ? 'Review your categories, then press Save to confirm them.' : 'Choose at least one skater category.'}</span>
+              </>
             )}
           </h3>
-          <div className="cat-grid">
+          <div className={`cat-grid ${need('scoring') ?? ''}`}>
             <fieldset>
               <legend>Skaters</legend>
               {SKATER_CATEGORIES.map((c) => (

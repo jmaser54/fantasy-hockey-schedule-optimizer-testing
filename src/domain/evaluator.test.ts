@@ -14,6 +14,7 @@ import {
   SEASON_GAMES,
   resolveBenchmark,
   rosterNhlIds,
+  CATEGORY_STATS,
   SCALED_STATS,
   STAT_DEFINITIONS,
   UNCHANGED_STATS,
@@ -62,9 +63,9 @@ const stats = buildStatsIndex([line(1, 20), line(2, 10, { goals: 5, points: 14 }
 
 describe('statistic definitions', () => {
   it('cover every V1 statistic exactly once with the documented treatment', () => {
-    expect(STAT_DEFINITIONS.map((d) => d.key).sort()).toEqual([...SCALED_STATS, ...UNCHANGED_STATS].sort());
+    expect(STAT_DEFINITIONS.map((d) => d.key).sort()).toEqual([...SCALED_STATS, ...CATEGORY_STATS, ...UNCHANGED_STATS].sort());
     const treatment = Object.fromEntries(STAT_DEFINITIONS.map((d) => [d.key, d.treatment]));
-    for (const k of SCALED_STATS) expect(treatment[k]).toBe('scaled');
+    for (const k of [...SCALED_STATS, ...CATEGORY_STATS]) expect(treatment[k]).toBe('scaled');
     for (const k of ['gamesPlayed', 'plusMinus', 'shootingPct', 'faceoffWinPct', 'toiPerGame']) expect(treatment[k]).toBe('unchanged');
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
-import { RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
+import { CATEGORY_STATS, RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
 import { adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
@@ -8,7 +8,7 @@ const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, 
 describe('Player Evaluator formatting', () => {
   it('stat groups cover every stat except GP exactly once, and every ranking stat has a short label', () => {
     const all = STAT_GROUPS.find((g) => g.id === 'all')!.stats;
-    expect([...all].sort()).toEqual([...SCALED_STATS, ...UNCHANGED_STATS].filter((k) => k !== 'gamesPlayed').sort());
+    expect([...all].sort()).toEqual([...SCALED_STATS, ...CATEGORY_STATS, ...UNCHANGED_STATS].filter((k) => k !== 'gamesPlayed').sort());
     expect(new Set(all).size).toBe(all.length);
     for (const k of RANKING_STATS) expect(STAT_SHORT[k]).toBeTruthy();
   });

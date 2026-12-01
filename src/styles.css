@@ -715,6 +715,9 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .eval-table tr.roster-row > * { background: var(--roster-row); }
 /* My Players (2026-11-30): the reverse of Player Rankings. Your players stay white; comparison players (and any other skater pinned there) get the blue shading. */
 .eval-table tr.cmp-row > * { background: var(--roster-row); }
+/* Player Rankings (2026-12-01): a comparison player (not on your roster) is told apart from your blue-shaded players by a light sand row and an accent bar beside the name; the ✕ removes it, as in My Players. */
+.eval-table tr.cmp-player > * { background: #f7f3e6; }
+.eval-table tr.cmp-player > th.sticky { box-shadow: inset 3px 0 0 var(--accent); }
 .eval-foot { display: grid; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
 .ev-search { flex: none; max-width: 360px; }
 /* Comparison controls (2026-11-26): one row under the stat groups, above the table; Clear sits to the right. */
@@ -951,3 +954,10 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .eval-table:not(.rank-table) tbody th.sticky { width: 123px; min-width: 123px; max-width: 123px; padding-left: 5px; padding-right: 2px; }
   .eval-table.rank-table tbody th.sticky { width: 125px; min-width: 125px; max-width: 125px; padding-left: 5px; padding-right: 2px; }
 }
+/* League Settings (2026-12-01): what is incomplete is named in a short note and its fields are outlined in the same amber as the "!". */
+.needs-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #fdf3e3; border: 1px solid #e8c48a; font-size: 13px; }
+.needs-note .needs-mark { margin: 1px 0 0; }
+.needs-hint { font-size: 12px; font-weight: 400; color: #92400e; }
+input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow: 0 0 0 1px #b45309; }
+.slot-row span.needs-fill { outline: 1px solid #b45309; outline-offset: 2px; border-radius: 6px; }
+.cat-grid.needs-fill { outline: 1px solid #b45309; outline-offset: 6px; border-radius: 6px; margin: 8px 6px; }

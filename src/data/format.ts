@@ -267,6 +267,17 @@ export interface SkaterStatLine {
   shGoals?: number;
   gameWinningGoals?: number;
   faceoffLosses?: number;
+  /**
+   * League Settings category columns (2026-12-01), filled in by `withCategoryStats` (src/domain/categoryStats.ts), never published:
+   * null when the source number isn't available (a completed season, or no Player Rater data for hat tricks).
+   */
+  ppAssists?: number | null;
+  shAssists?: number | null;
+  stGoals?: number | null;
+  stAssists?: number | null;
+  stPoints?: number | null;
+  defPoints?: number | null;
+  hatTricks?: number | null;
 }
 
 export interface SkaterStatsFile {
