@@ -367,3 +367,27 @@ describe('default scoring categories (2026-11-30)', () => {
     expect(deserialize(serialize(next)).state.scoring).toEqual({ skater: ['g', 'a', 'hit'], goalie: ['w', 'so'], confirmed: true });
   });
 });
+
+describe('playoff dates review (2026-12-01)', () => {
+  it('a new user has the default dates, unreviewed; that is a prompt, not a missing setting', () => {
+    const s = initialState();
+    expect(s.periods).toEqual(DEFAULT_PERIODS);
+    expect(s.periodsReviewed).toBe(false);
+    const done = { ...s, league: structuredClone(DEFAULT_LEAGUE), scoring: { ...DEFAULT_SCORING, confirmed: true }, roster: [{ playerId: 'x', onIr: false }] };
+    expect(setupNeeds(done)).toEqual({ league: false, roster: false }); // unreviewed dates never set the amber mark
+  });
+  it('saving the playoff rounds (League Settings Save) confirms them, whether or not the dates changed', () => {
+    const s = reducer(initialState(), { type: 'setPeriods', periods: structuredClone(DEFAULT_PERIODS) });
+    expect(s.periodsReviewed).toBe(true);
+    expect(s.periods).toEqual(DEFAULT_PERIODS); // the defaults are kept, never blanked
+    expect(deserialize(serialize(s)).state.periodsReviewed).toBe(true);
+    expect(deserialize(serialize(initialState())).state.periodsReviewed).toBe(false);
+  });
+  it('saves from before the flag: reviewed once settings were confirmed or the dates were changed; untouched defaults still ask', () => {
+    const base = { league: DEFAULT_LEAGUE, roster: [], periods: DEFAULT_PERIODS };
+    expect(deserialize(JSON.stringify({ ...base, scoring: { ...DEFAULT_SCORING, confirmed: true } })).state.periodsReviewed).toBe(true);
+    expect(deserialize(JSON.stringify({ ...base, scoring: DEFAULT_SCORING })).state.periodsReviewed).toBe(false);
+    expect(deserialize(JSON.stringify({ ...base, scoring: DEFAULT_SCORING, periods: [{ id: 'p', name: 'W', start: '2027-03-01', end: '2027-03-07' }] })).state.periodsReviewed).toBe(true);
+    expect(deserialize(JSON.stringify({ ...base, periodsReviewed: false, scoring: { ...DEFAULT_SCORING, confirmed: true } })).state.periodsReviewed).toBe(false); // an explicit value wins
+  });
+});

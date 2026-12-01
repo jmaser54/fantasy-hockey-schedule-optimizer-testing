@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
-import { describeGaps, leagueGaps } from '../domain/setupGaps.ts';
+import { leagueGaps, stillNeededMessage } from '../domain/setupGaps.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSettings } from '../domain/scoring.ts';
 import type { LeagueConfig, Period } from '../domain/types.ts';
@@ -80,7 +80,8 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     else set.delete(id);
     setScoring({ ...scoring, [kind]: order.map((c) => c.id).filter((x) => set.has(x)) });
   };
-  const roster0 = state.roster.length === 0;
+  // The playoff dates are defaults until the user has saved League Settings (2026-12-01): a review prompt, not a missing or invalid setting.
+  const needsReview = !state.periodsReviewed;
   const num = (v: string) => (v === '' ? NaN : Math.floor(Number(v)));
   const updSlot = (i: number, patch: Partial<LeagueConfig['slots'][number]>) =>
     setLeague({ ...league, slots: league.slots.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
@@ -98,7 +99,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             <p className="needs-note" role="status">
               <span className="needs-mark" aria-hidden="true">!</span>
               <span>
-                <b>Still needed:</b> {describeGaps(gaps)}. {roster0 ? 'Your roster is separate: add players in My Roster.' : ''}
+                {stillNeededMessage(gaps)}
               </span>
             </p>
           )}
@@ -194,7 +195,15 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             </div>
           )}
 
-          <h3>Fantasy Playoff Rounds</h3>
+          <h3>
+            Fantasy Playoff Rounds{' '}
+            {needsReview && <span className="review-badge">Review dates</span>}
+          </h3>
+          {needsReview && (
+            <p className="review-note" role="status">
+              These are default dates. Change them to match your league’s actual playoff weeks, then press Save to confirm.
+            </p>
+          )}
           {periods.map((p, i) => (
             <div className="period-row" key={p.id}>
               <input aria-label="Round name" value={p.name} onChange={(e) => updPeriod(i, { name: e.target.value })} />
@@ -220,14 +229,18 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
               Restore 2027 Defaults
             </button>
           </div>
-          <div className="modal-actions">
-            <button className="btn ghost" disabled={!dirty} onClick={discard}>
-              Discard changes
-            </button>
-            <button className="btn primary" disabled={hasErrors} onClick={save}>
-              Save
-            </button>
-          </div>
+        </div>
+        {/* One Save, pinned to the bottom of the page so it is always in reach (2026-12-01): it saves League Settings and confirms them. */}
+        <div className="settings-actions">
+          <span className="settings-actions-note" role="status">
+            {dirty ? 'Unsaved changes' : savedIncomplete || needsReview ? 'Save to confirm your League Settings' : ''}
+          </span>
+          <button className="btn ghost" disabled={!dirty} onClick={discard}>
+            Discard changes
+          </button>
+          <button className="btn primary" disabled={hasErrors} onClick={save}>
+            Save League Settings
+          </button>
         </div>
       </section>
     </div>

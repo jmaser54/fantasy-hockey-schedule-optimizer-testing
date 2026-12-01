@@ -51,3 +51,13 @@ export function describeGaps(gaps: readonly SetupGap[]): string {
   }
   return parts.join(', ');
 }
+
+/**
+ * The League Settings page's note (owner wording, 2026-12-01): names the sections that still need input, then how to finish. Lineup slot problems
+ * of any kind read as "Daily Lineup Slots", the section's own title. Only the wording; `leagueGaps` decides what is incomplete.
+ */
+export function stillNeededMessage(gaps: readonly SetupGap[]): string {
+  const section = (g: SetupGap) => (g.id.startsWith('slot:') || g.id === 'active-slots' ? 'Daily Lineup Slots' : g.label);
+  const names = [...new Set(gaps.map(section))];
+  return `Still needed: ${names.join(', ')}. Press save to confirm.`;
+}

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initialState, reducer, saveToStorage, serialize, storageKeyFor, STORAGE_KEY } from './appState.ts';
 import {
-  clearComparisons,
+  clearPinned,
+  pinPlayer,
   defaultEvaluatorPrefs,
   EVALUATOR_PREFS_KEY,
   evaluatorPrefsKeyFor,
@@ -38,15 +39,15 @@ describe('evaluator preference keys', () => {
 });
 
 describe('parseEvaluatorPrefs', () => {
-  it('defaults to no comparisons and the league-max benchmark', () => {
-    expect(parseEvaluatorPrefs(null)).toEqual({ version: 3, comparisons: [], pinned: [], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
+  it('defaults to no pinned players and the league-max benchmark', () => {
+    expect(parseEvaluatorPrefs(null)).toEqual({ version: 3, pinned: [], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
     expect(parseEvaluatorPrefs('not json')).toEqual(defaultEvaluatorPrefs());
     expect(parseEvaluatorPrefs('[1,2]')).toEqual(defaultEvaluatorPrefs());
   });
 
-  it('round-trips comparisons and each benchmark choice', () => {
+  it('round-trips pinned players and each benchmark choice', () => {
     for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }, { kind: 'per-game' as const }, { kind: 'none' as const }, { kind: 'player' as const, nhlId: 8478402 }, { kind: 'custom' as const, gamesPlayed: 60 }]) {
-      const prefs = { version: 3, comparisons: [8478402, 8471675], pinned: [], benchmark, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
+      const prefs = { version: 3, pinned: [8478402, 8471675], benchmark, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
       expect(parseEvaluatorPrefs(serializeEvaluatorPrefs(prefs))).toEqual(prefs);
     }
   });
@@ -58,7 +59,7 @@ describe('parseEvaluatorPrefs', () => {
     // A season no longer offered, or junk, falls back to the current season and Full season.
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, season: '19992000', historicalBasis: 'league-max' }))).toMatchObject({ season: null, historicalBasis: 'full-season' });
     // Saves from before this change have neither field.
-    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, comparisons: [], pinned: [], benchmark: { kind: 'per-game' } }))).toMatchObject({ season: null, historicalBasis: 'full-season', benchmark: { kind: 'per-game' } });
+    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, pinned: [], benchmark: { kind: 'per-game' } }))).toMatchObject({ season: null, historicalBasis: 'full-season', benchmark: { kind: 'per-game' } });
   });
 
   it('stores benchmark choices, never a GP number, so they follow the data', () => {
@@ -70,7 +71,7 @@ describe('parseEvaluatorPrefs', () => {
     // The saved Min GP of a version-1 or -2 save is the old default (10) or a stale choice: the rankings' default is now 0.
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 1, comparisons: [7], pinned: [], benchmark: { kind: 'roster-max' }, minGamesPlayed: 12 }))).toEqual({
       version: 3,
-      comparisons: [7], pinned: [],
+      pinned: [7],
       benchmark: { kind: 'league-max' },
       minGamesPlayed: 0,
       season: null,
@@ -82,8 +83,8 @@ describe('parseEvaluatorPrefs', () => {
   });
 
   it('drops bad values field by field', () => {
-    const p = parseEvaluatorPrefs(JSON.stringify({ comparisons: [5, 5, 'x', -1, 2.5, 7], pinned: [], benchmark: { kind: 'custom', gamesPlayed: 0 } }));
-    expect(p).toEqual({ version: 3, comparisons: [5, 7], pinned: [], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
+    const p = parseEvaluatorPrefs(JSON.stringify({ pinned: [5, 5, 'x', -1, 2.5, 7], benchmark: { kind: 'custom', gamesPlayed: 0 } }));
+    expect(p).toEqual({ version: 3, pinned: [5, 7], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
     for (const bad of [-1, 85, 2.5, '5']) expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: bad })).minGamesPlayed).toBe(0);
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: 1 })).minGamesPlayed).toBe(1);
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: 0 })).minGamesPlayed).toBe(0); // 0 is a valid Min GP (everyone)
@@ -91,20 +92,20 @@ describe('parseEvaluatorPrefs', () => {
     // A version-2 save always carried the old default 10, so it is read as no choice (the new default 0), not as a chosen 10.
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, minGamesPlayed: 10 })).minGamesPlayed).toBe(0);
     expect(parseEvaluatorPrefs(JSON.stringify({ minGamesPlayed: 12 })).minGamesPlayed).toBe(0);
-    expect(parseEvaluatorPrefs(JSON.stringify({ comparisons: 'x', benchmark: { kind: 'player' } }))).toEqual(defaultEvaluatorPrefs());
+    expect(parseEvaluatorPrefs(JSON.stringify({ pinned: 'x', benchmark: { kind: 'player' } }))).toEqual(defaultEvaluatorPrefs());
   });
 });
 
-describe('clearComparisons', () => {
-  it('removes every comparison player and keeps the other preferences', () => {
-    const prefs = { version: 2, comparisons: [7, 8], pinned: [], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
-    expect(clearComparisons(prefs)).toEqual({ ...prefs, comparisons: [] });
-    expect(prefs.comparisons).toEqual([7, 8]); // input untouched
-    for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }]) expect(clearComparisons({ ...prefs, benchmark }).benchmark).toEqual(benchmark);
+describe('clearPinned', () => {
+  it('removes every pinned player, however it was pinned, and keeps the other preferences', () => {
+    const prefs = { version: 3, pinned: [7, 8], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
+    expect(clearPinned(prefs)).toEqual({ ...prefs, pinned: [] });
+    expect(prefs.pinned).toEqual([7, 8]); // input untouched
+    for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }]) expect(clearPinned({ ...prefs, benchmark }).benchmark).toEqual(benchmark);
   });
 
-  it('returns a cleared benchmark player to the default, league max', () => {
-    expect(clearComparisons({ version: 2, comparisons: [7], pinned: [], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' as const }).benchmark).toEqual({ kind: 'league-max' });
+  it('returns a benchmark player to the default, league max', () => {
+    expect(clearPinned({ version: 3, pinned: [7], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' as const }).benchmark).toEqual({ kind: 'league-max' });
   });
 });
 
@@ -124,7 +125,7 @@ describe('saving and loading evaluator preferences', () => {
     const rosterBefore = storage.getItem(STORAGE_KEY);
     expect(rosterBefore).toBe(serialize(state));
 
-    const prefs = { version: 3, comparisons: [7], pinned: [], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 3, season: null, historicalBasis: 'full-season' as const };
+    const prefs = { version: 3, pinned: [7], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 3, season: null, historicalBasis: 'full-season' as const };
     expect(saveEvaluatorPrefs(prefs)).toBe(true);
     expect(loadEvaluatorPrefs()).toEqual(prefs);
     expect(storage.getItem(STORAGE_KEY)).toBe(rosterBefore);
@@ -145,9 +146,13 @@ describe('saving and loading evaluator preferences', () => {
 });
 
 describe('pinned players', () => {
-  it('default to none and load from older saves that never had the field', () => {
+  it('default to none; comparison players saved by an older version become pins (after the existing pins, no duplicates)', () => {
     expect(defaultEvaluatorPrefs().pinned).toEqual([]);
-    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, comparisons: [7], benchmark: { kind: 'league-max' } })).pinned).toEqual([]);
+    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, comparisons: [7], benchmark: { kind: 'league-max' } })).pinned).toEqual([7]);
+    const p = parseEvaluatorPrefs(JSON.stringify({ version: 3, comparisons: [4, 9, 'x'], pinned: [9, 2], benchmark: { kind: 'league-max' } }));
+    expect(p.pinned).toEqual([9, 2, 4]);
+    expect('comparisons' in p).toBe(false);
+    expect('comparisons' in JSON.parse(serializeEvaluatorPrefs(p))).toBe(false);
   });
   it('round-trip in pin order and drop invalid or duplicate ids', () => {
     const prefs = { ...defaultEvaluatorPrefs(), pinned: [8478402, 8471675] };
@@ -156,19 +161,22 @@ describe('pinned players', () => {
     expect(parseEvaluatorPrefs(JSON.stringify({ pinned: 'x' })).pinned).toEqual([]);
   });
   it('togglePin appends in order, unpins one player at a time, and leaves everything else alone', () => {
-    let p = { ...defaultEvaluatorPrefs(), comparisons: [9], minGamesPlayed: 12 };
+    let p = { ...defaultEvaluatorPrefs(), minGamesPlayed: 12 };
     p = togglePin(p, 1);
     p = togglePin(p, 2);
     p = togglePin(p, 3);
     expect(p.pinned).toEqual([1, 2, 3]);
     p = togglePin(p, 2);
     expect(p.pinned).toEqual([1, 3]);
-    expect(p).toMatchObject({ comparisons: [9], minGamesPlayed: 12, benchmark: { kind: 'league-max' } });
+    expect(p).toMatchObject({ minGamesPlayed: 12, benchmark: { kind: 'league-max' } });
   });
-  it('are kept when comparison players are cleared, and never touch the roster key', () => {
-    const p = clearComparisons({ ...defaultEvaluatorPrefs(), comparisons: [4, 5], pinned: [4, 8] });
-    expect(p.comparisons).toEqual([]);
-    expect(p.pinned).toEqual([4, 8]);
+  it('the compare search pins (once, in order); unpinning the benchmark player returns the benchmark to league max', () => {
+    let p = pinPlayer(defaultEvaluatorPrefs(), 5);
+    p = pinPlayer(pinPlayer(p, 6), 5);
+    expect(p.pinned).toEqual([5, 6]);
+    const bm = { ...p, benchmark: { kind: 'player' as const, nhlId: 6 } };
+    expect(togglePin(bm, 5).benchmark).toEqual({ kind: 'player', nhlId: 6 });
+    expect(togglePin(bm, 6)).toMatchObject({ pinned: [5], benchmark: { kind: 'league-max' } });
   });
   it('persist in the evaluator key only', () => {
     const store = new MemoryStorage();

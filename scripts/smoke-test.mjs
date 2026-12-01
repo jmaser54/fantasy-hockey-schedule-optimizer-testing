@@ -354,7 +354,15 @@ try {
   if (!/League Settings is incomplete: .*Roster Size.*IR Slots.*slot counts.*Scoring Categories/.test(settingsHint)) fail(`League Settings tooltip does not name the incomplete fields: ${settingsHint}`);
   if (/My Roster/.test(settingsHint) || (await page.locator(rosterTab).getAttribute('title'))) fail('the League Settings / My Roster tooltips are mixed up');
   if (!/League Settings is incomplete/.test((await page.locator(teamArea).getAttribute('title')) ?? '')) fail('the My Team tooltip does not mention League Settings');
-  if (!/Still needed: Roster Size, IR Slots/.test(await page.locator('.needs-note').innerText())) fail('League Settings does not list what is still needed');
+  const stillNeeded = (await page.locator('.needs-note > span').last().innerText()).trim();
+  if (stillNeeded !== 'Still needed: Roster Size, IR Slots, Daily Lineup Slots, Scoring Categories. Press save to confirm.') fail(`League Settings note wording: ${stillNeeded}`);
+  // One Save, in reach without scrolling (pinned to the bottom of the viewport), named for what it saves; the default playoff dates ask for a review (not an error).
+  const saveBtn = page.getByRole('button', { name: 'Save League Settings' });
+  const saveBox = await saveBtn.boundingBox();
+  if ((await page.getByRole('button', { name: /^Save/ }).count()) !== 1 || !saveBox || saveBox.y + saveBox.height > 900) fail(`the League Settings Save is not a single, visible button (${JSON.stringify(saveBox)})`);
+  if (!/default dates.*actual playoff weeks.*press Save to confirm/i.test(await page.locator('.review-note').innerText()) || !(await page.locator('.review-badge').count())) fail('the playoff dates do not ask to be reviewed');
+  if ((await page.locator('.review-note').evaluate((e) => e.closest('.needs-note, .notice.error'))) || /Fantasy Playoff Rounds/.test(stillNeeded)) fail('the playoff review prompt is shown as a missing or invalid setting');
+  if ((await page.locator('.period-row input[type=date]').count()) < 6 || !(await page.locator('.period-row input[type=date]').first().inputValue())) fail('the default playoff dates were blanked');
   const outlined = () => page.locator('.settings-page .needs-fill').count();
   const outlinedAtFirst = await outlined();
   if (outlinedAtFirst < 4 || !(await page.locator('#rs.needs-fill, #ir.needs-fill').count())) fail(`incomplete League Settings fields are not outlined (${outlinedAtFirst})`);
@@ -374,6 +382,7 @@ try {
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
   if ((await mark(settingsTab)) !== 0 || (await mark(teamArea)) !== 0) fail('League Settings / My Team mark still shown after completing league settings');
+  if (await page.locator('.review-note, .review-badge').count()) fail('the playoff review prompt stays after Save confirmed the settings');
   if ((await page.locator('.needs-note').count()) || (await outlined()) || (await page.locator(settingsTab).getAttribute('title')) || (await page.locator(teamArea).getAttribute('title'))) fail('League Settings still shows an incomplete note, outline or tooltip once complete');
   // Confirming the prompt discards the edits and navigates.
   await page.locator('#ir').fill('5');
@@ -505,19 +514,46 @@ try {
     return v;
   };
   const monotone = (v, dir) => v.every((x, i) => i === 0 || (dir === 'desc' ? v[i - 1] >= x : v[i - 1] <= x));
-  for (const head of ['PR7', 'PR15', 'PR30', 'PR']) {
+  // Defaults (2026-12-01): Display is Regular + Normalized Stats and Sort by is Normalized Stats, and the default order of the All table is the normalized PR.
+  // The two controls are independent: Display never changes the order, Sort by does.
+  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1 || (await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Player Rankings does not default to Display: Regular + Normalized Stats and Sort by: Normalized Stats');
+  const prAt = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf('PR') - 1;
+  const topNames = () => page.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name > span:first-child').evaluateAll((e) => e.slice(0, 12).map((x) => x.textContent).join('|'));
+  const prCells = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 12).map((tr) => { const td = tr.querySelectorAll('td')[i]; return [parseFloat((td.querySelector('b') ?? td).textContent), parseFloat((td.querySelector('span') ?? td).textContent)]; }), prAt);
+  const dflt = await prCells();
+  if (!dflt.every(([n, r], i) => Number.isFinite(n) && Number.isFinite(r) && (i === 0 || dflt[i - 1][0] >= n))) fail(`the default order is not the normalized PR, with the regular value beside it: ${JSON.stringify(dflt)}`);
+  const defaultNames = await topNames();
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
+  if ((await topNames()) !== defaultNames) fail('changing Stat Display changed the order');
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
+  await page.getByRole('button', { name: /^Sort columns by/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
+  if ((await topNames()) === defaultNames) fail('switching Sort by to Regular Stats did not change the default order');
+  await page.getByRole('button', { name: /^Sort columns by/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
+  const checkSorts = async (heads, scope) => {
+  for (const head of heads) {
     const orders = {};
     for (const [basis, label] of [['normalized', 'Normalized Stats'], ['regular', 'Regular Stats']]) {
       for (const dir of ['desc', 'asc']) {
         await pickMenu('Sort columns by', label);
         await pickMenu('Stat display', `${label} Only`);
         const v = await sortedBy(head, dir);
-        if (!monotone(v, dir)) fail(`${head} under Sort by ${label} is not sorted by the ${basis} rating (${dir}): ${v.join(', ')}`);
+        if (!monotone(v, dir)) fail(`${scope} ${head} under Sort by ${label} is not sorted by the ${basis} rating (${dir}): ${v.join(', ')}`);
         if (dir === 'desc') orders[basis] = v.join(',');
       }
     }
-    if (orders.normalized === orders.regular) fail(`${head}: Sort by Normalized and Regular Stats gave the same order`);
+    if (orders.normalized === orders.regular) fail(`${scope} ${head}: Sort by Normalized and Regular Stats gave the same order`);
   }
+  };
+  await checkSorts(['PR7', 'PR15', 'PR30', 'PR'], 'All table:');
+  // A single position sorts the same way (it has its own ranking path).
+  await page.getByRole('button', { name: 'D', exact: true }).click();
+  await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+  await checkSorts(['PR7', 'PR30', 'PR'], 'D:');
+  await page.getByRole('button', { name: 'All', exact: true }).first().click();
   console.log('player rater sorting OK: PR7, PR15, PR30 and PR header sorts follow Sort by (Regular / Normalized), both directions');
   // Back to the defaults, and the All table's default order (choosing a position resets the sort), for the steps that follow.
   await pickMenu('Sort columns by', 'Normalized Stats');
@@ -704,8 +740,9 @@ try {
   if (!(await page.locator('.panel-head .legend', { hasText: 'You have players on this team' }).isVisible())) fail('the Grid blue-dot legend is not visible with a roster');
   console.log('grid legend OK: "You have players on this team" shown beside the blue dots');
 
-  // Comparison players on Player Rankings (2026-12-01): the same saved comparison players and search as My Players. A comparison player that Min GP
-  // leaves out is still listed, placed by the sort (Regular or Normalized Stats), styled apart from rostered players, and never joins the roster.
+  // Comparison = pinning (2026-12-01): "Compare a player" on Player Rankings pins the player through the one shared pinned list (the pin control My Players
+  // uses): the row sits at the top, is not placed in the ranking and moves nobody else's rank, shows no comparison shading, can be unpinned one at a time,
+  // is the same on My Players, and "Clear pinned players" empties the whole shared list from either tab. The saved roster never changes.
   {
     const stats = JSON.parse(await readFile('public/data/skater-stats.json', 'utf8')).skaters;
     const cand = stats.filter((x) => x.gamesPlayed >= 1 && x.gamesPlayed <= 4 && x.assists >= 2).sort((a, b) => b.assists / b.gamesPlayed - a.assists / a.gamesPlayed)[0];
@@ -714,54 +751,63 @@ try {
     while (stats.filter((x) => x.gamesPlayed >= minGp + 1).length >= 8 && stats.filter((x) => x.gamesPlayed >= minGp).length > 40) minGp++;
     if (minGp <= cand.gamesPlayed) fail(`Min GP ${minGp} does not exclude ${cand.name} (${cand.gamesPlayed} GP)`);
     const rosterBefore = await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
+    // The sticky header keeps a copy of the pinned rows, so list each name once.
+    const pinnedNames = async (tab) => [...new Set((await page.locator(`${tab} tbody.pinned-rows tr th .ev-name > span:first-child`).allTextContents()).map((t) => t.trim()).filter(Boolean))];
+    const bodyRows = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs) => trs.slice(0, 30).map((tr) => `${tr.querySelector('td.rk').textContent}|${tr.querySelector('th .ev-name > span').textContent}|${tr.querySelector('.ev-meta').textContent}|${tr.classList.contains('roster-row') ? 'roster' : ''}`));
+    const search = async (name) => {
+      await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
+      await page.locator('.suggest li', { hasText: name }).first().click();
+    };
     await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
     await page.getByRole('tab', { name: 'Player Rankings' }).click();
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    if ((await page.getByRole('button', { name: /^Clear comparison/ }).count()) || !(await page.getByRole('button', { name: 'Clear pinned players' }).isDisabled())) fail('Clear pinned players is missing or enabled with nothing pinned');
+    // A player Min GP leaves out: pinned from the search, listed first, not in the ranking, no comparison shading.
     await page.getByLabel(/Min GP/).fill(String(minGp));
-    await page.getByLabel('Add a comparison player').fill(cand.name.split(' ').at(-1));
-    await page.locator('.suggest li', { hasText: cand.name }).first().click();
-    const cmpRow = page.locator('.rank-table tbody tr.cmp-player');
-    await cmpRow.first().waitFor({ timeout: 10_000 });
-    if ((await cmpRow.count()) !== 1 || !(await cmpRow.first().innerText()).includes(cand.name)) fail('the comparison player is not listed once on Player Rankings');
-    if (!(await cmpRow.locator('.ev-remove').count())) fail('the comparison row has no remove button');
-    if ((await page.locator('.rank-table tbody tr.roster-row.cmp-player').count()) !== 0) fail('a comparison row is styled as a roster row');
-    const pick = async (menu, item) => {
-      await page.getByRole('button', { name: new RegExp(`^${menu}`) }).click();
-      await page.getByRole('menuitemradio', { name: item, exact: true }).click();
-    };
-    const headAt = async (h) => (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf(h) - 1;
-    const where = {};
-    for (const [basis, label] of [['normalized', 'Normalized Stats'], ['regular', 'Regular Stats']]) {
-      await pick('Sort columns by', label);
-      await pick('Stat display', `${label} Only`);
-      for (const dir of ['desc', 'asc']) {
-        let at = -1;
-        let vals = [];
-        for (let i = 0; i < 3; i++) {
-          await page.evaluate(() => [...document.querySelectorAll('.sh-head th')].find((e) => /^A(\s|$)/.test(e.textContent))?.click());
-          await page.waitForTimeout(250);
-          const col = await headAt('A');
-          ({ vals, at } = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, c) => ({ vals: trs.map((tr) => parseFloat(tr.querySelectorAll('td')[c].textContent.replace(/[^0-9.\-]/g, ''))), at: trs.findIndex((tr) => tr.classList.contains('cmp-player')) }), col));
-          if (vals.every((x, j) => j === 0 || (dir === 'desc' ? vals[j - 1] >= x : vals[j - 1] <= x))) break;
-        }
-        if (!vals.every((x, j) => j === 0 || (dir === 'desc' ? vals[j - 1] >= x : vals[j - 1] <= x))) fail(`Player Rankings ${basis} ${dir}: A column is not sorted with the comparison player in it`);
-        if (at < 0) fail(`the comparison player is missing from the ${basis} ${dir} order`);
-        where[`${basis}-${dir}`] = at;
-      }
-    }
-    // Few games, many per game: near the top when sorted on the normalized value, near the bottom on the actual total.
-    if (!(where['normalized-desc'] < where['regular-desc'])) fail(`the comparison player's place does not follow Sort by (normalized ${where['normalized-desc']}, regular ${where['regular-desc']})`);
-    await pick('Sort columns by', 'Normalized Stats');
-    await pick('Stat display', 'Regular + Normalized Stats');
-    // The same comparison player shows on My Players (shaded as there) and is removed with its ✕; the roster is untouched.
-    await page.getByRole('tab', { name: 'My Players' }).click();
-    await page.locator('.eval-table tbody tr.cmp-row', { hasText: cand.name }).waitFor({ timeout: 10_000 });
-    await page.getByRole('tab', { name: 'Player Rankings' }).click();
-    await page.locator('.rank-table tbody tr.cmp-player .ev-remove').click();
-    if (await page.locator('.rank-table tbody tr.cmp-player').count()) fail('the ✕ did not remove the comparison player');
-    if ((await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey)) !== rosterBefore) fail('a comparison player changed the saved roster');
+    const before = await bodyRows();
+    await search(cand.name);
+    await page.locator('.rank-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
+    if ((await pinnedNames('.rank-table')).join() !== cand.name) fail(`the compared player is not the pinned row on Player Rankings: ${await pinnedNames('.rank-table')}`);
+    if ((await page.locator('.rank-table tbody.pinned-rows tr').first().locator('button.ev-pin[aria-pressed="true"]').count()) !== 1) fail('the compared player does not carry the normal pin control, pinned');
+    if ((await bodyRows()).join() !== before.join()) fail('pinning a compared player changed the ranking order or ranks');
+    const look = await page.locator('.rank-table tbody.pinned-rows tr').first().evaluate((tr) => ({ cls: tr.className, ev: tr.querySelectorAll('.ev-remove').length, bg: getComputedStyle(tr.querySelector('td')).backgroundColor, shadow: getComputedStyle(tr.querySelector('th.sticky')).boxShadow }));
+    if (look.cls.includes('cmp') || look.ev || look.bg === 'rgb(247, 243, 230)' || look.shadow !== 'none') fail(`a pinned compared player still has comparison styling: ${JSON.stringify(look)}`);
+    // A player already in the ranking: pinned from the search, the others keep their ranks.
     await page.getByLabel(/Min GP/).fill('0');
-    console.log(`player rankings comparison OK: ${cand.name} (${cand.gamesPlayed} GP) listed under Min GP ${minGp}, sorted by Regular and Normalized Stats (row ${where['normalized-desc']} vs ${where['regular-desc']}), shared with My Players, not on the roster`);
+    const ranked = await bodyRows();
+    const at3 = ranked.findIndex((r, i) => i >= 2 && !/^G ·/.test(r.split('|')[2]) && !r.split('|')[3]); // a skater not on the roster (the compare search offers neither goalies nor rostered players)
+    const third = ranked[at3].split('|')[1];
+    await search(third);
+    await page.waitForFunction((n) => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].some((tr) => tr.textContent.includes(n)), third, { timeout: 10_000 });
+    const after = await bodyRows();
+    if (after.slice(0, ranked.length - 1).join() !== ranked.filter((_, i) => i !== at3).join()) fail(`pinning a ranked player moved or re-ranked the others: ${after.slice(0, 9)} vs ${ranked.slice(0, 9)}`);
+    if ((await pinnedNames('.rank-table')).join() !== `${cand.name},${third}`) fail(`multiple pins are not listed in pin order: ${await pinnedNames('.rank-table')}`);
+    // One shared list: My Players shows both; unpinning one there unpins it here.
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    await page.locator('.eval-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
+    if ((await pinnedNames('.eval-table')).join() !== `${cand.name},${third}`) fail(`My Players does not show the same pinned list: ${await pinnedNames('.eval-table')}`);
+    await page.evaluate((n) => [...document.querySelectorAll('.eval-table tbody.pinned-rows tr')].find((tr) => tr.textContent.includes(n)).querySelector('button.ev-pin').click(), cand.name);
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    if ((await pinnedNames('.rank-table')).join() !== third) fail(`unpinning on My Players did not unpin on Player Rankings: ${await pinnedNames('.rank-table')}`);
+    // And back: pin on Player Rankings with the control, then Clear pinned players on My Players empties both tabs, manual pins included.
+    const skater0 = ranked.find((r) => !/^G ·/.test(r.split('|')[2]) && r.split('|')[1] !== third).split('|')[1]; // goalies can be pinned here but have no row on My Players
+    await page.locator(`.rank-table tbody:not(.pinned-rows) tr:has-text("${skater0}") button.ev-pin`).first().click();
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    if ((await pinnedNames('.eval-table')).length !== 2) fail('a pin made on Player Rankings is missing on My Players');
+    await page.getByRole('button', { name: 'Clear pinned players' }).click();
+    if (await page.locator('.eval-table tbody.pinned-rows tr').count()) fail('Clear pinned players on My Players left pinned rows there');
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    if (await page.locator('.rank-table tbody.pinned-rows tr').count()) fail('Clear pinned players on My Players left pinned rows on Player Rankings');
+    // From Player Rankings too.
+    await search(cand.name);
+    await page.locator('.rank-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Clear pinned players' }).click();
+    if (await page.locator('.rank-table tbody.pinned-rows tr').count()) fail('Clear pinned players on Player Rankings did not clear');
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    if (await page.locator('.eval-table tbody.pinned-rows tr').count()) fail('Clear pinned players on Player Rankings left pinned rows on My Players');
+    if ((await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey)) !== rosterBefore) fail('pinning changed the saved roster');
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    console.log(`pinned comparison OK: ${cand.name} (${cand.gamesPlayed} GP, outside Min GP ${minGp}) and ${third} pinned from the search sit at the top without moving any rank, one list on both tabs, unpinned singly, Clear pinned players empties both tabs, no comparison shading`);
   }
 
   // League Settings is the source of truth for the categories shown (2026-12-01): selecting D points (and the goalie stats that had no column)
