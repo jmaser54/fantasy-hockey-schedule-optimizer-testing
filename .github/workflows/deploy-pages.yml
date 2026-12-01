@@ -53,7 +53,18 @@ jobs:
       - name: Validate bundled data
         run: node --experimental-strip-types --no-warnings scripts/check-data.ts
       - name: Build
-        run: BASE_PATH="/${GITHUB_REPOSITORY#*/}/" npx vite build
+        # SITE_URL (a repository variable, unset on Testing and the current Live site) is the site's full address, e.g. https://playoffplanner.com/ once the custom domain is
+        # live: it sets the base path and the absolute URLs in index.html (src/build/siteUrl.ts). Without it the GitHub Pages address /<repo>/ is used, as before.
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -n "$SITE_URL" ]; then
+            BASE_PATH="$(node -p "new URL(process.env.SITE_URL).pathname")"
+          else
+            BASE_PATH="/${GITHUB_REPOSITORY#*/}/"
+          fi
+          export BASE_PATH
+          npx vite build
       - uses: actions/upload-pages-artifact@v3
         if: steps.gate.outputs.deploy == 'true'
         with:
