@@ -23,7 +23,7 @@ import type { Player } from '../domain/types.ts';
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { defaultRankKey, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchSkaters, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
@@ -1083,7 +1083,8 @@ function RankingsPanel(props: {
   const [position, setPosition] = useState<PositionFilter>('all');
   const research = !!props.rater && showsResearch(group);
   const mixed = position === 'all' && !!props.rater;
-  const key: RankSortKey = stat ?? (mixed ? 'pr' : 'points');
+  // Nothing clicked: the normalized Player Rater (the regular one under Regular Stats) for All and every position; only without a Player Rater (past seasons) a selected category's stat.
+  const key: RankSortKey = stat ?? defaultRankKey(!!props.rater, state.scoring.skater);
   const [direction, setDirection] = useState<'desc' | 'asc'>('desc');
   const [shown, setShown] = useState(PAGE);
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);

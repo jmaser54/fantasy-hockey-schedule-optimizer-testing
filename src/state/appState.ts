@@ -33,7 +33,7 @@ export interface AppState {
   /**
    * The user has seen the playoff round dates and saved League Settings (2026-12-01). The default dates keep the app working but may not be the
    * user's league's playoff weeks, so until this is true League Settings asks for a review; it is not a missing or invalid setting and does not
-   * set `setupNeeds`. Saving League Settings confirms it. Saves from before this field count as reviewed once the user had confirmed settings or changed the dates.
+   * set `setupNeeds`. Saving League Settings confirms it. A save counts as reviewed only if it holds this confirmation or dates that differ from the defaults.
    */
   periodsReviewed: boolean;
   custom: { start: ISODate; end: ISODate };
@@ -330,7 +330,8 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),
   };
-  state.periodsReviewed = typeof data.periodsReviewed === 'boolean' ? data.periodsReviewed : state.scoring.confirmed || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
+  // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
+  state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';
   return { state, ...(problems.length ? { notice: `Some saved ${problems.join(' and ')} couldn't be restored and were reset to defaults.` } : {}) };
 }
