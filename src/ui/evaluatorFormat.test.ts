@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
-import { adjustedDecimals, availableGroups, rankMixed, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
+import { adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
 
@@ -98,5 +98,42 @@ describe('rankMixed', () => {
     const r = rankMixed(rows, (x) => x.v, 'desc');
     expect(r.map((x) => [x.name, x.rank])).toEqual([['B', 1], ['G', 2], ['A', 2], ['N', null]]);
     expect(rankMixed(rows, (x) => x.v, 'asc').map((x) => x.name)).toEqual(['G', 'A', 'B', 'N']);
+  });
+});
+
+describe('Player Rater header sort values (Sort by)', () => {
+  const vals = { pr: 22, pr7: 7, pr15: 15, pr30: 30, norm: 17, norm7: 6, norm15: 9, norm30: 13 };
+  const rater = {
+    of: (id: number | undefined) => (id === 1 ? vals : id === 2 ? { pr: 4, pr7: 1, pr15: 2, pr30: 3, norm: null, norm7: null, norm15: null, norm30: null } : undefined),
+    rostered: (id: number | undefined) => (id === 1 ? 99 : null),
+  };
+  const keys = ['pr7', 'pr15', 'pr30', 'pr'] as const;
+
+  it('Regular Stats sorts each column by its regular rating, Normalized Stats by its normalized rating', () => {
+    expect(keys.map((k) => researchValue(rater, 1, k, false))).toEqual([7, 15, 30, 22]);
+    expect(keys.map((k) => researchValue(rater, 1, k, true))).toEqual([6, 9, 13, 17]);
+  });
+  it('a player without a normalized rating (a goalie) falls back to the regular one; unknown players are null; %ROST ignores the basis', () => {
+    expect(keys.map((k) => researchValue(rater, 2, k, true))).toEqual([1, 2, 3, 4]);
+    expect(researchValue(rater, 9, 'pr', true)).toBeNull();
+    expect([researchValue(rater, 1, 'rost', false), researchValue(rater, 1, 'rost', true)]).toEqual([99, 99]);
+  });
+  it('changing Sort by changes the order for every column, ascending and descending', () => {
+    // Player 1 beats player 3 on the regular rating but loses on the normalized one.
+    const r2 = { of: (id: number | undefined) => (id === 1 ? vals : id === 3 ? { pr: 20, pr7: 5, pr15: 14, pr30: 25, norm: 19, norm7: 8, norm15: 11, norm30: 14 } : undefined), rostered: () => null };
+    const rows = [{ nhlId: 1, name: 'A', gamesPlayed: 10 }, { nhlId: 3, name: 'B', gamesPlayed: 10 }];
+    const order = (k: (typeof keys)[number], normalized: boolean, dir: 'desc' | 'asc') => rankMixed(rows, (r) => researchValue(r2, r.nhlId, k, normalized), dir).map((r) => r.name).join('');
+    const expected = { pr7: ['AB', 'BA'], pr15: ['AB', 'BA'], pr30: ['AB', 'BA'], pr: ['AB', 'BA'] };
+    for (const k of keys) {
+      const regDesc = order(k, false, 'desc');
+      expect(regDesc).toBe(expected[k][0]);
+      expect(order(k, false, 'asc')).toBe([...regDesc].reverse().join(''));
+    }
+    // Normalized: PR7 and PR15 flip (B higher), PR30 and PR flip back/forth per data.
+    expect(order('pr7', true, 'desc')).toBe('BA');
+    expect(order('pr15', true, 'desc')).toBe('BA');
+    expect(order('pr30', true, 'desc')).toBe('BA');
+    expect(order('pr', true, 'desc')).toBe('BA');
+    expect(order('pr', true, 'asc')).toBe('AB');
   });
 });
