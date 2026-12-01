@@ -305,11 +305,11 @@ describe('rankPlayers', () => {
     expect(at82[0]!.value).toBe(82);
   });
 
-  it('defaults to a 10-game minimum, adjustable down to everyone', () => {
-    expect(DEFAULT_RANKING_MIN_GP).toBe(10);
-    expect(rankPlayers(league, { stat: 'goals', benchmarkGp: 20 }).map((x) => x.name)).toEqual(['Eleven', 'Ten']);
+  it('defaults to no minimum (Min GP 0, everyone with stats since 2026-12-01), adjustable up', () => {
+    expect(DEFAULT_RANKING_MIN_GP).toBe(0);
+    expect(rankPlayers(league, { stat: 'goals', benchmarkGp: 20 })).toHaveLength(5);
+    expect(rankPlayers(league, { stat: 'goals', benchmarkGp: 20, minGamesPlayed: 10 }).map((x) => x.name)).toEqual(['Eleven', 'Ten']);
     expect(rankPlayers(league, { stat: 'goals', benchmarkGp: 20, minGamesPlayed: 5 }).map((x) => x.name)).toEqual(['Eleven', 'Ten', 'Twelve']);
-    expect(rankPlayers(league, { stat: 'goals', benchmarkGp: 20, minGamesPlayed: 1 })).toHaveLength(5);
   });
 
   it('filters by NHL position and sorts either way', () => {

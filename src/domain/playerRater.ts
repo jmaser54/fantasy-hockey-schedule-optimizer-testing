@@ -18,15 +18,15 @@
  *   the same total weight across all rated players whether it applies to ~800 skaters or ~90 goalies.
  * - A player's rating is the sum over the league's selected categories; categories of the other kind
  *   (goalie categories for a skater and vice versa) count 0.
- * - Pace (per-game) rating: the same with per-game rates, pooled over skaters with at least
- *   PACE_MIN_GP games (fewer games are too noisy to set the scale); rated for every skater.
- * - Rolling pace ratings (PR7, PR15, PR30, 2026-11-30): a window's per-game rates rated on the SEASON's
- *   pace scale (the same pool of skaters with PACE_MIN_GP+ season games sets the center and spread), because
- *   no skater has PACE_MIN_GP games inside a 7- or 15-day window. Every skater with a game in the window is
- *   rated; the scale is unchanged, so a window's pace reads against the season's (hot or cold per game).
  * - Rolling periods (last 30 / 15 / 7 days) pool every player who played this season, counting 0 for
  *   one who didn't play in the period (opts.seasonPool; ESPN agreement and a scale comparable with the
  *   season rating, so PR7 vs PR reads as hot or cold). Only players who played in the period are rated.
+ * - Normalized rating (2026-12-01; docs §K): the same population, categories, availability rules and z-scores as the regular
+ *   rating, measured differently. Per period: the baseline is the most games any pool player played in that period; each
+ *   player who played has every counting category taken per game and multiplied by the baseline (a player at the baseline
+ *   keeps his actual numbers), a pool player with no game in the period stays at zero, and the rating is scored on the
+ *   normalized pool's own mean and spread. ATOI is already a per-game rate, so it is unchanged. Skaters only (goalies are
+ *   not normalized). Nothing is excluded, capped or dampened.
  * - A missing number (null) leaves that player out of that category only; a category missing for more than
  *   half of the players who played in the period counts 0 for everyone there and is reported as unavailable
  *   (e.g. a field an older data file doesn't have, or faceoffs if the faceoff report failed).
@@ -84,6 +84,11 @@ export interface PlayerRating {
   total: number;
   /** Contribution per selected category of the player's kind. */
   cats: Partial<Record<ScoringSkaterCategory | GoalieCategory, number>>;
+  /**
+   * Skaters: the production each category was scored on: the actual period amounts in the regular rating, those per game times the
+   * period's baseline in the normalized one (identical for a player at the baseline); ATOI in minutes per game in both.
+   */
+  inputs: Partial<Record<ScoringSkaterCategory, number>>;
   kind: 'skater' | 'goalie';
 }
 export interface PeriodRating {
@@ -92,12 +97,12 @@ export interface PeriodRating {
   unavailable: (ScoringSkaterCategory | GoalieCategory)[];
   goalieScale: number;
   pools: { skaters: number; goalies: number };
+  /** The most games any skater in the pool played in this period (the normalization baseline). */
+  maxGp: number;
 }
 
 /** League-average games added to each goalie's GAA and SV% before scoring (small-sample shrinkage, §K). */
 export const GOALIE_PRIOR_GAMES = 1;
-/** Minimum games for a skater to help set the pace (per-game) scale. */
-export const PACE_MIN_GP = 10;
 
 const SKATER_VALUE: Record<Exclude<ScoringSkaterCategory, 'atoi'>, (s: SkaterTotals) => number | null> = {
   g: (s) => s.g,
@@ -136,25 +141,24 @@ const ZERO_SKATER = (pos: 'F' | 'D'): SkaterTotals => ({ pos, gp: 0, g: 0, a: 0,
 const ZERO_GOALIE: GoalieTotals = { gp: 0, gs: 0, w: 0, sv: 0, sa: 0, ga: 0, toi: 0, so: 0, l: 0, otl: 0 };
 
 /**
- * Rate one period with the league's categories. `perGame` rates skaters on per-game amounts (the pace
- * rating; pool = skaters with at least PACE_MIN_GP games); goalies are only rated on totals.
- * `seasonPool`: pool every player of that (season) period, with zeros for those absent from this one.
- * `scale` (with `perGame`): take the per-game center and spread from that (season) period's pool instead of this period's own,
- * and rate this period's skaters on it: the rolling pace rating.
+ * Rate one period with the league's categories. Who is rated: players with at least one game in the period. The comparison
+ * pool: those players, plus (`seasonPool`, rolling periods) every player of the season period absent from this one, counting
+ * zero. `normalize` measures production differently, never over a different pool (module comment): per-game amounts times the
+ * most games any pool player played in the period; skaters only, so goalies are not rated.
  */
-export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { perGame?: boolean; seasonPool?: RaterPeriod; scale?: RaterPeriod } = {}): PeriodRating {
-  const perGame = !!opts.perGame;
+export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { seasonPool?: RaterPeriod; normalize?: boolean } = {}): PeriodRating {
+  const normalize = !!opts.normalize;
   const skaters = Object.entries(period.skaters).filter(([, s]) => s.gp >= 1);
-  const goalies = perGame ? [] : Object.entries(period.goalies).filter(([, g]) => g.gp >= 1);
+  const goalies = normalize ? [] : Object.entries(period.goalies).filter(([, g]) => g.gp >= 1);
   const absent = <T,>(season: Record<string, T> | undefined, here: Record<string, unknown>, keep: (v: T) => boolean) =>
     Object.entries(season ?? {}).filter(([id, v]) => keep(v) && !(id in here && (here[id] as { gp: number }).gp >= 1));
-  const skaterPool: [string, SkaterTotals][] = perGame
-    ? (opts.scale ? Object.entries(opts.scale.skaters) : skaters).filter(([, s]) => s.gp >= PACE_MIN_GP)
-    : [...skaters, ...absent(opts.seasonPool?.skaters, period.skaters, (s) => s.gp >= 1).map(([id, s]): [string, SkaterTotals] => [id, ZERO_SKATER(s.pos)])];
-  const goaliePool: [string, GoalieTotals][] = perGame ? [] : [...goalies, ...absent(opts.seasonPool?.goalies, period.goalies, (g) => g.gp >= 1).map(([id]): [string, GoalieTotals] => [id, ZERO_GOALIE])];
+  const skaterPool: [string, SkaterTotals][] = [...skaters, ...absent(opts.seasonPool?.skaters, period.skaters, (s) => s.gp >= 1).map(([id, s]): [string, SkaterTotals] => [id, ZERO_SKATER(s.pos)])];
+  /** The normalization baseline: the most games any pool player played in this period. */
+  const maxGp = skaterPool.reduce((m, [, s]) => Math.max(m, s.gp), 0);
+  const goaliePool: [string, GoalieTotals][] = normalize ? [] : [...goalies, ...absent(opts.seasonPool?.goalies, period.goalies, (g) => g.gp >= 1).map(([id]): [string, GoalieTotals] => [id, ZERO_GOALIE])];
   const byId = new Map<string, PlayerRating>();
-  for (const [id] of skaters) byId.set(id, { total: 0, cats: {}, kind: 'skater' });
-  for (const [id] of goalies) byId.set(id, { total: 0, cats: {}, kind: 'goalie' });
+  for (const [id] of skaters) byId.set(id, { total: 0, cats: {}, inputs: {}, kind: 'skater' });
+  for (const [id] of goalies) byId.set(id, { total: 0, cats: {}, inputs: {}, kind: 'goalie' });
   const unavailable: PeriodRating['unavailable'] = [];
   const add = (id: string, cat: ScoringSkaterCategory | GoalieCategory, v: number) => {
     const r = byId.get(id)!;
@@ -196,11 +200,10 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
       center = games ? pool.reduce((a, [, s]) => a + s.toi!, 0) / games / 60 : undefined;
     } else {
       const base = SKATER_VALUE[cat];
-      value = perGame ? (s) => { const v = base(s); return v === null ? null : v / s.gp; } : base;
+      // Normalized: per game x the period's baseline for a player who played; a pool player with no game has 0 and stays 0.
+      value = normalize ? (s) => { const v = base(s); return v === null || s.gp < 1 ? v : (v / s.gp) * maxGp; } : base;
     }
-    // Rolling pace (opts.scale): the window's own numbers decide whether the category exists here; the scale comes from the season pool.
-    const windowKnown = opts.scale ? known(skaters, value, playedSkaters) : true;
-    const vals = !windowKnown ? undefined : pool.length ? known(pool, value, opts.scale ? new Set(pool.map(([id]) => id)) : playedSkaters) : undefined;
+    const vals = pool.length ? known(pool, value, playedSkaters) : undefined;
     if (!vals || (cat === 'atoi' && center === undefined)) {
       unavailable.push(cat);
       continue;
@@ -208,11 +211,14 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
     const { center: c, spread } = zScale(vals, center);
     for (const [id, s] of skaters) {
       const v = value(s);
-      if (v !== null) add(id, cat, spread === 0 ? 0 : (v - c) / spread);
+      if (v !== null) {
+        add(id, cat, spread === 0 ? 0 : (v - c) / spread);
+        byId.get(id)!.inputs[cat] = v;
+      }
     }
   }
 
-  const goalieScale = goaliePool.length && skaterPool.length && !perGame ? Math.sqrt(skaterPool.length / goaliePool.length) : 1;
+  const goalieScale = goaliePool.length && skaterPool.length && !normalize ? Math.sqrt(skaterPool.length / goaliePool.length) : 1;
   if (goaliePool.length) {
     const sum = (k: keyof GoalieTotals) => goaliePool.reduce((a, [, g]) => a + ((g[k] as number | null) ?? 0), 0);
     const hours = sum('toi') / 3600;
@@ -248,7 +254,7 @@ export function ratePeriod(period: RaterPeriod, cats: RaterCategories, opts: { p
       }
     }
   }
-  return { byId, unavailable, goalieScale, pools: { skaters: skaterPool.length, goalies: goaliePool.length } };
+  return { byId, unavailable, goalieScale, pools: { skaters: skaterPool.length, goalies: goaliePool.length }, maxGp };
 }
 
 // ---------------------------------------------------------------------------
@@ -262,17 +268,18 @@ export interface PlayerRaterValues {
   pr15: number | null;
   pr30: number | null;
   pr: number | null;
-  /** Season rating on per-game rates (skaters only; the Player Normalizer's normalized value). */
-  pace: number | null;
-  /** The last 30 / 15 / 7 days on per-game rates, on the season's pace scale (skaters only; null: no games in the period). */
-  pace30: number | null;
-  pace15: number | null;
-  pace7: number | null;
+  /** The normalized ratings (skaters only; null: no games in that period): the same periods on production normalized to the period's most games. */
+  norm7: number | null;
+  norm15: number | null;
+  norm30: number | null;
+  norm: number | null;
 }
 export interface LeagueRatings {
   byId: Map<string, PlayerRaterValues>;
   /** Selected categories left out of a period for lack of data, per period. */
   unavailable: Partial<Record<RaterPeriodKey, PeriodRating['unavailable']>>;
+  /** Per period: the skaters and goalies in the comparison pool (shared by the regular and normalized ratings) and the normalization baseline (most games by a pool skater). */
+  periods: Record<RaterPeriodKey, { skaters: number; goalies: number; maxGp: number }>;
 }
 
 const n = (x: number | null | undefined): number | null => (x === undefined ? null : x);
@@ -296,27 +303,29 @@ export function periodFromFile(file: PlayerRaterFile, key: RaterPeriodKey): Rate
   return { skaters, goalies };
 }
 
-/** Every period rated with the league's categories; keyed like the file ("nhl-<nhlId>"). */
+/** Every period rated with the league's categories, regular and normalized; keyed like the file ("nhl-<nhlId>"). */
 export function rateLeague(file: PlayerRaterFile, cats: RaterCategories): LeagueRatings {
   const byId = new Map<string, PlayerRaterValues>();
   const unavailable: LeagueRatings['unavailable'] = {};
+  const periods = {} as LeagueRatings['periods'];
   const get = (id: string, kind: 'skater' | 'goalie') => {
     let v = byId.get(id);
-    if (!v) byId.set(id, (v = { kind, pr7: null, pr15: null, pr30: null, pr: null, pace: null, pace30: null, pace15: null, pace7: null }));
+    if (!v) byId.set(id, (v = { kind, pr7: null, pr15: null, pr30: null, pr: null, norm7: null, norm15: null, norm30: null, norm: null }));
     return v;
   };
   const field = { s: 'pr', d30: 'pr30', d15: 'pr15', d7: 'pr7' } as const;
+  const normField = { s: 'norm', d30: 'norm30', d15: 'norm15', d7: 'norm7' } as const;
   const season = periodFromFile(file, 's');
   for (const key of ['s', 'd30', 'd15', 'd7'] as const) {
-    const res = key === 's' ? ratePeriod(season, cats) : ratePeriod(periodFromFile(file, key), cats, { seasonPool: season });
+    const period = key === 's' ? season : periodFromFile(file, key);
+    // One population per period: the regular and normalized ratings share the same pool, so they are the same eligible players.
+    const opts = key === 's' ? {} : { seasonPool: season };
+    const res = ratePeriod(period, cats, opts);
+    const norm = ratePeriod(period, cats, { ...opts, normalize: true });
     if (res.unavailable.length) unavailable[key] = res.unavailable;
+    periods[key] = { skaters: res.pools.skaters, goalies: res.pools.goalies, maxGp: norm.maxGp };
     for (const [id, r] of res.byId) get(id, r.kind)[field[key]] = r.total;
+    for (const [id, r] of norm.byId) get(id, 'skater')[normField[key]] = r.total;
   }
-  for (const [id, r] of ratePeriod(season, cats, { perGame: true }).byId) get(id, 'skater').pace = r.total;
-  // Rolling pace: each window's per-game rates on the season's pace scale (no window has skaters with PACE_MIN_GP games of its own).
-  const paceField = { d30: 'pace30', d15: 'pace15', d7: 'pace7' } as const;
-  for (const key of ['d30', 'd15', 'd7'] as const) {
-    for (const [id, r] of ratePeriod(periodFromFile(file, key), cats, { perGame: true, scale: season }).byId) get(id, 'skater')[paceField[key]] = r.total;
-  }
-  return { byId, unavailable };
+  return { byId, unavailable, periods };
 }

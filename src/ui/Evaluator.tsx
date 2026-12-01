@@ -420,14 +420,14 @@ const REASON: Record<string, string> = {
 
 type SortState = { key: StatKey | ResearchKey; dir: 'desc' | 'asc' } | null;
 
-/** A Player Rater / % rostered value for sorting: PR, PR7, PR15 and PR30 sort by their pace (per-game) value under Normalized Stats. */
+/** A Player Rater / % rostered value for sorting: PR, PR7, PR15 and PR30 sort by their normalized rating under Normalized Stats. */
 function researchValue(rater: RaterView, nhlId: number | undefined, key: ResearchKey, normalized: boolean): number | null {
   if (key === 'rost') return rater.rostered(nhlId);
   const v = rater.of(nhlId);
   if (!v) return null;
   if (!normalized) return v[key];
-  const pace = { pr: v.pace, pr7: v.pace7, pr15: v.pace15, pr30: v.pace30 }[key];
-  return pace ?? v[key];
+  const norm = { pr: v.norm, pr7: v.norm7, pr15: v.norm15, pr30: v.norm30 }[key];
+  return norm ?? v[key];
 }
 
 /** Player Rater column headers (Research group, 2026-11-29): PR7, PR15, PR30, PR, %ROST, sortable like the stat headers. */
@@ -438,7 +438,7 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
         <th
           key={c.key}
           className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
-          title={`${c.title}${c.key === 'rost' ? '' : ' — per-game pace, regular rating below'}. Uses your League Settings categories. Click to sort.`}
+          title={`${c.title}${c.key === 'rost' ? '' : ' — normalized rating over the regular rating'}. Uses your League Settings categories. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
           onClick={() => onSort(c.key)}
         >
@@ -451,11 +451,11 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
 }
 
 /**
- * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the pace (per-game, "normalized")
- * rating bold over the regular rating, either alone, or just the regular rating where there is no pace (goalies, past seasons).
+ * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the normalized rating bold over
+ * the regular rating, either alone, or just the regular rating where there is no normalized one (goalies, past seasons).
  */
-function RatingCell({ regular, pace, display, title, className = '', wait }: { regular: number | null | undefined; pace: number | null | undefined; display: StatDisplay; title: string; className?: string; wait?: string }) {
-  if (wait || pace === null || pace === undefined) return <td className={`n${className}`}>{wait ?? formatRating(regular)}</td>;
+function RatingCell({ regular, norm, display, title, className = '', wait }: { regular: number | null | undefined; norm: number | null | undefined; display: StatDisplay; title: string; className?: string; wait?: string }) {
+  if (wait || norm === null || norm === undefined) return <td className={`n${className}`}>{wait ?? formatRating(regular)}</td>;
   if (display === 'actual') {
     // Regular Stats Only: the regular rating alone, as the actual stats are (like the None benchmark's single bold number).
     return (
@@ -466,7 +466,7 @@ function RatingCell({ regular, pace, display, title, className = '', wait }: { r
   }
   return (
     <td className={`n ev-cell${className}`} title={title}>
-      <b>{formatRating(pace)}</b>
+      <b>{formatRating(norm)}</b>
       {display === 'both' && <span className="ev-actual">{formatRating(regular)}</span>}
     </td>
   );
@@ -477,22 +477,22 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both' }: { ra
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
-  const cell = (regular: number | null | undefined, pace: number | null | undefined, what: string, className = '') => (
+  const cell = (regular: number | null | undefined, norm: number | null | undefined, what: string, period: 's' | 'd30' | 'd15' | 'd7', className = '') => (
     <RatingCell
       regular={regular}
-      pace={totals ? null : pace}
+      norm={totals ? null : norm}
       display={display}
       className={className}
       wait={wait}
-      title={pace === null || pace === undefined ? '' : `Pace (per game) ${pace.toFixed(2)} · ${what} ${formatRating(regular)}`}
+      title={norm === null || norm === undefined ? '' : `Normalized to ${rater.ratings?.periods[period].maxGp ?? '?'} games ${norm.toFixed(2)} · ${what} ${formatRating(regular)}`}
     />
   );
   return (
     <>
-      {cell(v?.pr7, v?.pace7, 'last 7 days', divider ? ' grp-start' : '')}
-      {cell(v?.pr15, v?.pace15, 'last 15 days')}
-      {cell(v?.pr30, v?.pace30, 'last 30 days')}
-      {cell(v?.pr, v?.pace, 'season')}
+      {cell(v?.pr7, v?.norm7, 'last 7 days', 'd7', divider ? ' grp-start' : '')}
+      {cell(v?.pr15, v?.norm15, 'last 15 days', 'd15')}
+      {cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
+      {cell(v?.pr, v?.norm, 'season', 's')}
       {/* %ROST values carry their % (2026-11-30): the header is wider than the values, and right-aligned values that are narrower than the header leave a wider gap before the column than between the others. */}
       <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>
     </>
@@ -890,8 +890,8 @@ const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[
 ];
 
 /** Position (NHL position; G needs the Player Rater) and Min GP: the same controls on Player Rankings and My Players (2026-11-30). */
-function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void; /** Lowest Min GP accepted: 1 in Player Rankings, 0 (everyone) in My Players. */ minAllowed?: number }) {
-  const lowest = props.minAllowed ?? 1;
+function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void; /** Lowest Min GP accepted: 0 (everyone), in both My Players and Player Rankings since 2026-12-01. */ minAllowed?: number }) {
+  const lowest = props.minAllowed ?? 0;
   const [minDraft, setMinDraft] = useState(String(props.minGp));
   const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= lowest && Number(minDraft) <= SEASON_GAMES;
   return (
@@ -1130,7 +1130,7 @@ function RankingsPanel(props: {
         ...goalies.map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(g.nhlId), goalie: g })),
       ];
       const value = (r: Omit<RankedRow, 'rank'>): number | null => {
-        // The season rating, not the pace: goalies have no pace, so skaters and goalies compare on the same rating.
+        // The regular season rating, not the normalized one: goalies have none, so skaters and goalies compare on the same rating.
         if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, false);
         if (r.goalie) return goalieSort ? r.goalie[key] : null;
         if (goalieSort) return null;
@@ -1205,7 +1205,7 @@ function RankingsPanel(props: {
           <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
         </div>
       )}
-      <RankFilters position={position} onPosition={selectPosition} showGoalies={!!props.rater} minGp={props.minGamesPlayed} onMinGp={props.onMinGamesPlayed} />
+      <RankFilters position={position} onPosition={selectPosition} showGoalies={!!props.rater} minGp={props.minGamesPlayed} onMinGp={props.onMinGamesPlayed} minAllowed={0} />
       {position === 'G' && props.rater ? (
         <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGamesPlayed} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} />
       ) : !canRank ? (

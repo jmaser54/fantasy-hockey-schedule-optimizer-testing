@@ -298,8 +298,8 @@ export function evaluatePlayers(input: EvaluationInput): Evaluation {
 // ---------------------------------------------------------------------------
 // League-wide rankings (data only; presentation and prominence are open)
 
-/** Default minimum games played for league-wide rankings (adjustable). Roster evaluation has no minimum. */
-export const DEFAULT_RANKING_MIN_GP = 10;
+/** Default minimum games played for league-wide rankings (adjustable): 0 shows every skater with stats (was 10 until 2026-12-01). A display filter only; Player Rater eligibility is separate. */
+export const DEFAULT_RANKING_MIN_GP = 0;
 
 /**
  * Statistics available as ranking categories: every V1 statistic except games played (the
@@ -314,7 +314,7 @@ export interface RankingOptions {
   benchmarkGp?: number | 'own';
   /** NHL ids to flag as on the user's roster (blue-dot indicator in the UI). */
   rosterNhlIds?: ReadonlySet<number>;
-  /** Leave out skaters below this many games (default DEFAULT_RANKING_MIN_GP; 1 includes everyone with stats). */
+  /** Leave out skaters below this many games (default DEFAULT_RANKING_MIN_GP, 0: everyone with stats). */
   minGamesPlayed?: number;
   /** NHL position codes (V1 filters by NHL position, not fantasy eligibility). */
   positions?: readonly SkaterPositionCode[];
