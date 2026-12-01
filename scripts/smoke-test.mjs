@@ -1259,6 +1259,43 @@ try {
     const walkedRounds = [await focused()];
     for (let i = 1; i < 5; i++) { await ep.keyboard.press('Enter'); walkedRounds.push(await focused()); }
     if (walkedRounds[1] !== rounds[1] || walkedRounds[2] !== rounds[2] || walkedRounds[3] !== 'Round name') fail(`Enter in the playoff rounds walks ${walkedRounds.join(' > ')}`);
+    // Untouched, pre-populated Daily Lineup Slots (2026-12-01): Enter from a position/name field the user only tapped (nothing typed, value unchanged) goes straight to its
+    // count, through every row, with no value changed; the focused field has a caret, not a selected range; and a keyboard that sends only a keypress still advances.
+    {
+      const up = await ectx.newPage();
+      await up.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+      await up.locator('.settings-page').waitFor({ timeout: 30_000 });
+      const slotValues = () => up.locator('.slot-row input').evaluateAll((els) => els.map((e) => e.value));
+      const where = () => up.evaluate(() => { const e = document.activeElement; return `${e.getAttribute('aria-label') ?? e.id}|${e.selectionStart === null ? 'n/a' : e.selectionEnd - e.selectionStart}`; });
+      const before = await slotValues();
+      if (before.join(',') !== 'C,2,LW,2,D,4') fail(`unexpected pre-populated slots: ${before}`);
+      const names = up.locator('.slot-row input[aria-label="Slot name"]');
+      const counts = up.locator('.slot-row input[type="number"]');
+      for (let r = 0; r < 3; r++) {
+        await names.nth(r).click(); // tapped, not edited
+        await up.keyboard.press('Enter');
+        const w = await where();
+        if (w !== `${before[r * 2]} count|n/a`) fail(`Enter from the untouched slot name ${before[r * 2]} went to ${w}`);
+        await up.keyboard.press('Enter');
+        if (r < 2 && !(await where()).startsWith('Slot name|0')) fail(`Enter from the ${before[r * 2]} count did not reach the next slot name with a caret only: ${await where()}`);
+      }
+      // Keypress-only keyboard: no keydown reaches the page, only a keypress with code 13.
+      await names.nth(1).focus();
+      await up.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', keyCode: 13, charCode: 13, bubbles: true, cancelable: true })));
+      if ((await where()) !== 'LW count|n/a') fail('a keypress-only Enter did not advance from an untouched slot name');
+      if ((await slotValues()).join(',') !== before.join(',')) fail('navigating with Enter changed a slot value');
+      await counts.nth(2).focus();
+      await up.keyboard.press('Enter');
+      if ((await where()).split('|')[0] !== 'D count') fail('Enter on the last count moved focus');
+      // The same walk with every field edited first.
+      for (const [i, v] of ['RW', '3', 'UTIL', '5', 'G', '1'].entries()) await up.locator('.slot-row input').nth(i).fill(v);
+      await names.nth(0).focus();
+      const edited = [];
+      for (let i = 0; i < 5; i++) { await up.keyboard.press('Enter'); edited.push((await where()).split('|')[0]); }
+      if (edited.join('|') !== 'RW count|Slot name|UTIL count|Slot name|G count') fail(`Enter through edited slots walks ${edited.join(' > ')}`);
+      if ((await slotValues()).join(',') !== 'RW,3,UTIL,5,G,1') fail('navigating edited slots changed a value');
+      await up.close();
+    }
     // Search fields and textareas keep Enter (no group, no "next" hint).
     await ep.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
     await ep.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });

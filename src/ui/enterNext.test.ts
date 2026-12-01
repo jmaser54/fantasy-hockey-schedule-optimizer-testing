@@ -19,6 +19,8 @@ describe('isPlainEnter', () => {
   it('accepts Enter and rejects other keys and modified Enter', () => {
     expect(isPlainEnter(k('Enter'))).toBe(true);
     expect(isPlainEnter(k('a'))).toBe(false);
+    expect(isPlainEnter({ ...k('Unidentified'), keyCode: 13 })).toBe(true);
+    expect(isPlainEnter({ ...k('Unidentified'), keyCode: 229 })).toBe(false);
     expect(isPlainEnter(k('Enter', { shiftKey: true }))).toBe(false);
     expect(isPlainEnter(k('Enter', { metaKey: true }))).toBe(false);
   });
