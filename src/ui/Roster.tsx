@@ -103,18 +103,12 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
   return (
     <div className="stack">
       <section className="panel">
-        <div className="panel-head">
+        {/* One header row (2026-12-01; the action row used to sit under the title, a row of its own): the title, then Add Players (while the tools are
+            folded) and Clear Roster, which stays visible whether the tools are open or folded (it only shows when the roster has players), then View Lineup.
+            On phones the actions wrap onto a second line of the same header. */}
+        <div className={`panel-head roster-head${showEntry || issues.length > 0 ? '' : ' solo'}`}>
           <h2>Roster</h2>
           {/* No counts or league summary here (owner requests 2026-11-26); the Roster tab shows the player count. */}
-          {state.roster.length > 0 && (
-            <button className="btn small" onClick={onGoLineup}>
-              View Lineup →
-            </button>
-          )}
-        </div>
-        <div className="panel-body stack roster-body">
-          {/* Action row (2026-11-26): Add Players (while the tools are folded) and Clear Roster to its right, which
-              stays visible whether the tools are open or folded (it only shows when the roster has players). */}
           {(!showEntry || state.roster.length > 0) && (
             <div className="roster-actions">
               {!showEntry && (
@@ -125,6 +119,14 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
               <ClearRosterButton />
             </div>
           )}
+          {state.roster.length > 0 && (
+            <button className="btn small roster-lineup-btn" onClick={onGoLineup}>
+              View Lineup →
+            </button>
+          )}
+        </div>
+        {(showEntry || issues.length > 0) && (
+        <div className="panel-body stack roster-body">
           {showEntry && (
             <>
             {/* The switcher with, once the roster has players, a collapse chevron at its right (replaced Done, 2026-11-26). */}
@@ -187,6 +189,7 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
             </div>
           )}
         </div>
+        )}
       </section>
 
       {state.roster.length === 0 ? (
