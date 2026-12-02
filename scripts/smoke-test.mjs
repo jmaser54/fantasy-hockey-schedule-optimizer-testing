@@ -292,7 +292,8 @@ async function checkHistoricalSeasons(rosterSaved) {
     await page.waitForTimeout(300);
     const perGameTop = await firstRowName();
     if (!hasRater && !leaders(file.skaters, (x) => x.goals / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's goals-per-game leader in the snapshot`);
-    const cell = await page.locator('.rank-table tbody tr').first().locator('.ev-cell b').first().innerText();
+    // The first row can be a goalie (the All table orders skaters and goalies together by PR once the season's rater is published): read the first skater row.
+    const cell = await page.locator('.rank-table tbody tr', { has: page.locator('.ev-cell b') }).first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
     await page.getByRole('button', { name: /^Sort columns by/ }).click();
     await checkHistoricalRater(h, 'per-game');
