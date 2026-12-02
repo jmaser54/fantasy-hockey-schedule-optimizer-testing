@@ -156,6 +156,7 @@ const watch = (p) => {
 };
 watch(page);
 /** Poll until check() is true, or fail with msg. */
+const gViewReady = (pg) => pg.waitForFunction(() => { const m = [...document.querySelectorAll('.rank-table tbody:not(.pinned-rows) tr .ev-meta')].slice(0, 12); return m.length >= 5 && m.every((e) => /^G ·/.test(e.textContent.trim())); }, null, { timeout: 30_000 }); // the G view has replaced the All table
 const until = async (check, msg, ms = 5000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await check()) return;
   fail(msg);
@@ -930,6 +931,7 @@ try {
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'G', exact: true }).click();
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await gViewReady(page);
     const goalie = (await page.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) th .ev-name span').first().innerText()).trim();
     await page.getByRole('button', { name: 'All', exact: true }).first().click();
     const search = page.getByLabel('Add a comparison player');
@@ -974,6 +976,7 @@ try {
       await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
       await press(g.getByRole('button', { name: 'G', exact: true }));
       await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await gViewReady(g);
       const names = (await g.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name span').allInnerTexts()).map((n) => n.trim()).filter((n) => !/not in player data/.test(n));
       if (names.length < 20) fail(`${label}: only ${names.length} named goalies in the G view`);
       await press(g.getByRole('button', { name: 'All', exact: true }).first());
@@ -1039,6 +1042,7 @@ try {
     await q.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
     await q.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await q.getByRole('button', { name: 'G', exact: true }).click();
+    await gViewReady(q);
     const gname = (await q.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) th .ev-name span').nth(2).innerText()).trim();
     const gid = players.find((p) => p.name === gname && p.positions?.[0] === 'G')?.nhlId;
     if (!gid) fail(`could not find the directory id of the goalie ${gname}`);
