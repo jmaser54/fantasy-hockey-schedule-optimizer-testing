@@ -31,8 +31,9 @@ export interface RaterView {
    */
   posRank: (nhlId: number | undefined, period?: RankPeriod) => PositionRank | undefined;
 }
-export type RankPeriod = 'pr' | 'pr30' | 'pr15' | 'pr7';
-const RANK_PERIODS: RankPeriod[] = ['pr', 'pr30', 'pr15', 'pr7'];
+/** 'norm': ranked by the normalized season rating (skaters only; a goalie has no normalized rating and so no normalized rank). */
+export type RankPeriod = 'pr' | 'pr30' | 'pr15' | 'pr7' | 'norm';
+const RANK_PERIODS: RankPeriod[] = ['pr', 'pr30', 'pr15', 'pr7', 'norm'];
 
 /**
  * Player Rater for the current league (2026-11-29): the published period totals and ESPN ownership are

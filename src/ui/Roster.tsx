@@ -7,8 +7,7 @@ import { describeIssue, effectivePositions, validateRoster } from '../domain/ros
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PlayerSearch, PosBadges, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
-import { describePosRank, formatPosRank } from '../domain/positionRank.ts';
-import { RESEARCH_COLUMNS } from './evaluatorFormat.ts';
+import { ROSTER_RATER_COLUMNS } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater } from './usePlayerRater.ts';
 
 interface ReviewLine {
@@ -507,17 +506,10 @@ function RosterTable() {
                 Games next week
               </th>
               {/* Player Rater (2026-11-29), with your League Settings categories; on phones one line under each player. */}
-              {RESEARCH_COLUMNS.map((c) => (
-                <Fragment key={c.key}>
-                  <th className="n r-pr" title={c.key === 'rost' ? c.title : `${c.title} (your League Settings categories)`}>
-                    {c.short}
-                  </th>
-                  {c.key === 'pr' && (
-                    <th className="n r-pr" title="Position rank: the player's rank among all rated players at his position, by the season Player Rater (PR)">
-                      POS RK
-                    </th>
-                  )}
-                </Fragment>
+              {ROSTER_RATER_COLUMNS.map((c) => (
+                <th key={c.key} className="n r-pr" title={c.key === 'rost' ? c.title : `${c.title} (your League Settings categories)`}>
+                  {c.short}
+                </th>
               ))}
               <th>Status</th>
               <th />
@@ -528,7 +520,7 @@ function RosterTable() {
               if (!p) {
                 return (
                   <tr key={e.playerId} className="missing">
-                    <td colSpan={6 + RESEARCH_COLUMNS.length}>
+                    <td colSpan={5 + ROSTER_RATER_COLUMNS.length}>
                       <span className="badge bad">Missing from Player Data</span> <span className="muted small">{e.playerId}</span>
                     </td>
                     <td>
@@ -573,34 +565,19 @@ function RosterTable() {
                     const v = rater.of(p.nhlId);
                     const vals = [v?.pr7, v?.pr15, v?.pr30, v?.pr].map((x) => (rater.ready ? formatRating(x) : '…'));
                     const rost = rater.ready ? formatRostered(rater.rostered(p.nhlId)) : '…';
-                    // POS RK (2026-12-02), right after PR: the rank among every rated player at his position.
-                    const rk = rater.posRank(p.nhlId);
-                    const posrk = rater.ready ? (rk ? formatPosRank(rk.primary) : '—') : '…';
                     return (
                       <>
                         {vals.map((x, i) => (
-                          <Fragment key={i}>
-                            <td className="n r-pr">{x}</td>
-                            {i === 3 && (
-                              <td className="n r-pr" title={rk ? describePosRank(rk) : undefined}>
-                                {posrk}
-                              </td>
-                            )}
-                          </Fragment>
+                          <td key={i} className="n r-pr">
+                            {x}
+                          </td>
                         ))}
                         <td className="n r-pr">{rost}</td>
                         <td className="r-rater">
-                          {RESEARCH_COLUMNS.slice(0, 4).map((c, i) => (
-                            <Fragment key={c.key}>
-                              <span>
-                                <span className="muted">{c.short}</span> {vals[i]}
-                              </span>
-                              {i === 3 && (
-                                <span title={rk ? describePosRank(rk) : undefined}>
-                                  {posrk}
-                                </span>
-                              )}
-                            </Fragment>
+                          {ROSTER_RATER_COLUMNS.slice(0, 4).map((c, i) => (
+                            <span key={c.key}>
+                              <span className="muted">{c.short}</span> {vals[i]}
+                            </span>
                           ))}
                           <span>
                             {rost}

@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { rateLeague } from '../src/domain/playerRater.ts';
-import { formatPosRank, posRankAt, positionRanks } from '../src/domain/positionRank.ts';
+import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/?$/, '/');
 if (!/^https?:\/\//.test(base)) {
@@ -852,7 +852,9 @@ try {
     const bodyRows = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs) => trs.slice(0, 30).map((tr) => `${tr.querySelector('td.rk').textContent}|${tr.querySelector('th .ev-name > span').textContent}|${tr.querySelector('.ev-meta').textContent}|${tr.classList.contains('roster-row') ? 'roster' : ''}`));
     const search = async (name) => {
       await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
-      await page.locator('.suggest li', { hasText: name }).first().click();
+      const li = page.locator('.suggest li', { hasText: name }).first();
+      await li.waitFor({ timeout: 15_000 });
+      await li.click({ force: true }); // a suggestion is picked on mouse down; Playwright's "stable" wait can spin while the list re-renders as the Player Rater loads
     };
     await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
     await page.getByRole('tab', { name: 'Player Rankings' }).click();
@@ -1433,84 +1435,115 @@ try {
     console.log('player card swipe OK: a sideways swipe starting on a name scrolls the table and opens no card');
   }
 
-  // POS RK (2026-12-02): the position rank sits right after PR (PR7, PR15, PR30, PR, POS RK, %ROST) on Player Rankings, My Players and My Roster; it is the rank among every rated
-  // player at the position (never the rows shown), the same on every surface, unchanged by Min GP, a position filter or the roster, goalies ranked with goalies only.
+  // POS RK (2026-12-02): after PR on Player Rankings and My Players (not on My Roster): one rank per position listed next to the name, in that order (the normalized position ranks on a
+  // second line beneath, slot for slot), the rank among every rated player at the position (never the rows shown), identical on both tables, sortable (by the rank at the filtered
+  // position, else at the first position listed), unchanged by Min GP, a position filter or sorting.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
     const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
     const ratings = rateLeague(raterFile, saved.scoring ?? { skater: ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'], goalie: ['w', 'svpct', 'gaa', 'so'] });
     const elig = new Map(players.filter((p) => p.nhlId !== undefined).map((p) => [p.nhlId, p]));
-    const inputs = [...ratings.byId].map(([key, v]) => { const el = elig.get(Number(key.slice(4))); return { id: key, kind: v.kind, positions: v.kind === 'goalie' ? ['G'] : (el?.positions ?? []), ...(el?.defaultPosition ? { defaultPosition: el.defaultPosition } : {}), value: v.pr }; });
-    const expected = positionRanks(inputs);
+    const mk = (field) => positionRanks([...ratings.byId].map(([key, v]) => { const el = elig.get(Number(key.slice(4))); return { id: key, kind: v.kind, positions: v.kind === 'goalie' ? ['G'] : (el?.positions ?? []), ...(el?.defaultPosition ? { defaultPosition: el.defaultPosition } : {}), value: v[field] }; }));
+    const regular = mk('pr');
+    const normalized = mk('norm');
     const named = (id) => elig.get(id)?.name;
-    const pick = (pred, n) => [...expected].filter(([k, r]) => named(Number(k.slice(4))) && pred(k, r)).sort((a, b) => a[1].primary.rank - b[1].primary.rank).slice(0, n);
-    const forward = pick((k, r) => r.primary.pos === 'C', 1)[0];
-    const multi = pick((k, r) => r.all.length > 1 && r.primary.rank <= 150, 1)[0];
-    const goalie = pick((k, r) => r.primary.pos === 'G', 1)[0];
-    const defense = pick((k, r) => r.primary.pos === 'D', 1)[0];
-    if (!forward || !multi || !goalie || !defense) fail('POS RK: no sample players found in the published data');
-    const sample = [forward, multi, goalie, defense].map(([k, r]) => ({ nhlId: Number(k.slice(4)), name: named(Number(k.slice(4))), r }));
+    const pick = (n, pred) => [...regular].filter(([k, r]) => named(Number(k.slice(4))) && elig.get(Number(k.slice(4))).positions.length === n && pred(r)).sort((a, b) => a[1].primary.rank - b[1].primary.rank).slice(0, 1)[0];
+    const one = pick(1, (r) => r.primary.pos === 'D');
+    const two = pick(2, (r) => new Set(r.all.map((e) => e.rank)).size > 1 && r.primary.rank <= 150);
+    const three = pick(3, () => true);
+    const goalie = [...regular].filter(([k, r]) => named(Number(k.slice(4))) && r.primary.pos === 'G').sort((a, b) => a[1].primary.rank - b[1].primary.rank)[0];
+    if (!one || !two || !goalie) fail('POS RK: no sample players found in the published data');
+    const sample = [one, two, three, goalie].filter(Boolean).map(([k]) => { const id = Number(k.slice(4)); const p = elig.get(id); return { id, name: p.name, positions: p.positions, key: k }; });
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
     const pg = await ctx.newPage();
-    const cellOf = (name, headRe, root = '.eval-table') => pg.evaluate(([n, re, rt]) => {
+    const readRow = (name, root) => pg.evaluate(([n, rt]) => {
       const table = document.querySelector(rt);
       const heads = [...table.querySelectorAll('thead tr th')].map((t) => t.textContent.trim().replace(/\s*[↓↑]$/, ''));
-      const i = heads.findIndex((t) => new RegExp(re).test(t));
-      const row = [...table.querySelectorAll('tbody tr')].find((r) => r.querySelector('.ev-name, .r-name')?.textContent.trim() === n || r.querySelector('.name-link')?.textContent.trim() === n);
-      return { heads, i, text: row && i >= 0 ? row.children[i].textContent.trim() : null };
-    }, [name, headRe, root]);
+      const i = heads.findIndex((t) => t === 'POS RK');
+      const row = [...table.querySelectorAll('tbody tr')].find((r) => r.querySelector('.name-link')?.textContent.trim() === n);
+      if (!row || i < 0) return { heads, i, found: !!row };
+      const lines = [...row.children[i].querySelectorAll('.rk-line')].map((l) => [...l.querySelectorAll('.rk')].map((x) => x.textContent.trim()));
+      return { heads, i, found: true, positions: row.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), lines, text: row.children[i].textContent.trim() };
+    }, [name, root]);
+    const wantLines = (x) => [ranksInOrder(regular.get(x.key), x.positions).map(String), ...(x.positions[0] === 'G' ? [] : [ranksInOrder(normalized.get(x.key), x.positions).map(String)])];
+    const check = async (where, root) => {
+      for (const x of sample) {
+        const c = await readRow(x.name, root);
+        if (!c.found) fail(`${where}: ${x.name} is not in the table`);
+        if (c.heads.slice(c.heads.indexOf('PR7'), c.heads.indexOf('%ROST') + 1).join('>') !== 'PR7>PR15>PR30>PR>POS RK>%ROST') fail(`${where}: the Player Rater columns are ${c.heads}`);
+        if (c.positions.join(',') !== x.positions.join(',')) fail(`${where}: ${x.name}'s positions read ${c.positions}, My Roster lists ${x.positions}`);
+        if (JSON.stringify(c.lines) !== JSON.stringify(wantLines(x))) fail(`${where}: ${x.name} (${x.positions}) POS RK lines are ${JSON.stringify(c.lines)}, expected ${JSON.stringify(wantLines(x))}`);
+      }
+    };
     await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await pg.getByLabel(/Min GP/).first().fill('0');
     for (const x of sample) { const search = pg.getByLabel('Add a comparison player'); await search.fill(x.name); await pg.locator('.suggest li', { hasText: x.name }).first().click(); await pg.waitForTimeout(150); }
-    const research = (heads) => heads.slice(heads.indexOf('PR7'), heads.indexOf('%ROST') + 1).join(' > ');
-    for (const x of sample) {
-      const want = formatPosRank(x.r.primary);
-      for (const [where, minGp] of [['Player Rankings (Min GP 0)', '0'], ['Player Rankings (Min GP 30)', '30']]) {
-        await pg.getByLabel(/Min GP/).first().fill(minGp);
-        await pg.waitForTimeout(300);
-        const c = await cellOf(x.name, '^POS RK$', '.rank-table');
-        if (research(c.heads) !== 'PR7 > PR15 > PR30 > PR > POS RK > %ROST') fail(`${where}: the Player Rater columns are ${research(c.heads)}`);
-        if (c.text !== want) fail(`${where}: ${x.name} shows POS RK ${c.text}, expected ${want} (${JSON.stringify(x.r.all)})`);
-      }
-    }
-    // The rank at a position filter: a multi-position player shows his rank at the position being viewed.
-    const m = sample[1];
+    await pg.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
+    await check('Player Rankings (Min GP 0)', '.rank-table');
+    await pg.getByLabel(/Min GP/).first().fill('30');
+    await pg.waitForTimeout(300);
+    await check('Player Rankings (Min GP 30)', '.rank-table');
     await pg.getByLabel(/Min GP/).first().fill('0');
-    for (const e of m.r.all) {
-      await pg.getByRole('button', { name: e.pos === 'LW' ? 'LW' : e.pos, exact: true }).first().click();
-      await pg.waitForTimeout(300);
-      const c = await cellOf(m.name, '^POS RK$', '.rank-table');
-      if (c.text !== formatPosRank(posRankAt(m.r, e.pos))) fail(`POS RK of ${m.name} in the ${e.pos} view is ${c.text}, expected ${formatPosRank(posRankAt(m.r, e.pos))}`);
-    }
-    // My Players: the same value, whatever the roster and filters.
+    // Sorting: first click ascending (rank 1 first), again descending; the displayed ranks do not change.
+    const keyOf = (c, idx, line) => { const v = c.lines?.[line]?.[idx]; return v === undefined || v === '—' ? null : Number(v); };
+    const bodyKeys = (root, filterPos, lineNo) => pg.evaluate(([rt, fp, ln]) => {
+      const table = [...document.querySelectorAll(rt)].find((t) => t.querySelector('tbody:not(.pinned-rows)')); // the table body (the header strip above it is another table)
+      const heads = [...table.querySelectorAll('thead tr th')].map((t) => t.textContent.trim().replace(/\s*[↓↑]$/, ''));
+      const i = heads.indexOf('POS RK');
+      return [...table.querySelectorAll('tbody:not(.pinned-rows) tr')].slice(0, 60).map((r) => {
+        const positions = r.querySelector('.ev-meta')?.textContent.split(' · ')[0].split(', ') ?? [];
+        const lines = [...(r.children[i]?.querySelectorAll('.rk-line') ?? [])].map((l) => [...l.querySelectorAll('.rk')].map((x) => x.textContent.trim()));
+        const idx = fp ? positions.indexOf(fp) : 0;
+        const line = lines[Math.min(ln, lines.length - 1)] ?? [];
+        const v = idx >= 0 ? line[idx] : undefined;
+        return { name: r.querySelector('.name-link')?.textContent.trim(), goalie: positions[0] === 'G', key: v === undefined || v === '—' ? null : Number(v) };
+      });
+    }, [root, filterPos, lineNo]);
+    const monotone = (rows, dir) => { const v = rows.filter((r) => r.key !== null).map((r) => r.key); return v.every((x, i) => i === 0 || (dir === 'asc' ? v[i - 1] <= x : v[i - 1] >= x)); };
+    const header = pg.locator('.rank-table thead th.sortable', { hasText: /^POS RK/ }).first();
+    await header.evaluate((e) => e.click());
+    await pg.waitForTimeout(400);
+    let rows = await bodyKeys('.rank-table', undefined, 1); // Sort by Normalized Stats (the default): the normalized rank of the first listed position, the regular one for a goalie
+    if (rows.filter((r) => r.key !== null).length < 10) fail(`POS RK sorted rows were not read: ${JSON.stringify(rows.slice(0, 4))}`);
+    if (!/↑/.test(await header.innerText())) fail('the first click on POS RK did not sort ascending');
+    if (!monotone(rows.filter((r) => !r.goalie), 'asc') || !monotone(rows.filter((r) => r.goalie), 'asc')) fail(`POS RK ascending is not in order: ${JSON.stringify(rows.slice(0, 12))}`);
+    await header.evaluate((e) => e.click());
+    await pg.waitForTimeout(400);
+    rows = await bodyKeys('.rank-table', undefined, 1);
+    if (!/↓/.test(await header.innerText()) || !monotone(rows.filter((r) => !r.goalie), 'desc')) fail(`POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 12))}`);
+    await check('Player Rankings (sorted by POS RK)', '.rank-table');
+    // A position filter sorts by the rank at that position, even when it is not the first one listed.
+    await pg.getByRole('button', { name: 'LW', exact: true }).first().click();
+    await pg.waitForTimeout(500);
+    await header.evaluate((e) => { if (!/POS RK ↑/.test(e.textContent)) e.click(); });
+    await pg.locator('.rank-table tbody:not(.pinned-rows) tr .rk-line').first().waitFor({ timeout: 15_000 });
+    await pg.waitForTimeout(600);
+    rows = await bodyKeys('.rank-table', 'LW', 1);
+    const withLw = rows.filter((r) => r.key !== null);
+    if (withLw.length < 5 || !monotone(rows, 'asc')) fail(`POS RK in the LW view is not sorted by the LW rank: ${JSON.stringify(rows.slice(0, 12))}; tables ${await pg.evaluate(() => JSON.stringify([...document.querySelectorAll('.rank-table')].map((t) => [t.querySelectorAll('tbody').length, t.querySelectorAll('tbody tr').length])))}; url ${pg.url()}`);
+    // My Players: the same ranks on the same players, and the column is sortable there too.
     await pg.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
     await pg.waitForFunction(() => !/…/.test(document.querySelector('.eval-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
-    for (const x of sample) {
-      const c = await cellOf(x.name, '^POS RK$');
-      if (c.i < 0) fail(`My Players has no POS RK column: ${c.heads}`);
-      if (c.text !== formatPosRank(x.r.primary)) fail(`My Players: ${x.name} shows POS RK ${c.text}, expected ${formatPosRank(x.r.primary)}`);
-    }
-    if (research((await cellOf(sample[0].name, '^POS RK$')).heads) !== 'PR7 > PR15 > PR30 > PR > POS RK > %ROST') fail('My Players: the Player Rater columns are not PR7 > PR15 > PR30 > PR > POS RK > %ROST');
-    // My Roster: rostered players with a rank show it after PR and before %ROST.
+    await check('My Players', '.eval-table');
+    const mh = pg.locator('.eval-table thead th.sortable', { hasText: /^POS RK/ }).first();
+    await mh.evaluate((e) => e.click());
+    await pg.waitForTimeout(400);
+    rows = await bodyKeys('.eval-table', undefined, 1);
+    if (!/↑/.test(await mh.innerText()) || !monotone(rows.filter((r) => !r.goalie), 'asc')) fail(`My Players POS RK ascending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
+    await mh.evaluate((e) => e.click());
+    await pg.waitForTimeout(400);
+    rows = await bodyKeys('.eval-table', undefined, 1);
+    if (!/↓/.test(await mh.innerText()) || !monotone(rows.filter((r) => !r.goalie), 'desc')) fail(`My Players POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
+    await check('My Players (sorted by POS RK)', '.eval-table');
+    // My Roster has no POS RK, and keeps PR7 > PR15 > PR30 > PR > %ROST.
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
-    await pg.waitForFunction(() => !/…/.test(document.querySelector('.roster-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
-    const rosterRows = await pg.evaluate(() => { const heads = [...document.querySelectorAll('.roster-table thead th')].map((t) => t.textContent.trim()); const i = heads.indexOf('POS RK'); return { heads, i, cells: [...document.querySelectorAll('.roster-table tbody tr')].map((r) => [r.querySelector('.r-name .name-link')?.textContent.trim() ?? '', r.children[i]?.textContent.trim() ?? '']) }; });
-    if (rosterRows.heads.slice(rosterRows.heads.indexOf('PR7')).slice(0, 6).join('>') !== 'PR7>PR15>PR30>PR>POS RK>%ROST') fail(`My Roster columns: ${rosterRows.heads}`);
-    let rosterChecked = 0;
-    for (const [name, text] of rosterRows.cells) {
-      const p = players.find((q) => q.name === name && q.nhlId !== undefined);
-      const r = p ? expected.get(`nhl-${p.nhlId}`) : undefined;
-      if (!p) continue;
-      if (text !== (r ? formatPosRank(r.primary) : '—')) fail(`My Roster: ${name} shows POS RK ${text}, expected ${r ? formatPosRank(r.primary) : '—'}`);
-      rosterChecked++;
-    }
-    if (rosterChecked < 1) fail('My Roster: no rostered player with an NHL id could be checked');
-    // The phone line keeps POS RK on one line.
+    const heads = await pg.evaluate(() => [...document.querySelectorAll('.roster-table thead th')].map((t) => t.textContent.trim()));
+    if (heads.includes('POS RK') || heads.slice(heads.indexOf('PR7'), heads.indexOf('PR7') + 5).join('>') !== 'PR7>PR15>PR30>PR>%ROST') fail(`My Roster columns: ${heads}`);
     for (const w of [402, 390, 360]) {
       const mctx = await browser.newContext({ viewport: { width: w, height: 800 }, hasTouch: true, isMobile: true });
       await mctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
@@ -1518,13 +1551,14 @@ try {
       await mp.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
       await mp.locator('.r-rater').first().waitFor({ timeout: 30_000 });
       await mp.waitForFunction(() => ![...document.querySelectorAll('.r-rater')].some((e) => /…/.test(e.textContent)), null, { timeout: 30_000 });
-      const lines = await mp.evaluate(() => [...document.querySelectorAll('.r-rater')].filter((e) => /PR -?\d/.test(e.textContent)).map((e) => ({ text: e.textContent.replace(/\s+/g, ' '), h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) || 15 })));
+      const lines = await mp.evaluate(() => [...document.querySelectorAll('.r-rater')].filter((e) => /PR -?\d/.test(e.textContent)).map((e) => ({ text: e.textContent.replace(/\s+/g, ' '), h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) || 15, spans: e.children.length })));
       if (!lines.length) fail(`My Roster phone line: no rated player at ${w}px`);
+      if (lines.some((l) => /POS|RK/.test(l.text) || l.spans !== 5)) fail(`My Roster phone line still has POS RK or the wrong items at ${w}px: ${JSON.stringify(lines[0])}`);
       if (lines.some((l) => l.h > l.line * 1.6)) fail(`My Roster phone line wraps at ${w}px: ${JSON.stringify(lines.find((l) => l.h > l.line * 1.6))}`);
       await mctx.close();
     }
     await ctx.close();
-    console.log(`pos rk OK: PR7 > PR15 > PR30 > PR > POS RK > %ROST on Player Rankings, My Players and My Roster; ${sample.map((x) => `${x.name} ${formatPosRank(x.r.primary)}`).join(', ')} identical on every surface, unchanged by Min GP and the position filter (a multi-position player shows his rank at the position viewed); the My Roster phone line stays on one line at 402, 390 and 360px`);
+    console.log(`pos rk OK: PR7 > PR15 > PR30 > PR > POS RK > %ROST on Player Rankings and My Players, not on My Roster (its phone line is back to PR7 PR15 PR30 PR %ROST on one line at 402, 390 and 360px); ${sample.map((x) => `${x.name} (${x.positions.join(', ')}) ${wantLines(x)[0].join(', ')}${wantLines(x)[1] ? ' / ' + wantLines(x)[1].join(', ') : ''}`).join('; ')} identical on both tables and after sorting or filtering; POS RK sorts ascending then descending, by the LW rank in the LW view`);
   }
 
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then

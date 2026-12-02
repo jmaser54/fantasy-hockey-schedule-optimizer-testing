@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { CATEGORY_STATS, RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
+import { positionRanks } from '../domain/positionRank.ts';
 import { compareSearchExclude, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, goalieLookup, searchPlayers, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
@@ -179,5 +180,24 @@ describe('goalieLookup', () => {
     expect(look(2)).toEqual({ name: 'Callup Goalie', team: 'BOS' });
     expect(look(3)).toBeUndefined();
     expect(goalieLookup(dir, undefined)(2)).toBeUndefined();
+  });
+});
+
+describe('researchValue: POS RK', () => {
+  const inputs = (v: Record<string, number>) => Object.entries(v).map(([id, value]) => ({ id, kind: 'skater' as const, positions: id === 'x' ? (['C', 'LW'] as const) : id.startsWith('lw') ? (['LW'] as const) : (['C'] as const), value }));
+  const reg = positionRanks(inputs({ x: 5, c1: 9, c2: 8, lw1: 7 })); // x: C 3, LW 2
+  const norm = positionRanks(inputs({ x: 9, c1: 6, c2: 5, lw1: 2 })); // x: C 1, LW 1
+  const rater = { posRank: (id: number | undefined, period?: 'pr' | 'norm') => (id === 1 ? (period === 'norm' ? norm : reg).get('x') : undefined), of: () => undefined, rostered: () => null } as unknown as Parameters<typeof researchValue>[0];
+  it('is the rank at the first listed position, or at the filtered position', () => {
+    expect(researchValue(rater, 1, 'posrk', false, ['C', 'LW'])).toBe(3);
+    expect(researchValue(rater, 1, 'posrk', false, ['LW', 'C'])).toBe(2);
+    expect(researchValue(rater, 1, 'posrk', false, ['C', 'LW'], 'LW')).toBe(2);
+  });
+  it('follows Sort by: the normalized rank under Normalized Stats, the regular rank under Regular Stats', () => {
+    expect(researchValue(rater, 1, 'posrk', true, ['C', 'LW'])).toBe(1);
+    expect(researchValue(rater, 1, 'posrk', false, ['C', 'LW'])).toBe(3);
+  });
+  it('has no value without a rank (sorted last)', () => {
+    expect(researchValue(rater, 2, 'posrk', true, ['C'])).toBeNull();
   });
 });

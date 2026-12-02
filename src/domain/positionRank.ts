@@ -84,8 +84,22 @@ export const formatPosRank = (e: PosRankEntry): string => `${e.pos}${e.rank}`;
 /** The entry to show: the one at `pos` when the player is ranked there (a position filter), else his primary. */
 export const posRankAt = (r: PositionRank | undefined, pos?: RankPosition): PosRankEntry | undefined => (r ? (pos ? r.all.find((e) => e.pos === pos) : undefined) ?? r.primary : undefined);
 
+/**
+ * POS RK cell (2026-12-02): one rank per position, in the order the positions are listed next to the player's name ("C, LW" with ranks 10 and 11 shows 10, 11).
+ * A listed position the player is not ranked at (no population there) is null, so the line always has one slot per position.
+ */
+export const ranksInOrder = (r: PositionRank | undefined, positions: readonly RankPosition[]): (number | null)[] => positions.map((p) => r?.all.find((e) => e.pos === p)?.rank ?? null);
+
+/**
+ * The rank POS RK sorts by: the rank at the position a table is filtered to, else at the first position listed next to the name. null: no rank there (sorted last).
+ */
+export function sortRank(r: PositionRank, positions: readonly RankPosition[], filterPos?: RankPosition): number | null {
+  const pos = filterPos ?? positions[0];
+  return pos ? (r.all.find((e) => e.pos === pos)?.rank ?? null) : null;
+}
+
 /** A short explanation for the cell's tooltip: every rank the player has, and how many rated players each is out of. */
-export function describePosRank(r: PositionRank): string {
-  const parts = r.all.map((e) => `${e.pos} ${e.rank} of ${e.of}`);
-  return `Position rank by the season Player Rater (your League Settings categories): ${parts.join(' · ')}`;
+export function describePosRank(r: PositionRank, norm?: PositionRank): string {
+  const line = (x: PositionRank) => x.all.map((e) => `${e.pos} ${e.rank} of ${e.of}`).join(' · ');
+  return `Position rank by the season Player Rater (your League Settings categories): ${line(r)}${norm ? `. Normalized position rank, beneath: ${line(norm)}` : ''}`;
 }

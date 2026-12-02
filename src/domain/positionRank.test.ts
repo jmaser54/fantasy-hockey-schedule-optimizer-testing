@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describePosRank, formatPosRank, posRankAt, positionRanks, type RankInput } from './positionRank.ts';
+import { describePosRank, formatPosRank, posRankAt, positionRanks, ranksInOrder, sortRank, type RankInput } from './positionRank.ts';
 
 const sk = (id: string, positions: RankInput['positions'], value: number | null | undefined, defaultPosition?: RankInput['defaultPosition']): RankInput => ({ id, kind: 'skater', positions, value, ...(defaultPosition ? { defaultPosition } : {}) });
 const gl = (id: string, value: number | null, positions: RankInput['positions'] = ['G']): RankInput => ({ id, kind: 'goalie', positions, value });
@@ -79,7 +79,47 @@ describe('display helpers', () => {
     expect(formatPosRank(posRankAt(r, 'D') ?? r.primary)).toBe('C2'); // not ranked there: his own
     expect(posRankAt(undefined, 'C')).toBeUndefined();
   });
-  it('explains every rank in the tooltip', () => {
+  it('explains every rank in the tooltip, the normalized ranks apart', () => {
     expect(describePosRank(m.get('x')!)).toBe('Position rank by the season Player Rater (your League Settings categories): C 2 of 2 · LW 1 of 2');
+    expect(describePosRank(m.get('x')!, m.get('x')!)).toMatch(/\. Normalized position rank, beneath: C 2 of 2 · LW 1 of 2$/);
+  });
+});
+
+describe('POS RK per position, in the order of the positions next to the name', () => {
+  // One, two and three eligible positions, with ranks that differ between positions.
+  const field = [
+    sk('one', ['D'], 5), sk('d2', ['D'], 9),
+    sk('two', ['C', 'LW'], 7), sk('c1', ['C'], 9), sk('c2', ['C'], 8), sk('lw1', ['LW'], 3),
+    sk('three', ['C', 'LW', 'RW'], 6), sk('rw1', ['RW'], 8), sk('rw2', ['RW'], 7), sk('rw3', ['RW'], 6.5), sk('lw2', ['LW'], 6.5),
+  ];
+  const m = positionRanks(field);
+  it('a one-position player has one rank', () => {
+    expect(ranksInOrder(m.get('one'), ['D'])).toEqual([2]);
+  });
+  it('a two-position player has two ranks that can differ: C, LW with ranks 3 and 1 shows 3, 1', () => {
+    expect(ranksInOrder(m.get('two'), ['C', 'LW'])).toEqual([3, 1]);
+  });
+  it('a three-position player has three ranks, one per listed position, in the listed order', () => {
+    expect(ranksInOrder(m.get('three'), ['C', 'LW', 'RW'])).toEqual([4, 3, 4]);
+    expect(ranksInOrder(m.get('three'), ['RW', 'C', 'LW'])).toEqual([4, 4, 3]); // the order follows the list, not the position names
+  });
+  it('a listed position with no population gives null, so every line has one slot per position; no player gives all nulls', () => {
+    expect(ranksInOrder(m.get('two'), ['C', 'LW', 'D'])).toEqual([3, 1, null]);
+    expect(ranksInOrder(undefined, ['C', 'LW'])).toEqual([null, null]);
+  });
+  it('the regular and the normalized ranks are separate populations (a normalized rating can reorder the players)', () => {
+    const regular = positionRanks([sk('a', ['C'], 9), sk('b', ['C'], 5)]);
+    const normalized = positionRanks([sk('a', ['C'], 2), sk('b', ['C'], 6)]);
+    expect(ranksInOrder(regular.get('a'), ['C'])).toEqual([1]);
+    expect(ranksInOrder(normalized.get('a'), ['C'])).toEqual([2]);
+    expect(positionRanks([gl('g', null)]).size).toBe(0); // a goalie has no normalized rating, so no normalized rank
+  });
+  it('the sort rank is the first listed position, or the position the table is filtered to, even when that is not the first', () => {
+    const r = m.get('two')!;
+    expect(sortRank(r, ['C', 'LW'])).toBe(3);
+    expect(sortRank(r, ['C', 'LW'], 'LW')).toBe(1);
+    expect(sortRank(r, ['C', 'LW'], 'C')).toBe(3);
+    expect(sortRank(r, ['C', 'LW'], 'D')).toBeNull(); // not ranked at the filtered position
+    expect(sortRank(r, [])).toBeNull();
   });
 });

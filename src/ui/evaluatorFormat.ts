@@ -1,7 +1,9 @@
 import type { SkaterPositionCode, SkaterStatLine } from '../data/format.ts';
 import { CATEGORY_STATS, statValue, type StatKey } from '../domain/evaluator.ts';
 import { normalizeName } from '../domain/names.ts';
+import { sortRank, type PositionRank } from '../domain/positionRank.ts';
 import type { GoalieCategory, ScoringSkaterCategory } from '../domain/scoring.ts';
+import type { Position } from '../domain/types.ts';
 
 /** Player Evaluator display helpers (pure). Layout choices here are prototype defaults, easy to change. */
 
@@ -44,20 +46,25 @@ export const STAT_GROUPS: { id: StatGroupId; label: string; stats: StatKey[] }[]
 ];
 STAT_GROUPS.push({ id: 'research', label: 'Research', stats: [] }, { id: 'all', label: 'All', stats: STAT_GROUPS.flatMap((g) => g.stats) });
 
-export type ResearchKey = 'pr7' | 'pr15' | 'pr30' | 'pr' | 'rost';
-/** Player Rater columns in the owner's order (2026-11-29): PR7, PR15, PR30, PR, %ROST. */
+export type ResearchKey = 'pr7' | 'pr15' | 'pr30' | 'pr' | 'posrk' | 'rost';
+/** Player Rater columns in the owner's order (2026-11-29): PR7, PR15, PR30, PR, POS RK (2026-12-02), %ROST. */
 export const RESEARCH_COLUMNS: { key: ResearchKey; short: string; title: string }[] = [
   { key: 'pr7', short: 'PR7', title: 'Player Rater, last 7 days' },
   { key: 'pr15', short: 'PR15', title: 'Player Rater, last 15 days' },
   { key: 'pr30', short: 'PR30', title: 'Player Rater, last 30 days' },
   { key: 'pr', short: 'PR', title: 'Player Rater, season' },
+  { key: 'posrk', short: 'POS RK', title: 'Position rank at each of the player\'s positions, by the season Player Rater; the normalized position rank beneath' },
   { key: 'rost', short: '%ROST', title: 'ESPN % rostered' },
 ];
+/** My Roster's Player Rater columns: the Research columns without POS RK (removed from My Roster 2026-12-02). */
+export const ROSTER_RATER_COLUMNS = RESEARCH_COLUMNS.filter((c) => c.key !== 'posrk');
 export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
 export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 
 /** What the Player Rater column sorts need from the rater (a structural subset of `RaterView`). */
 export interface RatingSource {
+  /** POS RK (2026-12-02): the player's ranks by the season rating ('pr') or the normalized season rating ('norm'). */
+  posRank?: (nhlId: number | undefined, period?: 'pr' | 'norm') => PositionRank | undefined;
   of: (nhlId: number | undefined) => { pr: number | null; pr7: number | null; pr15: number | null; pr30: number | null; norm: number | null; norm7: number | null; norm15: number | null; norm30: number | null } | undefined;
   rostered: (nhlId: number | undefined) => number | null;
 }
@@ -67,8 +74,14 @@ export interface RatingSource {
  * under Normalized Stats PR, PR7, PR15 and PR30 sort by their normalized rating (the regular one where there is none, e.g. goalies),
  * under Regular Stats by the regular rating. %ROST is the same either way. Stat Display never affects it.
  */
-export function researchValue(rater: RatingSource, nhlId: number | undefined, key: ResearchKey, normalized: boolean): number | null {
+export function researchValue(rater: RatingSource, nhlId: number | undefined, key: ResearchKey, normalized: boolean, positions?: readonly Position[], rankPos?: Position): number | null {
   if (key === 'rost') return rater.rostered(nhlId);
+  // POS RK sorts by the rank (1 is best, so it sorts ascending first): at the filtered position, else at the first position listed next to the name; the normalized rank under
+  // Normalized Stats where the player has one, else the regular rank (goalies are not normalized).
+  if (key === 'posrk') {
+    const pick = (r: PositionRank | undefined) => (r ? sortRank(r, positions ?? r.all.map((e) => e.pos), rankPos) : null);
+    return (normalized ? pick(rater.posRank?.(nhlId, 'norm')) : null) ?? pick(rater.posRank?.(nhlId, 'pr'));
+  }
   const v = rater.of(nhlId);
   if (!v) return null;
   if (!normalized) return v[key];
