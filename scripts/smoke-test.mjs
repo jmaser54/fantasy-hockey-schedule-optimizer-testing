@@ -1140,6 +1140,7 @@ try {
       await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
       await g.getByLabel(/Min GP/).first().fill('0');
       if (gView) { await g.getByRole('button', { name: 'G', exact: true }).click(); await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 }); }
+      for (let i = 0; i < 60 && !((await meta(nameOf(irId))).length && (await meta(nameOf(activeId))).length); i++) await g.waitForTimeout(250); // the Player Rater and rows may still be loading
       const a = await meta(nameOf(irId));
       const b = await meta(nameOf(activeId));
       if (!a.length || !a.every((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie on IR ${nameOf(irId)} does not show [IR]: ${JSON.stringify(a)}`);
