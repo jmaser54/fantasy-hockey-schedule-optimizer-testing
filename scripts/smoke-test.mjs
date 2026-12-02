@@ -295,8 +295,8 @@ async function checkHistoricalSeasons(rosterSaved) {
     // The first row can be a goalie (the All table orders skaters and goalies together by PR once the season's rater is published): read the first skater row.
     const cell = await page.locator('.rank-table tbody tr', { has: page.locator('.ev-cell b') }).first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
-    await page.getByRole('button', { name: /^Sort columns by/ }).click();
     await checkHistoricalRater(h, 'per-game');
+    await page.getByRole('button', { name: /^Sort columns by/ }).click();
     await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
     console.log(`historical ${seasonLabel(h.season)} OK: Full season leader ${top}; Per game leader ${perGameTop}`);
   }
