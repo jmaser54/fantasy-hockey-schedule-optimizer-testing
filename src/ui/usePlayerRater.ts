@@ -8,6 +8,8 @@ import { useApp } from './context.ts';
 
 type Loaded = { file?: PlayerRaterFile; ownership?: OwnershipData };
 let cache: Promise<Loaded> | undefined;
+/** A completed season's Player Rater inputs, loaded once per season (2026-12-02). */
+const historicalCache = new Map<string, Promise<Loaded>>();
 let bustNext = false;
 
 /** Forget the loaded Player Rater so the next use fetches it again, cache-busted (the Stats Normalizer's one refetch on a snapshot id mismatch). Nothing else is cleared. */
@@ -21,6 +23,8 @@ export interface RaterView {
   ready: boolean;
   /** Ratings with the user's saved scoring categories, by NHL id. */
   of: (nhlId: number | undefined) => PlayerRaterValues | undefined;
+  /** A completed season (2026-12-02): season totals only, no PR7/PR15/PR30 and no %ROST. */
+  historical: boolean;
   /** ESPN % rostered, by NHL id (null: unknown). */
   rostered: (nhlId: number | undefined) => number | null;
   ratings?: LeagueRatings;
@@ -39,14 +43,29 @@ const RANK_PERIODS: RankPeriod[] = ['pr', 'pr30', 'pr15', 'pr7', 'norm'];
  * Player Rater for the current league (2026-11-29): the published period totals and ESPN ownership are
  * loaded once per visit, and rated with the saved scoring categories (recomputed when they change).
  */
-export function usePlayerRater(): RaterView {
+export function usePlayerRater(historicalSeason?: string): RaterView {
   const { data, state } = useApp();
   const [loaded, setLoaded] = useState<Loaded>();
   useEffect(() => {
+    let live = true;
+    if (historicalSeason) {
+      setLoaded(undefined);
+      let p = historicalCache.get(historicalSeason);
+      if (!p) {
+        p = loadPlayerRater(historicalSeason, undefined, { historical: true }).then((file) => ({ file }));
+        historicalCache.set(historicalSeason, p);
+      }
+      void p.then((d) => {
+        if (!d.file) historicalCache.delete(historicalSeason); // retried on the next visit
+        if (live) setLoaded(d);
+      });
+      return () => {
+        live = false;
+      };
+    }
     const cacheBust = bustNext;
     bustNext = false;
     cache ??= Promise.all([loadPlayerRater(data.season, undefined, { cacheBust }), loadOwnership(data.season)]).then(([file, ownership]) => ({ file, ownership }));
-    let live = true;
     void cache.then((d) => {
       if (!d.file) cache = undefined; // a failed or missing load is tried again on the next page that needs it
       if (live) setLoaded(d);
@@ -54,7 +73,7 @@ export function usePlayerRater(): RaterView {
     return () => {
       live = false;
     };
-  }, [data.season]);
+  }, [data.season, historicalSeason]);
   const { skater, goalie } = state.scoring;
   const eligibility = useMemo(() => new Map(data.players.flatMap((p) => (p.nhlId === undefined ? [] : [[p.nhlId, { positions: p.positions, defaultPosition: p.defaultPosition }] as const]))), [data.players]);
   const ratings = useMemo(() => (loaded?.file ? rateLeague(loaded.file, { skater, goalie }) : undefined), [loaded?.file, skater, goalie]);
@@ -76,13 +95,14 @@ export function usePlayerRater(): RaterView {
   return useMemo(
     () => ({
       ready: !!loaded,
+      historical: !!historicalSeason,
       ratings,
       file: loaded?.file,
       of: (id: number | undefined) => (id === undefined ? undefined : ratings?.byId.get(`nhl-${id}`)),
       rostered: (id: number | undefined) => (id === undefined ? null : (loaded?.ownership?.byPlayerId.get(`nhl-${id}`)?.pct ?? null)),
       posRank: (id: number | undefined, period: RankPeriod = 'pr') => (id === undefined ? undefined : posRanks?.[period].get(`nhl-${id}`)),
     }),
-    [loaded, ratings, posRanks],
+    [loaded, ratings, posRanks, historicalSeason],
   );
 }
 

@@ -11,9 +11,11 @@
  * scheduled refresh: run by .github/workflows/historical-stats.yml on demand.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { DATA_VERSION, HISTORICAL_SEASONS, skaterStatsPath, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
+import { DATA_VERSION, HISTORICAL_SEASONS, historicalRaterPath, skaterStatsPath, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
-import { validateSkaterStats } from '../src/data/validate.ts';
+import { validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
+import { fetchSeasonReport } from '../src/data/pipeline/insightsInputs.ts';
+import { buildHistoricalRater, historicalRaterProblems } from '../src/data/pipeline/historicalRater.ts';
 
 const RAW_DIR = 'data-raw';
 // SEASONS unset or empty (the workflow's default input) means every historical season.
@@ -73,8 +75,18 @@ async function main() {
       if (v.errors.length) throw new Error(`validation failed:\n${v.errors.slice(0, 30).join('\n')}`);
       const maxGp = Math.max(...file.skaters.map((s) => s.gamesPlayed));
       const inDirectory = file.skaters.filter((s) => directoryIds.has(s.nhlId)).length;
+      // The Player Rater inputs of the finished season (2026-12-02): these skater totals plus the NHL goalie season report. Both files are written only if both pass.
+      const goalieRows = await fetchSeasonReport(getJson, 'goalie/summary', season, 'playerId');
+      await writeFile(`${RAW_DIR}/stats-${season}-goalie-summary.json`, JSON.stringify(goalieRows.slice(0, 5), null, 2));
+      const rater = buildHistoricalRater({ skaterStats: file, goalieRows, nowIso: fetchedAt });
+      const rv = validatePlayerRater(rater, { season });
+      rv.warnings.forEach((w) => log(`  ${season} player rater warning: ${w}`));
+      const raterProblems = [...rv.errors, ...historicalRaterProblems(rater)];
+      if (raterProblems.length) throw new Error(`player rater inputs failed:\n${raterProblems.slice(0, 30).join('\n')}`);
       await writeFile(`public/${skaterStatsPath(season)}`, JSON.stringify(file));
+      await writeFile(`public/${historicalRaterPath(season)}`, JSON.stringify(rater));
       log(`${season}: wrote public/${skaterStatsPath(season)}: ${file.skaters.length} skaters, most GP ${maxGp}, ${inDirectory} in the current player directory`);
+      log(`${season}: wrote public/${historicalRaterPath(season)}: ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies`);
     } catch (err) {
       failed++;
       log(`${season}: FAILED, nothing written: ${(err as Error).message}`);

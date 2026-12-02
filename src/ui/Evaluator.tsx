@@ -25,7 +25,7 @@ import { describePosRank, ranksInOrder, type PositionRank } from '../domain/posi
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchPlayers, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { PlayerName } from './PlayerCard.tsx';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
@@ -99,14 +99,6 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
 
 function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void }) {
   const { state, data, toast, resolve } = useApp();
-  const raterLoaded = usePlayerRater();
-  // Different snapshot ids: never show ratings beside stats from another snapshot. The view asks for one refetch of both; if the ids still differ the Player
-  // Rater stays unavailable here (the same state as a past season: the stat columns remain, the Research columns and goalies are left out).
-  const idMismatch = raterLoaded.ready && !!raterLoaded.file && snapshotMismatch(file.snapshotId, raterLoaded.file.snapshotId);
-  useEffect(() => {
-    if (idMismatch) onSnapshotMismatch();
-  }, [idMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rater = idMismatch ? undefined : raterLoaded;
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02);
   // choosing Normalized Stats Only sorts by the normalized stats (until the user leaves it, unless they picked a basis themselves meanwhile). Presentation is separate: the cells always show the normalized value on top.
@@ -138,6 +130,14 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   const season = prefs.season ?? file.season;
   const setSeason = (s: string) => setPrefs((p) => ({ ...p, season: s === file.season ? null : s }));
   const historical = HISTORICAL_SEASONS.find((h) => h.season === season);
+  const raterLoaded = usePlayerRater(historical?.season);
+  // Different snapshot ids: never show ratings beside stats from another snapshot. The view asks for one refetch of both; if the ids still differ the Player
+  // Rater stays unavailable here (the stat columns remain, the Research columns and goalies are left out). A completed season's rater is built with its stats and has no snapshot to compare.
+  const idMismatch = !historical && raterLoaded.ready && !!raterLoaded.file && snapshotMismatch(file.snapshotId, raterLoaded.file.snapshotId);
+  useEffect(() => {
+    if (idMismatch) onSnapshotMismatch();
+  }, [idMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rater = idMismatch ? undefined : raterLoaded;
   const [histStatus, setHistStatus] = useState<StatsStatus>({ state: 'loading' });
   const [histAttempt, setHistAttempt] = useState(0);
   // Completed seasons offer only Full season (default) and Per game; saved separately from the current-season benchmark.
@@ -223,10 +223,10 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   const rosterPositions = useMemo(() => new Map(state.roster.flatMap((e) => { const p = resolve(e.playerId); return p?.nhlId === undefined ? [] : [[p.nhlId, effectivePositions(e, p)] as const]; })), [state.roster, resolve]);
   const positionsOf = useMemo(() => (nhlId: number | undefined, nhlPos?: SkaterPositionCode): Position[] => (nhlId !== undefined ? (rosterPositions.get(nhlId) ?? directoryByNhlId.get(nhlId)?.positions) : undefined) ?? (nhlPos ? [POSITION_SHORT[nhlPos] as Position] : []), [rosterPositions, directoryByNhlId]);
   const raterNames = rater?.file?.goalieNames;
-  const goalieInfo = useMemo(() => goalieLookup(directoryByNhlId, raterNames), [directoryByNhlId, raterNames]);
+  const goalieInfo = useMemo(() => goalieLookup(directoryByNhlId, raterNames, !!historical), [directoryByNhlId, raterNames, historical]);
   const goalieHits = useMemo<GoalieHit[]>(
-    () => (!historical && rater ? goalieEntries(rater, goalieInfo, 0).filter((g) => goalieInfo(g.nhlId) !== undefined).map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, team: g.team })) : []),
-    [historical, rater, goalieInfo],
+    () => (rater ? goalieEntries(rater, goalieInfo, 0).filter((g) => goalieInfo(g.nhlId) !== undefined).map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, team: g.team })) : []),
+    [rater, goalieInfo],
   );
   // Compare a player / Clear pinned players: the same control and the same shared pinned list on My Players and Player Rankings (2026-12-01).
   const compare = result && statsFile && (
@@ -310,7 +310,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             raw={raw}
             noGames={historical ? `No NHL games in ${label}` : undefined}
             seasonText={label}
-            rater={historical ? undefined : rater}
+            rater={rater}
             compare={compare}
           />
       ) : (
@@ -333,7 +333,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           onSortBasis={setSortBasis}
           statDisplay={statDisplay}
           onStatDisplay={setStatDisplay}
-          rater={historical ? undefined : rater}
+          rater={rater}
           goalieInfo={goalieInfo}
           positionsOf={positionsOf}
         />
@@ -380,7 +380,7 @@ function BenchmarkBar(props: {
       <div className="bench-main">
         <div className="bench-value">
           {totals ? (
-            <b>{choice.kind === 'none' ? 'No benchmark: raw stats' : 'Full-season totals'}</b>
+            <b>Actual Stats</b>
           ) : benchmark.available && benchmark.basis === 'per-game' ? (
             // Per game said "Normalized to 1 GP", which reads as a data error (2026-11-26).
             <>
@@ -408,7 +408,7 @@ function BenchmarkBar(props: {
         {historical ? (
           // Completed seasons: actual totals or per game only.
           <select id="bench-select" value={value} onChange={(e) => select(e.target.value)}>
-            <option value="full-season">Full season</option>
+            <option value="full-season">Actuals</option>
             <option value="per-game">Per game</option>
           </select>
         ) : (
@@ -478,10 +478,10 @@ const REASON: Record<string, string> = {
 type SortState = { key: StatKey | ResearchKey | GoalieStatKey; dir: 'desc' | 'asc' } | null;
 
 /** Player Rater column headers (Research group, 2026-11-29): PR7, PR15, PR30, PR, %ROST, sortable like the stat headers. */
-function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void; /** A thin line before the first column, where the Research group starts. */ divider?: boolean }) {
+function ResearchHeaders({ sort, onSort, divider, historical }: { historical?: boolean; sort: { key: string; dir: 'desc' | 'asc' } | null; onSort: (k: ResearchKey) => void; /** A thin line before the first column, where the Research group starts. */ divider?: boolean }) {
   return (
     <>
-      {RESEARCH_COLUMNS.map((c, i) => (
+      {researchColumnsFor(!!historical).map((c, i) => (
         <Fragment key={c.key}>
         <th
           className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
@@ -543,10 +543,10 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
   );
   return (
     <>
-      {cell(v?.pr7, v?.norm7, 'last 7 days', 'd7', divider ? ' grp-start' : '')}
-      {cell(v?.pr15, v?.norm15, 'last 15 days', 'd15')}
-      {cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
-      {cell(v?.pr, v?.norm, 'season', 's')}
+      {!rater.historical && cell(v?.pr7, v?.norm7, 'last 7 days', 'd7', divider ? ' grp-start' : '')}
+      {!rater.historical && cell(v?.pr15, v?.norm15, 'last 15 days', 'd15')}
+      {!rater.historical && cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
+      {cell(v?.pr, v?.norm, 'season', 's', rater.historical && divider ? ' grp-start' : '')}
       {(() => {
         // POS RK (2026-12-02), right after PR: one rank per position listed next to the name, in that order, separated by commas (10, 11), among every rated player at that
         // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the bold first line (skaters only; a goalie has
@@ -604,7 +604,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         );
       })()}
       {/* %ROST values carry their % (2026-11-30): the header is wider than the values, and right-aligned values that are narrower than the header leave a wider gap before the column than between the others. */}
-      <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>
+      {!rater.historical && <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>}
     </>
   );
 }
@@ -815,7 +815,7 @@ function RosterPanel(props: {
     position === 'all' && (rosterGoalies.length > 0 || pinnedItems.some((i) => i.kind === 'g'))
       ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: GoalieStatKey } => !!c.cat && state.scoring.goalie.includes(c.cat) && (group === 'all' || c.group === group))
       : [];
-  const cols = stats.length + goalieCols.length + 2 + (research ? RESEARCH_COLUMNS.length : 0);
+  const cols = stats.length + goalieCols.length + 2 + (research ? researchColumnsFor(!!props.rater?.historical).length : 0);
   // A goalie column sort ends when its column goes away (no goalie shown, another stat group, another position).
   useEffect(() => {
     if (sort && isGoalieStat(sort.key) && !goalieCols.some((c) => c.key === sort.key)) setSort(null);
@@ -967,7 +967,7 @@ function RosterPanel(props: {
                   {sort?.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
                 </th>
               ))}
-              {research && <ResearchHeaders sort={sort} onSort={onSort} divider={stats.length > 0 || goalieCols.length > 0} />}
+              {research && <ResearchHeaders historical={props.rater?.historical} sort={sort} onSort={onSort} divider={stats.length > 0 || goalieCols.length > 0} />}
             </tr>
           }
           pinned={pinnedShown.map(renderItem)}
@@ -1250,7 +1250,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
                 {sort.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
               </th>
             ))}
-            <ResearchHeaders sort={sort} onSort={onSort} divider />
+            <ResearchHeaders historical={props.rater?.historical} sort={sort} onSort={onSort} divider />
           </tr>
         }
       >
@@ -1472,7 +1472,7 @@ function RankingsPanel(props: {
                     {key === c.key ? (direction === 'desc' ? ' ↓' : ' ↑') : ''}
                   </th>
                 ))}
-                {research && <ResearchHeaders sort={sortOf} onSort={onSort} divider={stats.length > 0 || goalieCols.length > 0} />}
+                {research && <ResearchHeaders historical={props.rater?.historical} sort={sortOf} onSort={onSort} divider={stats.length > 0 || goalieCols.length > 0} />}
               </tr>
             }
             pinned={pinnedRows.map(rankRow)}

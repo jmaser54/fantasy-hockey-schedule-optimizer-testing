@@ -63,6 +63,8 @@ export const FILTER_POSITION: Record<SkaterPositionCode, Position> = { C: 'C', L
 /** A skater is in a position filter when that position is among his fantasy positions (the same list shown next to his name), not only his NHL position. */
 export const eligibleAt = (positions: readonly Position[], filter: 'all' | SkaterPositionCode): boolean => filter === 'all' || positions.includes(FILTER_POSITION[filter]);
 
+/** A completed season's Player Rater has season totals only (2026-12-02): PR and POS RK, no rolling periods and no ownership. */
+export const researchColumnsFor = (historical: boolean) => (historical ? RESEARCH_COLUMNS.filter((c) => c.key === 'pr' || c.key === 'posrk') : RESEARCH_COLUMNS);
 export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
 export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 
@@ -130,11 +132,13 @@ export function formatStat(key: StatKey, v: number | null | undefined): string {
  * and pinned from Player Rankings like anyone else (before, the roster was excluded because comparison players were separate from it).
  */
 /** Name and team of a goalie: the player directory first, else the Player Rater's own list (goalies the directory lacks); undefined when neither knows them. */
-export function goalieLookup(directory: ReadonlyMap<number, { name: string; team: string }>, names: Readonly<Record<string, readonly [string, string]>> | undefined): (nhlId: number) => { name: string; team: string } | undefined {
+export function goalieLookup(directory: ReadonlyMap<number, { name: string; team: string }>, names: Readonly<Record<string, readonly [string, string]>> | undefined, fileFirst = false): (nhlId: number) => { name: string; team: string } | undefined {
+  // fileFirst (a completed season, 2026-12-02): the file's own name and the team he played for THAT season win over the directory's current team.
   return (id) => {
+    const n = names?.[`nhl-${id}`];
+    if (fileFirst && n) return { name: n[0], team: n[1] };
     const d = directory.get(id);
     if (d) return { name: d.name, team: d.team };
-    const n = names?.[`nhl-${id}`];
     return n ? { name: n[0], team: n[1] } : undefined;
   };
 }

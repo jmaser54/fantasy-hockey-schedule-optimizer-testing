@@ -1,8 +1,9 @@
 /** Validate the committed dataset (public/data) the same way the app does at load time. */
 import { readdir, readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
-import { HISTORICAL_SEASONS, skaterStatsPath } from '../src/data/format.ts';
+import { HISTORICAL_SEASONS, historicalRaterPath, skaterStatsPath } from '../src/data/format.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
+import { historicalRaterProblems } from '../src/data/pipeline/historicalRater.ts';
 import { validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
@@ -107,6 +108,25 @@ if (raterRaw !== undefined) {
     process.exit(1);
   }
   console.log(`OK: player rater inputs for ${Object.keys(pr.skaters).length} skaters, ${Object.keys(pr.goalies).length} goalies; periods through ${pr.gamesThrough ?? '-'}`);
+}
+
+// Completed seasons' Player Rater inputs (2026-12-02): validated when present; they are created by the Historical stats workflow, so a missing file is a warning, not a failure.
+for (const h of HISTORICAL_SEASONS) {
+  let raw: string;
+  try {
+    raw = await readFile(`public/${historicalRaterPath(h.season)}`, 'utf8');
+  } catch {
+    console.log(`warning: public/${historicalRaterPath(h.season)} not present yet (run the Historical stats workflow)`);
+    continue;
+  }
+  const hr = JSON.parse(raw);
+  const v = validatePlayerRater(hr, { season: h.season });
+  const problems = [...v.errors, ...(v.errors.length ? [] : historicalRaterProblems(hr))];
+  if (problems.length) {
+    console.error(`${h.season} Player Rater inputs failed validation:\n${problems.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: ${h.season} player rater inputs for ${Object.keys(hr.skaters).length} skaters, ${Object.keys(hr.goalies).length} goalies`);
 }
 
 // The stats / Player Rater pair (2026-12-01): one snapshot, proven by the snapshot ids (primary) and by every skater's season GP (independent). A hard gate

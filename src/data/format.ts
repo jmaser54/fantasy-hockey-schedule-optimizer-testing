@@ -52,6 +52,8 @@ export interface OwnershipFile {
 /** 2 (2026-11-29): skater rows gained PPG, SHG, GWG, FOL, HAT; goalie rows L, OTL. */
 export const PLAYER_RATER_VERSION = 2;
 export const PLAYER_RATER_PATH = 'data/player-rater.json';
+/** Path (relative to the site base) of a completed season's Player Rater inputs (2026-12-02): season totals only; the current season is PLAYER_RATER_PATH. */
+export const historicalRaterPath = (season: string): string => `data/player-rater-${season}.json`;
 /** Skater totals for one period: games, G, A, PTS, PPP, SHP, SOG, HIT, BLK, PIM, +/-, FOW, TOI seconds, PPG, SHG, GWG, FOL, HAT (null = not available). */
 export type RaterSkaterRow = [number, ...(number | null)[]];
 /** Goalie totals for one period: games, starts, W, SV, SA, GA, TOI seconds, shutouts, losses, OT losses (null = not available). */

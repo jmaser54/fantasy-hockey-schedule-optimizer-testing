@@ -211,6 +211,33 @@ function leaders(skaters, value, minGp = 0) {
   return new Set(pool.filter((x) => Math.abs(value(x) - best) < 1e-9).map((x) => x.name));
 }
 
+/** A completed season's Player Rater (2026-12-02), when its file is published (the Historical stats workflow creates it): PR and POS RK only (no PR7/PR15/PR30 or %ROST), a rating for the first row and goalies with real names. */
+async function checkHistoricalRater(h, basis) {
+  const url = `${base}data/player-rater-${h.season}.json`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    console.log(`note: ${url} not published yet (${res.status}); ${h.season} Player Rater checks skipped`);
+    return;
+  }
+  const rater = await res.json();
+  const heads = (await page.locator('.rank-table thead th').allInnerTexts()).map((t) => t.replace(/[↑↓]/g, '').trim());
+  for (const bad of ['PR7', 'PR15', 'PR30', '%ROST']) if (heads.includes(bad)) fail(`${h.season} ${basis}: historical table shows ${bad}`);
+  for (const need of ['PR', 'POS RK']) if (!heads.includes(need)) fail(`${h.season} ${basis}: historical table lacks ${need} (${heads.join(', ')})`);
+  const first = page.locator('.rank-table tbody tr').first();
+  const rowText = await first.innerText();
+  if (!/-?\d+\.\d{2}/.test(rowText)) fail(`${h.season} ${basis}: first row shows no Player Rater value: ${rowText.replace(/\s+/g, ' ')}`);
+  if (Object.keys(rater.goalies).length === 0) fail(`${h.season}: rater has no goalies`);
+  await page.locator('.rank-controls [aria-label="Position"] button', { hasText: /^G$/ }).click();
+  await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 10_000 });
+  const g = await firstRowName();
+  if (!g || /not in player data/i.test(g)) fail(`${h.season} ${basis}: goalie row "${g}"`);
+  const gHeads = (await page.locator('.rank-table thead th').allInnerTexts()).map((t) => t.replace(/[↑↓]/g, '').trim());
+  if (!gHeads.includes('PR')) fail(`${h.season} ${basis}: goalie table lacks PR`);
+  await page.locator('.rank-controls [aria-label="Position"] button', { hasText: /^All$/ }).click();
+  await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 10_000 });
+  console.log(`historical ${seasonLabel(h.season)} Player Rater OK (${basis}): ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies, first goalie ${g}`);
+}
+
 async function checkHistoricalSeasons(rosterSaved) {
   const seasons = await historicalSeasons();
   const files = new Map();
@@ -246,12 +273,13 @@ async function checkHistoricalSeasons(rosterSaved) {
     const file = files.get(h.season);
     await showSeason(h.season);
     const opts = await options(benchSelect);
-    if (opts.join('|') !== 'Full season|Per game') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
+    if (opts.join('|') !== 'Actuals|Per game') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
     if ((await benchSelect.inputValue()) !== 'full-season') await benchSelect.selectOption('full-season');
-    if (!/Full-season totals/.test(await page.locator('.bench-main').innerText())) fail(`${h.season}: Full season not shown as season totals`);
+    if (!/Actual Stats/.test(await page.locator('.bench-main').innerText())) fail(`${h.season}: Actuals not shown as Actual Stats`);
     const top = await firstRowName();
     if (!leaders(file.skaters, (x) => x.goals).has(top)) fail(`${h.season} Full season: ${top} is not the season's goals leader in the snapshot (the first selected category, as Points is not selected)`);
     if (await page.locator('.rank-table tbody tr').first().locator('.ev-cell').count()) fail(`${h.season} Full season: cells show normalized values`);
+    await checkHistoricalRater(h, 'actuals');
     await benchSelect.selectOption('per-game');
     await page.locator('.bench-main', { hasText: /per game played/i }).waitFor({ timeout: 10_000 });
     // The visit starts sorted by the regular stats (2026-12-02): under Per game the first row is the goals (total) leader; Sort by Normalized Stats gives the per-game leader.
@@ -265,6 +293,7 @@ async function checkHistoricalSeasons(rosterSaved) {
     const cell = await page.locator('.rank-table tbody tr').first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
     await page.getByRole('button', { name: /^Sort columns by/ }).click();
+    await checkHistoricalRater(h, 'per-game');
     await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
     console.log(`historical ${seasonLabel(h.season)} OK: Full season leader ${top}; Per game leader ${perGameTop}`);
   }

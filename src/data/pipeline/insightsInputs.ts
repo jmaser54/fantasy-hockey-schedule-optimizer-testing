@@ -38,7 +38,7 @@ const seasonUrl = (path: string, season: string, start: number, sort: string) =>
     cayenneExp: `gameTypeId=2 and seasonId<=${season} and seasonId>=${season}`,
   })}`;
 
-async function fetchSeasonReport(getJson: GetJson, path: string, season: string, sort: string): Promise<Json[]> {
+export async function fetchSeasonReport(getJson: GetJson, path: string, season: string, sort: string): Promise<Json[]> {
   const rows: Json[] = [];
   let total: number | undefined;
   for (let page = 0; page < 100; page++) {
@@ -62,6 +62,12 @@ export function goalieLabel(r: Json): [string, string] | undefined {
   const team = typeof r.teamAbbrevs === 'string' ? (r.teamAbbrevs.split(',').at(-1) ?? '').trim() : '';
   return name && team ? [name, team] : undefined;
 }
+
+/** One goalie's season totals from a goalie/summary row (also used for the completed seasons' Player Rater). */
+export const goalieSeasonTotals = (r: Json): SeasonData['goalies'][string] => ({
+  gp: int(r.gamesPlayed) ?? 0, gs: int(r.gamesStarted) ?? 0, sv: int(r.saves) ?? 0, sa: int(r.shotsAgainst) ?? 0, ga: int(r.goalsAgainst) ?? 0,
+  svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage), so: int(r.shutouts),
+});
 
 /** Fetch the season reports (about 27 requests) and join them. Throws on any structural problem. */
 export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: string): Promise<SeasonData> {
@@ -100,10 +106,7 @@ export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: 
     };
   }
   for (const r of goalies) {
-    out.goalies[String(r.playerId)] = {
-      gp: int(r.gamesPlayed) ?? 0, gs: int(r.gamesStarted) ?? 0, sv: int(r.saves) ?? 0, sa: int(r.shotsAgainst) ?? 0, ga: int(r.goalsAgainst) ?? 0,
-      svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage), so: int(r.shutouts),
-    };
+    out.goalies[String(r.playerId)] = goalieSeasonTotals(r);
     const label = goalieLabel(r);
     if (label) out.goalieNames![String(r.playerId)] = label;
   }

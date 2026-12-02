@@ -82,6 +82,15 @@ export function updateHatTricks(state: WindowState): boolean {
   return changed;
 }
 
+/** One skater's season row from the NHL season reports (shared by the current season and the completed seasons); `hat` is null when hat tricks are not known. */
+export function skaterSeasonRow(s: SkaterStatsFile['skaters'][number], hat: number | null): RaterSkaterRow {
+  return [
+    s.gamesPlayed, s.goals, s.assists, s.points, s.ppPoints, s.shPoints, s.shots, s.hits, s.blockedShots, s.penaltyMinutes, s.plusMinus, s.faceoffWins,
+    s.toiPerGame === null ? null : Math.round(s.toiPerGame * s.gamesPlayed),
+    opt(s.ppGoals), opt(s.shGoals), opt(s.gameWinningGoals), opt(s.faceoffLosses), hat,
+  ];
+}
+
 export function buildPlayerRater(input: {
   state: WindowState;
   season: SeasonData;
@@ -120,12 +129,7 @@ export function buildPlayerRater(input: {
   for (const s of stats) {
     if (s.gamesPlayed < 1) continue;
     const id = String(s.nhlId);
-    const row: RaterSkaterRow = [
-      s.gamesPlayed, s.goals, s.assists, s.points, s.ppPoints, s.shPoints, s.shots, s.hits, s.blockedShots, s.penaltyMinutes, s.plusMinus, s.faceoffWins,
-      s.toiPerGame === null ? null : Math.round(s.toiPerGame * s.gamesPlayed),
-      opt(s.ppGoals), opt(s.shGoals), opt(s.gameWinningGoals), opt(s.faceoffLosses), seasonHat ? (seasonHat.get(id) ?? 0) : null,
-    ];
-    out.skaters[`nhl-${id}`] = { pos: posById.get(id) ?? 'F', s: row };
+    out.skaters[`nhl-${id}`] = { pos: posById.get(id) ?? 'F', s: skaterSeasonRow(s, seasonHat ? (seasonHat.get(id) ?? 0) : null) };
   }
   for (const [id, g] of Object.entries(season.goalies)) {
     if (g.gp < 1) continue;

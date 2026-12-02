@@ -1,6 +1,6 @@
 import { ScheduleIndex } from '../domain/schedule.ts';
 import type { Player, Team } from '../domain/types.ts';
-import { GAMELOG_DIR, GAMELOG_MANIFEST_PATH, INSIGHTS_PATH, OWNERSHIP_PATH, PLAYER_RATER_PATH, type GameLogFile, type GameLogManifest, type InsightsInputsFile, type OwnershipFile, type PlayerRaterFile, type PlayersFile, type ScheduleFile } from './format.ts';
+import { GAMELOG_DIR, GAMELOG_MANIFEST_PATH, INSIGHTS_PATH, OWNERSHIP_PATH, PLAYER_RATER_PATH, historicalRaterPath, type GameLogFile, type GameLogManifest, type InsightsInputsFile, type OwnershipFile, type PlayerRaterFile, type PlayersFile, type ScheduleFile } from './format.ts';
 import { validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validatePlayers, validateSchedule } from './validate.ts';
 
 export type DirectoryPlayer = PlayersFile['players'][number];
@@ -131,8 +131,10 @@ export function parsePlayerRater(raw: unknown, season: string): PlayerRaterFile 
 }
 
 /** Optional: the app works without Player Rater inputs (the columns show "—"). */
-export async function loadPlayerRater(season: string, base = import.meta.env.BASE_URL, opts: { cacheBust?: boolean } = {}): Promise<PlayerRaterFile | undefined> {
+export async function loadPlayerRater(season: string, base = import.meta.env.BASE_URL, opts: { cacheBust?: boolean; historical?: boolean } = {}): Promise<PlayerRaterFile | undefined> {
   try {
+    // A completed season's Player Rater inputs are a static file of season totals (2026-12-02), validated for that season.
+    if (opts.historical) return parsePlayerRater(await getJson(`${base}${historicalRaterPath(season)}`), season);
     // cacheBust: the one refetch the Stats Normalizer makes when the stats and the rater carry different snapshot ids.
     return parsePlayerRater(await getJson(`${base}${PLAYER_RATER_PATH}${opts.cacheBust ? `?snapshot-retry=${Date.now()}` : ''}`), season);
   } catch {
