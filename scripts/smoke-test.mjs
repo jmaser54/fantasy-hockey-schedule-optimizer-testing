@@ -1316,6 +1316,42 @@ try {
     console.log(`enter navigation OK: Enter walks ${expected.join(' > ')} in League Settings (keyboard hint Next, Done on the last field; the last field keeps its default), the playoff rounds, and Contact name > email > message; the search box and the message box keep Enter`);
   }
 
+  // Daily Lineup Slots fit a phone (H12, 2026-12-02): at 402, 390 and 360px every row's name, count, position toggles and ✕ sit inside the settings panel (no sideways
+  // scrolling, controls not shrunk); on desktop the row is still one line.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    const league = { rosterSize: 20, irSlots: 2, slots: [['C', ['C']], ['LW', ['LW']], ['RW', ['RW']], ['D', ['D']], ['UTIL', ['C', 'LW', 'RW', 'D']], ['G', ['G']]].map(([label, accepts], i) => ({ id: `s${i}`, label, count: 2, accepts })) };
+    const save = JSON.stringify({ ...JSON.parse(saved), league, periodsReviewed: true });
+    const measured = [];
+    for (const [w, h, touch] of [[402, 874, true], [390, 844, true], [360, 800, true], [1280, 900, false]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, save]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.slot-row').first().waitFor({ timeout: 30_000 });
+      const m = await pg.evaluate(() => {
+        const panel = document.querySelector('.slot-row').closest('.panel-body');
+        const pr = panel.getBoundingClientRect();
+        const rows = [...document.querySelectorAll('.slot-row')].map((row) => {
+          const kids = [...row.children].map((c) => c.getBoundingClientRect());
+          const [name, count, tog, del] = kids;
+          return { inside: kids.every((r) => r.left >= pr.left - 1 && r.right <= pr.right + 1 && r.right <= innerWidth), delW: del.width, delH: del.height, nameW: name.width, countW: count.width, togBtnH: Math.min(...[...row.querySelectorAll('.pos-toggles button')].map((b) => b.getBoundingClientRect().height)), oneLine: Math.abs(name.top - tog.top) < 20 };
+        });
+        return { sideways: panel.scrollWidth - panel.clientWidth, page: document.documentElement.scrollWidth - innerWidth, rows };
+      });
+      if (m.sideways > 0 || m.page > 0) fail(`Daily Lineup Slots scroll sideways at ${w}px (panel ${m.sideways}px, page ${m.page}px)`);
+      if (!m.rows.every((r) => r.inside)) fail(`a Daily Lineup Slots control is outside the settings panel at ${w}px: ${JSON.stringify(m.rows.filter((r) => !r.inside))}`);
+      if (!m.rows.every((r) => r.nameW >= 89 && r.countW >= 63 && r.delW >= (touch ? 39 : 27))) fail(`Daily Lineup Slots controls shrank at ${w}px: ${JSON.stringify(m.rows[0])}`);
+      if (touch && !m.rows.every((r) => r.togBtnH >= 33 && r.delH >= 33)) fail(`Daily Lineup Slots tap targets shrank at ${w}px: ${JSON.stringify(m.rows[0])}`);
+      if (!touch && !m.rows.every((r) => r.oneLine)) fail('the desktop Daily Lineup Slots row is no longer one line');
+      // The ✕ is reachable: tapping it removes the last row.
+      if (touch) { const n = await pg.locator('.slot-row').count(); await pg.locator('.slot-row').last().locator('.icon-btn').tap(); if ((await pg.locator('.slot-row').count()) !== n - 1) fail(`the ✕ on the last slot row did not remove it at ${w}px`); }
+      measured.push(`${w}px: row ${JSON.stringify({ name: m.rows[0].nameW, count: m.rows[0].countW, x: Math.round(m.rows[0].delW) + 'x' + Math.round(m.rows[0].delH), toggles: m.rows[0].togBtnH })}`);
+      await ctx.close();
+    }
+    console.log(`slot rows OK: six Daily Lineup Slots rows fit inside the settings panel with no sideways scrolling at 402, 390 and 360px (name / count / ✕ on one line, position toggles on the next; sizes kept; ✕ removes a row), one line on desktop; ${measured.join('; ')}`);
+  }
+
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
   await page.goto(`${base}#rankings`, { waitUntil: 'load' });
