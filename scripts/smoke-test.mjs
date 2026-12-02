@@ -1064,6 +1064,91 @@ try {
     console.log('goalies in My Players OK: a rostered goalie is a row of the All table after the skaters ("G · team", skater stats "—", goalie categories and Player Rater columns as in Player Rankings), pins and unpins there, sorts with the columns, is searchable and listed in the G view, no explanatory note, not in the D view (desktop and 390px touch)');
   }
 
+  // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then
+  // sort among themselves by that column and direction (goalies included) while the unpinned rows sort the same way below them; never mixed.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const g = await ctx.newPage();
+    const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const nameOf = (id) => players.find((p) => p.nhlId === id)?.name ?? raterFile.goalieNames?.[`nhl-${id}`]?.[0];
+    const topGoalies = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => nameOf(Number(k.slice(4)))).filter(Boolean).slice(0, 8);
+    const num = (t) => { const m = /-?\d+(\.\d+)?/.exec(t.replace('−', '-')); return m ? Number(m[0]) : null; };
+    const ordered = (vals, dir) => { const nn = vals.filter((v) => v !== null); const tail = vals.slice(nn.length); return vals.slice(0, nn.length).every((v) => v !== null) && tail.every((v) => v === null) && nn.every((v, i) => i === 0 || (dir === 'desc' ? nn[i - 1] >= v : nn[i - 1] <= v)); };
+    for (const [page_, route, tab] of [['Player Rankings', 'player-rankings', 'Player Rankings'], ['My Players', 'evaluator', 'My Players']]) {
+      await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+      await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await g.getByLabel(/Min GP/).first().fill('0');
+      if (page_ === 'Player Rankings') {
+        await g.getByRole('button', { name: 'G', exact: true }).click();
+        await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      }
+      // Four pins in a known order: skater, goalie, skater, goalie (goalies with the most games, so they have Player Rater values).
+      if (page_ === 'Player Rankings') await g.getByRole('button', { name: 'All', exact: true }).first().click();
+      const search = g.getByLabel('Add a comparison player');
+      const pick = async (name) => { await search.fill(name); await g.locator('.suggest li', { hasText: name }).first().click(); await g.waitForTimeout(150); };
+      const pinOrder = ['Connor McDavid', topGoalies[1], 'Leon Draisaitl', topGoalies[5]];
+      for (const n of pinOrder) await pick(n);
+      const names = (sel) => g.locator(`.eval-table ${sel} tr th .ev-name span`).allInnerTexts().then((a) => a.map((x) => x.trim()).filter(Boolean));
+      const pinnedNames = () => names('tbody.pinned-rows');
+      const first = await pinnedNames();
+      if (first.slice(0, 4).join('|') !== pinOrder.join('|')) fail(`${page_}: before any sort the pinned rows are not in pin order: ${first}`);
+      const column = async (head, sel) => g.evaluate(([h, s]) => {
+        const table = document.querySelector('.eval-table');
+        const heads = [...table.querySelectorAll('thead tr th')].map((t) => t.textContent.trim().replace(/\s*[↓↑]$/, ''));
+        const i = heads.findIndex((t) => new RegExp(`^${h}$`).test(t));
+        return i < 0 ? null : [...table.querySelectorAll(`${s} tr`)].map((r) => r.children[i]?.innerText.trim() ?? '');
+      }, [head, sel]);
+      for (const head of ['PR', 'G', 'A']) {
+        for (const dir of ['desc', 'asc']) {
+          const th = g.locator('.eval-table thead th.sortable', { hasText: new RegExp(`^${head}\\s*[↓↑]?$`) }).first();
+          if (!(await th.count())) { console.log(`  (${page_}: no ${head} column)`); break; }
+          // First click on a column sorts descending, the next ascending.
+          if (dir === 'desc') { await th.evaluate((e) => e.click()); if (!/↓/.test(await th.innerText())) { await th.evaluate((e) => e.click()); } }
+          else await th.evaluate((e) => e.click());
+          const arrow = await th.innerText();
+          if (dir === 'asc' && !/↑/.test(arrow)) { await th.evaluate((e) => e.click()); }
+          const pinnedVals = (await column(head, 'tbody.pinned-rows')).map(num);
+          const bodyRows = (await column(head, 'tbody:not(.pinned-rows)')).map(num).slice(0, 40);
+          const pinnedAfter = await pinnedNames();
+          if (!ordered(pinnedVals, dir)) fail(`${page_}: pinned rows are not sorted by ${head} ${dir}: ${pinnedVals} (${pinnedAfter})`);
+          if (!ordered(bodyRows, dir)) fail(`${page_}: unpinned rows are not sorted by ${head} ${dir}: ${bodyRows.slice(0, 12)}`);
+          if (new Set(pinnedAfter).size !== 4 || pinOrder.some((n) => !pinnedAfter.includes(n))) fail(`${page_}: the pinned set changed while sorting by ${head}: ${pinnedAfter}`);
+          const bodyNames = await names('tbody:not(.pinned-rows)');
+          if (bodyNames.some((n) => pinOrder.includes(n))) fail(`${page_}: a pinned player is also listed among the unpinned rows when sorting by ${head}`);
+        }
+      }
+      // With PR sorted both ways the pinned order differs from the pin order at least once (the sort really reorders them).
+      const th = g.locator('.eval-table thead th.sortable', { hasText: /^PR\s*[↓↑]?$/ }).first();
+      const seen = new Set();
+      for (let i = 0; i < 2; i++) { await th.evaluate((e) => e.click()); seen.add((await pinnedNames()).join('|')); }
+      if (seen.size < 2) fail(`${page_}: sorting did not reorder the pinned rows`);
+      if ([...seen].every((o) => o === pinOrder.join('|'))) fail(`${page_}: the pinned rows stayed in pin order under a PR sort`);
+    }
+    // The G view of Player Rankings (and the goalie-only view of My Players): pinned goalies sort among themselves, unpinned below.
+    for (const [route] of [['player-rankings'], ['evaluator']]) {
+      await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+      await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await g.getByRole('button', { name: 'G', exact: true }).click();
+      await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const pinnedG = (await g.locator('.rank-table tbody.pinned-rows tr th .ev-name span').allInnerTexts()).map((x) => x.trim());
+      const pr = g.locator('.rank-table thead th.sortable', { hasText: /^PR\s*[↓↑]?$/ }).first();
+      const colG = (sel) => g.evaluate((s) => { const t = document.querySelector('.rank-table'); const heads = [...t.querySelectorAll('thead tr th')].map((x) => x.textContent.trim().replace(/\s*[↓↑]$/, '')); const i = heads.indexOf('PR'); return [...t.querySelectorAll(`${s} tr`)].map((r) => r.children[i]?.innerText.trim() ?? ''); }, sel);
+      for (let k = 0; k < 2; k++) {
+        await pr.evaluate((e) => e.click());
+        const dir = /↓/.test(await pr.innerText()) ? 'desc' : 'asc';
+        const pv = (await colG('tbody.pinned-rows')).map(num);
+        const bv = (await colG('tbody:not(.pinned-rows)')).map(num).slice(0, 30);
+        if (pinnedG.length > 1 && !ordered(pv, dir)) fail(`G view ${route}: pinned goalies are not sorted by PR ${dir}: ${pv}`);
+        if (!ordered(bv, dir)) fail(`G view ${route}: unpinned goalies are not sorted by PR ${dir}: ${bv.slice(0, 10)}`);
+      }
+    }
+    await ctx.close();
+    console.log('pinned sorting OK: pinned rows stay above the unpinned ones, keep pin order until a column is clicked, then sort among themselves (PR, G, A; descending and ascending; goalies included) while the unpinned rows sort below them, on My Players and Player Rankings (All and G views)');
+  }
+
   // Horizontal swipes (2026-12-01): on a phone, a sideways swipe scrolls a table wherever it starts (sort headers, pinned rows, the pinned first column, names, buttons) and
   // never counts as a tap. Real touch gestures through the DevTools protocol. Also: Team Schedules keeps its # and Team columns pinned while the rest scrolls.
   {
