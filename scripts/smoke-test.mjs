@@ -272,24 +272,26 @@ async function checkHistoricalSeasons(rosterSaved) {
   for (const h of seasons) {
     const file = files.get(h.season);
     await showSeason(h.season);
+    // With the season's Player Rater published (2026-12-02) the default order is the Player Rater, not the first scoring category.
+    const hasRater = (await fetch(`${base}data/player-rater-${h.season}.json`)).ok;
     const opts = await options(benchSelect);
     if (opts.join('|') !== 'Actuals|Per game') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
     if ((await benchSelect.inputValue()) !== 'full-season') await benchSelect.selectOption('full-season');
     if (!/Actual Stats/.test(await page.locator('.bench-main').innerText())) fail(`${h.season}: Actuals not shown as Actual Stats`);
     const top = await firstRowName();
-    if (!leaders(file.skaters, (x) => x.goals).has(top)) fail(`${h.season} Full season: ${top} is not the season's goals leader in the snapshot (the first selected category, as Points is not selected)`);
+    if (!hasRater && !leaders(file.skaters, (x) => x.goals).has(top)) fail(`${h.season} Full season: ${top} is not the season's goals leader in the snapshot (the first selected category, as Points is not selected)`);
     if (await page.locator('.rank-table tbody tr').first().locator('.ev-cell').count()) fail(`${h.season} Full season: cells show normalized values`);
     await checkHistoricalRater(h, 'actuals');
     await benchSelect.selectOption('per-game');
     await page.locator('.bench-main', { hasText: /per game played/i }).waitFor({ timeout: 10_000 });
     // The visit starts sorted by the regular stats (2026-12-02): under Per game the first row is the goals (total) leader; Sort by Normalized Stats gives the per-game leader.
     const regularTop = await firstRowName();
-    if (!leaders(file.skaters, (x) => x.goals).has(regularTop)) fail(`${h.season} Per game, default Regular Stats sort: ${regularTop} is not the season's goals leader in the snapshot`);
+    if (!hasRater && !leaders(file.skaters, (x) => x.goals).has(regularTop)) fail(`${h.season} Per game, default Regular Stats sort: ${regularTop} is not the season's goals leader in the snapshot`);
     await page.getByRole('button', { name: /^Sort columns by/ }).click();
     await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
     await page.waitForTimeout(300);
     const perGameTop = await firstRowName();
-    if (!leaders(file.skaters, (x) => x.goals / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's goals-per-game leader in the snapshot`);
+    if (!hasRater && !leaders(file.skaters, (x) => x.goals / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's goals-per-game leader in the snapshot`);
     const cell = await page.locator('.rank-table tbody tr').first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
     await page.getByRole('button', { name: /^Sort columns by/ }).click();
