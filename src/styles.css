@@ -1031,9 +1031,9 @@ input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow
 }
 
 /* Daily Lineup Slots on phones (H12, 2026-12-02; one line, revised the same day): the name, count and the five position toggles share one line at 430px and narrower.
-   The toggles keep their tap size (32px wide, 34px tall); the name and count fields are narrower (60px and 52px, their text is a few characters) and the ✕ is hidden,
+   The toggles keep their tap size (32px wide, 34px tall); the count field is 52px, the name field takes the rest of the line (60px at least) and the ✕ is hidden,
    because at 360px it does not fit beside them: set a slot's count to 0 instead. Wider screens keep the ✕ and the earlier widths. */
 @media (max-width: 430px) {
-  .slot-row { grid-template-columns: 60px 52px auto; justify-content: start; gap: 6px; }
+  .slot-row { grid-template-columns: minmax(60px, 1fr) 52px auto; gap: 6px; }
   .slot-row > .icon-btn { display: none; }
 }
