@@ -1,3 +1,4 @@
+import { PlayerName } from './PlayerCard.tsx';
 import { useMemo, type CSSProperties } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { playerSchedule, summarizeDays } from '../domain/lineupActions.ts';
@@ -118,7 +119,7 @@ export function ScheduleGrid({
                       <span className="sg-name-in">
                         <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />
                         <span className="sg-player">
-                          <span className="sg-pname">{p.name}</span>
+                          <span className="sg-pname"><PlayerName nhlId={p.nhlId} name={p.name} /></span>
                           <span className="sg-meta">
                             <PosBadges positions={p.positions} />
                             {p.onIr && <span className="badge">IR</span>}

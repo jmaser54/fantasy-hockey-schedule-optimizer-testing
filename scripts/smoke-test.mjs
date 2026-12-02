@@ -70,6 +70,29 @@ console.log(`live data OK: ${live.games.length} games, ${live.teams.length} team
   console.log(`snapshot pair OK: stats ${stats.snapshotId ?? 'no id yet'} (fetched ${stats.fetchedAt}) and Player Rater ${rater.snapshotId ?? 'no id yet'} (built from stats fetched ${rater.statsFetchedAt ?? 'n/a'}) agree; season GP matches for ${Object.keys(rater.skaters).length} skaters`);
 }
 
+// Player Cards game logs (2026-12-02): the live manifest and the player files are the same snapshot as the stats (retried like the pair above).
+{
+  let problem = 'not fetched';
+  let stats;
+  let manifest;
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      const get = async (u) => (await fetch(`${base}${u}?check=${Date.now()}`, { cache: 'no-store' })).json();
+      stats = await get('data/skater-stats.json');
+      manifest = await get('data/gamelogs/manifest.json');
+      const sample = await Promise.all(stats.skaters.slice(0, 5).map((x) => get(`data/gamelogs/${x.nhlId}.json`)));
+      problem = manifest.snapshotId !== stats.snapshotId || manifest.statsFetchedAt !== stats.fetchedAt ? `manifest ${manifest.snapshotId} vs stats ${stats.snapshotId}` : sample.find((f) => f.snapshotId !== stats.snapshotId) ? 'a game log file is another snapshot' : '';
+    } catch (err) {
+      problem = `could not fetch the game logs: ${err.message}`;
+    }
+    if (!problem) break;
+    console.log(`attempt ${attempt}: ${problem}; waiting for CDN…`);
+    await sleep(15_000);
+  }
+  if (problem) fail(`the live game logs are not one snapshot with the stats: ${problem}`);
+  console.log(`game logs OK: ${manifest.players} players, through ${manifest.gamesThrough}, snapshot ${manifest.snapshotId} (the stats' snapshot)`);
+}
+
 // Insights inputs (testing) live in the repository (data/derived/) and are validated by check-data.ts; since 2026-11-30
 // they are not published. Guard against publishing them again: the site must not serve them. (A host's HTML fallback page
 // for an unknown path is fine; only a real JSON copy fails.)
@@ -1152,6 +1175,244 @@ try {
     await check('Player Rankings G view', 'player-rankings', true);
     await ctx.close();
     console.log('goalie IR OK: a rostered goalie on IR shows [IR], one not on IR does not, on My Players and Player Rankings (All and G views)');
+  }
+
+  // Player Cards (2026-12-02): a player's name opens the same game-by-game card everywhere; the card is a table of team games (date + opponent, newest first) by the League Settings
+  // categories, "—" for a team game the player missed, a sticky category column with sideways scrolling, full screen on a phone, Escape / ✕ close it, the page behind does not
+  // scroll, focus returns to the name, and nothing zooms.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const manifest = JSON.parse(await (await fetch(`${base}data/gamelogs/manifest.json`)).text());
+    const topGoalies = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => Number(k.slice(4))).filter((id) => players.some((p) => p.nhlId === id && p.positions?.[0] === 'G'));
+    const goalieId = topGoalies[1];
+    const goalieName = players.find((p) => p.nhlId === goalieId).name;
+    const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
+    const ALL_G = ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'svpct', 'gaa', 'so'];
+    const roster = [...saved.roster.filter((r) => r.playerId !== `nhl-${goalieId}`), { playerId: `nhl-${goalieId}`, onIr: false }];
+    const seeded = { ...saved, roster, scoring: { skater: ALL_S, goalie: ALL_G, confirmed: true } };
+    const mkctx = async (touch) => {
+      const ctx = await browser.newContext({ viewport: { width: touch ? 390 : 1280, height: touch ? 844 : 900 }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      return ctx;
+    };
+    const dialog = (pg) => pg.locator('[role="dialog"].player-card');
+    const press = (pg, loc, touch) => (touch ? loc.tap() : loc.click());
+    const closeAndCheckFocus = async (pg, link, how) => {
+      if (how === 'esc') await pg.keyboard.press('Escape'); else await pg.locator('.card-close').click();
+      await dialog(pg).waitFor({ state: 'detached', timeout: 5_000 });
+      await pg.waitForTimeout(100);
+      if (!(await link.evaluate((e) => e === document.activeElement))) fail(`focus did not return to the clicked name after closing (${how})`);
+      if (await pg.evaluate(() => document.documentElement.classList.contains('card-open'))) fail('the page is still scroll-locked after the card closed');
+    };
+    const noZoom = async (pg, before) => {
+      const now = await pg.evaluate(() => ({ scale: window.visualViewport?.scale ?? 1, meta: document.querySelector('meta[name="viewport"]').content, w: document.documentElement.scrollWidth, iw: innerWidth }));
+      if (now.scale !== 1 || now.meta !== before.meta || now.w > now.iw) fail(`the Player Card changed the zoom or viewport: ${JSON.stringify(now)} (before ${JSON.stringify(before)})`);
+    };
+    for (const [label, touch] of [['desktop', false], ['touch 390px', true]]) {
+      const ctx = await mkctx(touch);
+      const pg = await ctx.newPage();
+      const errs = [];
+      pg.on('pageerror', (e) => errs.push(String(e)));
+      const view0 = async () => pg.evaluate(() => ({ scale: window.visualViewport?.scale ?? 1, meta: document.querySelector('meta[name="viewport"]').content }));
+      await pg.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const before = await view0();
+      // --- a skater: My Players
+      const rows = pg.locator('.eval-table tbody:not(.pinned-rows) tr', { has: pg.locator('.name-link') });
+      const link = rows.first().locator('.name-link').first();
+      const skaterName = (await link.innerText()).trim();
+      await press(pg, link, touch);
+      await dialog(pg).waitFor({ timeout: 10_000 });
+      if ((await dialog(pg).getAttribute('aria-label')) !== skaterName || !(await dialog(pg).locator('h2', { hasText: skaterName }).count())) fail(`${label}: the card is not titled with the player's name ${skaterName}`);
+      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      const info = await pg.evaluate(() => {
+        const sc = document.querySelector('.card-scroll');
+        const heads = [...document.querySelectorAll('.card-table thead th')].slice(1).map((t) => t.querySelector('.card-date')?.textContent ?? '');
+        const rowsEl = [...document.querySelectorAll('.card-table tbody tr')];
+        const cat = document.querySelector('.card-table tbody .card-cat');
+        const d = document.querySelector('[role="dialog"].player-card').getBoundingClientRect();
+        return {
+          columns: heads.length, labels: rowsEl.map((r) => r.children[0].textContent), cells: rowsEl.flatMap((r) => [...r.children].slice(1).map((c) => c.textContent)),
+          sticky: getComputedStyle(cat).position, scrollable: sc.scrollWidth > sc.clientWidth, dialog: { w: Math.round(d.width), h: Math.round(d.height) }, vw: innerWidth, vh: innerHeight,
+          locked: document.documentElement.classList.contains('card-open') && getComputedStyle(document.body).overflow === 'hidden', text: document.querySelector('[role="dialog"].player-card').innerText,
+        };
+      });
+      if (info.columns < 5) fail(`${label}: the card has only ${info.columns} game columns`);
+      if (info.labels.length !== ALL_S.length) fail(`${label}: the card shows ${info.labels.length} category rows for ${ALL_S.length} selected (${info.labels})`);
+      if (info.cells.some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a card cell is empty or malformed`);
+      if (!info.cells.some((c) => /^\d+:\d\d$/.test(c))) fail(`${label}: ATOI is not shown as m:ss`);
+      if (info.sticky !== 'sticky') fail(`${label}: the category column is not sticky`);
+      if (!info.scrollable) fail(`${label}: the game columns do not scroll sideways`);
+      if (!info.locked) fail(`${label}: the page behind the card is not scroll-locked`);
+      if (/Game Log|Scroll|swipe/i.test(info.text)) fail(`${label}: the card has explanatory text: ${info.text.slice(0, 80)}`);
+      if (touch && (info.dialog.w < info.vw - 1 || info.dialog.h < info.vh - 1)) fail(`${label}: the card is not full screen (${JSON.stringify(info.dialog)} in ${info.vw}x${info.vh})`);
+      // newest first, and the category column stays in view while the games scroll
+      const dates = await pg.locator('.card-table thead .card-date').allInnerTexts();
+      const asNum = (t) => { const [m, d] = t.split('/').map(Number); return (m >= 8 ? m - 12 : m) * 40 + d; };
+      if (dates.some((t, i) => i > 0 && asNum(t) > asNum(dates[i - 1]))) fail(`${label}: games are not newest first: ${dates.slice(0, 6)}`);
+      const stay = await pg.evaluate(async () => {
+        const sc = document.querySelector('.card-scroll');
+        const cat = document.querySelector('.card-table tbody .card-cat');
+        sc.scrollLeft = 300; await new Promise((r) => setTimeout(r, 150));
+        return { moved: sc.scrollLeft > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left) };
+      });
+      if (!stay.moved || Math.abs(stay.left) > 1) fail(`${label}: the category column does not stay put while the games scroll: ${JSON.stringify(stay)}`);
+      await noZoom(pg, before);
+      await closeAndCheckFocus(pg, link, 'esc');
+      await press(pg, link, touch);
+      await dialog(pg).waitFor({ timeout: 10_000 });
+      await closeAndCheckFocus(pg, link, 'close');
+      // --- Escape alone is enough, clicking the backdrop is not required. A goalie card: the goalie categories, SV% and GAA formatted
+      const gLink = pg.locator('.eval-table tbody tr', { hasText: goalieName }).locator('.name-link').first();
+      await gLink.waitFor({ timeout: 15_000 });
+      await press(pg, gLink, touch);
+      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      const g = await pg.evaluate(() => ({ labels: [...document.querySelectorAll('.card-table tbody tr')].map((r) => r.children[0].textContent), cells: [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(1, 12).map((c) => c.textContent)) }));
+      if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card rows are ${g.labels}`);
+      const svRow = g.cells[g.labels.indexOf('SV%')].filter((c) => c !== '—' && c !== 'n/a');
+      if (svRow.length && !svRow.every((c) => /^(\.\d{3}|1\.000)$/.test(c))) fail(`${label}: single-game SV% is formatted wrong: ${svRow}`);
+      const gaaRow = g.cells[g.labels.indexOf('GAA')].filter((c) => c !== '—' && c !== 'n/a');
+      if (gaaRow.length && !gaaRow.every((c) => /^\d+\.\d\d$/.test(c))) fail(`${label}: single-game GAA is formatted wrong: ${gaaRow}`);
+      await pg.keyboard.press('Escape');
+      await dialog(pg).waitFor({ state: 'detached', timeout: 5_000 });
+      if (errs.length) fail(`${label}: page errors while using the Player Card: ${errs[0]}`);
+      await ctx.close();
+    }
+    console.log(`player card OK: opens from a name, one column per team game (newest first) by the League Settings categories (23 skater / 9 goalie), sticky category column with sideways scrolling, full screen on a 390px phone, Escape and ✕ close, background locked, focus returns to the name, no zoom or viewport change; ${manifest.players} game logs`);
+  }
+
+  // Player Cards: games the player missed, and players without an NHL id.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const stats = JSON.parse(await (await fetch(`${base}data/skater-stats.json`)).text());
+    // A skater whose log has a missed team game (a "m" row), found from the published files.
+    let missed;
+    for (const s of stats.skaters.filter((x) => x.gamesPlayed >= 8 && x.gamesPlayed <= 24).slice(0, 120)) {
+      const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${s.nhlId}.json`)).text());
+      if (f.games.some((r) => r[4] === 'm') && f.games.some((r) => r[4] === 'p') && players.some((p) => p.nhlId === s.nhlId)) { missed = { id: s.nhlId, name: s.name, rows: f.games }; break; }
+    }
+    if (!missed) fail('no skater with a missed team game was found in the published game logs');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel(/Min GP/).first().fill('0');
+    const search = pg.getByLabel('Add a comparison player');
+    await search.fill(missed.name);
+    await pg.locator('.suggest li', { hasText: missed.name }).first().click();
+    const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
+    await link.click();
+    await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table thead th')].slice(1).map((th, i) => ({ missed: th.classList.contains('card-off'), cells: [...document.querySelectorAll('.card-table tbody tr')].map((r) => r.children[i + 1].textContent) })));
+    const expectedMissed = missed.rows.filter((r) => r[4] === 'm').length;
+    const shown = cols.filter((c) => c.missed);
+    if (shown.length !== expectedMissed || !shown.every((c) => c.cells.every((x) => x === '—'))) fail(`the card shows ${shown.length} missed games (expected ${expectedMissed}) or they are not all — : ${JSON.stringify(shown.slice(0, 2))}`);
+    if (cols.length !== missed.rows.length) fail(`the card has ${cols.length} columns for ${missed.rows.length} team games in the log`);
+    const playedCols = cols.filter((c) => !c.missed);
+    if (!playedCols.every((c) => c.cells.every((x) => x !== '—'))) fail('a game the player appeared in shows — instead of numbers');
+    await pg.keyboard.press('Escape');
+    // A player without an NHL id has no card link (My Roster).
+    const noId = saved.roster.map((r) => players.find((p) => p.id === r.playerId)).find((p) => p && p.nhlId === undefined);
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.r-name').first().waitFor({ timeout: 30_000 });
+    if (noId) {
+      const row = pg.locator('tr', { has: pg.locator('.r-name', { hasText: noId.name }) }).first();
+      if ((await row.count()) && (await row.locator('.name-link').count())) fail(`${noId.name} has no NHL id but their name opens a card`);
+    }
+    if (!(await pg.locator('.r-name .name-link').count())) fail('My Roster names do not open a Player Card');
+    await ctx.close();
+    console.log(`player card games OK: ${missed.name}'s card lists all ${cols.length} team games of their affiliation, ${expectedMissed} missed ones as — in every cell, played games as numbers; a player without an NHL id is not a link`);
+  }
+
+  // Player Cards from every part of the app, and the existing row interactions stay as they were.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    const settle = async () => { await pg.waitForFunction(() => !/…/.test(document.querySelector('table tbody')?.innerText ?? '…'), null, { timeout: 30_000 }); await pg.waitForTimeout(700); }; // the table reorders once the Player Rater has loaded
+    const opens = async (where, loc) => {
+      if (/^(Player Rankings|My Players)/.test(where)) await settle(); else await pg.waitForTimeout(300);
+      await loc.waitFor({ timeout: 15_000 });
+      const name = (await loc.evaluate((el) => { const n = el.textContent.trim(); el.click(); return n; })); // read and click in one step: the table may still be reordering
+      const d = pg.locator('[role="dialog"].player-card');
+      await d.waitFor({ timeout: 10_000 }).catch(() => fail(`${where}: clicking ${name} did not open a Player Card`));
+      if ((await d.getAttribute('aria-label')) !== name) fail(`${where}: the card is for ${await d.getAttribute('aria-label')}, expected ${name}`);
+      await pg.keyboard.press('Escape');
+      await d.waitFor({ state: 'detached', timeout: 5_000 });
+    };
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await opens('Player Rankings skater', pg.locator('.rank-table tbody:not(.pinned-rows) tr .name-link').first());
+    await pg.getByRole('button', { name: 'G', exact: true }).click();
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await opens('Player Rankings goalie', pg.locator('.rank-table tbody:not(.pinned-rows) tr .name-link').first());
+    await pg.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await opens('My Players', pg.locator('.eval-table tbody:not(.pinned-rows) tr .name-link').first());
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.r-name .name-link').first().waitFor({ timeout: 30_000 });
+    await opens('My Roster', pg.locator('.r-name .name-link').first());
+    await pg.goto(`${base}#lineup`, { waitUntil: 'domcontentloaded' });
+    await pg.getByRole('button', { name: 'Set Lineup', exact: true }).click({ timeout: 30_000 });
+    await pg.locator('.lu-main').first().waitFor({ timeout: 30_000 });
+    // Lineup: the name opens the card; the rest of the row still opens the player's sheet.
+    const row = pg.locator('.lu-main', { has: pg.locator('.name-link') }).first();
+    await opens('Lineup', row.locator('.name-link').first());
+    if (await pg.locator('.sheet').count()) fail('clicking a name in the Lineup also opened the row sheet');
+    await row.locator('.lu-game').first().click();
+    await pg.locator('.sheet').waitFor({ timeout: 10_000 }).catch(() => fail('clicking elsewhere in a Lineup row no longer opens its sheet'));
+    await opens('Lineup sheet', pg.locator('.sheet .name-link').first());
+    await pg.locator('.sheet').first().waitFor({ timeout: 5_000 }).catch(() => fail('closing the card closed the Lineup sheet'));
+    await pg.keyboard.press('Escape');
+    // Team Schedule (the Lineup tab's schedule view)
+    await pg.getByRole('button', { name: 'Team Schedule', exact: true }).click();
+    await pg.locator('.sg-pname .name-link').first().waitFor({ timeout: 15_000 });
+    await opens('Team Schedule', pg.locator('.sg-pname .name-link').first());
+    // Trade Lab: names of the players in a scenario
+    await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.check-row .name .name-link').first().waitFor({ timeout: 30_000 });
+    await opens('Trade Lab', pg.locator('.check-row .name .name-link').first());
+    // Search suggestions are not card links.
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel('Add a comparison player').fill('McDavid');
+    await pg.locator('.suggest li').first().waitFor({ timeout: 10_000 });
+    if (await pg.locator('.suggest .name-link').count()) fail('search suggestions contain card links');
+    await ctx.close();
+    console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule and Trade Lab; a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
+  }
+
+  // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(pg);
+    await pg.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const link = pg.locator('.eval-table tbody:not(.pinned-rows) tr .name-link').first();
+    await link.scrollIntoViewIfNeeded();
+    const box = await link.boundingBox();
+    const x = Math.round(box.x + Math.min(box.width / 2, 20));
+    const y = Math.round(box.y + box.height / 2);
+    const t = (type, px) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y, id: 1 }] });
+    await pg.evaluate(() => { document.querySelector('.table-wrap').scrollLeft = 300; });
+    await pg.waitForTimeout(200);
+    const before = await pg.evaluate(() => document.querySelector('.table-wrap').scrollLeft);
+    await t('touchStart', x);
+    for (let i = 1; i <= 10; i++) { await t('touchMove', x + i * 14); await pg.waitForTimeout(12); }
+    await t('touchEnd', x + 140);
+    await pg.waitForTimeout(500);
+    if (await pg.locator('[role="dialog"].player-card').count()) fail('a sideways swipe starting on a player name opened a Player Card');
+    if ((await pg.evaluate(() => document.querySelector('.table-wrap').scrollLeft)) >= before) fail('the swipe that started on a name did not scroll the table');
+    await ctx.close();
+    console.log('player card swipe OK: a sideways swipe starting on a name scrolls the table and opens no card');
   }
 
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then

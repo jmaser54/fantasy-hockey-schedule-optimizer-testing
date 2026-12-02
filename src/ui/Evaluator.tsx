@@ -25,6 +25,7 @@ import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchPlayers, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
+import { PlayerName } from './PlayerCard.tsx';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
@@ -782,7 +783,7 @@ function RosterPanel(props: {
     <tr key={`goalie-${g.nhlId}`} className={props.rosterGoalieIds.has(g.nhlId) ? undefined : 'cmp-row'}>
       <th scope="row" className="sticky">
         <span className="ev-name">
-          <span>{g.name}</span>
+          <PlayerName nhlId={g.nhlId} name={g.name} />
         </span>
         <span className="ev-meta">
           G · {g.team}
@@ -808,7 +809,7 @@ function RosterPanel(props: {
       <tr key={`${kind}-${s.playerId ?? s.nhlId}`} className={kind === 'roster' ? undefined : 'cmp-row'}>
         <th scope="row" className="sticky">
           <span className="ev-name">
-            <span>{s.name}</span>
+            <PlayerName nhlId={s.nhlId} name={s.name} />
           </span>
           <span className="ev-meta">
             {s.stats ? `${POSITION_SHORT[s.stats.position]} · ` : ''}
@@ -1126,7 +1127,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
       <td className="n muted rk">{r.rank ?? '—'}</td>
       <th scope="row" className="sticky">
         <span className="ev-name">
-          <span>{r.name}</span>
+          <PlayerName nhlId={r.nhlId} name={r.name} />
         </span>
         <span className="ev-meta">
           G · {r.team}
@@ -1323,7 +1324,7 @@ function RankingsPanel(props: {
                       <td className="n muted rk">{r.rank ?? '—'}</td>
                       <th scope="row" className="sticky">
                         <span className="ev-name">
-                          <span>{r.name}</span>
+                          <PlayerName nhlId={r.nhlId} name={r.name} />
                         </span>
                         <span className="ev-meta">
                           {line ? `${POSITION_SHORT[line.position]} · ${props.teamOf(r.nhlId, line)}` : `G · ${r.goalie!.team}`}

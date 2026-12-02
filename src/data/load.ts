@@ -1,7 +1,7 @@
 import { ScheduleIndex } from '../domain/schedule.ts';
 import type { Player, Team } from '../domain/types.ts';
-import { INSIGHTS_PATH, OWNERSHIP_PATH, PLAYER_RATER_PATH, type InsightsInputsFile, type OwnershipFile, type PlayerRaterFile, type PlayersFile, type ScheduleFile } from './format.ts';
-import { validateInsightsInputs, validateOwnership, validatePlayerRater, validatePlayers, validateSchedule } from './validate.ts';
+import { GAMELOG_DIR, GAMELOG_MANIFEST_PATH, INSIGHTS_PATH, OWNERSHIP_PATH, PLAYER_RATER_PATH, type GameLogFile, type GameLogManifest, type InsightsInputsFile, type OwnershipFile, type PlayerRaterFile, type PlayersFile, type ScheduleFile } from './format.ts';
+import { validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validatePlayers, validateSchedule } from './validate.ts';
 
 export type DirectoryPlayer = PlayersFile['players'][number];
 
@@ -176,4 +176,35 @@ export function insightsDataFresh(f: InsightsInputsFile | undefined, now = Date.
   if (!f) return false;
   const t = Date.parse(f.generatedAt);
   return !Number.isNaN(t) && now - t <= INSIGHTS_STALE_AFTER_MS;
+}
+
+/** What opening a Player Card finds: the player's game log, nothing yet (no file for this player), or a failure (the files could not be read, or are not one snapshot). */
+export type GameLogResult = { status: 'ok'; file: GameLogFile } | { status: 'none' } | { status: 'error'; message: string };
+
+async function fetchGameLog(nhlId: number, base: string, cacheBust: boolean): Promise<GameLogResult> {
+  const bust = cacheBust ? `?snapshot-retry=${Date.now()}` : '';
+  const manifestRes = await fetch(`${base}${GAMELOG_MANIFEST_PATH}${bust}`, { cache: 'no-cache' });
+  if (!manifestRes.ok) return { status: 'error', message: `game log manifest → HTTP ${manifestRes.status}` };
+  const manifest = (await manifestRes.json()) as GameLogManifest;
+  const res = await fetch(`${base}${GAMELOG_DIR}/${nhlId}.json${bust}`, { cache: 'no-cache' });
+  if (res.status === 404) return { status: 'none' };
+  if (!res.ok) return { status: 'error', message: `game log ${nhlId} → HTTP ${res.status}` };
+  const file = (await res.json()) as GameLogFile;
+  // One snapshot: the player's file must be the manifest's (the same refresh), and well formed.
+  const v = validateGameLogs({ ...manifest, players: 1 }, new Map([[nhlId, file]]));
+  if (v.errors.length) return { status: 'error', message: v.errors[0]! };
+  return { status: 'ok', file };
+}
+
+/**
+ * The derived game log of one NHL player (Player Cards, 2026-12-02). Read with the established cache bypass; if the player's file and the manifest are not one
+ * snapshot (a refresh landed between the two requests, or a CDN served a stale file) it is read once more with a cache-busting query before giving up.
+ */
+export async function loadGameLog(nhlId: number, base = import.meta.env.BASE_URL): Promise<GameLogResult> {
+  try {
+    const first = await fetchGameLog(nhlId, base, false);
+    return first.status === 'error' ? await fetchGameLog(nhlId, base, true) : first;
+  } catch (err) {
+    return { status: 'error', message: (err as Error).message };
+  }
 }

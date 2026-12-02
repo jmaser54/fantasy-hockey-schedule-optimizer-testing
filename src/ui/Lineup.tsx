@@ -1,3 +1,4 @@
+import { PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addDays, easternToday, formatShort, weekday } from '../domain/dates.ts';
@@ -373,7 +374,7 @@ function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: s
         >
           <span className={`lu-pos ${cls}`}>{posLabel}</span>
           <span className="lu-name">
-            {p.name}
+            <PlayerName nhlId={p.nhlId} name={p.name} inButton />
             {kind !== 'starter' && <PosBadges positions={p.positions} />}
           </span>
           <span className={`lu-game ${m.game ? '' : 'muted'}`}>
@@ -414,7 +415,7 @@ function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: s
             {open.map(({ p, option }) => (
               <div key={p.id} className="lu-open-row">
                 <span>
-                  <b>{p.name}</b> {matchupOf(day, p.id).text}
+                  <b><PlayerName nhlId={p.nhlId} name={p.name} /></b> {matchupOf(day, p.id).text}
                   {option ? <span className="small muted"> · fits at {option.seatLabel}</span> : null}
                 </span>
                 {option && (
@@ -562,7 +563,7 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
   const when = `${weekday(date)} ${formatShort(date)}`;
   const title = (
     <>
-      <b>{p.name}</b> <PosBadges positions={p.positions} />
+      <b><PlayerName nhlId={p.nhlId} name={p.name} /></b> <PosBadges positions={p.positions} />
       <div className="small muted">
         {teams.get(p.team)?.name ?? p.team} · {when}: {m.text}
       </div>

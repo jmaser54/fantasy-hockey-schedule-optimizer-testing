@@ -16,6 +16,7 @@ import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
+import { PlayerCardProvider } from './PlayerCard.tsx';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
@@ -155,7 +156,7 @@ export function App() {
   const teamText = [leagueText, rosterText].filter(Boolean).join(' ');
 
   return (
-    <>
+    <PlayerCardProvider scoring={state.scoring}>
       <header className="topbar">
         <div className="topbar-inner">
           {/* Approved horizontal lockup: the unmodified symbol file beside the name in the site's own font. */}
@@ -248,7 +249,7 @@ export function App() {
       <DataFooter status={status} onContact={() => setContactOpen(true)} />
       {contactOpen && <ContactModal onClose={() => setContactOpen(false)} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
-    </>
+    </PlayerCardProvider>
   );
 }
 

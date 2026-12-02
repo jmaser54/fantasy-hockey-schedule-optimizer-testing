@@ -1037,3 +1037,30 @@ input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow
   .slot-row { grid-template-columns: minmax(60px, 1fr) 52px auto; gap: 6px; }
   .slot-row > .icon-btn { display: none; }
 }
+
+/* Player Card (2026-12-02): the game-by-game table in a modal; full screen on a phone. A name that opens it looks like the text it replaces. */
+.name-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; text-decoration: none; display: inline; }
+.name-link:hover, .name-link:focus-visible { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; }
+html.card-open, html.card-open body { overflow: hidden; }
+.card-backdrop { padding: 24px 12px; align-items: center; }
+.player-card { width: min(960px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+.card-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex: none; }
+.card-head h2 { font-size: 16px; margin: 0; margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+.card-close { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+.card-note { padding: 18px 14px; color: var(--muted); font-size: 14px; }
+.card-scroll { overflow: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.card-table { border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.card-table th, .card-table td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); background: var(--surface); }
+.card-table thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; font-size: 12px; line-height: 1.25; vertical-align: bottom; }
+.card-table .card-cat { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; min-width: 44px; border-right: 1px solid var(--border); }
+.card-table thead .card-cat { z-index: 3; }
+.card-game .card-date, .card-game .card-opp { display: block; }
+.card-game .card-opp { color: var(--muted); font-weight: 500; }
+.card-off { opacity: 0.75; }
+.card-none { color: var(--muted); }
+@media (max-width: 600px) {
+  .card-backdrop { padding: 0; align-items: stretch; }
+  .player-card { width: 100%; max-height: none; height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+  .card-head { padding: 6px 4px 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .card-table th, .card-table td { padding: 7px 8px; }
+}

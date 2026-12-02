@@ -1,0 +1,117 @@
+/**
+ * Player Card table (2026-12-02): one column per team game, newest first, one row per League Settings category. Pure: the game-log file in, strings out.
+ *
+ * A cell is
+ *   the player's actual number for that game when he appeared (an actual zero is "0"),
+ *   "—" when his team played and he did not appear (a genuine non-appearance),
+ *   "n/a" when the number is not available (the game's data is missing or incomplete, or an older stored game lacks that field): never a 0.
+ * Derived categories follow the Player Rater / normalizer definitions (src/domain/categoryStats.ts): PPA = PPP - PPG, SHA = SHP - SHG, STP* sums, HAT = 3+ goals,
+ * DEF = a defenseman's points (forwards 0), ATOI = that game's ice time as m:ss. Goalies: W / L / OTL only from the official result, single-game SV% and GAA.
+ */
+import type { GameLogFile } from '../data/format.ts';
+import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from './scoring.ts';
+
+export const NOT_PLAYED = '—';
+export const NOT_AVAILABLE = 'n/a';
+
+type N = number | null;
+const add = (a: N, b: N): N => (a === null || b === null ? null : a + b);
+const sub = (a: N, b: N): N => (a === null || b === null ? null : a - b);
+
+type Fmt = 'int' | 'signed' | 'mmss' | 'svpct' | 'gaa';
+interface Def { value: (v: N[], defenseman: boolean) => N; fmt: Fmt }
+const S = { g: 0, a: 1, ppp: 2, ppg: 3, shg: 4, shp: 5, sog: 6, hit: 7, blk: 8, pim: 9, pm: 10, gwg: 11, fow: 12, fol: 13, toi: 14 } as const;
+const G = { gs: 0, w: 1, l: 2, otl: 3, sv: 4, sa: 5, ga: 6, toi: 7, so: 8 } as const;
+const pts = (v: N[]) => add(v[S.g]!, v[S.a]!);
+const ppa = (v: N[]) => sub(v[S.ppp]!, v[S.ppg]!);
+const sha = (v: N[]) => sub(v[S.shp]!, v[S.shg]!);
+
+const SKATER: Record<ScoringSkaterCategory, Def> = {
+  g: { value: (v) => v[S.g]!, fmt: 'int' },
+  a: { value: (v) => v[S.a]!, fmt: 'int' },
+  pts: { value: pts, fmt: 'int' },
+  ppg: { value: (v) => v[S.ppg]!, fmt: 'int' },
+  ppa: { value: ppa, fmt: 'int' },
+  ppp: { value: (v) => v[S.ppp]!, fmt: 'int' },
+  shg: { value: (v) => v[S.shg]!, fmt: 'int' },
+  sha: { value: sha, fmt: 'int' },
+  shp: { value: (v) => v[S.shp]!, fmt: 'int' },
+  stpg: { value: (v) => add(v[S.ppg]!, v[S.shg]!), fmt: 'int' },
+  stpa: { value: (v) => add(ppa(v), sha(v)), fmt: 'int' },
+  stp: { value: (v) => add(v[S.ppp]!, v[S.shp]!), fmt: 'int' },
+  gwg: { value: (v) => v[S.gwg]!, fmt: 'int' },
+  hat: { value: (v) => (v[S.g] === null ? null : v[S.g]! >= 3 ? 1 : 0), fmt: 'int' },
+  def: { value: (v, d) => (d ? pts(v) : 0), fmt: 'int' },
+  sog: { value: (v) => v[S.sog]!, fmt: 'int' },
+  hit: { value: (v) => v[S.hit]!, fmt: 'int' },
+  blk: { value: (v) => v[S.blk]!, fmt: 'int' },
+  pim: { value: (v) => v[S.pim]!, fmt: 'int' },
+  pm: { value: (v) => v[S.pm]!, fmt: 'signed' },
+  fow: { value: (v) => v[S.fow]!, fmt: 'int' },
+  fol: { value: (v) => v[S.fol]!, fmt: 'int' },
+  atoi: { value: (v) => v[S.toi]!, fmt: 'mmss' },
+};
+const GOALIE: Record<GoalieCategory, Def> = {
+  gs: { value: (v) => v[G.gs]!, fmt: 'int' },
+  w: { value: (v) => v[G.w]!, fmt: 'int' },
+  l: { value: (v) => v[G.l]!, fmt: 'int' },
+  otl: { value: (v) => v[G.otl]!, fmt: 'int' },
+  sv: { value: (v) => v[G.sv]!, fmt: 'int' },
+  ga: { value: (v) => v[G.ga]!, fmt: 'int' },
+  svpct: { value: (v) => (v[G.sv] === null || v[G.sa] === null || v[G.sa] === 0 ? null : v[G.sv]! / v[G.sa]!), fmt: 'svpct' },
+  gaa: { value: (v) => (v[G.ga] === null || v[G.toi] === null || v[G.toi] === 0 ? null : (v[G.ga]! * 3600) / v[G.toi]!), fmt: 'gaa' },
+  so: { value: (v) => v[G.so]!, fmt: 'int' },
+};
+
+export function formatCardValue(fmt: Fmt, x: number): string {
+  if (fmt === 'signed') return x > 0 ? `+${x}` : x < 0 ? `−${-x}` : '0';
+  if (fmt === 'mmss') {
+    const s = Math.round(x);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  if (fmt === 'svpct') return x.toFixed(3).replace(/^0/, '');
+  if (fmt === 'gaa') return x.toFixed(2);
+  return String(x);
+}
+
+export interface CardColumn {
+  date: string;
+  opponent: string;
+  home: boolean;
+  team: string;
+  status: 'p' | 'm' | 'u';
+}
+export interface CardRow {
+  id: string;
+  label: string;
+  title: string;
+  cells: string[];
+}
+
+/** The categories the card can show for this log, in the order given (League Settings order). Unknown ids are skipped. */
+export function cardCategories(kind: 'S' | 'G', selected: readonly string[]): string[] {
+  const known = new Set<string>((kind === 'S' ? SKATER_CATEGORIES : GOALIE_CATEGORIES).map((c) => c.id));
+  return selected.filter((c) => known.has(c));
+}
+
+export function cardTable(file: GameLogFile, selected: readonly string[]): { columns: CardColumn[]; rows: CardRow[] } {
+  const games = [...file.games].reverse(); // newest first
+  const ids = cardCategories(file.kind, selected);
+  const defs = file.kind === 'S' ? SKATER : GOALIE;
+  const labels = new Map<string, string>([...SKATER_CATEGORIES, ...GOALIE_CATEGORIES].map((c) => [c.id, c.label]));
+  const rows = ids.map((id) => {
+    const def = (defs as Record<string, Def>)[id]!;
+    return {
+      id,
+      label: CATEGORY_SHORT[id as keyof typeof CATEGORY_SHORT],
+      title: labels.get(id) ?? id,
+      cells: games.map((g) => {
+        if (g[4] === 'm') return NOT_PLAYED;
+        if (g[4] === 'u') return NOT_AVAILABLE;
+        const x = def.value(g.slice(5) as N[], file.d === true);
+        return x === null ? NOT_AVAILABLE : formatCardValue(def.fmt, x);
+      }),
+    };
+  });
+  return { columns: games.map((g) => ({ date: g[0], opponent: g[1], home: g[2] === 1, team: g[3], status: g[4] })), rows };
+}

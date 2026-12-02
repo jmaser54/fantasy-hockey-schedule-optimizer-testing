@@ -1,3 +1,4 @@
+import { PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { formatRange } from '../domain/dates.ts';
 import { playerGames } from '../domain/schedule.ts';
@@ -535,7 +536,7 @@ function RosterTable() {
               return (
                 <tr key={e.playerId}>
                   <td className="r-name">
-                    <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} /> {p.name}
+                    <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} /> <PlayerName nhlId={p.nhlId} name={p.name} />
                     {p.stints && p.stints.length > 1 && (
                       <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
                         Traded

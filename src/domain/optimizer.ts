@@ -40,6 +40,8 @@ import type { Game, ISODate, LeagueConfig, LineupSlot, Position, TeamId, TeamSti
 export interface LineupPlayer {
   id: string;
   name: string;
+  /** The NHL player id when the player has one (Player Cards open from it). */
+  nhlId?: number;
   team: TeamId;
   stints?: TeamStint[];
   /** Effective fantasy eligibility (overrides already applied). */
