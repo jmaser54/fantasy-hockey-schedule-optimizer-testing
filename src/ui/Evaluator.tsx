@@ -108,10 +108,26 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   }, [idMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
   const rater = idMismatch ? undefined : raterLoaded;
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
-  // Which value the column headers sort by; shared by both destinations for this visit (not saved).
-  const [sortBasis, setSortBasis] = useState<SortBasis>('normalized');
-  // What the stat cells show (regular + normalized by default, or either alone); shared by both destinations for this visit (not saved). Display only.
-  const [statDisplay, setStatDisplay] = useState<StatDisplay>('both');
+  // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02);
+  // choosing Normalized Stats Only sorts by the normalized stats (until the user leaves it, unless they picked a basis themselves meanwhile). Presentation is separate: the cells always show the normalized value on top.
+  const [sortBasis, setSortBasisState] = useState<SortBasis>('actual');
+  const autoBasis = useRef(false);
+  const setSortBasis = (b: SortBasis) => {
+    autoBasis.current = false;
+    setSortBasisState(b);
+  };
+  // What the stat cells show (regular + normalized by default, or either alone); shared by both destinations for this visit (not saved).
+  const [statDisplay, setStatDisplayState] = useState<StatDisplay>('both');
+  const setStatDisplay = (d: StatDisplay) => {
+    if (d === 'normalized' && sortBasis !== 'normalized') {
+      autoBasis.current = true;
+      setSortBasisState('normalized');
+    } else if (d !== 'normalized' && statDisplay === 'normalized' && autoBasis.current) {
+      autoBasis.current = false;
+      setSortBasisState('actual');
+    }
+    setStatDisplayState(d);
+  };
   // My Players' Min GP (not saved; 0, the default, shows every player including those with no games). Player Rankings keeps its own saved Min GP (default 10, 1–84).
   const [rosterMinGp, setRosterMinGp] = useState(0);
   useEffect(() => {
@@ -533,8 +549,8 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
       {cell(v?.pr, v?.norm, 'season', 's')}
       {(() => {
         // POS RK (2026-12-02), right after PR: one rank per position listed next to the name, in that order, separated by commas (10, 11), among every rated player at that
-        // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the second line (skaters only; a goalie has
-        // none). It is formatted exactly like the PR cell next to it: the first line bold, the normalized line the small muted second line. Three positions take two lines per
+        // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the bold first line (skaters only; a goalie has
+        // none) and the regular ranks the small muted line beneath, exactly like the PR cell next to it (corrected 2026-12-02: it had been the other way round). Three positions take two lines per
         // line (a, b, / c) so the column stays as narrow as for two. Stat Display and the benchmark decide which lines show, as for PR.
         if (wait) return <td className="n">{wait}</td>;
         const reg = rater.posRank(nhlId);
@@ -559,6 +575,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
           );
         }
         const normLines = fmt(norm);
+        // Same convention as every paired column (RatingCell, StatCell): the NORMALIZED value larger and bold, first; the REGULAR value smaller and muted beneath it. Regular Stats Only: the regular value alone, bold.
         if (display === 'actual') {
           return (
             <td className="n ev-raw" title={title}>
@@ -572,14 +589,14 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         }
         return (
           <td className="n ev-cell" title={title}>
-            {(display === 'normalized' ? normLines : regLines).map((t, i) => (
-              <b key={i} data-rk={display === 'normalized' ? 'norm' : 'reg'}>
+            {normLines.map((t, i) => (
+              <b key={i} data-rk="norm">
                 {t}
               </b>
             ))}
             {display === 'both' &&
-              normLines.map((t, i) => (
-                <span key={i} className="ev-actual" data-rk="norm">
+              regLines.map((t, i) => (
+                <span key={i} className="ev-actual" data-rk="reg">
                   {t}
                 </span>
               ))}

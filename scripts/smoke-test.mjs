@@ -254,10 +254,18 @@ async function checkHistoricalSeasons(rosterSaved) {
     if (await page.locator('.rank-table tbody tr').first().locator('.ev-cell').count()) fail(`${h.season} Full season: cells show normalized values`);
     await benchSelect.selectOption('per-game');
     await page.locator('.bench-main', { hasText: /per game played/i }).waitFor({ timeout: 10_000 });
+    // The visit starts sorted by the regular stats (2026-12-02): under Per game the first row is the goals (total) leader; Sort by Normalized Stats gives the per-game leader.
+    const regularTop = await firstRowName();
+    if (!leaders(file.skaters, (x) => x.goals).has(regularTop)) fail(`${h.season} Per game, default Regular Stats sort: ${regularTop} is not the season's goals leader in the snapshot`);
+    await page.getByRole('button', { name: /^Sort columns by/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
+    await page.waitForTimeout(300);
     const perGameTop = await firstRowName();
     if (!leaders(file.skaters, (x) => x.goals / x.gamesPlayed).has(perGameTop)) fail(`${h.season} Per game: ${perGameTop} is not the season's goals-per-game leader in the snapshot`);
     const cell = await page.locator('.rank-table tbody tr').first().locator('.ev-cell b').first().innerText();
     if (!/^\d+\.\d{3}$/.test(cell)) fail(`${h.season} Per game: normalized cell "${cell}"`);
+    await page.getByRole('button', { name: /^Sort columns by/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
     console.log(`historical ${seasonLabel(h.season)} OK: Full season leader ${top}; Per game leader ${perGameTop}`);
   }
 
@@ -597,24 +605,25 @@ try {
     return v;
   };
   const monotone = (v, dir) => v.every((x, i) => i === 0 || (dir === 'desc' ? v[i - 1] >= x : v[i - 1] <= x));
-  // Defaults (2026-12-01): Display is Regular + Normalized Stats and Sort by is Normalized Stats, and the default order of the All table is the normalized PR.
-  // The two controls are independent: Display never changes the order, Sort by does.
-  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1 || (await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Player Rankings does not default to Display: Regular + Normalized Stats and Sort by: Normalized Stats');
+  // Defaults (2026-12-02, owner request): Display is Regular + Normalized Stats and Sort by is REGULAR Stats, so the default order of every table is the regular PR; the cells still show the normalized value bold on top.
+  // Display only changes the order in one case, Normalized Stats Only (checked below); presentation never depends on the sort.
+  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1 || (await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1) fail('Player Rankings does not default to Display: Regular + Normalized Stats and Sort by: Regular Stats');
   const prAt = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf('PR') - 1;
   const topNames = () => page.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name > span:first-child').evaluateAll((e) => e.slice(0, 12).map((x) => x.textContent).join('|'));
   const prCells = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 12).map((tr) => { const td = tr.querySelectorAll('td')[i]; return [parseFloat((td.querySelector('b') ?? td).textContent), parseFloat((td.querySelector('span') ?? td).textContent)]; }), prAt);
   const dflt = await prCells();
-  if (!dflt.every(([n, r], i) => Number.isFinite(n) && Number.isFinite(r) && (i === 0 || dflt[i - 1][0] >= n))) fail(`the default order is not the normalized PR, with the regular value beside it: ${JSON.stringify(dflt)}`);
+  if (!dflt.every(([n, r], i) => Number.isFinite(n) && Number.isFinite(r) && (i === 0 || dflt[i - 1][1] >= r))) fail(`the default order is not the regular PR (normalized bold on top, regular beneath): ${JSON.stringify(dflt)}`);
+  if (dflt.every(([n], i) => i === 0 || dflt[i - 1][0] >= n)) fail('the first rows are also in normalized order, so the default basis is not distinguishable from the regular one');
   // The default order is the normalized Player Rater for every position as well as All (the league here does not score Points, so a Points default would show).
   const prOrder = async () => {
     const at = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf('PR') - 1;
-    return page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 15).map((tr) => { const td = tr.querySelectorAll('td')[i]; return parseFloat((td.querySelector('b') ?? td).textContent); }), at);
+    return page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 15).map((tr) => { const td = tr.querySelectorAll('td')[i]; return parseFloat((td.querySelector('span') ?? td.querySelector('b') ?? td).textContent); }), at);
   };
   for (const pos of ['C', 'LW', 'RW', 'D', 'G', 'All']) {
     await page.getByRole('button', { name: pos, exact: true }).first().click();
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     const v = await prOrder();
-    if (v.length < 5 || !v.every((x, i) => Number.isFinite(x) && (i === 0 || v[i - 1] >= x))) fail(`the default order of ${pos} is not the Player Rater, highest first: ${v}`);
+    if (v.length < 5 || !v.every((x, i) => Number.isFinite(x) && (i === 0 || v[i - 1] >= x))) fail(`the default order of ${pos} is not the regular Player Rater, highest first: ${v}`);
     const marked = (await page.locator('.rank-table .sh-under th[aria-sort]').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).join();
     if (marked !== 'PR') fail(`${pos}: the column marked as sorted by default is ${marked || 'none'}, not PR`);
   }
@@ -625,10 +634,23 @@ try {
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
   await page.getByRole('button', { name: /^Sort columns by/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
-  if ((await topNames()) === defaultNames) fail('switching Sort by to Regular Stats did not change the default order');
-  await page.getByRole('button', { name: /^Sort columns by/ }).click();
   await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
+  if ((await topNames()) === defaultNames) fail('switching Sort by to Normalized Stats did not change the default order');
+  await page.getByRole('button', { name: /^Sort columns by/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
+  if ((await topNames()) !== defaultNames) fail('returning Sort by to Regular Stats did not restore the default order');
+  // Normalized Stats Only sorts by the normalized stats; leaving it returns to the regular default (a basis picked by hand is kept).
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Normalized Stats Only', exact: true }).click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Normalized Stats Only did not switch Sort by to Normalized Stats');
+  const normOnly = await prOrder();
+  if (normOnly.length < 5 || !normOnly.every((x, i) => Number.isFinite(x) && (i === 0 || normOnly[i - 1] >= x))) fail(`Normalized Stats Only is not ordered by the normalized PR: ${normOnly}`);
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('leaving Normalized Stats Only did not return to the regular default order');
+  console.log('default sort OK: Sort by starts on Regular Stats (regular PR order, normalized bold on top); Normalized Stats Only sorts by the normalized PR and leaving it returns to the regular order');
   const checkSorts = async (heads, scope) => {
   for (const head of heads) {
     const orders = {};
@@ -652,7 +674,7 @@ try {
   await page.getByRole('button', { name: 'All', exact: true }).first().click();
   console.log('player rater sorting OK: PR7, PR15, PR30 and PR header sorts follow Sort by (Regular / Normalized), both directions');
   // Back to the defaults, and the All table's default order (choosing a position resets the sort), for the steps that follow.
-  await pickMenu('Sort columns by', 'Normalized Stats');
+  await pickMenu('Sort columns by', 'Regular Stats');
   await pickMenu('Stat display', 'Regular + Normalized Stats');
   await page.getByRole('button', { name: 'G', exact: true }).click();
   await page.getByRole('button', { name: 'All', exact: true }).first().click();
@@ -1469,7 +1491,7 @@ try {
       const lines = [grab('reg'), ...(cell.querySelector('[data-rk="norm"]') ? [grab('norm')] : [])];
       const sty = (e) => (e ? { fs: getComputedStyle(e).fontSize, fw: getComputedStyle(e).fontWeight, color: getComputedStyle(e).color } : null);
       const pr = row.children[i - 1];
-      return { heads, i, found: true, positions: row.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), lines, text: cell.textContent.trim(), cls: cell.className, regStyle: sty(cell.querySelector('[data-rk="reg"]')), normStyle: sty(cell.querySelector('[data-rk="norm"]')), prReg: sty(pr.querySelector('b')), prNorm: sty(pr.querySelector('.ev-actual')), noExtra: !cell.querySelector('.rk, .rk-line, .r-posrk, mark') };
+      return { heads, i, found: true, positions: row.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), lines, text: cell.textContent.trim(), cls: cell.className, boldStyle: sty(cell.querySelector('[data-rk="norm"]')), smallStyle: sty(cell.querySelector('[data-rk="reg"]')), prReg: sty(pr.querySelector('b')), prNorm: sty(pr.querySelector('.ev-actual')), noExtra: !cell.querySelector('.rk, .rk-line, .r-posrk, mark'), regDom: cell.querySelector('[data-rk="reg"]') ? 1 : undefined, normFirst: cell.querySelector('[data-rk="norm"]') && cell.querySelector('[data-rk="reg"]') ? !!(cell.querySelector('[data-rk="norm"]').compareDocumentPosition(cell.querySelector('[data-rk="reg"]')) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined };
     }, [name, root]);
     const wantLines = (x) => [ranksInOrder(regular.get(x.key), x.positions).map(String), ...(x.positions[0] === 'G' ? [] : [ranksInOrder(normalized.get(x.key), x.positions).map(String)])];
     const check = async (where, root) => {
@@ -1481,8 +1503,11 @@ try {
         if (JSON.stringify(c.lines) !== JSON.stringify(wantLines(x))) fail(`${where}: ${x.name} (${x.positions}) POS RK lines are ${JSON.stringify(c.lines)}, expected ${JSON.stringify(wantLines(x))}`);
         // Same look as the PR cell next to it: bold primary line, the smaller muted second line, no special markup or colour.
         if (!c.noExtra) fail(`${where}: ${x.name}'s POS RK cell has custom markup`);
-        if (c.regStyle && c.prReg && JSON.stringify(c.regStyle) !== JSON.stringify(c.prReg)) fail(`${where}: ${x.name}'s POS RK primary line styles ${JSON.stringify(c.regStyle)} differ from PR's ${JSON.stringify(c.prReg)}`);
-        if (c.normStyle && c.prNorm && JSON.stringify(c.normStyle) !== JSON.stringify(c.prNorm)) fail(`${where}: ${x.name}'s POS RK normalized line styles ${JSON.stringify(c.normStyle)} differ from PR's ${JSON.stringify(c.prNorm)}`);
+        // The normalized ranks are the large bold line on top (like the normalized PR), the regular ranks the small muted line beneath (like the regular PR).
+        if (c.boldStyle && c.prReg && JSON.stringify(c.boldStyle) !== JSON.stringify(c.prReg)) fail(`${where}: ${x.name}'s normalized POS RK line styles ${JSON.stringify(c.boldStyle)} differ from the normalized PR's ${JSON.stringify(c.prReg)}`);
+        if (c.smallStyle && c.prNorm && JSON.stringify(c.smallStyle) !== JSON.stringify(c.prNorm)) fail(`${where}: ${x.name}'s regular POS RK line styles ${JSON.stringify(c.smallStyle)} differ from the regular PR's ${JSON.stringify(c.prNorm)}`);
+        if (c.boldStyle && c.smallStyle && !(parseFloat(c.boldStyle.fs) > parseFloat(c.smallStyle.fs) && Number(c.boldStyle.fw) > Number(c.smallStyle.fw))) fail(`${where}: ${x.name}'s POS RK is not larger and bolder on the normalized line: ${JSON.stringify([c.boldStyle, c.smallStyle])}`);
+        if (c.regDom !== undefined && c.normFirst === false) fail(`${where}: ${x.name}'s regular POS RK line comes before the normalized one`);
       }
     };
     await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
@@ -1852,7 +1877,8 @@ try {
     const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
     const nameOf = (id) => players.find((p) => p.nhlId === id)?.name ?? raterFile.goalieNames?.[`nhl-${id}`]?.[0];
     const topGoalies = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => nameOf(Number(k.slice(4)))).filter(Boolean).slice(0, 8);
-    const num = (t) => { const m = /-?\d+(\.\d+)?/.exec(t.replace('−', '-')); return m ? Number(m[0]) : null; };
+    // The default sort is the REGULAR value (2026-12-02), the small second line of a paired cell: read the last number in the cell (the only one in a single-value cell).
+    const num = (t) => { const m = t.replace('−', '-').match(/-?\d+(\.\d+)?/g); return m ? Number(m[m.length - 1]) : null; };
     const ordered = (vals, dir) => { const nn = vals.filter((v) => v !== null); const tail = vals.slice(nn.length); return vals.slice(0, nn.length).every((v) => v !== null) && tail.every((v) => v === null) && nn.every((v, i) => i === 0 || (dir === 'desc' ? nn[i - 1] >= v : nn[i - 1] <= v)); };
     for (const [page_, route, tab] of [['Player Rankings', 'player-rankings', 'Player Rankings'], ['My Players', 'evaluator', 'My Players']]) {
       await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
