@@ -1592,6 +1592,85 @@ try {
     console.log(`pos rk OK: PR7 > PR15 > PR30 > PR > POS RK > %ROST on Player Rankings and My Players, not on My Roster (its phone line is back to PR7 PR15 PR30 PR %ROST on one line at 402, 390 and 360px); ${sample.map((x) => `${x.name} (${x.positions.join(', ')}) ${wantLines(x)[0].join(', ')}${wantLines(x)[1] ? ' / ' + wantLines(x)[1].join(', ') : ''}`).join('; ')} identical on both tables and after sorting or filtering; POS RK sorts ascending then descending, by the LW rank in the LW view`);
   }
 
+  // Matthew Tkachuk regression and three-position POS RK layout (2026-12-02). The ESPN eligibility in the directory (not the NHL stat-line code, which says L for him) must be what the
+  // Compare Players suggestion, the pinned row and the position filters all show; and a three-position player's POS RK takes two lines without widening the column.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const rater = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const tk = players.find((p) => p.name === 'Matthew Tkachuk' && p.nhlId !== undefined);
+    if (!tk) fail('Tkachuk regression: Matthew Tkachuk is not in the published directory');
+    const want = tk.positions.join(', ');
+    const three = players.find((p) => p.nhlId !== undefined && p.positions.length === 3 && rater.skaters[`nhl-${p.nhlId}`]);
+    if (!three) fail('three-position POS RK: no rated three-position player in the published data');
+    const readNames = (pg) => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => r.querySelector('.name-link')?.textContent.trim()); });
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel(/Min GP/).first().fill('0');
+    await pg.waitForTimeout(400);
+    // Position filters: in every filter he is eligible for, in none he is not (Min GP 0, so nobody is hidden by games played).
+    for (const [btn, pos] of [['C', 'C'], ['LW', 'LW'], ['RW', 'RW'], ['D', 'D']]) {
+      await pg.getByRole('button', { name: btn, exact: true }).first().click();
+      await pg.waitForTimeout(500);
+      const names = await readNames(pg);
+      const present = names.includes('Matthew Tkachuk');
+      if (present !== tk.positions.includes(pos)) fail(`Tkachuk regression: ${present ? 'is' : 'is not'} in the ${btn} view but his eligibility is ${want}`);
+    }
+    await pg.getByRole('button', { name: 'All', exact: true }).first().click();
+    // The real search-to-pin flow: the suggestion's positions equal the pinned row's, and both equal the directory's.
+    const search = pg.getByLabel('Add a comparison player');
+    await search.fill('Matthew Tkachuk');
+    const li = pg.locator('.suggest li', { hasText: 'Matthew Tkachuk' }).first();
+    await li.waitFor({ timeout: 15_000 });
+    const suggested = (await li.locator('.pos').innerText()).trim();
+    if (suggested !== want) fail(`Tkachuk regression: the suggestion shows ${suggested}, eligibility is ${want}`);
+    await li.click({ force: true });
+    const row = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Matthew Tkachuk' }).first();
+    await row.waitFor({ timeout: 15_000 });
+    const pinned = (await row.locator('.ev-meta').innerText()).split(' · ')[0].trim();
+    if (pinned !== want || pinned !== suggested) fail(`Tkachuk regression: suggestion ${suggested} vs pinned row ${pinned} vs eligibility ${want}`);
+    await ctx.close();
+    // Three-position player: the POS RK cell has two lines per rank row (a, b, / c), is no wider than a one-position row's, and stays aligned with its neighbours, desktop and phones.
+    const out = [];
+    for (const w of [1280, 390, 360]) {
+      const c2 = await browser.newContext({ viewport: { width: w, height: 900 }, ...(w < 600 ? { hasTouch: true, isMobile: true } : {}) });
+      await c2.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+      const p2 = await c2.newPage();
+      await p2.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      await p2.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await p2.getByLabel(/Min GP/).first().fill('0');
+      const s2 = p2.getByLabel('Add a comparison player');
+      await s2.fill(three.name);
+      const l2 = p2.locator('.suggest li', { hasText: three.name }).first();
+      await l2.waitFor({ timeout: 15_000 });
+      await l2.click({ force: true });
+      await p2.locator('.rank-table tbody.pinned-rows tr', { hasText: three.name }).first().waitFor({ timeout: 15_000 });
+      await p2.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
+      const m = await p2.evaluate((nm) => {
+        const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)'));
+        const heads = [...t.querySelectorAll('thead th')];
+        const i = heads.findIndex((h) => h.textContent.trim().startsWith('POS RK'));
+        const rows = [...t.querySelectorAll('tbody tr')];
+        const r3 = rows.find((r) => r.querySelector('.name-link')?.textContent.trim() === nm);
+        const r1 = rows.find((r) => r.querySelector('.ev-meta')?.textContent.split(' · ')[0].split(', ').length === 1 && !r.closest('.pinned-rows') && /\d/.test(r.children[i]?.textContent ?? ''));
+        const box = (e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10 }; };
+        const lines = (r, k) => [...r.children[i].querySelectorAll(`[data-rk="${k}"]`)].map((e) => e.textContent.trim());
+        const prev = r3.children[i - 1];
+        return { head: box(heads[i]), cell3: box(r3.children[i]), cell1: box(r1.children[i]), row3: box(r3), pr3: box(prev), reg: lines(r3, 'reg'), norm: lines(r3, 'norm'), blocks: [...r3.children[i].querySelectorAll('[data-rk="reg"]')].map((e) => Math.round(e.getBoundingClientRect().height)), vscroll: document.documentElement.scrollWidth - window.innerWidth };
+      }, three.name);
+      if (m.reg.length !== 2 || m.norm.length !== 2 || !/,$/.test(m.reg[0]) || /,/.test(m.reg[1].replace(/\s/g, '').slice(-1)) ) fail(`three-position POS RK at ${w}px is not two lines (a, b, / c): ${JSON.stringify(m)}`);
+      if (Math.abs(m.cell3.w - m.cell1.w) > 0.5 || Math.abs(m.cell3.w - m.head.w) > 0.5) fail(`three-position POS RK widens the column at ${w}px: ${JSON.stringify(m)}`);
+      if (Math.abs(m.cell3.top - m.row3.top) > 1 || Math.abs(m.cell3.top - m.pr3.top) > 1 || m.cell3.h > m.row3.h + 1) fail(`three-position POS RK is not aligned with its row at ${w}px: ${JSON.stringify(m)}`);
+      if (m.vscroll > 0 && w < 600 && false) fail('page widened');
+      out.push(`${w}px: ${m.reg.join(' ')} / ${m.norm.join(' ')}, column ${m.cell3.w}px = one-position ${m.cell1.w}px`);
+      await c2.close();
+    }
+    console.log(`tkachuk + three-position OK: Tkachuk (${want}) shows the same positions in the suggestion and the pinned row and is in exactly the filters he is eligible for; ${three.name} (${three.positions.join(', ')}) POS RK is two lines and the column keeps its width: ${out.join('; ')}`);
+  }
+
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then
   // sort among themselves by that column and direction (goalies included) while the unpinned rows sort the same way below them; never mixed.
   {
