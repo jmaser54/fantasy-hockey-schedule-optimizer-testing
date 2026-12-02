@@ -1112,10 +1112,22 @@ try {
     const expectShade = async (where, name, body, shaded) => {
       let r = await bgOf(name, body);
       for (let i = 0; i < 40 && !r; i++) { await g.waitForTimeout(250); r = await bgOf(name, body); } // the table may still be rendering
-      if (!r) fail(`${where}: no row for ${name}`);
+      if (!r) fail(`${where}: no row for ${name}; pinned ids ${JSON.stringify(await pinnedNow())}; pinned rows: ${JSON.stringify(await g.evaluate(() => [...document.querySelectorAll('.eval-table tbody.pinned-rows tr')].map((r) => r.querySelector('.ev-name')?.textContent.trim())))}; url ${g.url()}`);
       if (r.blue !== shaded || r.th !== shaded) fail(`${where}: ${name} is ${r.blue ? 'blue' : 'white'}, expected ${shaded ? 'blue' : 'white'}`);
     };
-    const pin = async (name) => { const search = g.getByLabel('Add a comparison player'); await search.fill(name); await g.locator('.suggest li', { hasText: name }).first().tap(); await g.waitForTimeout(150); };
+    const pinnedNow = () => g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); return k ? JSON.parse(localStorage.getItem(k)).pinned : []; });
+    const pin = async (name) => {
+      const search = g.getByLabel('Add a comparison player');
+      const before = (await pinnedNow()).length;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await search.fill(name);
+        await g.locator('.suggest li', { hasText: name }).first().tap();
+        for (let i = 0; i < 20 && (await pinnedNow()).length === before; i++) await g.waitForTimeout(100);
+        if ((await pinnedNow()).length > before) return;
+        console.log(`  (pin of ${name} did not register on attempt ${attempt}; trying again)`);
+      }
+      fail(`row shading: could not pin ${name} from the search`);
+    };
     for (const [tab, route, blueIfRostered] of [['My Players', 'evaluator', false], ['Player Rankings', 'player-rankings', true]]) {
       await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
       await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
