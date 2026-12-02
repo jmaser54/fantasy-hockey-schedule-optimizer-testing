@@ -58,6 +58,11 @@ export const RESEARCH_COLUMNS: { key: ResearchKey; short: string; title: string 
 ];
 /** My Roster's Player Rater columns: the Research columns without POS RK (removed from My Roster 2026-12-02). */
 export const ROSTER_RATER_COLUMNS = RESEARCH_COLUMNS.filter((c) => c.key !== 'posrk');
+/** Position filters (2026-12-02): the NHL position code each filter button stands for, as a fantasy position. */
+export const FILTER_POSITION: Record<SkaterPositionCode, Position> = { C: 'C', L: 'LW', R: 'RW', D: 'D' };
+/** A skater is in a position filter when that position is among his fantasy positions (the same list shown next to his name), not only his NHL position. */
+export const eligibleAt = (positions: readonly Position[], filter: 'all' | SkaterPositionCode): boolean => filter === 'all' || positions.includes(FILTER_POSITION[filter]);
+
 export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
 export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 
@@ -74,13 +79,18 @@ export interface RatingSource {
  * under Normalized Stats PR, PR7, PR15 and PR30 sort by their normalized rating (the regular one where there is none, e.g. goalies),
  * under Regular Stats by the regular rating. %ROST is the same either way. Stat Display never affects it.
  */
-export function researchValue(rater: RatingSource, nhlId: number | undefined, key: ResearchKey, normalized: boolean, positions?: readonly Position[], rankPos?: Position): number | null {
+export function researchValue(rater: RatingSource, nhlId: number | undefined, key: ResearchKey, normalized: boolean, positions?: readonly Position[], rankPos?: Position, rankBasis: 'regular' | 'normalized' = 'regular'): number | null {
   if (key === 'rost') return rater.rostered(nhlId);
-  // POS RK sorts by the rank (1 is best, so it sorts ascending first): at the filtered position, else at the first position listed next to the name; the normalized rank under
-  // Normalized Stats where the player has one, else the regular rank (goalies are not normalized).
+  // POS RK (2026-12-02). In a position view it sorts by the rank at that position (the regular rank, or the normalized one when `rankBasis` says Normalized Stats is what the table
+  // shows; a goalie has no normalized rank, so the regular one); 1 is best, so it sorts ascending first. In All it does NOT group players by positional rank: it sorts by the
+  // overall Player Rater order, the regular season rating (the one comparable value for skaters and goalies), best first when ascending (so the value is the negated rating).
   if (key === 'posrk') {
+    if (!rankPos) {
+      const pr = rater.of(nhlId)?.pr;
+      return pr === null || pr === undefined ? null : -pr;
+    }
     const pick = (r: PositionRank | undefined) => (r ? sortRank(r, positions ?? r.all.map((e) => e.pos), rankPos) : null);
-    return (normalized ? pick(rater.posRank?.(nhlId, 'norm')) : null) ?? pick(rater.posRank?.(nhlId, 'pr'));
+    return (rankBasis === 'normalized' ? pick(rater.posRank?.(nhlId, 'norm')) : null) ?? pick(rater.posRank?.(nhlId, 'pr'));
   }
   const v = rater.of(nhlId);
   if (!v) return null;

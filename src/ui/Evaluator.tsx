@@ -21,11 +21,11 @@ import {
 import { withCategoryStats, type HatTricks } from '../domain/categoryStats.ts';
 import { effectivePositions } from '../domain/roster.ts';
 import type { Player, Position } from '../domain/types.ts';
-import { describePosRank, ranksInOrder } from '../domain/positionRank.ts';
+import { describePosRank, ranksInOrder, type PositionRank } from '../domain/positionRank.ts';
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchPlayers, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
+import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, type GoalieCol, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, RESEARCH_COLUMNS, searchPlayers, seasonLabel, showsResearch, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { PlayerName } from './PlayerCard.tsx';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
@@ -215,7 +215,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // Compare a player / Clear pinned players: the same control and the same shared pinned list on My Players and Player Rankings (2026-12-01).
   const compare = result && statsFile && (
     <div className="ev-cmp-row">
-      <ComparisonSearch skaters={statsFile.skaters} goalies={goalieHits} exclude={compareSearchExclude(prefs.pinned)} teamOf={teamOf} onAdd={pinFromSearch} />
+      <ComparisonSearch skaters={statsFile.skaters} goalies={goalieHits} exclude={compareSearchExclude(prefs.pinned)} teamOf={teamOf} positionsOf={positionsOf} onAdd={pinFromSearch} />
       {/* Always shown (2026-11-26): crimson outline when there is something to clear, neutral and disabled otherwise. */}
       <button
         type="button"
@@ -486,7 +486,7 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
 const firstDir = (key: string): 'asc' | 'desc' => (key === 'gaa' || key === 'posrk' ? 'asc' : 'desc');
 
 /** The position a POS RK cell is shown at: the one a position filter is on, else the player's own. */
-const rankPositionOf = (f: PositionFilter): Position | undefined => (f === 'all' || f === 'G' ? undefined : ({ C: 'C', L: 'LW', R: 'RW', D: 'D' } as const)[f]);
+const rankPositionOf = (f: PositionFilter): Position | undefined => (f === 'all' ? undefined : f === 'G' ? 'G' : FILTER_POSITION[f]);
 
 /**
  * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the normalized rating bold over
@@ -532,26 +532,56 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
       {cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
       {cell(v?.pr, v?.norm, 'season', 's')}
       {(() => {
-        // POS RK (2026-12-02), right after PR: one rank per position listed next to the name, in that order, among every rated player at that position (never among the rows
-        // shown). The normalized position rank, ranked on the normalized rating the same way, sits beneath (skaters only; a goalie has none). Stat Display and the benchmark decide
-        // which lines show, as for PR.
+        // POS RK (2026-12-02), right after PR: one rank per position listed next to the name, in that order, separated by commas (10, 11), among every rated player at that
+        // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the second line (skaters only; a goalie has
+        // none). It is formatted exactly like the PR cell next to it: the first line bold, the normalized line the small muted second line. Three positions take two lines per
+        // line (a, b, / c) so the column stays as narrow as for two. Stat Display and the benchmark decide which lines show, as for PR.
+        if (wait) return <td className="n">{wait}</td>;
         const reg = rater.posRank(nhlId);
-        const norm = !totals && display !== 'actual' ? rater.posRank(nhlId, 'norm') : undefined;
-        const lines = [display !== 'normalized' || !norm ? ranksInOrder(reg, positions) : undefined, norm ? ranksInOrder(norm, positions) : undefined].filter((l): l is (number | null)[] => !!l);
+        const norm = !totals ? rater.posRank(nhlId, 'norm') : undefined;
+        const fmt = (r: PositionRank | undefined) => {
+          const ranks = ranksInOrder(r, positions).map((x) => (x === null ? '—' : String(x)));
+          return ranks.length > 2 ? [`${ranks.slice(0, 2).join(', ')},`, ranks.slice(2).join(', ')] : [ranks.join(', ')];
+        };
+        const regLines = fmt(reg);
+        const title = reg ? describePosRank(reg, norm) : undefined;
+        if (!reg) return <td className="n">—</td>;
+        if (!norm) {
+          return (
+            <td className="n" title={title}>
+              {regLines.map((t, i) => (
+                <div key={i} data-rk="reg">
+                  {t}
+                </div>
+              ))}
+            </td>
+          );
+        }
+        const normLines = fmt(norm);
+        if (display === 'actual') {
+          return (
+            <td className="n ev-raw" title={title}>
+              {regLines.map((t, i) => (
+                <div key={i} data-rk="reg">
+                  <b>{t}</b>
+                </div>
+              ))}
+            </td>
+          );
+        }
         return (
-          <td className="n r-posrk" title={reg ? describePosRank(reg, norm) : undefined}>
-            {wait ??
-              (lines.length === 0 || lines.every((l) => l.every((x) => x === null))
-                ? '—'
-                : lines.map((l, i) => (
-                    <span key={i} className={`rk-line${i === 1 ? ' rk-norm' : ''}`}>
-                      {l.map((x, k) => (
-                        <span key={k} className="rk">
-                          {x ?? '—'}
-                        </span>
-                      ))}
-                    </span>
-                  )))}
+          <td className="n ev-cell" title={title}>
+            {(display === 'normalized' ? normLines : regLines).map((t, i) => (
+              <b key={i} data-rk={display === 'normalized' ? 'norm' : 'reg'}>
+                {t}
+              </b>
+            ))}
+            {display === 'both' &&
+              normLines.map((t, i) => (
+                <span key={i} className="ev-actual" data-rk="norm">
+                  {t}
+                </span>
+              ))}
           </td>
         );
       })()}
@@ -777,18 +807,20 @@ function RosterPanel(props: {
   // Comparison players sit among rostered players by position, and join the same sort.
   const pinnedIds = new Set(props.pinnedRows.flatMap((s) => (s.nhlId !== undefined ? [s.nhlId] : [])));
   const isPinned = (s: EvaluatedSubject) => s.nhlId !== undefined && pinnedIds.has(s.nhlId);
+  // The position filter uses fantasy eligibility (the positions listed next to the name), not only the NHL position code (2026-12-02).
   const merged = filterSubjects(
     mergeComparisons(props.roster, props.comparisons).filter((s) => !isPinned(s)),
-    position === 'G' ? 'all' : position,
+    'all',
     props.minGp,
-  );
+  ).filter((s) => position === 'all' || position === 'G' || (!!s.stats && eligibleAt(props.positionsOf(s.nhlId, s.stats.position), position)));
+  const rankBasis = !props.totals && props.statDisplay === 'normalized' ? 'normalized' : 'regular';
   const showTable = !props.emptyRoster || props.comparisons.length > 0 || pinnedItems.length > 0;
   const normalized = !props.totals && props.sortBasis === 'normalized';
   const goalieSort = !!sort && isGoalieStat(sort.key);
   const sign = sort?.dir === 'desc' ? -1 : 1;
   const goalieValue = (g: GoalieEntry): number | null =>
-    !sort ? null : isResearchKey(sort.key) ? (props.rater ? researchValue(props.rater, g.nhlId, sort.key, normalized, ['G']) : null) : goalieSort ? ((g as unknown as Record<string, number | null>)[sort.key] ?? null) : null;
-  const skaterValue = (s: EvaluatedSubject): number | null => (sort && isResearchKey(sort.key) && s.status === 'ok' && s.stats && props.rater ? researchValue(props.rater, s.nhlId, sort.key, normalized, props.positionsOf(s.nhlId, s.stats?.position), rankPositionOf(position)) : null);
+    !sort ? null : isResearchKey(sort.key) ? (props.rater ? researchValue(props.rater, g.nhlId, sort.key, normalized, ['G'], rankPositionOf(position), rankBasis) : null) : goalieSort ? ((g as unknown as Record<string, number | null>)[sort.key] ?? null) : null;
+  const skaterValue = (s: EvaluatedSubject): number | null => (sort && isResearchKey(sort.key) && s.status === 'ok' && s.stats && props.rater ? researchValue(props.rater, s.nhlId, sort.key, normalized, props.positionsOf(s.nhlId, s.stats?.position), rankPositionOf(position), rankBasis) : null);
   const before = (x: number | null, y: number | null) => (x === null || y === null ? x !== null || y === null : sign * (x - y) <= 0);
   // The one ordering of My Players, used for the table body and again for the pinned rows (pinned players only): the skaters by the selected column, then goalies joined
   // by their Player Rater value (as Player Rankings does, goalies fall back to the regular rating) or their own column; otherwise goalies last. Without a sort: as given.
@@ -797,7 +829,7 @@ function RosterPanel(props: {
       !sort || goalieSort
         ? skaters
         : isResearchKey(sort.key)
-          ? sortRows(skaters, 'points', sort.dir, false, (r) => (props.rater ? researchValue(props.rater, r.nhlId, sort.key as ResearchKey, normalized, props.positionsOf(r.nhlId, r.stats?.position), rankPositionOf(position)) : null))
+          ? sortRows(skaters, 'points', sort.dir, false, (r) => (props.rater ? researchValue(props.rater, r.nhlId, sort.key as ResearchKey, normalized, props.positionsOf(r.nhlId, r.stats?.position), rankPositionOf(position), rankBasis) : null))
           : sortRows(skaters, sort.key as StatKey, sort.dir, normalized && isScaledStat(sort.key as StatKey));
     const sortedGoalies = sort ? [...goalies].sort((a, b) => { const x = goalieValue(a); const y = goalieValue(b); return x === null || y === null ? (x === y ? 0 : x === null ? 1 : -1) : sign * (x - y); }) : goalies;
     const out: ({ kind: 's'; subject: EvaluatedSubject } | { kind: 'g'; goalie: GoalieEntry })[] = [];
@@ -975,7 +1007,7 @@ export interface GoalieHit {
 }
 type SearchHit = SkaterStatLine | (GoalieHit & { position?: undefined });
 
-function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; goalies?: readonly GoalieHit[]; exclude: ReadonlySet<number>; teamOf: (id: number, line?: SkaterStatLine) => string; onAdd: (id: number) => void }) {
+function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; goalies?: readonly GoalieHit[]; exclude: ReadonlySet<number>; teamOf: (id: number, line?: SkaterStatLine) => string; /** The same positions as the tables list next to the name (2026-12-02: the suggestion used to show the NHL position code). */ positionsOf: (nhlId: number | undefined, nhlPos?: SkaterPositionCode) => Position[]; onAdd: (id: number) => void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -1015,7 +1047,7 @@ function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; goalies?:
           {results.map((s, i) => (
             <li key={s.nhlId} role="option" aria-selected={i === active} onMouseDown={(e) => (e.preventDefault(), pick(s))} onMouseEnter={() => setActive(i)}>
               <span>{s.name}</span>
-              <span className="pos">{s.position ? POSITION_SHORT[s.position] : 'G'}</span>
+              <span className="pos">{s.position ? props.positionsOf(s.nhlId, s.position).join(', ') : 'G'}</span>
               <span className="meta">
                 {s.position ? props.teamOf(s.nhlId, s) : s.team} · {s.gamesPlayed} GP
               </span>
@@ -1132,7 +1164,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
     setClicked(true);
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: firstDir(key) }));
   };
-  const goalieValue = (r: GoalieEntry): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false, ['G']) : (r[sort.key] ?? null));
+  const goalieValue = (r: GoalieEntry): number | null => (isResearchKey(sort.key) ? researchValue(props.rater, r.nhlId, sort.key, false, ['G'], 'G') : (r[sort.key] ?? null));
   const goalieOrder = (a: GoalieEntry, b: GoalieEntry): number => {
     const sign = sort.dir === 'desc' ? -1 : 1;
     const x = goalieValue(a);
@@ -1300,6 +1332,7 @@ function RankingsPanel(props: {
   const goalies = useMemo(() => (mixed && props.rater ? goalieEntries(props.rater, props.goalieInfo, props.minGamesPlayed) : []), [mixed, props.rater, props.goalieInfo, props.minGamesPlayed]);
   // Order and ranks: one skater position from rankPlayers; All mixes skaters and goalies (season Player Rater by default).
   // One ranking of the given skaters (and, in All, goalies) by the selected column; the table body and the pinned rows (pinned players only, no filters) both use it.
+  const rankBasis = !props.totals && props.statDisplay === 'normalized' ? 'normalized' : 'regular';
   const rankPool = (skaterPool: readonly SkaterStatLine[], goaliePool: readonly GoalieEntry[], minGp: number, positions: readonly SkaterPositionCode[] | undefined): RankedRow[] => {
     if (!canRank) return [];
     if (mixed) {
@@ -1310,7 +1343,7 @@ function RankingsPanel(props: {
       ];
       const value = (r: Omit<RankedRow, 'rank'>): number | null => {
         // Under Normalized Stats the skater's normalized rating; goalies have none, so researchValue falls back to their regular rating.
-        if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, normalized, r.line ? props.positionsOf(r.nhlId, r.line.position) : ['G'], rankPositionOf(position));
+        if (isResearchKey(key)) return researchValue(props.rater!, r.nhlId, key, normalized, r.line ? props.positionsOf(r.nhlId, r.line.position) : ['G'], rankPositionOf(position), rankBasis);
         if (r.goalie) return goalieSort ? r.goalie[key] : null;
         if (goalieSort) return null;
         const actual = statValue(r.line!, key as StatKey);
@@ -1322,7 +1355,7 @@ function RankingsPanel(props: {
       stat: researchSort ? 'points' : (key as StatKey),
       custom:
         researchSort && props.rater
-          ? (s) => ({ actual: researchValue(props.rater!, s.nhlId, key as ResearchKey, false, props.positionsOf(s.nhlId, s.position), rankPositionOf(position)), value: researchValue(props.rater!, s.nhlId, key as ResearchKey, true, props.positionsOf(s.nhlId, s.position), rankPositionOf(position)) })
+          ? (s) => ({ actual: researchValue(props.rater!, s.nhlId, key as ResearchKey, false, props.positionsOf(s.nhlId, s.position), rankPositionOf(position), rankBasis), value: researchValue(props.rater!, s.nhlId, key as ResearchKey, true, props.positionsOf(s.nhlId, s.position), rankPositionOf(position), rankBasis) })
           : undefined,
       benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
       rosterNhlIds: props.rosterNhlIds,
@@ -1333,8 +1366,8 @@ function RankingsPanel(props: {
     }).map((r) => ({ rank: r.rank, nhlId: r.nhlId, name: r.name, gamesPlayed: r.gamesPlayed, onRoster: r.onRoster, line: byId.get(r.nhlId) }));
   };
   const rows = useMemo<RankedRow[]>(
-    () => rankPool(props.skaters, goalies, props.minGamesPlayed, position === 'all' || position === 'G' ? undefined : [position]),
-    [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, researchSort, goalieSort, scaled, props.rater, byId], // eslint-disable-line react-hooks/exhaustive-deps
+    () => rankPool(position === 'all' || position === 'G' ? props.skaters : props.skaters.filter((s) => eligibleAt(props.positionsOf(s.nhlId, s.position), position)), goalies, props.minGamesPlayed, undefined),
+    [canRank, mixed, goalies, props.skaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, props.statDisplay, props.positionsOf, researchSort, goalieSort, scaled, props.rater, byId], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => setShown(PAGE), [stat, position, direction, props.minGamesPlayed, props.sortBasis]);
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.

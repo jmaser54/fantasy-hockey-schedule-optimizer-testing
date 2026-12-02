@@ -24,6 +24,7 @@ import { mergeClubSchedules, NHL_BASE, parseClubSchedule, parseRoster, parseStan
 import { newSnapshotId } from '../src/data/snapshot.ts';
 import { buildOwnership, ownershipUpdateProblems } from '../src/data/pipeline/ownership.ts';
 import { reconcilePlayers } from '../src/data/pipeline/reconcile.ts';
+import { linkStatsToDirectory } from '../src/data/pipeline/linkStats.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
 import { validatePlayers, validateSchedule, validateSkaterStats } from '../src/data/validate.ts';
 import type { Game } from '../src/domain/types.ts';
@@ -170,7 +171,19 @@ async function main() {
   await refreshOwnership(players, espn, espnFetchedAt);
 
   // Required (2026-12-01): a refresh without fresh stats must not publish anything, so any failure here ends the run (main() below exits 1).
-  await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId);
+  const statLines = await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId);
+  // ESPN-only directory entries the NHL stats know by id (exact name + team) get that id, so their ESPN eligibility follows them; ambiguous or missing ones are only reported.
+  const linked = linkStatsToDirectory(players.players, statLines);
+  linked.linked.forEach((l) => log(`  linked ${l.name} (${l.team}) ${l.id} -> NHL ${l.nhlId}`));
+  linked.ambiguous.forEach((a) => log(`  warning: not linked (ambiguous) ${a.name} (${a.team}): ${a.ids.join(', ')} / NHL ${a.nhlIds.join(', ')}`));
+  linked.noEntry.forEach((n) => log(`  warning: no directory entry for ${n.name} (${n.teams.join('/')}) NHL ${n.nhlId}`));
+  if (linked.linked.length) {
+    const relinked = { ...players, players: linked.players };
+    const lv = validatePlayers(relinked, new Set(teams.map((t) => t.id)));
+    if (lv.errors.length) throw new Error(`Player validation failed after linking:\n${lv.errors.slice(0, 30).join('\n')}`);
+    await writeFile(`${OUT_DIR}/players.json`, JSON.stringify(relinked));
+    log(`Linked ${linked.linked.length} ESPN-only players to their NHL ids in ${OUT_DIR}/players.json`);
+  }
   await writeFile(`${RAW_DIR}/report.txt`, report.join('\n'));
 }
 
@@ -222,6 +235,7 @@ async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: strin
   if (v.errors.length) throw new Error(`Skater stats validation failed:\n${v.errors.slice(0, 30).join('\n')}`);
   await writeFile(`${OUT_DIR}/skater-stats.json`, JSON.stringify(stats));
   log(`Wrote ${OUT_DIR}/skater-stats.json: ${stats.skaters.length} skaters`);
+  return stats.skaters;
 }
 
 main().catch(async (err) => {
