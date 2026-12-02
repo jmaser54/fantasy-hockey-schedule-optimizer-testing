@@ -1083,7 +1083,8 @@ try {
       return rows.length ? { blue: getComputedStyle(rows[0].querySelector('td')).backgroundColor === blue, th: getComputedStyle(rows[0].querySelector('th')).backgroundColor === blue } : null;
     }, [name, body]);
     const expectShade = async (where, name, body, shaded) => {
-      const r = await bgOf(name, body);
+      let r = await bgOf(name, body);
+      for (let i = 0; i < 40 && !r; i++) { await g.waitForTimeout(250); r = await bgOf(name, body); } // the table may still be rendering
       if (!r) fail(`${where}: no row for ${name}`);
       if (r.blue !== shaded || r.th !== shaded) fail(`${where}: ${name} is ${r.blue ? 'blue' : 'white'}, expected ${shaded ? 'blue' : 'white'}`);
     };
