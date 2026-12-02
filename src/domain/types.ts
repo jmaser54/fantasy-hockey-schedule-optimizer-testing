@@ -51,6 +51,8 @@ export interface Player {
   stints?: TeamStint[];
   /** Fantasy-eligible positions. */
   positions: Position[];
+  /** ESPN's default position for the player (one of `positions`); the position his POS RK is shown at. Absent when ESPN did not match him. */
+  defaultPosition?: Position;
   /** Where the eligibility came from. */
   eligibilitySource: 'espn' | 'nhl' | 'user';
   /** Injury flag from the data source, if any (e.g. "IR", "OUT"). */

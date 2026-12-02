@@ -150,7 +150,8 @@ describe('ESPN reconciliation', () => {
     const dual = res.players.find((p) => p.nhlId === nhl[0]!.nhlId)!;
     expect(dual.positions).toEqual(['C', 'LW']);
     expect(dual.espnId).toBe(espn[0]!.espnId);
-    expect(res.players.every((p) => p.eligibilitySource === 'espn')).toBe(true);
+    expect(dual.defaultPosition).toBe('C'); // ESPN's default position (for POS RK), one of his eligible positions
+    expect(res.players.every((p) => p.eligibilitySource === 'espn' && p.defaultPosition !== undefined && p.positions.includes(p.defaultPosition))).toBe(true);
   });
 
   it('falls back to NHL positions when ESPN ids cannot be inferred cleanly', () => {
@@ -160,6 +161,7 @@ describe('ESPN reconciliation', () => {
     expect(res.eligibility.source).toBe('nhl');
     expect(res.warnings[0]).toMatch(/ESPN eligibility not used/);
     expect(res.players.find((p) => p.nhlId === nhl[0]!.nhlId)!.positions).toEqual(['C']);
+    expect(res.players.every((p) => p.defaultPosition === undefined)).toBe(true); // no ESPN data, no default position
   });
 
   it('separates same-name teammates by position, even with a middle initial', () => {

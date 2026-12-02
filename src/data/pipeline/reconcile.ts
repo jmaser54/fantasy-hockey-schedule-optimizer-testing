@@ -77,6 +77,7 @@ export function reconcilePlayers(input: {
   const espnOnly: EspnPlayer[] = [];
   let eligibility: ReconcileResult['eligibility'] = { source: 'nhl', detail: 'NHL roster positions (ESPN unavailable)' };
   let slotPosition: Map<number, Position> | undefined;
+  let defaultPositionOf: Map<number, Position> | undefined;
   let proTeams = new Map<number, string>();
 
   if (input.espn && input.espn.length > 0) {
@@ -109,6 +110,7 @@ export function reconcilePlayers(input: {
       const inference = inferSlotMapping(pairs.map(({ espn, nhl: n }) => ({ espn, nhlPosition: NHL_POSITION_TO_FANTASY[n.positionCode] })));
       report.push(...inference.report);
       slotPosition = inference.slotPosition;
+      defaultPositionOf = inference.defaultPosition;
 
       // Pass 2: resolve the rest by name (ignoring middle initials), team and position.
       const used = new Set<number>(pairs.map((u) => u.nhl.nhlId));
@@ -147,9 +149,15 @@ export function reconcilePlayers(input: {
       espnFor.clear();
       espnOnly.length = 0;
       slotPosition = undefined;
+      defaultPositionOf = undefined;
     }
   }
 
+  /** ESPN's default position, kept only when it is one of the positions he is eligible for. */
+  const defaultOf = (e: EspnPlayer | undefined, positions: readonly Position[]): { defaultPosition?: Position } => {
+    const d = e ? defaultPositionOf?.get(e.defaultPositionId) : undefined;
+    return d && positions.includes(d) ? { defaultPosition: d } : {};
+  };
   const players: DirPlayer[] = [];
   for (const n of nhl) {
     const e = espnFor.get(n.nhlId);
@@ -160,6 +168,7 @@ export function reconcilePlayers(input: {
       team: n.team,
       positions: fromEspn.length > 0 ? fromEspn : [NHL_POSITION_TO_FANTASY[n.positionCode]],
       eligibilitySource: fromEspn.length > 0 ? 'espn' : 'nhl',
+      ...(fromEspn.length > 0 ? defaultOf(e, fromEspn) : {}),
       nhlId: n.nhlId,
       ...(e ? { espnId: e.espnId } : {}),
       ...(e?.injuryStatus ? { injuryStatus: e.injuryStatus } : {}),
@@ -176,6 +185,7 @@ export function reconcilePlayers(input: {
         team,
         positions,
         eligibilitySource: 'espn',
+        ...defaultOf(e, positions),
         espnId: e.espnId,
         inactive: true,
         ...(e.injuryStatus ? { injuryStatus: e.injuryStatus } : {}),

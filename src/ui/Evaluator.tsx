@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { HISTORICAL_SEASONS, type SkaterPositionCode, type SkaterStatLine, type SkaterStatsFile } from '../data/format.ts';
 import { evaluateSavedRoster, loadSkaterStats } from '../data/evaluatorData.ts';
 import { STALE_AFTER_MS } from '../data/load.ts';
@@ -19,7 +19,8 @@ import {
   type StatKey,
 } from '../domain/evaluator.ts';
 import { withCategoryStats, type HatTricks } from '../domain/categoryStats.ts';
-import type { Player } from '../domain/types.ts';
+import type { Player, Position } from '../domain/types.ts';
+import { describePosRank, formatPosRank, posRankAt } from '../domain/positionRank.ts';
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
@@ -458,8 +459,8 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
   return (
     <>
       {RESEARCH_COLUMNS.map((c, i) => (
+        <Fragment key={c.key}>
         <th
-          key={c.key}
           className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
           title={`${c.title}${c.key === 'rost' ? '' : ' — normalized rating over the regular rating'}. Uses your League Settings categories. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
@@ -468,10 +469,19 @@ function ResearchHeaders({ sort, onSort, divider }: { sort: { key: string; dir: 
           {c.short}
           {sort?.key === c.key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
         </th>
+        {c.key === 'pr' && (
+          <th className="n research-col" title="Position rank (POS RK): the player's rank among all rated players at his position, by the season Player Rater (PR). Not sortable.">
+            POS RK
+          </th>
+        )}
+        </Fragment>
       ))}
     </>
   );
 }
+
+/** The position a POS RK cell is shown at: the one a position filter is on, else the player's own. */
+const rankPositionOf = (f: PositionFilter): Position | undefined => (f === 'all' || f === 'G' ? undefined : ({ C: 'C', L: 'LW', R: 'RW', D: 'D' } as const)[f]);
 
 /**
  * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the normalized rating bold over
@@ -496,7 +506,7 @@ function RatingCell({ regular, norm, display, title, className = '', wait }: { r
 }
 
 /** Player Rater cells (PR7, PR15, PR30, PR, %ROST). %ROST is ownership, not a rating, so Stat Display never changes it. */
-function ResearchCells({ rater, nhlId, totals, divider, display = 'both' }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay }) {
+function ResearchCells({ rater, nhlId, totals, divider, display = 'both', rankPos }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay; /** The position filter's position: POS RK is shown at it. */ rankPos?: Position }) {
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
@@ -516,6 +526,16 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both' }: { ra
       {cell(v?.pr15, v?.norm15, 'last 15 days', 'd15')}
       {cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
       {cell(v?.pr, v?.norm, 'season', 's')}
+      {(() => {
+        // POS RK sits right after PR (2026-12-02): the rank among every rated player at the position, never among the rows shown.
+        const r = rater.posRank(nhlId);
+        const e = posRankAt(r, rankPos);
+        return (
+          <td className="n r-posrk" title={r ? describePosRank(r) : undefined}>
+            {wait ?? (e ? formatPosRank(e) : '—')}
+          </td>
+        );
+      })()}
       {/* %ROST values carry their % (2026-11-30): the header is wider than the values, and right-aligned values that are narrower than the header leave a wider gap before the column than between the others. */}
       <td className="n">{wait ?? (rost === null ? '—' : `${formatRostered(rost)}%`)}</td>
     </>
@@ -726,7 +746,7 @@ function RosterPanel(props: {
     position === 'all' && (rosterGoalies.length > 0 || pinnedItems.some((i) => i.kind === 'g'))
       ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: GoalieStatKey } => !!c.cat && state.scoring.goalie.includes(c.cat) && (group === 'all' || c.group === group))
       : [];
-  const cols = stats.length + goalieCols.length + 2 + (research ? RESEARCH_COLUMNS.length : 0);
+  const cols = stats.length + goalieCols.length + 2 + (research ? RESEARCH_COLUMNS.length + 1 : 0); // + POS RK
   // A goalie column sort ends when its column goes away (no goalie shown, another stat group, another position).
   useEffect(() => {
     if (sort && isGoalieStat(sort.key) && !goalieCols.some((c) => c.key === sort.key)) setSort(null);
@@ -826,7 +846,7 @@ function RosterPanel(props: {
               <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} />
             ))}
             {goalieCells(undefined)}
-            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} />}
+            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} rankPos={rankPositionOf(position)} />}
           </>
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
@@ -1339,7 +1359,7 @@ function RankingsPanel(props: {
                           {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
                         </td>
                       ))}
-                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} />}
+                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} rankPos={rankPositionOf(position)} />}
                     </tr>
                   );
   };

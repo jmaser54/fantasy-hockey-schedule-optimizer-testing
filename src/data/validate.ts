@@ -94,6 +94,7 @@ export function validatePlayers(data: unknown, teamIds: ReadonlySet<string>): Va
     if (!teamIds.has(p.team)) errors.push(`${p.name} is on unknown team ${p.team}.`);
     if (p.positions.length === 0) warnings.push(`${p.name} has no eligible positions.`);
     if (p.positions.some((x) => !POSITIONS.includes(x))) errors.push(`${p.name} has an unknown position.`);
+    if (p.defaultPosition !== undefined && !p.positions.includes(p.defaultPosition)) errors.push(`${p.name} has a default position (${String(p.defaultPosition)}) outside their eligible positions.`);
     for (const s of p.stints ?? []) {
       if (!teamIds.has(s.team)) errors.push(`${p.name} has a stint on unknown team ${s.team}.`);
       if ((s.from && !isValidISODate(s.from)) || (s.to && !isValidISODate(s.to))) errors.push(`${p.name} has a malformed stint.`);

@@ -11,6 +11,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { PlayerRaterFile, PlayersFile } from '../src/data/format.ts';
 import { rateLeague } from '../src/domain/playerRater.ts';
+import { positionRanks, type RankInput } from '../src/domain/positionRank.ts';
 import { DEFAULT_SCORING } from '../src/domain/scoring.ts';
 
 const SEASON = 2027;
@@ -102,6 +103,30 @@ async function main() {
   const n = pairs.length;
   const d2 = ra.reduce((s, v, i) => s + (v - rb[i]) ** 2, 0);
   log(`our season PR (default categories) vs ESPN period-0 totalRating: ${n} players matched by ESPN id, Spearman ${(1 - (6 * d2) / (n * (n * n - 1))).toFixed(3)} (context only: ESPN's league-default categories are not ours)`);
+  // Positional rank: ESPN's positionalRanking (season, by default position) against our POS RK at that position (eligibility-based population), default categories.
+  const eligibility = new Map(players.players.filter((p) => p.nhlId !== undefined).map((p) => [p.nhlId!, p]));
+  const inputs: RankInput[] = [...ours.byId].map(([key, v]) => { const el = eligibility.get(Number(key.slice(4))); return { id: key, kind: v.kind, positions: v.kind === 'goalie' ? ['G'] : (el?.positions ?? []), value: v.pr }; });
+  const mine = positionRanks(inputs);
+  const posOf: Record<number, 'C' | 'LW' | 'RW' | 'D' | 'G'> = { 1: 'C', 2: 'LW', 3: 'RW', 4: 'D', 5: 'G' };
+  for (const [def, pos] of Object.entries(posOf)) {
+    const rows: { name: string; espn: number; ours: number }[] = [];
+    for (const e of withRatings) {
+      if (pl(e).defaultPositionId !== Number(def)) continue;
+      const er = rt(e)['0'];
+      if (!er || !(er.positionalRanking > 0)) continue;
+      const p = byEspn.get(pl(e).id);
+      const r = p?.nhlId !== undefined ? mine.get(`nhl-${p.nhlId}`)?.all.find((x) => x.pos === pos) : undefined;
+      if (r) rows.push({ name: pl(e).fullName, espn: er.positionalRanking, ours: r.rank });
+    }
+    const ra2 = rank(rows.map((x) => x.espn));
+    const rb2 = rank(rows.map((x) => x.ours));
+    const m = rows.length;
+    const dd = ra2.reduce((acc, v, i) => acc + (v - rb2[i]) ** 2, 0);
+    const topE = new Set(rows.filter((x) => x.espn <= 10).map((x) => x.name));
+    const topO = new Set(rows.filter((x) => x.ours <= 10).map((x) => x.name));
+    const overlap = [...topE].filter((x) => topO.has(x)).length;
+    log(`POS RK vs ESPN positionalRanking, ${pos}: ${m} matched players, Spearman ${(1 - (6 * dd) / (m * (m * m - 1))).toFixed(3)}, top-10 overlap ${overlap}/10, median |rank difference| ${[...rows.map((x) => Math.abs(x.espn - x.ours))].sort((a, b) => a - b)[Math.floor(m / 2)]}; ESPN top 6 → ours: ${rows.sort((a, b) => a.espn - b.espn).slice(0, 6).map((x) => `${x.name} ${x.espn}→${x.ours}`).join('; ')}`);
+  }
   await writeFile(`${RAW}/report.txt`, out.join('\n'));
 }
 main().catch((e) => { log(`PROBE FAILED: ${e.stack ?? e}`); process.exitCode = 1; });
