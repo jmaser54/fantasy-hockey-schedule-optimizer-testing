@@ -75,7 +75,7 @@ export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: 
   const summary = new Map((await fetchSeasonReport(getJson, 'skater/summary', season, 'playerId')).map((r) => [String(r.playerId), r]));
   if (toi.size !== scoring.length || pp.size !== scoring.length) throw new Error(`season skater reports cover different players (${scoring.length}/${toi.size}/${pp.size})`);
   if (teamSum.length !== teamPp.size) throw new Error('season team reports cover different teams');
-  const out: SeasonData = { fetchedAt: nowIso, skaters: {}, teams: {}, goalies: {} };
+  const out: SeasonData = { fetchedAt: nowIso, skaters: {}, teams: {}, goalies: {}, goalieNames: {} };
   for (const r of scoring) {
     const id = String(r.playerId);
     const t = toi.get(id);
@@ -105,7 +105,7 @@ export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: 
       svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage), so: int(r.shutouts),
     };
     const label = goalieLabel(r);
-    if (label) (out.goalieNames ??= {})[String(r.playerId)] = label;
+    if (label) out.goalieNames![String(r.playerId)] = label;
   }
   return out;
 }

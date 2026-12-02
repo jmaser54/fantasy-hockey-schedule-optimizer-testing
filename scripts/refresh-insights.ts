@@ -166,7 +166,8 @@ async function main() {
   if (Object.keys(state.meta.nights).length !== before) changed = true;
 
   // Also refetch when the stored season data predates a field the build needs (goalie shutouts, 2026-11-29).
-  const seasonOutdated = !!season && Object.values(season.goalies).some((g) => g.so === undefined);
+  // goalieNames (2026-12-02) is always written by a fetch (empty when the report has no names), so a missing list means stored data from before it and is fetched once.
+  const seasonOutdated = !!season && (Object.values(season.goalies).some((g) => g.so === undefined) || season.goalieNames === undefined);
   if (state.meta.seasonFetchedOnEt !== todayEt || !season || seasonOutdated) {
     try {
       season = await fetchSeasonData(getJson, SEASON, nowIso);

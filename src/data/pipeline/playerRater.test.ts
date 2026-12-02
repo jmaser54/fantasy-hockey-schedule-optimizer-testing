@@ -147,6 +147,7 @@ describe('goalie names (2026-12-02: goalies the player directory lacks)', () => 
   it('a season without names writes none, and a malformed list is rejected', () => {
     const { goalieNames: _omit, ...none } = base;
     expect(build(none).goalieNames).toBeUndefined();
+    expect(build({ ...base, goalieNames: {} }).goalieNames).toBeUndefined();
     const bad = { ...build(base), goalieNames: { 'nhl-50': ['Only a name'] } };
     expect(validatePlayerRater(bad, { season: '20262027' }).errors.join()).toMatch(/goalieNames/);
   });
