@@ -1206,7 +1206,8 @@ function RankingsPanel(props: {
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.
   const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
   const pinnedRows = useMemo<RankedRow[]>(() => {
-    const extraGoalies = mixed && props.rater && props.pinned.length ? goalieEntries(props.rater, props.goalieInfo, 0) : [];
+    // A pinned goalie shows in every position view (C, LW, RW, D too), as a pinned skater does; only the G view lists goalies on its own.
+    const extraGoalies = props.rater && props.pinned.length ? goalieEntries(props.rater, props.goalieInfo, 0) : [];
     return props.pinned.flatMap((id): RankedRow[] => {
       const ranked = rows.find((r) => r.nhlId === id);
       if (ranked) return [ranked];
@@ -1215,7 +1216,7 @@ function RankingsPanel(props: {
       const g = extraGoalies.find((x) => x.nhlId === id);
       return g ? [{ rank: null, nhlId: id, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(id), goalie: g }] : [];
     });
-  }, [props.pinned, rows, byId, mixed, props.rater, props.goalieInfo, props.rosterNhlIds]);
+  }, [props.pinned, rows, byId, props.rater, props.goalieInfo, props.rosterNhlIds]);
   const sortOf = { key, dir: direction };
   const rankRow = (r: RankedRow) => {
                   const line = r.line;

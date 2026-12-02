@@ -935,6 +935,75 @@ try {
     console.log(`goalie pins OK: ${goalie} found in the Player Rankings search, pinned and unpinned with the shared pin control, kept visible (All and G views) while pinned, never on My Players`);
   }
 
+  // Goalie workflow end to end (2026-12-02), on a desktop and a 390px touch browser: every named goalie in the Player Rater is found by name, a pin made from the search or from a
+  // goalie's own row (All and G views) is saved, survives a reload, shows in the pinned rows of All and G, is absent from My Players, and unpins; skater pinning is unaffected.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    const prefsKey = siteKey.replace('optimizer', 'evaluator');
+    for (const [label, touch] of [['desktop', false], ['touch 390px', true]]) {
+      const gctx = await browser.newContext({ viewport: { width: touch ? 390 : 1280, height: 900 }, hasTouch: touch, isMobile: touch });
+      await gctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, saved]);
+      const g = await gctx.newPage();
+      const press = (loc) => (touch ? loc.tap() : loc.click());
+      const pinnedIds = () => g.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{"pinned":[]}').pinned, prefsKey);
+      const pinnedRow = (name) => g.locator('.rank-table tbody.pinned-rows tr', { hasText: name });
+      await g.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await press(g.getByRole('button', { name: 'G', exact: true }));
+      await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const names = (await g.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name span').allInnerTexts()).map((n) => n.trim()).filter((n) => !/not in player data/.test(n));
+      if (names.length < 20) fail(`${label}: only ${names.length} named goalies in the G view`);
+      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      const search = g.getByLabel('Add a comparison player');
+      for (const n of names) { // every named goalie is searchable
+        await search.fill(n);
+        if (!(await g.locator('.suggest li', { hasText: n }).count())) fail(`${label}: the goalie ${n} is not found by the Player Rankings search`);
+      }
+      const goalie = names[1];
+      await search.fill(goalie.split(' ').slice(-1)[0]); // by surname
+      await press(g.locator('.suggest li', { hasText: goalie }).first());
+      await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
+      const id = (await pinnedIds()).at(-1);
+      if (!id) fail(`${label}: pinning a goalie from the search saved nothing`);
+      await g.reload({ waitUntil: 'domcontentloaded' });
+      await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
+      if (!(await pinnedIds()).includes(id)) fail(`${label}: the pinned goalie was not kept after a reload`);
+      await press(g.getByRole('button', { name: 'G', exact: true }));
+      await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
+      if ((await g.locator('.rank-table tbody:not(.pinned-rows) tr', { hasText: goalie }).count()) !== 0) fail(`${label}: the pinned goalie is listed twice in the G view`);
+      await press(pinnedRow(goalie).locator('button.ev-pin').first());
+      if ((await pinnedIds()).includes(id) || (await pinnedRow(goalie).count())) fail(`${label}: unpinning the goalie from the G view did not remove the pin`);
+      // Pin from the goalie's own row in G, then in All.
+      await press(g.locator('.rank-table tbody:not(.pinned-rows) tr', { hasText: goalie }).locator('button.ev-pin').first());
+      await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
+      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
+      await press(pinnedRow(goalie).locator('button.ev-pin').first());
+      if ((await pinnedIds()).includes(id)) fail(`${label}: unpinning from the All view did not remove the pin`);
+      await search.fill(goalie);
+      await press(g.locator('.suggest li', { hasText: goalie }).first());
+      for (const pos of ['C', 'LW', 'RW', 'D']) { // a pinned goalie stays visible in the skater position views too
+        await press(g.getByRole('button', { name: pos, exact: true }));
+        await pinnedRow(goalie).first().waitFor({ timeout: 10_000 }).catch(() => fail(`${label}: the pinned goalie is not shown in the ${pos} view`));
+      }
+      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      await press(pinnedRow(goalie).locator('button.ev-pin').first());
+      // Skater pinning from the same search still works, and My Players never lists a pinned goalie.
+      await search.fill(goalie);
+      await press(g.locator('.suggest li', { hasText: goalie }).first());
+      await search.fill('McDavid');
+      await press(g.locator('.suggest li', { hasText: 'Connor McDavid' }).first());
+      await pinnedRow('Connor McDavid').first().waitFor({ timeout: 10_000 });
+      await press(g.getByRole('tab', { name: 'My Players' }));
+      await g.locator('.eval-table').first().waitFor({ timeout: 30_000 });
+      if (await g.locator('.eval-table tbody tr', { hasText: goalie }).count()) fail(`${label}: My Players lists a pinned goalie`);
+      if (!(await g.locator('.eval-table tbody.pinned-rows tr', { hasText: 'Connor McDavid' }).count())) fail(`${label}: the pinned skater is missing on My Players`);
+      await gctx.close();
+    }
+    console.log('goalie workflow OK: every named goalie is found by name; a pin from the search or a goalie row survives a reload, shows once in the All and G views, unpins from either, and never appears on My Players; skater pinning unchanged (desktop and 390px touch)');
+  }
+
   // Horizontal swipes (2026-12-01): on a phone, a sideways swipe scrolls a table wherever it starts (sort headers, pinned rows, the pinned first column, names, buttons) and
   // never counts as a tap. Real touch gestures through the DevTools protocol. Also: Team Schedules keeps its # and Team columns pinned while the rest scrolls.
   {
@@ -1316,8 +1385,8 @@ try {
     console.log(`enter navigation OK: Enter walks ${expected.join(' > ')} in League Settings (keyboard hint Next, Done on the last field; the last field keeps its default), the playoff rounds, and Contact name > email > message; the search box and the message box keep Enter`);
   }
 
-  // Daily Lineup Slots fit a phone (H12, 2026-12-02): at 402, 390 and 360px every row's name, count, position toggles and ✕ sit inside the settings panel (no sideways
-  // scrolling, controls not shrunk); on desktop the row is still one line.
+  // Daily Lineup Slots fit a phone on one line (H12, 2026-12-02): at 402, 390 and 360px every row's name, count and five position toggles sit on one line inside the settings panel
+  // (no sideways scrolling, toggles keep their tap size, the ✕ is hidden there); on desktop the row is one line and keeps its ✕.
   {
     const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
     const league = { rosterSize: 20, irSlots: 2, slots: [['C', ['C']], ['LW', ['LW']], ['RW', ['RW']], ['D', ['D']], ['UTIL', ['C', 'LW', 'RW', 'D']], ['G', ['G']]].map(([label, accepts], i) => ({ id: `s${i}`, label, count: 2, accepts })) };
@@ -1333,23 +1402,24 @@ try {
         const panel = document.querySelector('.slot-row').closest('.panel-body');
         const pr = panel.getBoundingClientRect();
         const rows = [...document.querySelectorAll('.slot-row')].map((row) => {
-          const kids = [...row.children].map((c) => c.getBoundingClientRect());
-          const [name, count, tog, del] = kids;
-          return { inside: kids.every((r) => r.left >= pr.left - 1 && r.right <= pr.right + 1 && r.right <= innerWidth), delW: del.width, delH: del.height, nameW: name.width, countW: count.width, togBtnH: Math.min(...[...row.querySelectorAll('.pos-toggles button')].map((b) => b.getBoundingClientRect().height)), oneLine: Math.abs(name.top - tog.top) < 20 };
+          const del = row.querySelector('.icon-btn');
+          const kids = [...row.children].filter((c) => c !== del || getComputedStyle(c).display !== 'none').map((c) => c.getBoundingClientRect());
+          const [name, count, tog] = kids;
+          const btns = [...row.querySelectorAll('.pos-toggles button')].map((b) => b.getBoundingClientRect());
+          return { inside: kids.every((r) => r.left >= pr.left - 1 && r.right <= pr.right + 1 && r.right <= innerWidth), oneLine: Math.abs(name.top - tog.top) < 20 && Math.abs(name.top - count.top) < 6, nameW: name.width, countW: count.width, nameH: name.height, togW: Math.min(...btns.map((r) => r.width)), togH: Math.min(...btns.map((r) => r.height)), delShown: getComputedStyle(del).display !== 'none', rowH: row.getBoundingClientRect().height };
         });
         return { sideways: panel.scrollWidth - panel.clientWidth, page: document.documentElement.scrollWidth - innerWidth, rows };
       });
       if (m.sideways > 0 || m.page > 0) fail(`Daily Lineup Slots scroll sideways at ${w}px (panel ${m.sideways}px, page ${m.page}px)`);
       if (!m.rows.every((r) => r.inside)) fail(`a Daily Lineup Slots control is outside the settings panel at ${w}px: ${JSON.stringify(m.rows.filter((r) => !r.inside))}`);
-      if (!m.rows.every((r) => r.nameW >= 89 && r.countW >= 63 && r.delW >= (touch ? 39 : 27))) fail(`Daily Lineup Slots controls shrank at ${w}px: ${JSON.stringify(m.rows[0])}`);
-      if (touch && !m.rows.every((r) => r.togBtnH >= 33 && r.delH >= 33)) fail(`Daily Lineup Slots tap targets shrank at ${w}px: ${JSON.stringify(m.rows[0])}`);
-      if (!touch && !m.rows.every((r) => r.oneLine)) fail('the desktop Daily Lineup Slots row is no longer one line');
-      // The ✕ is reachable: tapping it removes the last row.
-      if (touch) { const n = await pg.locator('.slot-row').count(); await pg.locator('.slot-row').last().locator('.icon-btn').tap(); if ((await pg.locator('.slot-row').count()) !== n - 1) fail(`the ✕ on the last slot row did not remove it at ${w}px`); }
-      measured.push(`${w}px: row ${JSON.stringify({ name: m.rows[0].nameW, count: m.rows[0].countW, x: Math.round(m.rows[0].delW) + 'x' + Math.round(m.rows[0].delH), toggles: m.rows[0].togBtnH })}`);
+      if (!m.rows.every((r) => r.oneLine)) fail(`a Daily Lineup Slots row is not on one line at ${w}px: ${JSON.stringify(m.rows[0])}`);
+      if (!m.rows.every((r) => r.nameW >= 59 && r.countW >= 51)) fail(`Daily Lineup Slots fields shrank below 60 / 52px at ${w}px: ${JSON.stringify(m.rows[0])}`);
+      if (touch && !m.rows.every((r) => r.togW >= 31.5 && r.togH >= 33.5 && !r.delShown)) fail(`Daily Lineup Slots toggles shrank or the ✕ is still shown at ${w}px: ${JSON.stringify(m.rows[0])}`);
+      if (!touch && !m.rows.every((r) => r.delShown && r.nameW >= 89)) fail('the desktop Daily Lineup Slots row lost its ✕ or its field widths');
+      measured.push(`${w}px: name ${Math.round(m.rows[0].nameW)}px, count ${Math.round(m.rows[0].countW)}px, toggles ${Math.round(m.rows[0].togW)}x${Math.round(m.rows[0].togH)}px, row ${Math.round(m.rows[0].rowH)}px high${m.rows[0].delShown ? ', ✕ shown' : ', no ✕'}`);
       await ctx.close();
     }
-    console.log(`slot rows OK: six Daily Lineup Slots rows fit inside the settings panel with no sideways scrolling at 402, 390 and 360px (name / count / ✕ on one line, position toggles on the next; sizes kept; ✕ removes a row), one line on desktop; ${measured.join('; ')}`);
+    console.log(`slot rows OK: six Daily Lineup Slots rows are one line inside the settings panel with no sideways scrolling at 402, 390 and 360px, toggles at tap size; ${measured.join('; ')}`);
   }
 
   // Report GA4 page views for the initial load plus tab switches.
