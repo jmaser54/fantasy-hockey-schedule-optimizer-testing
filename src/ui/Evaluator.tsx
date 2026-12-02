@@ -484,7 +484,7 @@ function ResearchHeaders({ sort, onSort, divider, historical }: { historical?: b
       {researchColumnsFor(!!historical).map((c, i) => (
         <Fragment key={c.key}>
         <th
-          className={`n sortable research-col${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
+          className={`n sortable research-col${c.key === 'posrk' ? ' rk-c' : ''}${sort?.key === c.key ? ' active' : ''}${divider && i === 0 ? ' grp-start' : ''}`}
           title={`${c.title}${c.key === 'rost' || c.key === 'posrk' ? '' : ' — normalized rating over the regular rating'}. ${c.key === 'posrk' ? 'Sorts by the rank at the filtered position, else at the first position listed (1 is best)' : 'Uses your League Settings categories'}. Click to sort.`}
           aria-sort={sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
           onClick={() => onSort(c.key)}
@@ -552,7 +552,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the bold first line (skaters only; a goalie has
         // none) and the regular ranks the small muted line beneath, exactly like the PR cell next to it (corrected 2026-12-02: it had been the other way round). Three positions take two lines per
         // line (a, b, / c) so the column stays as narrow as for two. Stat Display and the benchmark decide which lines show, as for PR.
-        if (wait) return <td className="n">{wait}</td>;
+        if (wait) return <td className="n rk-c">{wait}</td>;
         const reg = rater.posRank(nhlId);
         const norm = !totals ? rater.posRank(nhlId, 'norm') : undefined;
         const shown = rankPos && positions.includes(rankPos) ? [rankPos] : positions;
@@ -562,10 +562,10 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         };
         const regLines = fmt(reg);
         const title = reg ? describePosRank(reg, norm) : undefined;
-        if (!reg) return <td className="n">—</td>;
+        if (!reg) return <td className="n rk-c">—</td>;
         if (!norm) {
           return (
-            <td className="n" title={title}>
+            <td className="n rk-c" title={title}>
               {regLines.map((t, i) => (
                 <div key={i} data-rk="reg">
                   {t}
@@ -578,7 +578,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         // Same convention as every paired column (RatingCell, StatCell): the NORMALIZED value larger and bold, first; the REGULAR value smaller and muted beneath it. Regular Stats Only: the regular value alone, bold.
         if (display === 'actual') {
           return (
-            <td className="n ev-raw" title={title}>
+            <td className="n rk-c ev-raw" title={title}>
               {regLines.map((t, i) => (
                 <div key={i} data-rk="reg">
                   <b>{t}</b>
@@ -588,7 +588,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
           );
         }
         return (
-          <td className="n ev-cell" title={title}>
+          <td className="n rk-c ev-cell" title={title}>
             {normLines.map((t, i) => (
               <b key={i} data-rk="norm">
                 {t}

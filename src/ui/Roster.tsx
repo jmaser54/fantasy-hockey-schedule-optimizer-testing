@@ -576,12 +576,12 @@ function RosterTable() {
                         <td className="r-rater">
                           {ROSTER_RATER_COLUMNS.slice(0, 4).map((c, i) => (
                             <span key={c.key}>
-                              <span className="muted">{c.short}</span> {vals[i]}
+                              <b className="muted r-lbl">{c.short}</b> {vals[i]}
                             </span>
                           ))}
                           <span>
                             {rost}
-                            <span className="muted">% rost</span>
+                            <b className="muted r-lbl">% rost</b>
                           </span>
                         </td>
                       </>

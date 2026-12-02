@@ -298,7 +298,12 @@ function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; o
     <>
       <h3 className="elig-head">
         <button type="button" aria-expanded={open} aria-controls="elig-body" onClick={() => setOpen(!open)}>
-          Adjust Player Position Eligibility <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          Adjust Player Position Eligibility
+          <span className={`team-chev elig-chev${open ? ' open' : ''}`} aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="16" height="16">
+              <path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
         </button>
       </h3>
       {open && (
