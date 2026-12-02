@@ -16,6 +16,8 @@ import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRater
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
+import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
+import { validateGameLogs } from '../src/data/validate.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -23,6 +25,7 @@ const STATE_ROOT = process.env.INSIGHTS_STATE_DIR ?? '.insights-state/testing';
 const STATE_DIR = `${STATE_ROOT}/${SEASON}`;
 const OUT = 'data/derived/insights-inputs.json';
 const RATER_OUT = 'public/data/player-rater.json';
+const GAMELOG_OUT = 'public/data/gamelogs';
 const DELAY_MS = Number(process.env.INSIGHTS_REQUEST_DELAY_MS ?? 400);
 const envNum = (name: string, def: number) => (process.env[name] !== undefined && Number.isFinite(Number(process.env[name])) ? Number(process.env[name]) : def);
 const CFG: InsightsConfig = {
@@ -224,6 +227,20 @@ async function main() {
   else {
     await writeFile(RATER_OUT, JSON.stringify(rater));
     log(`Insights: wrote ${RATER_OUT}: ${Object.keys(rater.skaters).length} skaters, ${Object.keys(rater.goalies).length} goalies; periods through ${rater.gamesThrough ?? '-'}; snapshot ${rater.snapshotId ?? 'none'}`);
+  }
+  // Player Cards (2026-12-02): the derived per-player game logs, built from the same state and stats snapshot, validated as one set (the manifest and every file
+  // carry the stats snapshot id) before anything is replaced. Required like the rater: a failure ends the run and nothing is published.
+  {
+    const built = buildGameLogs({ state, schedule, players, season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, gamesThrough: rater.gamesThrough });
+    const seasonGp = new Map(skaterStats.skaters.map((s) => [s.nhlId, s.gamesPlayed] as const));
+    const v = validateGameLogs(built.manifest, built.files, { season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, seasonGp });
+    if (v.errors.length) throw new Error(`game logs failed their checks: ${v.errors.slice(0, 8).join('; ')}`);
+    for (const w of v.warnings) warn(w);
+    await rm(GAMELOG_OUT, { recursive: true, force: true });
+    await mkdir(GAMELOG_OUT, { recursive: true });
+    for (const [id, f] of built.files) await writeFile(`${GAMELOG_OUT}/${id}.json`, JSON.stringify(f));
+    await writeFile(`${GAMELOG_OUT}/manifest.json`, JSON.stringify(built.manifest));
+    log(`Insights: wrote ${built.files.size} game logs to ${GAMELOG_OUT}; through ${built.manifest.gamesThrough ?? '-'}; snapshot ${built.manifest.snapshotId ?? 'none'}; played games match season GP for ${v.playedMatchesSeasonGp} skaters, differ for ${v.playedDiffersFromSeasonGp}`);
   }
   // The window state is saved with the rater built, whatever happens to the insights inputs.
   if (changed) {

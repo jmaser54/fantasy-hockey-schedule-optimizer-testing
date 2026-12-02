@@ -18,8 +18,11 @@ const MAX_PAGES = 200;
  * then (2026-11-29, Player Rater) gwg, fow, fol. Lines stored before then end at shp (the new fields read as missing).
  */
 export type SkaterLine = [string, ...(number | null)[]];
-/** Goalie line: team, gs, sv, sa, ga, toi, result ("W" | "L" | "OTL" | null). */
-export type GoalieLine = [string, number, number, number, number, number, 'W' | 'L' | 'OTL' | null];
+/** Goalie line: team, gs, sv, sa, ga, toi, result ("W" | "L" | "OTL" | null), then (2026-12-02, Player Cards) so: the NHL's official per-game shutout (1 / 0; null when the report has none). Lines stored before then end at result. */
+type GoalieLine7 = [string, number, number, number, number, number, 'W' | 'L' | 'OTL' | null];
+export type GoalieLine = GoalieLine7 | [...GoalieLine7, number | null];
+/** Length of a goalie line with every current field. */
+export const GOALIE_LINE_LENGTH = 8;
 export const SKATER_FIELDS = ['g', 'a', 'a1', 'a2', 'pts', 'evPts', 'ppp', 'sog', 'hit', 'blk', 'pim', 'pm', 'toi', 'evToi', 'ppToi', 'shToi', 'evG', 'ppG', 'shp', 'gwg', 'fow', 'fol'] as const;
 /** Length of a skater line with every current field (team + SKATER_FIELDS). */
 export const SKATER_LINE_LENGTH = SKATER_FIELDS.length + 1;
@@ -195,7 +198,7 @@ export function assembleGames(rows: Record<Exclude<GameReport, 'faceoff'>, Json[
       const gs = int(r.gamesStarted), sv = int(r.saves), sa = int(r.shotsAgainst), ga = int(r.goalsAgainst), gtoi = int(r.timeOnIce);
       if (gs === null || sv === null || sa === null || ga === null || gtoi === null) { bad = `goalie ${String(r.playerId)} has missing values`; break; }
       const result = r.wins === 1 ? 'W' : r.losses === 1 ? 'L' : r.otLosses === 1 ? 'OTL' : null;
-      rec.goalies[String(r.playerId)] = [t, gs, sv, sa, ga, gtoi, result];
+      rec.goalies[String(r.playerId)] = [t, gs, sv, sa, ga, gtoi, result, r.shutouts === 0 || r.shutouts === 1 ? r.shutouts : null];
     }
     if (bad) { reject(bad); continue; }
     const starts = (teams as string[]).map((t) => Object.values(rec.goalies).filter((g) => g[0] === t).reduce((a, g) => a + g[1], 0));

@@ -1,9 +1,9 @@
 /** Validate the committed dataset (public/data) the same way the app does at load time. */
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
 import { HISTORICAL_SEASONS, skaterStatsPath } from '../src/data/format.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
-import { validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
+import { validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
 const players = JSON.parse(await readFile('public/data/players.json', 'utf8'));
@@ -123,4 +123,29 @@ if (statsRaw !== undefined && raterRaw !== undefined) {
 } else if (SNAPSHOT_IDS_REQUIRED) {
   console.error('skater-stats.json and player-rater.json must both be present.');
   process.exit(1);
+}
+
+// Player Cards game logs (2026-12-02): validated when present; with the stats and the Player Rater they are one snapshot (the manifest and every file carry the stats' snapshot id).
+let gameLogManifest: unknown;
+try {
+  gameLogManifest = JSON.parse(await readFile('public/data/gamelogs/manifest.json', 'utf8'));
+} catch {
+  console.log('warning: public/data/gamelogs/manifest.json not present yet');
+}
+if (gameLogManifest !== undefined && statsRaw !== undefined) {
+  const st = JSON.parse(statsRaw);
+  const files = new Map<number, unknown>();
+  for (const f of await readdir('public/data/gamelogs')) {
+    if (f === 'manifest.json') continue;
+    if (!/^\d+\.json$/.test(f)) { console.error(`Unexpected file in public/data/gamelogs: ${f}`); process.exit(1); }
+    files.set(Number(f.replace('.json', '')), JSON.parse(await readFile(`public/data/gamelogs/${f}`, 'utf8')));
+  }
+  const seasonGp = new Map<number, number>((st.skaters as { nhlId: number; gamesPlayed: number }[]).map((s) => [s.nhlId, s.gamesPlayed]));
+  const v = validateGameLogs(gameLogManifest, files, { season: data.season, snapshotId: st.snapshotId, statsFetchedAt: st.fetchedAt, seasonGp });
+  for (const w of v.warnings.slice(0, 5)) console.log(`warning (game logs): ${w}`);
+  if (v.errors.length) {
+    console.error(`Game logs failed validation:\n${v.errors.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: game logs for ${files.size} players, through ${(gameLogManifest as { gamesThrough: string | null }).gamesThrough ?? '-'}; one snapshot with the stats (${st.snapshotId ?? 'no id yet'}); played games match season GP for ${v.playedMatchesSeasonGp} skaters, differ for ${v.playedDiffersFromSeasonGp}`);
 }

@@ -13,13 +13,14 @@
  */
 import { PLAYER_RATER_VERSION, type PlayerRaterFile, type PlayersFile, type RaterGoalieRow, type RaterSkaterRow, type SkaterStatsFile } from '../format.ts';
 import { addDays } from '../../domain/dates.ts';
-import { SKATER_LINE_LENGTH, type GameRecord, type SkaterLine } from './gamelog.ts';
+import { GOALIE_LINE_LENGTH, SKATER_LINE_LENGTH, type GameRecord, type SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import type { WindowState } from './insightsWindow.ts';
 
 export const RATER_PERIOD_DAYS = { d30: 30, d15: 15, d7: 7 } as const;
 /** Recent nights (days back from the latest complete night) re-fetched for the newer game-line fields. */
-export const RATER_UPGRADE_DAYS = 31;
+/** How far back stored nights are upgraded (2026-12-02: the whole season, for the Player Cards' game logs; it was 31 days for the rater's periods). */
+export const RATER_UPGRADE_DAYS = 400;
 /** Skater line indexes (gamelog SkaterLine). */
 const L = { g: 1, a: 2, pts: 5, ppp: 7, sog: 8, hit: 9, blk: 10, pim: 11, pm: 12, toi: 13, evG: 17, ppG: 18, shp: 19, gwg: 20, fow: 21, fol: 22 } as const;
 
@@ -40,7 +41,7 @@ export function nightsNeedingUpgrade(state: WindowState, days: number): string[]
   if (!last) return [];
   const from = addDays(last, -(days - 1));
   return complete
-    .filter((d) => d >= from && Object.values(state.nights[d] ?? {}).some((g) => Object.values(g.skaters).some((l) => l.length < SKATER_LINE_LENGTH || l[L.fow] === null)))
+    .filter((d) => d >= from && Object.values(state.nights[d] ?? {}).some((g) => Object.values(g.skaters).some((l) => l.length < SKATER_LINE_LENGTH || l[L.fow] === null) || Object.values(g.goalies).some((l) => l.length < GOALIE_LINE_LENGTH)))
     .reverse();
 }
 

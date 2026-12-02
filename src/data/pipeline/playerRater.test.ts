@@ -6,7 +6,8 @@ import type { SeasonData } from './insightsInputs.ts';
 import { emptyWindow } from './insightsWindow.ts';
 import { pairProblems } from '../snapshot.ts';
 import { goalieLabel } from './insightsInputs.ts';
-import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
+import { DEFAULT_CONFIG } from './insightsWindow.ts';
+import { RATER_UPGRADE_DAYS, buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
 
 // team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp, gwg, fow, fol
 const sl = (o: { g?: number; a?: number; ppG?: number; shG?: number; ppp?: number; shp?: number; toi?: number; gwg?: number; fow?: number; fol?: number }): SkaterLine => {
@@ -40,8 +41,8 @@ const players = { players: [{ id: 'nhl-3', name: 'New D', team: 'BOS', positions
 describe('buildPlayerRater', () => {
   const state = windowWith({
     '2026-10-07': [game('2026-10-07', { '1': sl({ g: 3, gwg: 1, fow: 10, fol: 8 }) })],
-    '2026-11-14': [game('2026-11-14', { '1': sl({ g: 2, ppG: 1, ppp: 1, fow: 12, fol: 9 }), '3': sl({ a: 1, toi: 1300 }) }, { '50': ['BOS', 1, 30, 30, 0, 3600, 'W'] })],
-    '2026-11-25': [game('2026-11-25', { '1': sl({ g: 1, a: 2, shG: 1, shp: 1, ppp: 1, gwg: 1, toi: 1200, fow: 9, fol: 11 }) }, { '50': ['BOS', 1, 25, 28, 3, 3500, 'L'] })],
+    '2026-11-14': [game('2026-11-14', { '1': sl({ g: 2, ppG: 1, ppp: 1, fow: 12, fol: 9 }), '3': sl({ a: 1, toi: 1300 }) }, { '50': ['BOS', 1, 30, 30, 0, 3600, 'W', 0] })],
+    '2026-11-25': [game('2026-11-25', { '1': sl({ g: 1, a: 2, shG: 1, shp: 1, ppp: 1, gwg: 1, toi: 1200, fow: 9, fol: 11 }) }, { '50': ['BOS', 1, 25, 28, 3, 3500, 'L', 0] })],
   });
   updateHatTricks(state);
   const target = ['2026-10-07', '2026-11-14', '2026-11-25'];
@@ -150,5 +151,19 @@ describe('goalie names (2026-12-02: goalies the player directory lacks)', () => 
     expect(build({ ...base, goalieNames: {} }).goalieNames).toBeUndefined();
     const bad = { ...build(base), goalieNames: { 'nhl-50': ['Only a name'] } };
     expect(validatePlayerRater(bad, { season: '20262027' }).errors.join()).toMatch(/goalieNames/);
+  });
+});
+
+describe('full-season retention and upgrade (2026-12-02, Player Cards)', () => {
+  it('keeps the whole season and upgrades stored nights anywhere in it', () => {
+    expect(DEFAULT_CONFIG.windowNights).toBeGreaterThanOrEqual(200);
+    expect(RATER_UPGRADE_DAYS).toBeGreaterThanOrEqual(200);
+    const old = '2026-10-02';
+    const st = windowWith({ [old]: [game(old, { '1': sl({ g: 1 }).slice(0, 20) as unknown as SkaterLine })], '2026-12-01': [game('2026-12-01', { '1': sl({ g: 1 }) })] });
+    expect(nightsNeedingUpgrade(st, RATER_UPGRADE_DAYS)).toEqual([old]); // a night two months back still needs its GWG / FOW / FOL
+  });
+  it('a goalie line stored before the official shutout was kept makes the night an upgrade candidate', () => {
+    const st = windowWith({ '2026-10-02': [game('2026-10-02', { '1': sl({ g: 1 }) }, { '50': ['BOS', 1, 30, 30, 0, 3600, 'W'] })], '2026-12-01': [game('2026-12-01', { '1': sl({ g: 1 }) }, { '50': ['BOS', 1, 30, 30, 0, 3600, 'W', 0] })] });
+    expect(nightsNeedingUpgrade(st, RATER_UPGRADE_DAYS)).toEqual(['2026-10-02']);
   });
 });

@@ -215,6 +215,7 @@ jobs:
           "
           mkdir -p dry-run
           cp public/data/skater-stats.json public/data/player-rater.json dry-run/
+          cp public/data/gamelogs/manifest.json dry-run/gamelogs-manifest.json
       - name: Upload the would-be files (dry run)
         if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN == 'true'
         uses: actions/upload-artifact@v4

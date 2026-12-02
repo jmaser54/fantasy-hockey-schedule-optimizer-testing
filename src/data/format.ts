@@ -313,3 +313,48 @@ export const HISTORICAL_SEASONS: readonly { season: string; teamGames: number }[
 
 /** Path (relative to the site base) of a season's skater-stats snapshot; the current season has no suffix. */
 export const skaterStatsPath = (season?: string): string => (season ? `data/skater-stats-${season}.json` : 'data/skater-stats.json');
+
+// ---------------------------------------------------------------------------
+// Player Cards (2026-12-02): derived per-player game logs, public/data/gamelogs/<nhlId>.json plus manifest.json.
+
+/** Shape version of the game-log files. */
+export const GAMELOG_VERSION = 1;
+export const GAMELOG_DIR = 'data/gamelogs';
+export const GAMELOG_MANIFEST_PATH = `${GAMELOG_DIR}/manifest.json`;
+/** Skater values of a played game: G, A, PPP, PPG, SHG, SHP, SOG, HIT, BLK, PIM, +/-, GWG, FOW, FOL, TOI seconds (null = not available for that game). */
+export const GAMELOG_SKATER_VALUES = ['g', 'a', 'ppp', 'ppg', 'shg', 'shp', 'sog', 'hit', 'blk', 'pim', 'pm', 'gwg', 'fow', 'fol', 'toi'] as const;
+/** Goalie values of a played game: GS, W, L, OTL, SV, SA, GA, TOI seconds, SO (W / L / OTL are 1 only with an official result; null = not available). */
+export const GAMELOG_GOALIE_VALUES = ['gs', 'w', 'l', 'otl', 'sv', 'sa', 'ga', 'toi', 'so'] as const;
+/**
+ * One team game: date, opponent, home (1) or away (0), the player's team that game, and its status:
+ *   p  the player appeared (the values follow),
+ *   m  the player's team played and the player did not appear (a genuine non-appearance: the game is stored and the player is not in it),
+ *   u  the team's game is not stored (missing or incomplete game data): nothing is known about the player.
+ */
+export type GameLogRow = [date: string, opponent: string, home: 0 | 1, team: string, status: 'p' | 'm' | 'u', ...(number | null)[]];
+export interface GameLogFile {
+  version: number;
+  season: string;
+  /** The stats snapshot this file belongs to (the same id as skater-stats.json and player-rater.json). */
+  snapshotId?: string;
+  statsFetchedAt: string;
+  /** Latest game night the log covers. */
+  gamesThrough: string | null;
+  nhlId: number;
+  /** S: skater, G: goalie. */
+  kind: 'S' | 'G';
+  /** Skaters only: a defenseman (for the DEF category). */
+  d?: true;
+  /** Oldest first. */
+  games: GameLogRow[];
+}
+export interface GameLogManifest {
+  version: number;
+  season: string;
+  snapshotId?: string;
+  statsFetchedAt: string;
+  gamesThrough: string | null;
+  generatedAt: string;
+  /** NHL ids that have a file. */
+  players: number;
+}

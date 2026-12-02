@@ -30,7 +30,7 @@ function gameRows(gameId: number, date: string, home: string, away: string, opts
     }
     rows.teamPp.push({ gameId, gameDate: date, teamId: TEAM_IDS[team], homeRoad, ppOpportunities: 3, powerPlayGoalsFor: 1, ppTimeOnIcePerGame: teamPpToi });
     rows.teamSum.push({ gameId, gameDate: date, teamId: TEAM_IDS[team], homeRoad, goalsFor: goals, shotsForPerGame: 36 });
-    rows.goalie.push({ gameId, gameDate: date, playerId: pid0 + 50 + ti, teamAbbrev: team, gamesStarted: 1, saves: 33, shotsAgainst: 36, goalsAgainst: 3, timeOnIce: 3600, wins: ti === 0 ? 1 : 0, losses: ti === 0 ? 0 : 1, otLosses: 0 });
+    rows.goalie.push({ gameId, gameDate: date, playerId: pid0 + 50 + ti, teamAbbrev: team, gamesStarted: 1, saves: 33, shotsAgainst: 36, goalsAgainst: 3, timeOnIce: 3600, wins: ti === 0 ? 1 : 0, losses: ti === 0 ? 0 : 1, otLosses: 0, shutouts: 0 });
   });
   return rows;
 }
@@ -72,7 +72,7 @@ describe('assembleGames', () => {
     expect(g.teamIds).toEqual({ BOS: 6, WPG: 52 });
     expect(g.skaters['8470000']!.slice(0, 9)).toEqual(['BOS', 1, 0, 0, 0, 1, 1, 0, 2]);
     expect(g.skaters['8470003']![9]).toBeNull(); // missing hits stays unknown, never 0
-    expect(g.goalies['8470050']).toEqual(['BOS', 1, 33, 36, 3, 3600, 'W']);
+    expect(g.goalies['8470050']).toEqual(['BOS', 1, 33, 36, 3, 3600, 'W', 0]); // the last value: the NHL's official per-game shutout
   });
 
   it('adds game-winning goals and faceoffs (2026-11-29): no faceoff row = 0; no faceoff report = missing, game still stored', () => {

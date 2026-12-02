@@ -7,7 +7,7 @@ import { SNAPSHOT_ID_PATTERN } from './snapshot.ts';
 import { PP_RULE } from '../domain/insightsSettings.ts';
 import { isValidISODate } from '../domain/dates.ts';
 import { POSITIONS } from '../domain/types.ts';
-import { DATA_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
+import { DATA_VERSION, GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES, GAMELOG_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
 
 export interface ValidationResult {
   errors: string[];
@@ -371,4 +371,60 @@ export function validateInsightsInputs(data: unknown, opts: { season?: string; p
   for (const id of Object.keys(data.teams)) if (!/^[A-Z]{3}$/.test(id)) errors.push(`Insights team key ${id} is invalid.`);
   if (unknown) warnings.push(`${unknown} insights entries are not in the player directory.`);
   return { errors, warnings };
+}
+
+
+const GAMELOG_KEYS = new Set(['version', 'season', 'snapshotId', 'statsFetchedAt', 'gamesThrough', 'nhlId', 'kind', 'd', 'games']);
+const TEAM_CODE = /^[A-Z]{3}$/;
+
+/**
+ * Player Cards game logs (2026-12-02): the manifest and every player file. Structure, one snapshot (every file carries the manifest's id, which must be the
+ * stats file's), only the documented keys (no private or raw data), chronological rows with the right number of values, and the played games against the
+ * season GP of the stats file (a difference is reported as a warning: the logs can lag the stats by the night being played, or a night can be incomplete).
+ */
+export function validateGameLogs(
+  manifest: unknown,
+  files: ReadonlyMap<number, unknown>,
+  opts: { season?: string; snapshotId?: string; statsFetchedAt?: string; seasonGp?: ReadonlyMap<number, number> } = {},
+): ValidationResult & { playedMatchesSeasonGp: number; playedDiffersFromSeasonGp: number } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let matches = 0;
+  let differs = 0;
+  const done = () => ({ errors, warnings, playedMatchesSeasonGp: matches, playedDiffersFromSeasonGp: differs });
+  if (!isObj(manifest)) return { ...done(), errors: ['Game log manifest is not an object.'] };
+  if (manifest.version !== GAMELOG_VERSION) errors.push(`Unsupported game log version ${String(manifest.version)}.`);
+  if (typeof manifest.season !== 'string' || !/^\d{8}$/.test(manifest.season)) errors.push('Game log manifest has no season.');
+  else if (opts.season && manifest.season !== opts.season) errors.push(`Game log manifest is for season ${manifest.season}; expected ${opts.season}.`);
+  if (manifest.snapshotId !== undefined && (typeof manifest.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(manifest.snapshotId))) errors.push('Game log manifest has a malformed snapshotId.');
+  if (opts.snapshotId !== undefined && manifest.snapshotId !== opts.snapshotId) errors.push(`Game logs are snapshot ${String(manifest.snapshotId)}; the stats are ${opts.snapshotId}.`);
+  if (opts.statsFetchedAt !== undefined && manifest.statsFetchedAt !== opts.statsFetchedAt) errors.push(`Game logs were built from stats fetched ${String(manifest.statsFetchedAt)}; the stats file was fetched ${opts.statsFetchedAt}.`);
+  if (manifest.gamesThrough !== null && (typeof manifest.gamesThrough !== 'string' || !ISO_DAY.test(manifest.gamesThrough))) errors.push('Game log gamesThrough is not a date.');
+  if (manifest.players !== files.size) errors.push(`Game log manifest lists ${String(manifest.players)} players; ${files.size} files exist.`);
+  for (const [id, raw] of files) {
+    const tag = `Game log ${id}`;
+    if (!isObj(raw)) { errors.push(`${tag} is not an object.`); continue; }
+    for (const k of Object.keys(raw)) if (!GAMELOG_KEYS.has(k)) errors.push(`${tag} has an unexpected field ${k}.`);
+    if (raw.version !== GAMELOG_VERSION || raw.season !== manifest.season || raw.snapshotId !== manifest.snapshotId || raw.statsFetchedAt !== manifest.statsFetchedAt || raw.gamesThrough !== manifest.gamesThrough) { errors.push(`${tag} does not belong to the manifest's snapshot.`); continue; }
+    if (raw.nhlId !== id || (raw.kind !== 'S' && raw.kind !== 'G')) { errors.push(`${tag} has a wrong id or kind.`); continue; }
+    if (!Array.isArray(raw.games) || raw.games.length === 0) { errors.push(`${tag} has no games.`); continue; }
+    const width = raw.kind === 'S' ? GAMELOG_SKATER_VALUES.length : GAMELOG_GOALIE_VALUES.length;
+    let prev = '';
+    let played = 0;
+    for (const r of raw.games as unknown[]) {
+      if (!Array.isArray(r) || r.length < 5 || typeof r[0] !== 'string' || !ISO_DAY.test(r[0]) || typeof r[1] !== 'string' || !TEAM_CODE.test(r[1]) || (r[2] !== 0 && r[2] !== 1) || typeof r[3] !== 'string' || !TEAM_CODE.test(r[3]) || !['p', 'm', 'u'].includes(r[4] as string)) { errors.push(`${tag} has a malformed row.`); break; }
+      if (r[0] < prev) { errors.push(`${tag} rows are not in date order.`); break; }
+      prev = r[0];
+      if (r[4] === 'p') {
+        played++;
+        const v = r.slice(5);
+        if (v.length !== width || v.some((x) => x !== null && (typeof x !== 'number' || !Number.isFinite(x)))) { errors.push(`${tag} has a played game without ${width} values.`); break; }
+        if (v.some((x, i) => typeof x === 'number' && x < 0 && !(raw.kind === 'S' && GAMELOG_SKATER_VALUES[i] === 'pm'))) { errors.push(`${tag} has a negative count.`); break; }
+      } else if (r.length !== 5) { errors.push(`${tag} has values on a game the player did not play.`); break; }
+    }
+    const gp = opts.seasonGp?.get(id);
+    if (gp !== undefined && raw.kind === 'S') { if (played === gp) matches++; else differs++; }
+  }
+  if (differs > 0) warnings.push(`${differs} skaters' played games differ from their season GP (${matches} match).`);
+  return done();
 }

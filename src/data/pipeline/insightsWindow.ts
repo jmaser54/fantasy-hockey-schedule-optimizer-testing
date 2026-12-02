@@ -20,7 +20,8 @@ export interface InsightsConfig {
   /** Team PP seconds a window needs before a PP share is shown. */
   ppShareMinSeconds: number;
 }
-export const DEFAULT_CONFIG: InsightsConfig = { windowNights: 80, correctionNights: 5, correctionHourEt: 8, maxNightsPerRun: 10, ppShareMinSeconds: 240 };
+/** windowNights: the whole season (2026-12-02, Player Cards: every game of the season is kept; it was 80 nights). A regular season has about 175 game nights. */
+export const DEFAULT_CONFIG: InsightsConfig = { windowNights: 250, correctionNights: 5, correctionHourEt: 8, maxNightsPerRun: 10, ppShareMinSeconds: 240 };
 
 export interface NightStatus {
   /** complete: every scheduled game stored and valid. */
