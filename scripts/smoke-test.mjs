@@ -229,7 +229,7 @@ async function checkHistoricalRater(h, basis) {
   if (Object.keys(rater.goalies).length === 0) fail(`${h.season}: rater has no goalies`);
   await page.locator('.rank-controls [aria-label="Position"] button', { hasText: /^G$/ }).click();
   await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 10_000 });
-  const g = await firstRowName();
+  const g = await page.locator('.rank-table tbody tr').first().locator('.ev-name span').first().innerText();
   if (!g || /not in player data/i.test(g)) fail(`${h.season} ${basis}: goalie row "${g}"`);
   const gHeads = (await page.locator('.rank-table thead th').allInnerTexts()).map((t) => t.replace(/[↑↓]/g, '').trim());
   if (!gHeads.includes('PR')) fail(`${h.season} ${basis}: goalie table lacks PR`);
