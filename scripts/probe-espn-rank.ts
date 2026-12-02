@@ -37,25 +37,38 @@ async function main() {
     `${base}/seasons/${SEASON}/segments/0/leaguedefaults/3?view=kona_player_info`,
     `${base}/seasons/${SEASON}/segments/0/leaguedefaults/1?view=kona_player_info`,
   ];
+  const stats = '["002027","102027","012027","022027","032027","042027"]';
+  const filters: [string, string][] = [
+    ['active', FILTER],
+    ['topPeriods', JSON.stringify({ players: { filterActive: { value: true }, limit: 400, sortPercOwned: { sortPriority: 1, sortAsc: false }, filterStatsForTopScoringPeriodIds: { value: 5, additionalValue: JSON.parse(stats) } } })],
+    ['ranks', JSON.stringify({ players: { filterActive: { value: true }, limit: 400, sortPercOwned: { sortPriority: 1, sortAsc: false }, filterRanksForScoringPeriodIds: { value: [0] }, filterRanksForRankTypes: { value: ['STANDARD'] }, filterStatsForTopScoringPeriodIds: { value: 5, additionalValue: JSON.parse(stats) } } })],
+  ];
+  const variants = [
+    `${base}/seasons/${SEASON}/players?scoringPeriodId=0&view=kona_player_info`,
+    `${base}/seasons/${SEASON}/segments/0/leaguedefaults/3?view=kona_player_info`,
+  ];
   let entries: any[] | undefined;
   let used = '';
-  for (const u of variants) {
-    const r = await get(u);
+  const hasKey = (o: any, re: RegExp): string[] => (o && typeof o === 'object' ? Object.keys(o).filter((k) => re.test(k)) : []);
+  for (const u of variants) for (const [fname, f] of filters) {
+    const r = await get(u, f);
     const list = Array.isArray(r.body) ? r.body : Array.isArray(r.body?.players) ? r.body.players : undefined;
-    log(`GET ${u.replace(base, '')} → HTTP ${r.status}, ${r.bytes} bytes, ${list ? list.length + ' entries' : 'no player list'}`);
-    if (list && list.length > 100 && !entries) { entries = list; used = u; }
+    const e0 = list?.[0];
+    const inner = e0?.player ?? e0;
+    log(`GET ${u.replace(base, '')} [${fname}] → HTTP ${r.status}, ${r.bytes} bytes, ${list ? list.length + ' entries' : 'no player list'}; entry keys: ${e0 ? Object.keys(e0).join(',') : '-'}; player keys with rating/rank: ${[...hasKey(e0, /rat|rank/i), ...hasKey(inner, /rat|rank/i)].join(',') || 'none'}`);
+    if (list && list.length > 100 && [...hasKey(e0, /^ratings$/), ...hasKey(inner, /^ratings$/)].length && !entries) { entries = list; used = `${u} [${fname}]`; }
   }
-  if (!entries) { log('No variant returned a player list; nothing more to report.'); await writeFile(`${RAW}/report.txt`, out.join('\n')); return; }
-  log(`Using ${used.replace(base, '')}`);
+  if (!entries) { log('No variant returned players with a ratings object; nothing more to report.'); await writeFile(`${RAW}/report.txt`, out.join('\n')); return; }
+  const pl = (e: any) => e.player ?? e;
   const p0 = entries[0];
   log(`entry keys: ${Object.keys(p0).join(', ')}`);
-  const pl = (e: any) => e.player ?? e;
-  log(`player keys: ${Object.keys(pl(p0)).join(', ')}`);
-  const withRatings = entries.filter((e) => pl(e).ratings);
+    log(`player keys: ${Object.keys(pl(p0)).join(', ')}`);
+  const rt = (e: any) => e.ratings ?? e.player?.ratings;
+  const withRatings = entries.filter((e) => rt(e));
   log(`entries with a ratings object: ${withRatings.length} of ${entries.length}`);
-  if (withRatings[0]) log(`ratings sample (${pl(withRatings[0]).fullName}): ${JSON.stringify(pl(withRatings[0]).ratings)}`);
+  if (withRatings[0]) log(`ratings sample (${pl(withRatings[0]).fullName}): ${JSON.stringify(rt(withRatings[0]))}`);
   const keys = new Set<string>();
-  for (const e of withRatings) for (const k of Object.keys(pl(e).ratings)) keys.add(k);
+  for (const e of withRatings) for (const k of Object.keys(rt(e))) keys.add(k);
   log(`ratings period keys: ${[...keys].join(', ')}`);
   await writeFile(`${RAW}/sample.json`, JSON.stringify(entries.slice(0, 3), null, 1));
   const players = JSON.parse(await readFile('public/data/players.json', 'utf8')) as PlayersFile;
@@ -63,7 +76,7 @@ async function main() {
   const byEspn = new Map(players.players.filter((p) => p.espnId !== undefined).map((p) => [p.espnId!, p]));
 
   for (const period of [...keys].sort()) {
-    const rows = withRatings.map((e) => ({ id: pl(e).id as number, name: pl(e).fullName as string, def: pl(e).defaultPositionId as number, slots: pl(e).eligibleSlots as number[], r: pl(e).ratings[period] })).filter((x) => x.r && typeof x.r.totalRating === 'number');
+    const rows = withRatings.map((e) => ({ id: pl(e).id as number, name: pl(e).fullName as string, def: pl(e).defaultPositionId as number, slots: pl(e).eligibleSlots as number[], r: rt(e)[period] })).filter((x) => x.r && typeof x.r.totalRating === 'number');
     log(`--- period ${period}: ${rows.length} players with totalRating`);
     const byDef = new Map<number, typeof rows>();
     for (const x of rows) (byDef.get(x.def) ?? byDef.set(x.def, []).get(x.def)!).push(x);
@@ -86,7 +99,7 @@ async function main() {
   for (const e of withRatings) {
     const p = byEspn.get(pl(e).id);
     const v = p?.nhlId !== undefined ? ours.byId.get(`nhl-${p.nhlId}`)?.pr : undefined;
-    const r = pl(e).ratings['0']?.totalRating;
+    const r = rt(e)['0']?.totalRating;
     if (typeof v === 'number' && typeof r === 'number') pairs.push([v, r, p!.name]);
   }
   const rank = (a: number[]) => { const idx = a.map((v, i) => [v, i] as const).sort((x, y) => x[0] - y[0]); const r = new Array(a.length); idx.forEach(([, i], k) => { r[i] = k; }); return r; };
