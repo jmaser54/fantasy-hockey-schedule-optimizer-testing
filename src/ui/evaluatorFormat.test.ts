@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { CATEGORY_STATS, RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
-import { compareSearchExclude, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, searchPlayers, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
+import { compareSearchExclude, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, goalieLookup, searchPlayers, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
 
@@ -167,5 +167,17 @@ describe('searchPlayers (goalies in the Player Rankings search, 2026-12-01)', ()
   });
   it('keeps the skater-only search unchanged', () => {
     expect(searchSkaters('connor', [s(1, 'Connor McDavid', 24)], new Set()).map((x) => x.nhlId)).toEqual([1]);
+  });
+});
+
+describe('goalieLookup', () => {
+  const dir = new Map([[1, { name: 'Directory Goalie', team: 'DAL' }]]);
+  const names = { 'nhl-1': ['Other Name', 'XXX'] as const, 'nhl-2': ['Callup Goalie', 'BOS'] as const };
+  it('the player directory wins; the Player Rater names fill in the goalies it lacks; nobody else is named', () => {
+    const look = goalieLookup(dir, names);
+    expect(look(1)).toEqual({ name: 'Directory Goalie', team: 'DAL' });
+    expect(look(2)).toEqual({ name: 'Callup Goalie', team: 'BOS' });
+    expect(look(3)).toBeUndefined();
+    expect(goalieLookup(dir, undefined)(2)).toBeUndefined();
   });
 });

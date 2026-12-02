@@ -129,6 +129,8 @@ export function buildPlayerRater(input: {
   for (const [id, g] of Object.entries(season.goalies)) {
     if (g.gp < 1) continue;
     out.goalies[`nhl-${id}`] = { s: [g.gp, g.gs, g.w, g.sv, g.sa, g.ga, g.toi, g.so ?? null, g.l, g.otl] };
+    const label = season.goalieNames?.[id];
+    if (label) (out.goalieNames ??= {})[`nhl-${id}`] = label;
   }
   if (!gamesThrough) return out;
 

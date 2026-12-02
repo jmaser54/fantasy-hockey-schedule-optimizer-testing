@@ -258,6 +258,10 @@ export function validatePlayerRater(data: unknown, opts: { season?: string } = {
     for (const p of Object.keys(e)) if (!PERIODS.includes(p)) errors.push(`Player Rater goalie ${id} has an unknown period ${p}.`);
     for (const p of PERIODS) if (e[p] !== undefined) checkRow(id, p, e[p], glLen, []);
   }
+  if (data.goalieNames !== undefined) {
+    if (!isObj(data.goalieNames)) errors.push('Player Rater goalieNames is not an object.');
+    else for (const [id, v] of Object.entries(data.goalieNames)) if (!/^nhl-\d+$/.test(id) || !Array.isArray(v) || v.length !== 2 || v.some((x) => typeof x !== 'string' || !x.trim())) errors.push(`Player Rater goalieNames ${id} is not [name, team].`);
+  }
   const seasonGoalies = Object.values(data.goalies).filter((g) => isObj(g) && g.s).length;
   if (seasonGoalies === 0) warnings.push('Player Rater file has no goalie season totals.');
   // A goalie with games and no season shutouts means stale season data (the rater then leaves SO out of PR).

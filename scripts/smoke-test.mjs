@@ -900,7 +900,7 @@ try {
   }
 
   // Goalies in the Player Rankings search and pins (2026-12-01): the search finds any goalie with a Player Rater row (not only skaters), the shared pin
-  // control pins and unpins them, a pinned goalie stays visible in Player Rankings (All and G views), and My Players stays skater-only.
+  // control pins and unpins them, a pinned goalie stays visible in Player Rankings (All and G views), and My Players lists a pinned goalie (2026-12-02).
   {
     await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
     await page.getByRole('tab', { name: 'Player Rankings' }).click();
@@ -921,9 +921,9 @@ try {
     await page.getByRole('button', { name: 'G', exact: true }).click();
     if (!(await pinnedGoalie().locator('button.ev-pin').count())) fail('a pinned goalie is not shown (with its pin control) in the Player Rankings G view');
     await page.getByRole('tab', { name: 'My Players' }).click();
-    if (await page.locator('.eval-table tbody tr', { hasText: goalie }).count()) fail('a pinned goalie appears on My Players, which is skater-only');
+    if (!(await page.locator('.eval-table tbody.pinned-rows tr', { hasText: goalie }).locator('button.ev-pin').count())) fail('a pinned goalie is missing (or has no pin control) in the My Players pinned rows');
     await page.getByRole('button', { name: 'G', exact: true }).click();
-    if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie }).count()) fail('a pinned goalie appears in the My Players G view');
+    if (!(await page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie }).locator('button.ev-pin').count())) fail('a pinned goalie is missing from the My Players G view');
     await page.getByRole('tab', { name: 'Player Rankings' }).click();
     await page.getByRole('button', { name: 'G', exact: true }).click();
     await pinnedGoalie().locator('button.ev-pin').first().click();
@@ -932,11 +932,11 @@ try {
     await search.fill(goalie);
     await page.locator('.suggest li', { hasText: goalie }).first().waitFor({ timeout: 10_000 });
     await search.fill('');
-    console.log(`goalie pins OK: ${goalie} found in the Player Rankings search, pinned and unpinned with the shared pin control, kept visible (All and G views) while pinned, never on My Players`);
+    console.log(`goalie pins OK: ${goalie} found in the Player Rankings search, pinned and unpinned with the shared pin control, kept visible (All and G views) while pinned, and shown in the My Players pinned rows`);
   }
 
   // Goalie workflow end to end (2026-12-02), on a desktop and a 390px touch browser: every named goalie in the Player Rater is found by name, a pin made from the search or from a
-  // goalie's own row (All and G views) is saved, survives a reload, shows in the pinned rows of All and G, is absent from My Players, and unpins; skater pinning is unaffected.
+  // goalie's own row (All and G views) is saved, survives a reload, shows in the pinned rows of All and G, is listed on My Players, and unpins; skater pinning is unaffected.
   {
     const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
     const prefsKey = siteKey.replace('optimizer', 'evaluator');
@@ -997,11 +997,71 @@ try {
       await pinnedRow('Connor McDavid').first().waitFor({ timeout: 10_000 });
       await press(g.getByRole('tab', { name: 'My Players' }));
       await g.locator('.eval-table').first().waitFor({ timeout: 30_000 });
-      if (await g.locator('.eval-table tbody tr', { hasText: goalie }).count()) fail(`${label}: My Players lists a pinned goalie`);
+      if (!(await g.locator('.eval-table tbody.pinned-rows tr', { hasText: goalie }).locator('button.ev-pin').count())) fail(`${label}: My Players does not list the pinned goalie with its pin control`);
       if (!(await g.locator('.eval-table tbody.pinned-rows tr', { hasText: 'Connor McDavid' }).count())) fail(`${label}: the pinned skater is missing on My Players`);
       await gctx.close();
     }
-    console.log('goalie workflow OK: every named goalie is found by name; a pin from the search or a goalie row survives a reload, shows once in the All and G views, unpins from either, and never appears on My Players; skater pinning unchanged (desktop and 390px touch)');
+    console.log('goalie workflow OK: every named goalie is found by name; a pin from the search or a goalie row survives a reload, shows once in the All and G views, unpins from either, and is listed on My Players while pinned; skater pinning unchanged (desktop and 390px touch)');
+  }
+
+  // Goalies in My Players (2026-12-02): a rostered goalie is a row of the All table like a skater (skater stats "—", the selected goalie categories as columns, then the Player Rater
+  // columns, as in Player Rankings), is searchable and pinnable from My Players, shows in the G view, and no explanatory note replaces it; skater rows and columns are unchanged.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const prefsKey = siteKey.replace('optimizer', 'evaluator');
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const probe = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await probe.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const q = await probe.newPage();
+    await q.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await q.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await q.getByRole('button', { name: 'G', exact: true }).click();
+    const gname = (await q.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) th .ev-name span').nth(2).innerText()).trim();
+    const gid = players.find((p) => p.name === gname && p.positions?.[0] === 'G')?.nhlId;
+    if (!gid) fail(`could not find the directory id of the goalie ${gname}`);
+    await probe.close();
+    for (const [label, touch] of [['desktop', false], ['touch 390px', true]]) {
+      const ctx = await browser.newContext({ viewport: { width: touch ? 390 : 1280, height: 900 }, hasTouch: touch, isMobile: touch });
+      await ctx.addInitScript(([k, v, pk]) => { if (localStorage.getItem(k) === null) { localStorage.setItem(k, JSON.stringify(v)); localStorage.removeItem(pk); } }, [siteKey, { ...saved, roster: [...saved.roster, { playerId: `nhl-${gid}`, onIr: false }] }, prefsKey]);
+      const m = await ctx.newPage();
+      const press = (loc) => (touch ? loc.tap() : loc.click());
+      await m.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
+      await m.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const row = m.locator('.eval-table tbody:not(.pinned-rows) tr', { hasText: gname });
+      await row.first().waitFor({ timeout: 15_000 }).catch(() => fail(`${label}: the rostered goalie ${gname} is not a row of My Players`));
+      if (!/^G · /m.test((await row.first().locator('.ev-meta').innerText()).trim())) fail(`${label}: the goalie row does not show "G · team"`);
+      const heads = (await m.locator('.eval-table thead th').allInnerTexts()).map((t) => t.trim());
+      if (!heads.some((h) => /^GAA/.test(h)) || !heads.some((h) => /^PR/.test(h))) fail(`${label}: My Players has no goalie / Player Rater columns once a goalie is listed: ${heads}`);
+      const cells = (await row.first().locator('td').allInnerTexts()).map((t) => t.trim());
+      if (cells.filter((t) => t === '—').length < 3 || !cells.some((t) => /^\.\d{3}$/.test(t))) fail(`${label}: the goalie row cells are not skater "—" then goalie stats: ${cells}`);
+      if ((await m.locator('.ev-legend, .eval-foot').filter({ hasText: /Goalies aren/ }).count()) || (await m.locator('body').innerText()).includes('Goalies aren’t')) fail(`${label}: an explanatory goalie note is still shown on My Players`);
+      const order = await m.locator('.eval-table tbody:not(.pinned-rows) tr th .ev-name span').allInnerTexts();
+      if (order.at(-1)?.trim() !== gname) fail(`${label}: the goalie row is not listed after the skaters: ${order.slice(-3)}`);
+      if (order.length < 2 || !order[0].trim()) fail(`${label}: skater rows are missing on My Players`);
+      // Pin and unpin the rostered goalie from My Players; it moves to the pinned rows and back.
+      await press(row.first().locator('button.ev-pin'));
+      await m.locator('.eval-table tbody.pinned-rows tr', { hasText: gname }).first().waitFor({ timeout: 10_000 });
+      await press(m.locator('.eval-table tbody.pinned-rows tr', { hasText: gname }).locator('button.ev-pin').first());
+      await m.locator('.eval-table tbody:not(.pinned-rows) tr', { hasText: gname }).first().waitFor({ timeout: 10_000 });
+      // Sorting: a goalie column sorts the goalies first, PR keeps working, a skater column leaves the goalie last.
+      for (const head of ['PR', 'GAA', 'G']) {
+        const th = m.locator('.eval-table thead th.sortable', { hasText: new RegExp(`^${head}\\b`) }).first();
+        if (!(await th.count())) continue;
+        await th.evaluate((e) => e.click()); // the column may sit off-screen on a phone
+        if (!(await m.locator('.eval-table tbody:not(.pinned-rows) tr', { hasText: gname }).count())) fail(`${label}: the goalie row vanished after sorting by ${head}`);
+      }
+      // Search: the goalie is found from My Players and pinned from there.
+      const search = m.getByLabel('Add a comparison player');
+      await search.fill(gname.split(' ').slice(-1)[0]);
+      if (!(await m.locator('.suggest li', { hasText: gname }).count())) fail(`${label}: the My Players search does not offer the goalie ${gname}`);
+      // G view still lists your goalie with a pin control; the other positions list no goalie columns.
+      await press(m.getByRole('button', { name: 'G', exact: true }));
+      if (!(await m.locator('.rank-table tbody tr', { hasText: gname }).locator('button.ev-pin').count())) fail(`${label}: the My Players G view lacks the goalie or its pin control`);
+      await press(m.getByRole('button', { name: 'D', exact: true }));
+      if ((await m.locator('.eval-table tbody tr', { hasText: gname }).count()) || (await m.locator('.eval-table thead th', { hasText: /^GAA/ }).count())) fail(`${label}: a goalie row or goalie column shows in the D view of My Players`);
+      await ctx.close();
+    }
+    console.log('goalies in My Players OK: a rostered goalie is a row of the All table after the skaters ("G · team", skater stats "—", goalie categories and Player Rater columns as in Player Rankings), pins and unpins there, sorts with the columns, is searchable and listed in the G view, no explanatory note, not in the D view (desktop and 390px touch)');
   }
 
   // Horizontal swipes (2026-12-01): on a phone, a sideways swipe scrolls a table wherever it starts (sort headers, pinned rows, the pinned first column, names, buttons) and

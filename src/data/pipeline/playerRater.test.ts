@@ -5,6 +5,7 @@ import type { GameRecord, SkaterLine } from './gamelog.ts';
 import type { SeasonData } from './insightsInputs.ts';
 import { emptyWindow } from './insightsWindow.ts';
 import { pairProblems } from '../snapshot.ts';
+import { goalieLabel } from './insightsInputs.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, sameRaterContent, updateHatTricks } from './playerRater.ts';
 
 // team, g, a, a1, a2, pts, evPts, ppp, sog, hit, blk, pim, pm, toi, evToi, ppToi, shToi, evG, ppG, shp, gwg, fow, fol
@@ -125,5 +126,28 @@ describe('buildPlayerRater', () => {
     expect(w).toMatch(/break PPG ≤ PPP, SHG ≤ SHP, GWG ≤ G/);
     expect(w).toMatch(/shorter period with more/);
     expect(w).toMatch(/missing values: d15 FOW ×1/);
+  });
+});
+
+describe('goalie names (2026-12-02: goalies the player directory lacks)', () => {
+  it('goalieLabel takes the full name and the last team, and nothing from a row without both', () => {
+    expect(goalieLabel({ goalieFullName: 'Jake Oettinger', teamAbbrevs: 'DAL' })).toEqual(['Jake Oettinger', 'DAL']);
+    expect(goalieLabel({ goalieFullName: ' Alex Lyon ', teamAbbrevs: 'BUF,DET' })).toEqual(['Alex Lyon', 'DET']);
+    expect(goalieLabel({ teamAbbrevs: 'DAL' })).toBeUndefined();
+    expect(goalieLabel({ goalieFullName: 'No Team' })).toBeUndefined();
+    expect(goalieLabel({ goalieFullName: '', teamAbbrevs: 'DAL' })).toBeUndefined();
+  });
+  const base: SeasonData = { fetchedAt: '2026-11-28T12:00:00Z', skaters: {}, teams: {}, goalies: { '50': { gp: 3, gs: 3, sv: 80, sa: 90, ga: 10, svPct: 0.889, toi: 10000, w: 1, l: 2, otl: 0, gaa: 3, so: 0 }, '52': { gp: 0, gs: 0, sv: 0, sa: 0, ga: 0, svPct: null, toi: 0, w: 0, l: 0, otl: 0, gaa: null, so: 0 } }, goalieNames: { '50': ['Callup Goalie', 'BOS'], '52': ['No Games', 'BOS'] } };
+  const build = (season: SeasonData) => buildPlayerRater({ state: emptyWindow('20262027'), season, skaterStats: { version: 1, season: '20262027', gameType: 2, fetchedAt: '2026-11-28T12:00:00Z', source: 'test', skaters: [] }, players: { players: [] } as unknown as PlayersFile, target: [], nowIso: '2026-11-29T00:00:00Z', seasonNights: [] });
+  it('the Player Rater file carries a name and team for each goalie it lists, and only those', () => {
+    const f = build(base);
+    expect(f.goalieNames).toEqual({ 'nhl-50': ['Callup Goalie', 'BOS'] });
+    expect(validatePlayerRater(f, { season: '20262027' }).errors).toEqual([]);
+  });
+  it('a season without names writes none, and a malformed list is rejected', () => {
+    const { goalieNames: _omit, ...none } = base;
+    expect(build(none).goalieNames).toBeUndefined();
+    const bad = { ...build(base), goalieNames: { 'nhl-50': ['Only a name'] } };
+    expect(validatePlayerRater(bad, { season: '20262027' }).errors.join()).toMatch(/goalieNames/);
   });
 });

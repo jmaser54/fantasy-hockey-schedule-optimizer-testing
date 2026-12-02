@@ -24,6 +24,8 @@ export interface SeasonData {
   teams: Record<string, { gp: number; gfPg: number | null; sfPg: number | null; ppPct: number | null; pkPct: number | null; ppOpp: number; ppOppPg: number | null; ppGoals: number; ppToiPg: number | null }>;
   /** so: shutouts (2026-11-29, Player Rater; absent in data stored before). */
   goalies: Record<string, GoalieWindow & { gaa: number | null; so?: number | null }>;
+  /** [name, current team] from the NHL goalie season report (2026-12-02; absent in data stored before, and for a row without a name). */
+  goalieNames?: Record<string, [string, string]>;
 }
 
 const seasonUrl = (path: string, season: string, start: number, sort: string) =>
@@ -52,6 +54,13 @@ async function fetchSeasonReport(getJson: GetJson, path: string, season: string,
   if (ids.size !== rows.length) throw new Error(`${path}: duplicate ${sort}s`);
   for (const r of rows) if (r.seasonId !== Number(season)) throw new Error(`${path}: row for season ${String(r.seasonId)}`);
   return rows;
+}
+
+/** The goalie's [name, current team] from a goalie/summary row: `goalieFullName` and the last of the comma-separated `teamAbbrevs` (as for skaters). Undefined unless both are there. */
+export function goalieLabel(r: Json): [string, string] | undefined {
+  const name = typeof r.goalieFullName === 'string' ? r.goalieFullName.trim() : '';
+  const team = typeof r.teamAbbrevs === 'string' ? (r.teamAbbrevs.split(',').at(-1) ?? '').trim() : '';
+  return name && team ? [name, team] : undefined;
 }
 
 /** Fetch the season reports (about 27 requests) and join them. Throws on any structural problem. */
@@ -95,6 +104,8 @@ export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: 
       gp: int(r.gamesPlayed) ?? 0, gs: int(r.gamesStarted) ?? 0, sv: int(r.saves) ?? 0, sa: int(r.shotsAgainst) ?? 0, ga: int(r.goalsAgainst) ?? 0,
       svPct: num(r.savePct), toi: int(r.timeOnIce) ?? 0, w: int(r.wins) ?? 0, l: int(r.losses) ?? 0, otl: int(r.otLosses) ?? 0, gaa: num(r.goalsAgainstAverage), so: int(r.shutouts),
     };
+    const label = goalieLabel(r);
+    if (label) (out.goalieNames ??= {})[String(r.playerId)] = label;
   }
   return out;
 }

@@ -75,6 +75,8 @@ export interface PlayerRaterFile {
   periods: { d30: { from: string; to: string } | null; d15: { from: string; to: string } | null; d7: { from: string; to: string } | null; seasonFetchedAt: string };
   skaters: Record<string, { pos: 'F' | 'D' } & Partial<Record<RaterPeriodKey, RaterSkaterRow>>>;
   goalies: Record<string, Partial<Record<RaterPeriodKey, RaterGoalieRow>>>;
+  /** Name and current team of the goalies the NHL season report lists (2026-12-02; optional): a goalie missing from the player directory (called up for a few games) is named from here. Keyed like `goalies`. */
+  goalieNames?: Record<string, [name: string, team: string]>;
 }
 
 /** Shape version of insights-inputs.json. */

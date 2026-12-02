@@ -106,6 +106,16 @@ export function formatStat(key: StatKey, v: number | null | undefined): string {
  * The players the "Compare a player" search leaves out: only those already pinned (2026-12-01). Players on your roster stay searchable, so they can be found
  * and pinned from Player Rankings like anyone else (before, the roster was excluded because comparison players were separate from it).
  */
+/** Name and team of a goalie: the player directory first, else the Player Rater's own list (goalies the directory lacks); undefined when neither knows them. */
+export function goalieLookup(directory: ReadonlyMap<number, { name: string; team: string }>, names: Readonly<Record<string, readonly [string, string]>> | undefined): (nhlId: number) => { name: string; team: string } | undefined {
+  return (id) => {
+    const d = directory.get(id);
+    if (d) return { name: d.name, team: d.team };
+    const n = names?.[`nhl-${id}`];
+    return n ? { name: n[0], team: n[1] } : undefined;
+  };
+}
+
 export const compareSearchExclude = (pinned: readonly number[]): ReadonlySet<number> => new Set(pinned);
 
 /** Players whose name has a word starting with each word of the query (best match first by games played, then name). Skaters and goalies both use it. */
