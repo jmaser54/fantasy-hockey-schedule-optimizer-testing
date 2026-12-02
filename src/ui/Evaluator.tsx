@@ -160,6 +160,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     () => new Set((result?.evaluation.goalies ?? []).flatMap((g) => { const n = resolve(g.playerId)?.nhlId; return n === undefined ? [] : [n]; })),
     [result, resolve],
   );
+  // Your rostered NHL ids for Player Rankings' blue shading: the evaluation lists rostered skaters (`result.rosterNhlIds`) and sets your goalies aside, so goalies are added here.
+  const rankingsRosterIds = useMemo(() => new Set([...(result?.rosterNhlIds ?? []), ...rosterGoalieIds]), [result, rosterGoalieIds]);
   const irNhlIds = useMemo(() => new Set(state.roster.filter((e) => e.onIr).flatMap((e) => { const n = resolve(e.playerId)?.nhlId; return n === undefined ? [] : [n]; })), [state.roster, resolve]);
   // Pinned players for My Players, in pin order: a rostered or comparison player as already evaluated, any other pinned skater evaluated like a comparison.
   const pinnedSubjects = useMemo(() => {
@@ -296,7 +298,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           compare={compare}
           totals={totals}
           raw={raw}
-          rosterNhlIds={result.rosterNhlIds}
+          rosterNhlIds={rankingsRosterIds}
           irNhlIds={new Set(result.evaluation.roster.filter((s) => s.onIr && s.nhlId !== undefined).map((s) => s.nhlId!))}
           minGamesPlayed={prefs.minGamesPlayed}
           onMinGamesPlayed={(minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
@@ -777,7 +779,7 @@ function RosterPanel(props: {
       </td>
     ));
   const goalieRow = (g: GoalieEntry) => (
-    <tr key={`goalie-${g.nhlId}`}>
+    <tr key={`goalie-${g.nhlId}`} className={props.rosterGoalieIds.has(g.nhlId) ? undefined : 'cmp-row'}>
       <th scope="row" className="sticky">
         <span className="ev-name">
           <span>{g.name}</span>
@@ -855,7 +857,7 @@ function RosterPanel(props: {
         </div>
       ) : null}
       {position === 'G' && props.rater ? (
-        <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGp} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} pinned={props.pinned} onTogglePin={props.onTogglePin} />
+        <GoalieRankings rater={props.rater} info={props.goalieInfo} minGamesPlayed={props.minGp} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} yoursIds={props.rosterGoalieIds} pinned={props.pinned} onTogglePin={props.onTogglePin} />
       ) : showTable && (
         <StickyHeadTable
           tableClass="eval-table"
@@ -1077,7 +1079,7 @@ const fmtGoalie = (k: GoalieStatKey, g: GoalieEntry) => (k === 'gaa' ? fmtGaa(g.
  * Player Rankings, G (2026-11-29): every goalie with season Player Rater totals and at least the Min GP,
  * with the goalie categories selected in League Settings and the Player Rater columns (sorted by PR by default).
  */
-function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
+function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** My Players, G: your goalies; a goalie not in this set (pinned, not rostered) gets the comparison shading, as on My Players' All table. */ yoursIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
   const { state } = useApp();
   const cols = GOALIE_COLS.filter((c) => !c.cat || state.scoring.goalie.includes(c.cat));
   const [sort, setSort] = useState<{ key: GoalieCol | ResearchKey; dir: 'desc' | 'asc' }>({ key: 'pr', dir: 'desc' });
@@ -1120,7 +1122,7 @@ function GoalieRankings(props: { rater: RaterView; info: (nhlId: number) => { na
   if (!props.rater.ready) return <div className="empty">Loading Player Rater…</div>;
   if (!props.rater.file) return <div className="empty">Player Rater data isn’t available yet.</div>;
   const goalieRow = (r: (typeof rows)[number] | (GoalieEntry & { rank: number | null })) => (
-    <tr key={r.nhlId} className={props.rosterNhlIds.has(r.nhlId) ? 'roster-row' : undefined}>
+    <tr key={r.nhlId} className={props.yoursIds ? (props.yoursIds.has(r.nhlId) ? undefined : 'cmp-row') : props.rosterNhlIds.has(r.nhlId) ? 'roster-row' : undefined}>
       <td className="n muted rk">{r.rank ?? '—'}</td>
       <th scope="row" className="sticky">
         <span className="ev-name">

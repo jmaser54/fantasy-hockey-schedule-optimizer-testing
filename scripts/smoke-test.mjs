@@ -1064,6 +1064,63 @@ try {
     console.log('goalies in My Players OK: a rostered goalie is a row of the All table after the skaters ("G · team", skater stats "—", goalie categories and Player Rater columns as in Player Rankings), pins and unpins there, sorts with the columns, is searchable and listed in the G view, no explanatory note, not in the D view (desktop and 390px touch)');
   }
 
+  // Row shading (2026-12-02): the two Stats Normalizer tabs use opposite blue conventions, and goalies follow them like skaters. My Players: blue = NOT on your roster (pinned,
+  // non-rostered players); Player Rankings: blue = on your roster. Checked on the rendered background colours for a rostered and a non-rostered goalie and skater.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const named = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => Number(k.slice(4))).filter((id) => players.some((p) => p.nhlId === id && p.positions?.[0] === 'G'));
+    const [yoursId, otherId] = [named[2], named[3]];
+    const nameOf = (id) => players.find((p) => p.nhlId === id).name;
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
+    await ctx.addInitScript(([k, v, pk]) => { if (localStorage.getItem(k) === null) { localStorage.setItem(k, JSON.stringify(v)); localStorage.removeItem(pk); } }, [siteKey, { ...saved, roster: [...saved.roster.filter((r) => r.playerId !== `nhl-${yoursId}`), { playerId: `nhl-${yoursId}`, onIr: false }] }, siteKey.replace('optimizer', 'evaluator')]);
+    const g = await ctx.newPage();
+    const bgOf = (name, body) => g.evaluate(([n, b]) => {
+      const probe = document.createElement('div'); probe.style.background = 'var(--roster-row)'; document.body.append(probe);
+      const blue = getComputedStyle(probe).backgroundColor; probe.remove();
+      const rows = [...document.querySelectorAll(`.eval-table tbody${b ? ':not(.pinned-rows)' : '.pinned-rows'} tr`)].filter((r) => r.querySelector('.ev-name')?.textContent.trim() === n);
+      return rows.length ? { blue: getComputedStyle(rows[0].querySelector('td')).backgroundColor === blue, th: getComputedStyle(rows[0].querySelector('th')).backgroundColor === blue } : null;
+    }, [name, body]);
+    const expectShade = async (where, name, body, shaded) => {
+      const r = await bgOf(name, body);
+      if (!r) fail(`${where}: no row for ${name}`);
+      if (r.blue !== shaded || r.th !== shaded) fail(`${where}: ${name} is ${r.blue ? 'blue' : 'white'}, expected ${shaded ? 'blue' : 'white'}`);
+    };
+    const pin = async (name) => { const search = g.getByLabel('Add a comparison player'); await search.fill(name); await g.locator('.suggest li', { hasText: name }).first().tap(); await g.waitForTimeout(150); };
+    for (const [tab, route, blueIfRostered] of [['My Players', 'evaluator', false], ['Player Rankings', 'player-rankings', true]]) {
+      await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+      await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await g.getByLabel(/Min GP/).first().fill('0');
+      await g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); if (k) { const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); } });
+      await g.reload({ waitUntil: 'domcontentloaded' });
+      await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await g.getByLabel(/Min GP/).first().fill('0');
+      for (const n of [nameOf(yoursId), nameOf(otherId), 'Connor McDavid', 'Leon Draisaitl']) await pin(n);
+      // pinned rows: a goalie / skater on your roster and one not
+      await expectShade(`${tab} pinned`, nameOf(yoursId), false, blueIfRostered);
+      await expectShade(`${tab} pinned`, nameOf(otherId), false, !blueIfRostered);
+      await expectShade(`${tab} pinned`, 'Connor McDavid', false, blueIfRostered);
+      await expectShade(`${tab} pinned`, 'Leon Draisaitl', false, !blueIfRostered);
+      // the G view of both tabs follows the same rule for its pinned goalies
+      await g.getByRole('button', { name: 'G', exact: true }).tap();
+      await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await expectShade(`${tab} G view pinned`, nameOf(yoursId), false, blueIfRostered);
+      await expectShade(`${tab} G view pinned`, nameOf(otherId), false, !blueIfRostered);
+      if (tab === 'Player Rankings') {
+        // an unpinned rostered / non-rostered goalie in the table body
+        await g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); });
+        await g.reload({ waitUntil: 'domcontentloaded' });
+        await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+        await g.getByRole('button', { name: 'G', exact: true }).tap();
+        await expectShade('Player Rankings G view', nameOf(yoursId), true, true);
+        await expectShade('Player Rankings G view', nameOf(otherId), true, false);
+      }
+    }
+    await ctx.close();
+    console.log('row shading OK: My Players blue = not on your roster, Player Rankings blue = on your roster, for pinned and listed goalies (All and G views) and unchanged for skaters (390px touch)');
+  }
+
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then
   // sort among themselves by that column and direction (goalies included) while the unpinned rows sort the same way below them; never mixed.
   {
