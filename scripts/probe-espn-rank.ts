@@ -32,11 +32,6 @@ async function get(url: string, filter = FILTER): Promise<{ status: number; body
 async function main() {
   await mkdir(RAW, { recursive: true });
   const base = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/fhl';
-  const variants = [
-    `${base}/seasons/${SEASON}/players?scoringPeriodId=0&view=kona_player_info`,
-    `${base}/seasons/${SEASON}/segments/0/leaguedefaults/3?view=kona_player_info`,
-    `${base}/seasons/${SEASON}/segments/0/leaguedefaults/1?view=kona_player_info`,
-  ];
   const stats = '["002027","102027","012027","022027","032027","042027"]';
   const filters: [string, string][] = [
     ['active', FILTER],
