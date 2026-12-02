@@ -1512,7 +1512,7 @@ try {
       return rows.map((r) => {
         let key = null;
         if (!filterPos) { const pr = ratings.byId.get(`nhl-${idByName.get(r.name)}`)?.pr; key = pr == null ? null : -pr; }
-        else { const line = lineNo === 1 && r.norm.length ? r.norm : r.reg; const v = line[r.positions.indexOf(filterPos)]; key = v === undefined || v === '—' ? null : Number(v); }
+        else { const line = lineNo === 1 && r.norm.length ? r.norm : r.reg; if (line.length > 1) fail(`a ${filterPos} view shows ${line.length} POS RK values for ${r.name}`); const v = line[0]; key = v === undefined || v === '—' ? null : Number(v); }
         return { name: r.name, positions: r.positions, goalie: r.positions[0] === 'G', key };
       });
     };
@@ -1603,7 +1603,9 @@ try {
     const want = tk.positions.join(', ');
     const three = players.find((p) => p.nhlId !== undefined && p.positions.length === 3 && rater.skaters[`nhl-${p.nhlId}`]);
     if (!three) fail('three-position POS RK: no rated three-position player in the published data');
-    const readNames = (pg) => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => r.querySelector('.name-link')?.textContent.trim()); });
+    const expandAll = async (pg) => { for (let i = 0; i < 40; i++) { const more = pg.getByRole('button', { name: /^Show \d+ more$/ }); if (!(await more.count())) break; await more.first().click(); await pg.waitForTimeout(80); } };
+    const readNames = async (pg) => { await expandAll(pg); return readNamesNow(pg); };
+    const readNamesNow = (pg) => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => r.querySelector('.name-link')?.textContent.trim()); });
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
     const pg = await ctx.newPage();
@@ -1619,7 +1621,7 @@ try {
       const present = names.includes('Matthew Tkachuk');
       if (present !== tk.positions.includes(pos)) fail(`Tkachuk regression: ${present ? 'is' : 'is not'} in the ${btn} view but his eligibility is ${want}`);
     }
-    await pg.getByRole('button', { name: 'All', exact: true }).first().click();
+    await pg.locator('[aria-label="Position"] button', { hasText: /^All$/ }).first().click();
     // The real search-to-pin flow: the suggestion's positions equal the pinned row's, and both equal the directory's.
     const search = pg.getByLabel('Add a comparison player');
     await search.fill('Matthew Tkachuk');
@@ -1669,6 +1671,174 @@ try {
       await c2.close();
     }
     console.log(`tkachuk + three-position OK: Tkachuk (${want}) shows the same positions in the suggestion and the pinned row and is in exactly the filters he is eligible for; ${three.name} (${three.positions.join(', ')}) POS RK is two lines and the column keeps its width: ${out.join('; ')}`);
+  }
+
+  // Position-filtered POS RK display (2026-12-02): All shows every position's rank; a position view shows only that position's rank (regular and normalized lines) while the labels beside the name stay complete.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel(/Min GP/).first().fill('0');
+    await pg.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
+    const rowsOf = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].slice(0, 80).map((r) => { const g = (k) => [...r.children[i].querySelectorAll(`[data-rk="${k}"]`)].map((x) => x.textContent.trim()).join(' ').split(/,\s*/).filter(Boolean); return { name: r.querySelector('.name-link')?.textContent.trim(), labels: r.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), reg: g('reg'), norm: g('norm') }; }); });
+    const all = await rowsOf();
+    const multiAll = all.filter((r) => r.labels.length > 1 && !r.labels.includes('G'));
+    if (!multiAll.length || multiAll.some((r) => r.reg.length !== r.labels.length)) fail(`All view: multi-position players do not show one rank per position: ${JSON.stringify(multiAll.slice(0, 3))}`);
+    for (const [btn, pos] of [['LW', 'LW'], ['RW', 'RW'], ['C', 'C'], ['D', 'D']]) {
+      await pg.getByRole('button', { name: btn, exact: true }).first().click();
+      await pg.waitForTimeout(600);
+      const rows = await rowsOf();
+      if (rows.length < 20) fail(`${btn} view has too few rows`);
+      if (rows.some((r) => !r.labels.includes(pos))) fail(`${btn} view lists a player not eligible at ${pos}`);
+      if (rows.some((r) => r.reg.length !== 1 || (r.norm.length && r.norm.length !== 1))) fail(`${btn} view shows more than the ${pos} rank: ${JSON.stringify(rows.filter((r) => r.reg.length !== 1 || (r.norm.length && r.norm.length !== 1)).slice(0, 3))}`);
+      if (btn !== 'D' && !rows.some((r) => r.labels.length > 1)) fail(`${btn} view shows no multi-position player to check the labels on`);
+      const multi = rows.find((r) => r.labels.length > 1);
+      if (multi) { const full = players.find((p) => p.name === multi.name && p.nhlId !== undefined); if (full && full.positions.join(', ') !== multi.labels.join(', ')) fail(`${btn} view shortened ${multi.name}'s labels to ${multi.labels} (eligibility ${full.positions})`); }
+    }
+    await ctx.close();
+    console.log('pos rk display OK: All shows one rank per listed position; the C, LW, RW and D views show only that position\'s rank (regular and normalized lines) with every eligible label beside the name');
+  }
+
+  // League Settings > Adjust Player Position Eligibility (2026-12-02).
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const tk = players.find((p) => p.name === 'Matthew Tkachuk' && p.nhlId !== undefined);
+    const goalie = players.find((p) => p.positions.length === 1 && p.positions[0] === 'G' && p.nhlId !== undefined);
+    const clean = { ...saved }; delete clean.eligibility;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, clean]);
+    const pg = await ctx.newPage();
+    const stored = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}').eligibility ?? {}, siteKey);
+    // Tkachuk's overall PR before any override (for the unchanged-rating check below).
+    const ctx0 = await browser.newContext({ viewport: { width: 1280, height: 900 } }); // its own storage: the pin must not carry into the checks below
+    await ctx0.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, clean]);
+    const pr0 = await ctx0.newPage();
+    await pr0.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pr0.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pr0.getByLabel(/Min GP/).first().fill('0');
+    await pr0.getByLabel('Add a comparison player').fill('Matthew Tkachuk');
+    await pr0.locator('.suggest li', { hasText: 'Matthew Tkachuk' }).first().click({ force: true });
+    const prRow0 = pr0.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Matthew Tkachuk' }).first();
+    await prRow0.waitFor({ timeout: 15_000 });
+    await pr0.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody.pinned-rows')?.innerText ?? '…'), null, { timeout: 30_000 });
+    const prBefore = await prRow0.evaluate((r) => { const t = r.closest('table'); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); return r.children[i - 1].querySelector('b')?.textContent; });
+    await ctx0.close();
+    await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.settings-page').waitFor({ timeout: 30_000 });
+    // Placement, closed by default, heading sizes.
+    const heads = await pg.evaluate(() => [...document.querySelectorAll('.settings-page h3')].map((h) => { const c = getComputedStyle(h); return { text: h.textContent.replace(/\s+/g, ' ').trim().replace(/ [▸▾]$/, ''), size: c.fontSize, weight: c.fontWeight, color: c.color }; }));
+    const names = heads.map((h) => h.text.replace(/\s*\(.*$/, ''));
+    const order = ['Daily Lineup Slots', 'Adjust Player Position Eligibility', 'Scoring Categories', 'Fantasy Playoff Rounds'];
+    if (order.some((n, i) => names[i] !== n)) fail(`League Settings sections are ${JSON.stringify(names)}, expected ${JSON.stringify(order)}`);
+    if (new Set(heads.map((h) => `${h.size}|${h.weight}|${h.color}`)).size !== 1 || parseFloat(heads[0].size) < 16) fail(`League Settings headings differ or are small: ${JSON.stringify(heads)}`);
+    const inputSize = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.settings-page input')).fontSize));
+    if (parseFloat(heads[0].size) <= inputSize + 1) fail(`the headings (${heads[0].size}) are not larger than the input text (${inputSize}px)`);
+    if (await pg.getByPlaceholder('Search for a player…').count()) fail('Adjust Player Position Eligibility is not closed by default');
+    const closedH = await pg.locator('.settings-page').evaluate((e) => e.getBoundingClientRect().height);
+    await pg.getByRole('button', { name: /Adjust Player Position Eligibility/ }).click();
+    const box = pg.getByPlaceholder('Search for a player…');
+    await box.waitFor({ timeout: 10_000 });
+    if ((await pg.locator('.settings-page .elig-body').innerText()).trim() !== '') fail('the expanded section shows text before a player is chosen (no description expected)');
+    // Search a player who is not on the roster, add LW.
+    await box.fill('Matthew Tkachuk');
+    await pg.locator('.suggest li', { hasText: 'Matthew Tkachuk' }).first().click({ force: true });
+    const toggles = pg.locator('.elig-edit .pos-toggles button');
+    if ((await toggles.allInnerTexts()).join() !== 'C,LW,RW,D') fail('skater eligibility toggles are not C, LW, RW, D');
+    const pressed = () => toggles.evaluateAll((b) => b.filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.textContent));
+    if ((await pressed()).join() !== 'RW') fail(`Tkachuk's default shows ${await pressed()}`);
+    await toggles.filter({ hasText: /^LW$/ }).click();
+    if ((await pressed()).join() !== 'LW,RW') fail('adding LW did not select LW and RW');
+    await toggles.filter({ hasText: /^RW$/ }).click(); await toggles.filter({ hasText: /^LW$/ }).click(); // removing the last position is refused
+    if ((await pressed()).length === 0) fail('the last eligible position could be removed');
+    if (await pg.locator('.settings-actions .btn.primary').isEnabled() === false) fail('Save League Settings is disabled after an eligibility edit');
+    await pg.locator('.settings-actions .btn.primary').click();
+    await pg.waitForTimeout(400);
+    let st = await stored();
+    if (JSON.stringify(st) !== JSON.stringify({ [`nhl-${tk.nhlId}`]: ['LW'] }) && JSON.stringify(st) !== JSON.stringify({ [`nhl-${tk.nhlId}`]: ['LW', 'RW'] })) fail(`saved eligibility is ${JSON.stringify(st)}`);
+    // Back to LW + RW for the rest of the checks.
+    if (st[`nhl-${tk.nhlId}`].join() !== 'LW,RW') { await toggles.filter({ hasText: /^RW$/ }).click(); await pg.locator('.settings-actions .btn.primary').click(); await pg.waitForTimeout(400); st = await stored(); }
+    if (st[`nhl-${tk.nhlId}`].join() !== 'LW,RW') fail(`could not save LW, RW: ${JSON.stringify(st)}`);
+    // Goalie: G only, not editable.
+    await box.fill(goalie.name);
+    await pg.locator('.suggest li', { hasText: goalie.name }).first().click({ force: true });
+    if ((await toggles.allInnerTexts()).join() !== 'G' || !(await toggles.first().isDisabled())) fail('a goalie is not locked to G');
+    // The customized list names Tkachuk with his default.
+    const listed = await pg.locator('.elig-list').innerText();
+    if (!/Matthew Tkachuk/.test(listed) || !/Default RW/.test(listed)) fail(`the customized list reads ${listed}`);
+    // Reload: persisted, applied across the app.
+    await pg.reload({ waitUntil: 'domcontentloaded' });
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel(/Min GP/).first().fill('0');
+    await pg.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
+    const expandAll2 = async (pg) => { for (let i = 0; i < 40; i++) { const more = pg.getByRole('button', { name: /^Show \d+ more$/ }); if (!(await more.count())) break; await more.first().click(); await pg.waitForTimeout(80); } };
+    const namesIn = async () => { await expandAll2(pg); return namesNow(); };
+    const namesNow = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => [r.querySelector('.name-link')?.textContent.trim(), r.querySelector('.ev-meta').textContent.split(' · ')[0]]); });
+    for (const b of ['LW', 'RW']) {
+      await pg.getByRole('button', { name: b, exact: true }).first().click();
+      await pg.waitForTimeout(600);
+      const row = (await namesIn()).find((r) => r[0] === 'Matthew Tkachuk');
+      if (!row || row[1] !== 'LW, RW') fail(`Tkachuk in the ${b} view after the override: ${JSON.stringify(row)}`);
+    }
+    await pg.locator('[aria-label="Position"] button', { hasText: /^All$/ }).first().click();
+    const search = pg.getByLabel('Add a comparison player');
+    await search.fill('Matthew Tkachuk');
+    const li = pg.locator('.suggest li', { hasText: 'Matthew Tkachuk' }).first();
+    await li.waitFor({ timeout: 15_000 });
+    if ((await li.locator('.pos').innerText()).trim() !== 'LW, RW') fail('the Compare Players suggestion does not show the custom eligibility');
+    await li.click({ force: true });
+    const prow = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Matthew Tkachuk' }).first();
+    await prow.waitFor({ timeout: 15_000 });
+    if ((await prow.locator('.ev-meta').innerText()).split(' · ')[0].trim() !== 'LW, RW') fail('the pinned row does not show the custom eligibility');
+    const rk = await prow.evaluate((r) => { const t = r.closest('table'); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); const pr = r.children[i - 1].querySelector('b')?.textContent; return { regs: [...r.children[i].querySelectorAll('[data-rk="reg"]')].map((x) => x.textContent.trim()).join(' '), pr }; });
+    if (rk.regs.split(/,\s*/).filter(Boolean).length !== 2) fail(`Tkachuk's POS RK shows ${rk.regs}, expected one rank per custom position`);
+    // The overall PR value does not change with eligibility.
+    const prWith = rk.pr;
+    if (prWith !== prBefore) fail(`Tkachuk's PR changed with his eligibility: ${prBefore} -> ${prWith}`);
+    // My Players / Lineup / Schedules read the same positions: My Roster lists him only if rostered, so check the Trade Lab / lineup helpers via the directory in a fresh page below.
+    // Data refresh: the directory's default changes underneath; the override stays and Reset restores the NEW default.
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx2.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, { ...clean, eligibility: { [`nhl-${tk.nhlId}`]: ['LW', 'RW'], 'nhl-999999999': ['C'], 'bogus-id': ['XX'] } }]);
+    await ctx2.route('**/data/players.json', async (route) => { const r = await route.fetch(); const j = await r.json(); for (const p of j.players) if (p.nhlId === tk.nhlId) { p.positions = ['LW']; p.defaultPosition = 'LW'; } await route.fulfill({ response: r, json: j }); });
+    const p2 = await ctx2.newPage();
+    p2.on('pageerror', (e) => fail(`page error with stale or invalid eligibility ids: ${e.message}`));
+    await p2.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+    await p2.getByRole('button', { name: /Adjust Player Position Eligibility/ }).click();
+    const list2 = p2.locator('.elig-list');
+    await list2.waitFor({ timeout: 15_000 });
+    const t2 = await list2.innerText();
+    if (!/Default LW → LW, RW/.test(t2) || /nhl-999999999|bogus/.test(t2)) fail(`after a data refresh the list reads ${t2}`);
+    await list2.getByRole('button', { name: 'Reset' }).click();
+    await p2.locator('.settings-actions .btn.primary').click();
+    await p2.waitForTimeout(400);
+    const st2 = await p2.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}').eligibility ?? {}, siteKey);
+    if (st2[`nhl-${tk.nhlId}`] !== undefined) fail(`Reset left an override: ${JSON.stringify(st2)}`);
+    await ctx2.close();
+    // Mobile: usable at 390 and 360, no sideways page scroll, the closed section adds little height.
+    for (const w of [390, 360]) {
+      const c3 = await browser.newContext({ viewport: { width: w, height: 800 }, hasTouch: true, isMobile: true });
+      await c3.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, clean]);
+      const p3 = await c3.newPage();
+      await p3.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+      await p3.locator('.settings-page').waitFor({ timeout: 30_000 });
+      const closed = await p3.locator('.settings-page').evaluate((e) => e.getBoundingClientRect().height);
+      await p3.getByRole('button', { name: /Adjust Player Position Eligibility/ }).click();
+      const b3 = p3.getByPlaceholder('Search for a player…');
+      await b3.fill('Matthew Tkachuk');
+      await p3.locator('.suggest li', { hasText: 'Matthew Tkachuk' }).first().click({ force: true });
+      const m = await p3.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, tap: [...document.querySelectorAll('.elig-edit .pos-toggles button, .elig-edit .btn')].map((b) => Math.round(b.getBoundingClientRect().height)), search: Math.round(document.querySelector('.elig-body .ev-search input').getBoundingClientRect().height) }));
+      if (m.over > 1) fail(`League Settings scrolls sideways at ${w}px with the editor open (${m.over}px)`);
+      if (m.tap.some((h) => h < 30)) fail(`eligibility controls are too small to tap at ${w}px: ${m.tap}`);
+      if (w === 390 && closed - closedH > 1000) fail('unreasonable height');
+      await c3.close();
+    }
+    await ctx.close();
+    console.log(`eligibility OK: League Settings has Adjust Player Position Eligibility after Daily Lineup Slots and before Scoring Categories (closed by default, headings ${heads[0].size} bold vs ${inputSize}px inputs); a non-roster player's eligibility can be added, removed, reset and saved, goalies are locked to G, the override persists across reload and a data refresh (stale ids ignored), reaches the LW and RW views, Compare Players, pinned rows and POS RK (${rk.regs}; PR ${prWith} unchanged), and works at 390 and 360px`);
   }
 
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then

@@ -123,3 +123,28 @@ describe('POS RK per position, in the order of the positions next to the name', 
     expect(sortRank(r, [])).toBeNull();
   });
 });
+
+describe('league eligibility override and POS RK (2026-12-02)', () => {
+  const base = [
+    { id: 'tk', kind: 'skater' as const, positions: ['RW'] as const, value: 5 },
+    { id: 'a', kind: 'skater' as const, positions: ['LW'] as const, value: 9 },
+    { id: 'b', kind: 'skater' as const, positions: ['RW'] as const, value: 7 },
+    { id: 'c', kind: 'skater' as const, positions: ['LW'] as const, value: 3 },
+  ];
+  it('adding a position ranks the player in that population too, and changes no rating', () => {
+    const before = positionRanks(base);
+    expect(before.get('tk')!.all).toEqual([{ pos: 'RW', rank: 2, of: 2 }]);
+    const after = positionRanks(base.map((i) => (i.id === 'tk' ? { ...i, positions: ['LW', 'RW'] as const } : i)));
+    expect(after.get('tk')!.all).toEqual([{ pos: 'LW', rank: 2, of: 3 }, { pos: 'RW', rank: 2, of: 2 }]);
+    // others' ranks at LW now count him; values are inputs and never change
+    expect(after.get('c')!.all).toEqual([{ pos: 'LW', rank: 3, of: 3 }]);
+    expect(before.get('c')!.all).toEqual([{ pos: 'LW', rank: 2, of: 2 }]);
+  });
+  it('removing a position drops him from that population', () => {
+    const two = positionRanks(base.map((i) => (i.id === 'tk' ? { ...i, positions: ['LW', 'RW'] as const } : i)));
+    const one = positionRanks(base.map((i) => (i.id === 'tk' ? { ...i, positions: ['LW'] as const } : i)));
+    expect(two.get('tk')!.all.map((e) => e.pos)).toEqual(['LW', 'RW']);
+    expect(one.get('tk')!.all.map((e) => e.pos)).toEqual(['LW']);
+    expect(one.get('b')!.all).toEqual([{ pos: 'RW', rank: 1, of: 1 }]);
+  });
+});

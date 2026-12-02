@@ -2,6 +2,7 @@ import { DEFAULT_PERIOD_MODE, PERIOD_MODES, type PeriodMode } from './periodMode
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { takeContactReturn } from '../contact.ts';
+import { applyEligibility } from '../domain/eligibility.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
 import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
@@ -332,7 +333,9 @@ function Ready(props: {
   onOpenSettings: () => void;
   children: React.ReactNode;
 }) {
-  const { state, dispatch, data, toast } = props;
+  const { state, dispatch, toast } = props;
+  // The user's league eligibility overrides (League Settings) are applied once, here, to the whole directory: every table, search, filter, lineup, schedule, trade and card below reads the same positions.
+  const data = useMemo(() => ({ ...props.data, players: applyEligibility(props.data.players, state.eligibility) as typeof props.data.players }), [props.data, state.eligibility]);
 
   const lookup = useMemo(() => buildPlayerLookup(data.players, state.customPlayers), [data.players, state.customPlayers]);
 

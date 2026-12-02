@@ -511,7 +511,7 @@ function RatingCell({ regular, norm, display, title, className = '', wait }: { r
 }
 
 /** Player Rater cells (PR7, PR15, PR30, PR, %ROST). %ROST is ownership, not a rating, so Stat Display never changes it. */
-function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positions }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay; /** The positions listed next to the name, in that order: POS RK shows one rank for each. */ positions: readonly Position[] }) {
+function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positions, rankPos }: { rater: RaterView; nhlId: number | undefined; totals: boolean; divider?: boolean; display?: StatDisplay; /** The positions listed next to the name, in that order: POS RK shows one rank for each. */ positions: readonly Position[] ; /** A position view shows only the rank at that position (the labels beside the name stay complete); All shows every position's rank. */ rankPos?: Position}) {
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
@@ -539,8 +539,9 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         if (wait) return <td className="n">{wait}</td>;
         const reg = rater.posRank(nhlId);
         const norm = !totals ? rater.posRank(nhlId, 'norm') : undefined;
+        const shown = rankPos && positions.includes(rankPos) ? [rankPos] : positions;
         const fmt = (r: PositionRank | undefined) => {
-          const ranks = ranksInOrder(r, positions).map((x) => (x === null ? '—' : String(x)));
+          const ranks = ranksInOrder(r, shown).map((x) => (x === null ? '—' : String(x)));
           return ranks.length > 2 ? [`${ranks.slice(0, 2).join(', ')},`, ranks.slice(2).join(', ')] : [ranks.join(', ')];
         };
         const regLines = fmt(reg);
@@ -871,7 +872,7 @@ function RosterPanel(props: {
         </td>
       ))}
       {goalieCells(g)}
-      {research && <ResearchCells rater={props.rater!} nhlId={g.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} positions={['G']} />}
+      {research && <ResearchCells rater={props.rater!} nhlId={g.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} positions={['G']} rankPos={rankPositionOf(position)} />}
     </tr>
   );
   const renderItem = (i: (typeof items)[number]) => (i.kind === 's' ? row(i.subject) : goalieRow(i.goalie));
@@ -899,7 +900,7 @@ function RosterPanel(props: {
               <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} />
             ))}
             {goalieCells(undefined)}
-            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} positions={props.positionsOf(s.nhlId, s.stats.position)} />}
+            {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} rankPos={rankPositionOf(position)} positions={props.positionsOf(s.nhlId, s.stats.position)} />}
           </>
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
@@ -1415,7 +1416,7 @@ function RankingsPanel(props: {
                           {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}
                         </td>
                       ))}
-                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} positions={line ? props.positionsOf(r.nhlId, line.position) : ['G']} />}
+                      {research && <ResearchCells rater={props.rater!} nhlId={r.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} positions={line ? props.positionsOf(r.nhlId, line.position) : ['G']} rankPos={rankPositionOf(position)} />}
                     </tr>
                   );
   };

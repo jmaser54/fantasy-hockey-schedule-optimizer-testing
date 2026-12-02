@@ -1,5 +1,6 @@
 import { isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
+import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
@@ -39,6 +40,8 @@ export interface AppState {
   custom: { start: ISODate; end: ISODate };
   selection: Selection;
   roster: RosterEntry[];
+  /** The user's league eligibility overrides (League Settings, 2026-12-02): player key → positions. Browser-local, never in the published data; empty for users who never customize. */
+  eligibility: EligibilityOverrides;
   /** Players the user created because no data record matched. */
   customPlayers: Player[];
   /** The user's start/sit choices by date, for the saved roster. Dates without choices are fully automatic. */
@@ -77,6 +80,7 @@ export function initialState(): AppState {
     custom: { start: DEFAULT_PERIODS[0]!.start, end: DEFAULT_PERIODS[DEFAULT_PERIODS.length - 1]!.end },
     selection: DEFAULT_PERIODS[0]!.id,
     roster: [],
+    eligibility: {},
     customPlayers: [],
     manual: {},
     scenario: EMPTY_SCENARIO,
@@ -89,6 +93,7 @@ export type Action =
   | { type: 'setPeriods'; periods: Period[] }
   | { type: 'setLeague'; league: LeagueConfig }
   | { type: 'setScoring'; scoring: ScoringSettings }
+  | { type: 'setEligibility'; eligibility: EligibilityOverrides }
   | { type: 'addPlayers'; ids: string[] }
   | { type: 'removePlayer'; id: string }
   | { type: 'updateEntry'; id: string; patch: Partial<Omit<RosterEntry, 'playerId'>> }
@@ -146,6 +151,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, league: action.league };
     case 'setScoring':
       return { ...state, scoring: action.scoring };
+    case 'setEligibility':
+      return { ...state, eligibility: action.eligibility };
     case 'addPlayers': {
       const have = new Set(state.roster.map((e) => e.playerId));
       const added = action.ids.filter((id) => !have.has(id) && (have.add(id), true));
@@ -326,6 +333,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     custom,
     selection: typeof data.selection === 'string' ? data.selection : base.selection,
     roster: roster ?? [],
+    eligibility: loadEligibility(data.eligibility),
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),

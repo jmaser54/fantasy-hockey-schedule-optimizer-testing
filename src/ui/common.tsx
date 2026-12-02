@@ -15,15 +15,16 @@ export function PosBadges({ positions }: { positions: readonly Position[] }) {
   );
 }
 
-export function PosToggles({ value, onChange }: { value: readonly Position[]; onChange: (v: Position[]) => void }) {
+export function PosToggles({ value, onChange, options = POSITIONS, disabled }: { value: readonly Position[]; onChange: (v: Position[]) => void; /** The positions offered (all five by default). */ options?: readonly Position[]; disabled?: boolean }) {
   return (
     <span className="pos-toggles">
-      {POSITIONS.map((p) => (
+      {options.map((p) => (
         <button
           key={p}
           type="button"
           title={POSITION_LABELS[p]}
           aria-pressed={value.includes(p)}
+          disabled={disabled}
           onClick={() => onChange(value.includes(p) ? value.filter((x) => x !== p) : POSITIONS.filter((x) => x === p || value.includes(x)))}
         >
           {p}

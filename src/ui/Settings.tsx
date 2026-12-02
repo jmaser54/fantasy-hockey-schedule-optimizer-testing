@@ -1,8 +1,9 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
+import { defaultPositionsOf, draftPositions, eligibilityKey, searchDirectory, setOverride, SKATER_POSITIONS, isGoaliePositions, type EligibilityOverrides } from '../domain/eligibility.ts';
 import { leagueGaps, stillNeededMessage } from '../domain/setupGaps.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSettings } from '../domain/scoring.ts';
-import type { LeagueConfig, Period } from '../domain/types.ts';
+import type { LeagueConfig, Period, Player } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { PosToggles } from './common.tsx';
 import { enterNext } from './enterNext.ts';
@@ -22,17 +23,19 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
   const [league, setLeague] = useState<LeagueConfig>(() => structuredClone(state.league));
   const [periods, setPeriods] = useState<Period[]>(() => structuredClone(state.periods));
   const [scoring, setScoring] = useState<ScoringSettings>(() => structuredClone(state.scoring));
+  const [eligibility, setEligibility] = useState<EligibilityOverrides>(() => structuredClone(state.eligibility));
   // The saved values the draft started from: edits are anything that differs from these.
-  const [base, setBase] = useState(() => ({ league: state.league, periods: state.periods, scoring: state.scoring }));
-  const dirty = !same(league, base.league) || !same(periods, base.periods) || !same(scoring, base.scoring);
+  const [base, setBase] = useState(() => ({ league: state.league, periods: state.periods, scoring: state.scoring, eligibility: state.eligibility }));
+  const dirty = !same(league, base.league) || !same(periods, base.periods) || !same(scoring, base.scoring) || !same(eligibility, base.eligibility);
   // Saved settings changed elsewhere (another browser tab) while nothing is edited here: show them.
   useEffect(() => {
-    if (dirty || (same(state.league, base.league) && same(state.periods, base.periods) && same(state.scoring, base.scoring))) return;
+    if (dirty || (same(state.league, base.league) && same(state.periods, base.periods) && same(state.scoring, base.scoring) && same(state.eligibility, base.eligibility))) return;
     setLeague(structuredClone(state.league));
     setPeriods(structuredClone(state.periods));
     setScoring(structuredClone(state.scoring));
-    setBase({ league: state.league, periods: state.periods, scoring: state.scoring });
-  }, [state.league, state.periods, state.scoring]); // eslint-disable-line react-hooks/exhaustive-deps
+    setEligibility(structuredClone(state.eligibility));
+    setBase({ league: state.league, periods: state.periods, scoring: state.scoring, eligibility: state.eligibility });
+  }, [state.league, state.periods, state.scoring, state.eligibility]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     leaveGuard.current = () => !dirty || globalThis.confirm('Discard your unsaved league settings changes?');
     return () => {
@@ -66,14 +69,16 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     dispatch({ type: 'setLeague', league });
     dispatch({ type: 'setPeriods', periods });
     dispatch({ type: 'setScoring', scoring: confirmed });
+    if (!same(eligibility, state.eligibility)) dispatch({ type: 'setEligibility', eligibility });
     setScoring(confirmed);
-    setBase({ league, periods, scoring: confirmed });
+    setBase({ league, periods, scoring: confirmed, eligibility });
     toast('Settings saved');
   };
   const discard = () => {
     setLeague(structuredClone(base.league));
     setPeriods(structuredClone(base.periods));
     setScoring(structuredClone(base.scoring));
+    setEligibility(structuredClone(base.eligibility));
   };
   const toggleCat = <K extends 'skater' | 'goalie'>(kind: K, id: ScoringSettings[K][number], on: boolean, order: readonly { id: string }[]) => {
     const set = new Set<string>(scoring[kind]);
@@ -152,6 +157,8 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
               {leagueErrors.join(' ')}
             </div>
           )}
+
+          <EligibilityEditor draft={eligibility} onChange={setEligibility} />
 
           <h3>
             Scoring Categories{' '}
@@ -247,3 +254,97 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     </div>
   );
 }
+
+/**
+ * "Adjust Player Position Eligibility" (2026-12-02): the user's own position eligibility for any player in the directory, for leagues whose rules differ from the data source's.
+ * It edits a draft that League Settings' Save persists with the rest (browser-local, `AppState.eligibility`), and every table, filter, lineup and rank then uses it. Closed by default.
+ */
+function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; onChange: (v: EligibilityOverrides) => void }) {
+  const { data } = useApp();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [focus, setFocus] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const byKey = useMemo(() => new Map(data.players.map((p) => [eligibilityKey(p), p])), [data.players]);
+  const results = useMemo(() => (open ? searchDirectory(q, data.players) : []), [open, q, data.players]);
+  // The player being edited, and everyone with a saved override that still matches a directory player (stale keys are kept but not listed).
+  const current = picked ? byKey.get(picked) : undefined;
+  const customized = useMemo(() => Object.keys(draft).flatMap((k) => { const p = byKey.get(k) ?? data.players.find((x) => x.id === k || (x.espnId !== undefined && `espn-${x.espnId}` === k)); return p && !isSkipped(p, draft) ? [p] : []; }), [draft, byKey, data.players]);
+  const edit = (p: Player, positions: readonly import('../domain/types.ts').Position[] | null) => onChange(setOverride(draft, p, positions));
+  const row = (p: Player) => {
+    const defaults = defaultPositionsOf(p);
+    const now = draftPositions(p, draft);
+    const goalie = isGoaliePositions(defaults);
+    return (
+      <div className="elig-edit">
+        <div className="elig-line">
+          <b>{p.name}</b> <span className="muted small">{p.team} · Default {defaults.join(', ')}</span>
+        </div>
+        <div className="elig-line">
+          <PosToggles
+            value={now}
+            options={goalie ? ['G'] : SKATER_POSITIONS}
+            disabled={goalie}
+            onChange={(v) => v.length > 0 && edit(p, v)}
+          />
+          <button type="button" className="btn small ghost" disabled={now.join() === defaults.join()} onClick={() => edit(p, null)}>
+            Reset
+          </button>
+        </div>
+      </div>
+    );
+  };
+  return (
+    <>
+      <h3 className="elig-head">
+        <button type="button" aria-expanded={open} aria-controls="elig-body" onClick={() => setOpen(!open)}>
+          Adjust Player Position Eligibility <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        </button>
+      </h3>
+      {open && (
+        <div id="elig-body" className="elig-body">
+          <div className="search ev-search">
+            <input
+              value={q}
+              placeholder="Search for a player…"
+              aria-label="Search for a player"
+              onChange={(e) => setQ(e.target.value)}
+              onFocus={() => setFocus(true)}
+              onBlur={() => setTimeout(() => setFocus(false), 150)}
+            />
+            {focus && q.trim().length >= 2 && (
+              <ul className="suggest" role="listbox">
+                {results.length === 0 && <li className="muted">No players match “{q}”</li>}
+                {results.map((p) => (
+                  <li key={p.id} role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), setPicked(eligibilityKey(p)), setQ(''))}>
+                    <span>{p.name}</span>
+                    <span className="pos">{draftPositions(p, draft).join(', ')}</span>
+                    <span className="meta">{p.team}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {current && row(current)}
+          {customized.length > 0 && (
+            <ul className="elig-list" aria-label="Players with customized eligibility">
+              {customized.map((p) => (
+                <li key={p.id}>
+                  <span>
+                    {p.name} <span className="muted small">Default {defaultPositionsOf(p).join(', ')} → {draftPositions(p, draft).join(', ')}</span>
+                  </span>
+                  <button type="button" className="btn small ghost" onClick={() => edit(p, null)}>
+                    Reset
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A saved override that does not apply to this player (invalid for him, or equal to his default) is not listed. */
+const isSkipped = (p: Player, draft: EligibilityOverrides) => draftPositions(p, draft).join() === defaultPositionsOf(p).join();

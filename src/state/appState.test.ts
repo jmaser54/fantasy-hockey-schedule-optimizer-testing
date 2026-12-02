@@ -403,3 +403,26 @@ describe('playoff dates review (2026-12-01)', () => {
     expect(deserialize(serialize(saved)).state.periodsReviewed).toBe(true);
   });
 });
+
+describe('league eligibility overrides persistence (2026-12-02)', () => {
+  it('existing saves without overrides load with none', () => {
+    expect(deserialize(JSON.stringify({ version: 1 })).state.eligibility).toEqual({});
+    expect(initialState().eligibility).toEqual({});
+  });
+  it('overrides survive a save and reload, and a malformed block falls back without touching the rest', () => {
+    const st = reducer(initialState(), { type: 'setEligibility', eligibility: { 'nhl-8479314': ['LW', 'RW'] } });
+    expect(deserialize(serialize(st)).state.eligibility).toEqual({ 'nhl-8479314': ['LW', 'RW'] });
+    const bad = JSON.parse(serialize(st));
+    bad.eligibility = { 'nhl-1': ['G', 'C'], 'nhl-2': [], 'nhl-3': ['RW'], x: 'nope' };
+    const loaded = deserialize(JSON.stringify(bad));
+    expect(loaded.state.eligibility).toEqual({ 'nhl-3': ['RW'] });
+    bad.eligibility = 'garbage';
+    expect(deserialize(JSON.stringify(bad)).state.eligibility).toEqual({});
+  });
+  it('is independent of the roster, lineups and clearing the roster', () => {
+    let st = reducer(initialState(), { type: 'setEligibility', eligibility: { 'nhl-1': ['C'] } });
+    st = reducer(st, { type: 'addPlayers', ids: ['nhl-1'] });
+    st = reducer(st, { type: 'clearRoster' });
+    expect(st.eligibility).toEqual({ 'nhl-1': ['C'] });
+  });
+});

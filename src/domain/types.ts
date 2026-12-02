@@ -55,6 +55,8 @@ export interface Player {
   defaultPosition?: Position;
   /** Where the eligibility came from. */
   eligibilitySource: 'espn' | 'nhl' | 'user';
+  /** Set only when the user's League Settings override replaced `positions` (2026-12-02): the data source's own positions, which Reset restores. Never in published data. */
+  defaultPositions?: Position[];
   /** Injury flag from the data source, if any (e.g. "IR", "OUT"). */
   injuryStatus?: string;
   nhlId?: number;
