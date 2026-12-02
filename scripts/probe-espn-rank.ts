@@ -43,7 +43,6 @@ async function main() {
     `${base}/seasons/${SEASON}/segments/0/leaguedefaults/3?view=kona_player_info`,
   ];
   let entries: any[] | undefined;
-  let used = '';
   const hasKey = (o: any, re: RegExp): string[] => (o && typeof o === 'object' ? Object.keys(o).filter((k) => re.test(k)) : []);
   for (const u of variants) for (const [fname, f] of filters) {
     const r = await get(u, f);
@@ -51,7 +50,7 @@ async function main() {
     const e0 = list?.[0];
     const inner = e0?.player ?? e0;
     log(`GET ${u.replace(base, '')} [${fname}] → HTTP ${r.status}, ${r.bytes} bytes, ${list ? list.length + ' entries' : 'no player list'}; entry keys: ${e0 ? Object.keys(e0).join(',') : '-'}; player keys with rating/rank: ${[...hasKey(e0, /rat|rank/i), ...hasKey(inner, /rat|rank/i)].join(',') || 'none'}`);
-    if (list && list.length > 100 && [...hasKey(e0, /^ratings$/), ...hasKey(inner, /^ratings$/)].length && !entries) { entries = list; used = `${u} [${fname}]`; }
+    if (list && list.length > 100 && [...hasKey(e0, /^ratings$/), ...hasKey(inner, /^ratings$/)].length && !entries) { entries = list; log(`Using ${u.replace(base, '')} [${fname}]`); }
   }
   if (!entries) { log('No variant returned players with a ratings object; nothing more to report.'); await writeFile(`${RAW}/report.txt`, out.join('\n')); return; }
   const pl = (e: any) => e.player ?? e;
@@ -79,7 +78,7 @@ async function main() {
       const ranks = list.map((x) => x.r.positionalRanking).filter((v: unknown): v is number => typeof v === 'number');
       const uniq = new Set(ranks);
       const sorted = [...list].sort((a, b) => b.r.totalRating - a.r.totalRating);
-      const consistent = sorted.every((x, i) => i === 0 || sorted[i - 1].r.totalRating === x.r.totalRating || sorted[i - 1].r.positionalRanking <= x.r.positionalRanking);
+      const consistent = sorted.every((x, i) => i === 0 || sorted[i - 1]!.r.totalRating === x.r.totalRating || sorted[i - 1]!.r.positionalRanking <= x.r.positionalRanking);
       const ties = new Set(list.map((x) => x.r.totalRating)).size !== list.length;
       log(`  defaultPositionId ${def}: ${list.length} players, positionalRanking ${Math.min(...ranks)}..${Math.max(...ranks)}, ${uniq.size} distinct values, ordered by totalRating: ${consistent}, equal ratings present: ${ties}; top 5: ${sorted.slice(0, 5).map((x) => `${x.name} ${x.r.totalRating.toFixed(2)} (pos ${x.r.positionalRanking}, total ${x.r.totalRanking})`).join('; ')}`);
     }
