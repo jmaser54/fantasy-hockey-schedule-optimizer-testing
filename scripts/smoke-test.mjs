@@ -1121,6 +1121,37 @@ try {
     console.log('row shading OK: My Players blue = not on your roster, Player Rankings blue = on your roster, for pinned and listed goalies (All and G views) and unchanged for skaters (390px touch)');
   }
 
+  // [IR] on goalies (2026-12-02): a rostered goalie on IR shows "[IR]" under the name on Player Rankings (All and G views) as on My Players; a rostered goalie not on IR does not.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const named = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => Number(k.slice(4))).filter((id) => players.some((p) => p.nhlId === id && p.positions?.[0] === 'G'));
+    const [irId, activeId] = [named[4], named[5]];
+    const nameOf = (id) => players.find((p) => p.nhlId === id).name;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const roster = [...saved.roster.filter((r) => ![irId, activeId].some((id) => r.playerId === `nhl-${id}`)), { playerId: `nhl-${irId}`, onIr: true }, { playerId: `nhl-${activeId}`, onIr: false }];
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, { ...saved, roster }]);
+    const g = await ctx.newPage();
+    const meta = (name) => g.evaluate((n) => [...document.querySelectorAll('.eval-table tbody tr')].filter((r) => r.querySelector('.ev-name')?.textContent.trim() === n).map((r) => r.querySelector('.ev-meta').textContent), name);
+    const check = async (where, route, gView) => {
+      await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+      await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await g.getByLabel(/Min GP/).first().fill('0');
+      if (gView) { await g.getByRole('button', { name: 'G', exact: true }).click(); await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 }); }
+      const a = await meta(nameOf(irId));
+      const b = await meta(nameOf(activeId));
+      if (!a.length || !a.every((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie on IR ${nameOf(irId)} does not show [IR]: ${JSON.stringify(a)}`);
+      if (!b.length || b.some((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie not on IR ${nameOf(activeId)} shows [IR] (or is missing): ${JSON.stringify(b)}`);
+    };
+    await check('My Players', 'evaluator', false);
+    await check('My Players G view', 'evaluator', true);
+    await check('Player Rankings', 'player-rankings', false);
+    await check('Player Rankings G view', 'player-rankings', true);
+    await ctx.close();
+    console.log('goalie IR OK: a rostered goalie on IR shows [IR], one not on IR does not, on My Players and Player Rankings (All and G views)');
+  }
+
   // Sorting with pinned players (2026-12-02), My Players and Player Rankings: pinned rows stay above every unpinned row, keep their pin order until a column is clicked, and then
   // sort among themselves by that column and direction (goalies included) while the unpinned rows sort the same way below them; never mixed.
   {

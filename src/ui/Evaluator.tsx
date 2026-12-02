@@ -299,7 +299,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           totals={totals}
           raw={raw}
           rosterNhlIds={rankingsRosterIds}
-          irNhlIds={new Set(result.evaluation.roster.filter((s) => s.onIr && s.nhlId !== undefined).map((s) => s.nhlId!))}
+          irNhlIds={irNhlIds}
           minGamesPlayed={prefs.minGamesPlayed}
           onMinGamesPlayed={(minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
           teamOf={teamOf}
