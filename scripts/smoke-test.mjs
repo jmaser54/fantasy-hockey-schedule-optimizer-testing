@@ -2429,6 +2429,27 @@ try {
     }
     console.log('clear roster OK: Clear Roster opens an in-app confirmation (no native dialog) at 1280, 390 and 360px; the wording is unchanged, Cancel has the focus, Tab stays inside, Escape / Cancel / the backdrop leave the roster untouched and return focus to the button, Remove all clears the roster with the "Roster cleared" toast and it stays cleared after a reload');
   }
+  // ESPN full-page paste (2026-12-03): the owner's whole team page pasted into an empty roster adds only the players of the Skaters / Goalies tables (never Connor McDavid, who is
+  // only in another manager's team name in the league navigation). Data-sensitive (the live directory), so it checks the sure ones: McAvoy and Bedard in, McDavid out.
+  {
+    const fixture = await readFile(new URL('../src/domain/fixtures/espn-full-page.txt', import.meta.url), 'utf8');
+    for (const [w, h, touch] of [[1280, 900, false], [390, 844, true]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch });
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.getByLabel('Paste player names').waitFor({ timeout: 30_000 });
+      await pg.getByLabel('Paste player names').fill(fixture);
+      await pg.getByRole('button', { name: 'Add Players', exact: true }).first().click();
+      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const rows = await pg.locator('.roster-table tbody tr').allInnerTexts();
+      const has = (n) => rows.some((r) => r.includes(n));
+      if (has('McDavid')) fail(`${w}px: the ESPN page paste added Connor McDavid (another manager's team name)`);
+      if (!has('McAvoy') || !has('Bedard')) fail(`${w}px: the ESPN page paste lost Charlie McAvoy or Connor Bedard (${rows.length} rows)`);
+      if (rows.length < 20 || rows.length > 24) fail(`${w}px: the ESPN page paste added ${rows.length} players, expected the 24 on the roster tables`);
+      await ctx.close();
+    }
+    console.log('espn page paste OK: the whole ESPN team page adds only the Skaters / Goalies table players (McAvoy, Bedard in; McDavid, from another manager\'s team name, not added) at 1280 and 390px');
+  }
   // My Roster header and the seven-day Lineup grid on phones (2026-12-01): My Roster's title row, Add Players, Clear Roster and View Lineup share one row (one row less above
   // the players); the Team Schedule grid shows all seven days of a week at iPhone widths with no sideways scrolling, nothing clipped, the player column and day headers intact.
   {

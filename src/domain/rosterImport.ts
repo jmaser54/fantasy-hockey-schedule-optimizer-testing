@@ -188,6 +188,35 @@ export interface ExtractedRoster {
   unrecognized: string[];
   /** How many lines were ignored as non-player text (headings, stats, menus). */
   ignored: number;
+  /** The user's team name, when the paste is a whole ESPN team page and its roster tables were found. */
+  team?: string;
+}
+
+// ESPN's team page, copied whole, lists every manager's team in the league navigation, the matchups, trending lists, the stats tables and a footer around the one
+// roster. Its roster is two tables, each opened by a "Skaters" / "Goalies" heading (with the date) and its SLOT column heading, and closed by the stats table's own
+// heading ("<date> Skaters Research"). Players are read only from between those, so no name elsewhere on the page can be taken for a roster player.
+const ESPN_TABLE_START = /^(?:Skaters|Goalies)(?: [A-Z][a-z]{2,8} \d{1,2})?$/;
+const ESPN_TABLE_END = /^(?:[A-Z][a-z]{2,8} \d{1,2} )?(?:Skaters|Goalies) Research$|^Research$/;
+
+/** The roster-table lines of an ESPN team page and the team's name, or undefined when the text is not such a page (other formats are read line by line as before). */
+function espnRosterLines(lines: string[]): { lines: string[]; team?: string } | undefined {
+  const norm = lines.map((l) => l.replace(/\s+/g, ' ').trim());
+  const out: string[] = [];
+  let inside = false;
+  let tables = 0;
+  norm.forEach((l, i) => {
+    if (ESPN_TABLE_START.test(l) && norm.slice(i + 1, i + 4).some((x) => /^slot$/i.test(x))) {
+      inside = true;
+      tables++;
+    } else if (inside && ESPN_TABLE_END.test(l)) inside = false;
+    // ESPN writes each player's name twice, glued ("John TavaresJohn Tavares": headshot caption and link) and then once alone: the alone one is the name.
+    else if (inside && !/^(.{4,})\1$/.test(l)) out.push(lines[i]!);
+  });
+  if (tables === 0) return undefined;
+  // The team's name follows the "Get Another Team" / "Change" controls of the team header.
+  const at = norm.findIndex((l) => /^get another team$/i.test(l));
+  const team = at >= 0 ? norm.slice(at + 1, at + 4).find((l) => !/^change$/i.test(l)) : undefined;
+  return { lines: out, ...(team ? { team } : {}) };
 }
 
 const NAME_TOKEN = /^(?:[A-ZÀ-Þ][A-Za-zÀ-ÿ'’.-]*|[A-Z]\.)$/;
@@ -236,14 +265,16 @@ function teamNear(tokens: string[], from: number, teamIds: ReadonlySet<TeamId>):
  * Everything else is ignored, except name-like phrases, which are listed as unrecognized.
  */
 export function extractRosterNames(text: string, index: PlayerIndex, teamIds: ReadonlySet<TeamId>): ExtractedRoster {
-  const lines = text
+  const allLines = text
     .split(/\r?\n|;/)
     .map((l) => l.trim())
     .filter(Boolean);
+  const espn = espnRosterLines(allLines);
+  const lines = espn ? espn.lines : allLines;
   const matched = new Map<string, Player>();
   const review = new Map<string, FoundName>();
   const unrecognized = new Set<string>();
-  let ignored = 0;
+  let ignored = espn ? allLines.length - lines.length : 0; // the page furniture outside the roster tables
   const addFound = (raw: string, name: string, teamHint: TeamId | undefined, result: MatchResult, initialForm = false) => {
     if (result.status === 'matched') {
       matched.set(result.player.id, result.player);
@@ -377,5 +408,5 @@ export function extractRosterNames(text: string, index: PlayerIndex, teamIds: Re
   }
   // A near match whose likely player was found exactly elsewhere (another screenshot) is already settled.
   const open = [...review.values()].filter((r) => !(r.preselect && matched.has(r.preselect)));
-  return { matched: [...matched.values()], review: open, unrecognized: [...unrecognized], ignored };
+  return { matched: [...matched.values()], review: open, unrecognized: [...unrecognized], ignored, ...(espn?.team ? { team: espn.team } : {}) };
 }

@@ -1,0 +1,736 @@
+hsb.accessibility.skipContent
+ESPN
+NFL
+
+NCAAF
+
+NBA
+
+MLB
+
+Soccer
+
+NHL
+
+WNBA
+
+More Sports
+
+Watch ESPN
+Watch
+
+ESPN Fantasy
+Fantasy
+
+Where to Watch
+
+Fantasy Hockey Home
+My Team
+League
+League Home
+Settings
+Members
+Rosters
+Schedule
+Message Board
+Transaction Counter
+History
+Draft Recap
+Email League
+Recent Activity
+Players
+Add Players
+Watch List
+Daily Leaders
+Live Draft Trends
+Added / Dropped
+Player Rater
+Player News
+Projections
+Waiver Order
+Waiver Report
+FantasyCast
+Scoreboard
+Standings
+Opposing Teams
+
+Sid and the Kid (SATK)
+Manager A
+
+Connor McDavid, and others (CMCD)
+Manager B
+
+Lamplighter22 (MK22)
+Manager C
+
+New Guy (Guy)
+Manager D
+
+Honda Daccord (BOLT)
+Manager E
+
+Juneau Children (KIDS)
+Manager F
+
+Hagel, Ek, and Cheese (SIMO)
+Manager G
+
+Hughes D Man (LEE)
+Manager H
+
+Auston Powers (BHAV)
+Manager I
+LM Tools
+Get Another Team
+Change
+Thomas, the Tank, My Engine
+5-3-0
+(2nd of 5, West)
+Team Settings
+Toblerone® Champion’s League IIManager ZAdd 2nd Manager
+Watch List
+Waiver Order (5 of 10)
+Full Schedule
+Last Matchup
+
+Auston Powers
+4-8-1
+
+Thomas, the Tank, My Engine
+8-4-1
+Current Matchup
+
+New Guy
+5-7-1
+
+Thomas, the Tank, My Engine
+7-5-1
+Set Lineup:
+
+Nov 23
+Mon
+Nov 24
+Tue
+Nov 25
+Wed
+Nov 26
+Thu
+Nov 27
+Fri
+Nov 28
+Sat
+Nov 29
+Today
+Nov 30
+Mon
+Dec 1
+Tue
+Dec 2
+Wed
+Dec 3
+Thu
+Dec 4
+Fri
+Dec 5
+Sat
+Dec 6
+Sun
+Dec 7
+Mon
+
+Trade & Acquisition Limits
+Matchup Acquisition Limit0 / 7
+Season Acquisition LimitNo Limit
+Trade LimitNo Limit
+
+IR
+Add
+
+Drop
+Quick Lineup
+Stats
+Trending
+Schedule
+News
+Show Stats
+Nov 29
+Skaters	November 29
+SLOT
+Player
+action
+opp
+STATUS
+F
+John TavaresJohn Tavares
+John Tavares
+TOR
+C
+
+MOVE
+--
+F
+Zach BensonZach Benson
+Zach Benson
+DTD
+BUF
+LW
+
+MOVE
+--
+F
+Victor OlofssonVictor Olofsson
+Victor Olofsson
+VGK
+RW
+
+MOVE
+--
+C
+Leon DraisaitlLeon Draisaitl
+Leon Draisaitl
+EDM
+C
+
+MOVE
+--
+C
+Tim StutzleTim Stutzle
+Tim Stutzle
+OTT
+C, LW
+
+MOVE
+--
+LW
+Kirill KaprizovKirill Kaprizov
+Kirill Kaprizov
+MIN
+LW
+@CHI
+L 2-3
+LW
+Vasily PodkolzinVasily Podkolzin
+Vasily Podkolzin
+EDM
+RW, LW
+
+MOVE
+--
+RW
+Drake BathersonDrake Batherson
+Drake Batherson
+OTT
+RW, LW
+
+MOVE
+--
+RW
+Ryan LeonardRyan Leonard
+Ryan Leonard
+WSH
+RW
+
+MOVE
+--
+D
+Darren RaddyshDarren Raddysh
+Darren Raddysh
+TOR
+D
+
+MOVE
+--
+D
+Charlie McAvoyCharlie McAvoy
+Charlie McAvoy
+BOS
+D
+VAN
+W 4-3
+D
+Nikita ZadorovNikita Zadorov
+Nikita Zadorov
+BOS
+D
+VAN
+W 4-3
+D
+Shayne GostisbehereShayne Gostisbehere
+Shayne Gostisbehere
+CAR
+D
+
+MOVE
+--
+D
+Matthew SchaeferMatthew Schaefer
+Matthew Schaefer
+NYI
+D
+
+MOVE
+--
+UTIL
+Jake SandersonJake Sanderson
+Jake Sanderson
+OTT
+D
+
+MOVE
+--
+TOTALS
+Bench
+Seth JarvisSeth Jarvis
+Seth Jarvis
+CAR
+RW
+
+MOVE
+--
+Bench
+Brad MarchandBrad Marchand
+Brad Marchand
+FLA
+LW, RW
+
+MOVE
+--
+Bench
+Logan MaillouxLogan Mailloux
+Logan Mailloux
+STL
+D
+
+MOVE
+--
+IR
+Connor BedardConnor Bedard
+Connor Bedard
+IR
+CHI
+C, RW
+MIN
+W 3-2
+IR
+Leo CarlssonLeo Carlsson
+Leo Carlsson
+IR
+ANA
+C
+--
+November 29 Skaters	Research
+GP
+G
+A
+PTS
+PIM
+ATOI
+SOG
+HIT
+DEF
+STP
+PR15
+%ROST
++/-
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+0.00
+0.0
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+1.37
+7.9
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+2.74
+15.8
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+4.11
+23.7
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+5.48
+31.6
++0.1
+1
+0
+0
+0
+0
+20:29
+1
+0
+0
+0
+14.46
+99.8
+0
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+8.22
+47.4
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+9.59
+55.3
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+10.96
+63.2
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+12.33
+71.1
++0.1
+1
+0
+0
+0
+0
+20:29
+1
+0
+0
+0
+14.46
+99.8
+0
+1
+0
+0
+0
+0
+20:29
+1
+0
+0
+0
+14.46
+99.8
+0
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+1.44
+94.8
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+2.81
+2.7
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+4.18
+10.6
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+5.55
+18.5
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+6.92
+26.4
++0.1
+1
+0
+0
+0
+0
+20:29
+1
+0
+0
+0
+14.46
+99.8
+0
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+9.66
+42.2
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+11.03
+50.1
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+12.40
+58.0
++0.1
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+13.77
+65.9
++0.1
+Goalies	November 29
+SLOT
+Player
+action
+opp
+STATUS
+G
+Devon LeviDevon Levi
+Devon Levi
+EDM
+G
+
+MOVE
+--
+G
+Dylan GarandDylan Garand
+Dylan Garand
+NYR
+G
+
+MOVE
+--
+TOTALS
+Bench
+Joonas KorpisaloJoonas Korpisalo
+Joonas Korpisalo
+NYR
+G
+
+MOVE
+--
+Bench
+Laurent BrossoitLaurent Brossoit
+Laurent Brossoit
+ANA
+G
+
+MOVE
+--
+November 29 Goalies	Research
+GS
+W
+GA
+SV
+MIN
+GAA
+SV%
+PR15
+%ROST
++/-
+--
+--
+--
+--
+--
+--
+--
+6.16
+56.4
+-0.5
+--
+--
+--
+--
+--
+--
+--
+2.31
+47.2
+-0.9
+0
+0
+0
+0
+0
+0.00
+.000
+--
+--
+--
+--
+--
+--
+--
+--
+--
+--
+8.49
+14.7
++0.3
+--
+--
+--
+--
+--
+--
+--
+-0.29
+1.1
+-0.2
+Fantasy Hockey Support
+Username and Password Help
+Change Email Address
+Issues Joining a League
+Login and Account Issues
+Reset Draft
+Find My Team
+Fantasy Hockey Support
+Search the full library of topics.
+ESPN.com | Member Services | Fantasy Games | Help
+
+Terms of Use | Privacy Policy | Your US State Privacy Rights | Children's Online Privacy Policy | Interest-Based Ads | Your Privacy Choices
+
+Copyright ©2026 ESPN Enterprises, LLC. All rights reserved.
+
+Fantasy Chat
