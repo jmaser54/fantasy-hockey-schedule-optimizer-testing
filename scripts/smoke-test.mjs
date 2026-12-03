@@ -2372,6 +2372,30 @@ try {
     console.log(`swipes OK: ${total} swipes starting over headers, pinned rows, pinned columns, names, buttons and plain cells scrolled My Players, Player Rankings (All and D), Grid, Lineup and Team Schedules on a 390px phone with no accidental tap; Team Schedules keeps # and Team pinned (left ${a.rk}/${a.team}px before and after scrolling 400px) and a tap still expands a row`);
   }
 
+  // Position buttons (2026-12-03): larger on desktop only, on My Roster (24 x 26, so the roster columns keep their place) and League Settings Daily Lineup Slots (32 x 26); phones keep 32 x 34.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    for (const [w, touch, want] of [[1280, false, { roster: '24x26', slots: '32x26' }], [390, true, { roster: 'phone', slots: 'phone' }]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, hasTouch: touch, isMobile: touch });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, saved]);
+      const pg = await ctx.newPage();
+      const sizes = (sel) => pg.evaluate((s) => [...new Set([...document.querySelectorAll(s)].map((b) => `${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`))], sel);
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.roster-table .pos-toggles button').first().waitFor({ timeout: 30_000 });
+      const r = await sizes('.roster-table .pos-toggles button');
+      // A phone keeps its own sizes (min 32px wide, so LW / RW come out a little wider with the font, 34px tall).
+      const okSize = (list, w2) => (w2 === 'phone' ? list.every((x) => Number(x.split('x')[0]) >= 32 && x.split('x')[1] === '34') : list.join() === w2);
+      if (!okSize(r, want.roster)) fail(`${w}px My Roster position buttons are ${r.join()}, expected ${want.roster}`);
+      const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (over > 0) fail(`${w}px My Roster overflows by ${over}px with the position buttons`);
+      await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.slot-row .pos-toggles button').first().waitFor({ timeout: 30_000 });
+      const sl = await sizes('.slot-row .pos-toggles button');
+      if (!okSize(sl, want.slots)) fail(`${w}px Daily Lineup Slots position buttons are ${sl.join()}, expected ${want.slots}`);
+      await ctx.close();
+    }
+    console.log('position buttons OK: 24x26 (My Roster) and 32x26 (Daily Lineup Slots) on desktop, unchanged (at least 32 wide, 34 tall) on a 390px phone, no overflow');
+  }
   // Clear Roster (2026-12-03): an in-app confirmation instead of the native confirm() (some desktop browsers suppress it, leaving the button dead). Desktop and phones: no native
   // dialog opens, Cancel / Escape / the backdrop leave the roster untouched (focus returns to the button), Remove all clears it, shows the toast and the clear survives a reload.
   {

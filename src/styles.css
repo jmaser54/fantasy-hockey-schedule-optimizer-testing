@@ -560,6 +560,14 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .pos-toggles { display: inline-flex; gap: 2px; }
 .pos-toggles button { border: 1px solid var(--border); background: var(--surface); border-radius: 4px; font-size: 11px; font-weight: 700; padding: 1px 5px; color: var(--muted); }
 .pos-toggles button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* Desktop only (owner request 2026-12-03): the position buttons of the My Roster table and the League Settings Daily Lineup Slots are a little larger, all five the same size
+   per page. The roster table is sized by its content, so its five buttons (24px + 2px gaps = 128px) keep the group exactly as wide as before (128.2px) and grow in height and
+   type only, so no column moves; Daily Lineup Slots has spare room and gets wider buttons. Phones and touch screens keep their own sizes below. */
+@media (min-width: 601px) and (pointer: fine) {
+  .roster-table .pos-toggles button, .slot-row .pos-toggles button { box-sizing: border-box; height: 26px; padding: 0; }
+  .roster-table .pos-toggles button { width: 24px; font-size: 12px; }
+  .slot-row .pos-toggles button { width: 32px; font-size: 13px; }
+}
 /* Trades */
 .trade-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 760px) { .trade-grid { grid-template-columns: 1fr; } }
