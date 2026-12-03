@@ -567,10 +567,9 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .check-row:last-child { border-bottom: 0; }
 .check-row.dropped .name { text-decoration: line-through; color: var(--muted); }
 .check-row .name { flex: 1; }
-/* Trade Lab's period selector (2026-12-03): a white bordered container like the cards, accent-tinted selected state; the other Games Optimizer tabs keep the gray one. */
+/* Period selector (every Games Optimizer tab, 2026-12-03): the original gray container, a touch darker for contrast; the original selected / unselected buttons. */
+.periodbar .segmented { background: #e4e8ee; }
 .periodbar:has(+ .trade-lab) { margin-bottom: 12px; }
-.periodbar:has(+ .trade-lab) .segmented { background: var(--surface); border: 1px solid var(--border); }
-.periodbar:has(+ .trade-lab) .segmented button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
 /* Trade Lab redesign (2026-12-03): a builder (Drop from your roster, Add from search) and a results view (summary, Games in Your Lineup, Projected Production). */
 .tl-top { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; display: grid; gap: 10px; }
 .tl-top-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

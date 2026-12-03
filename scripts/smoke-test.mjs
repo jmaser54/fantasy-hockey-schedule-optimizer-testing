@@ -1754,6 +1754,7 @@ try {
         await pg.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
         await pg.waitForTimeout(1200);
         if (await pg.locator('.info-btn, .infotip, [role=tooltip]').count()) fail(`an info icon or tooltip is shown on #${route}`);
+        if (['rankings', 'grid', 'lineup', 'trades'].includes(route)) { const bg = await pg.locator('.periodbar .segmented').first().evaluate((e) => getComputedStyle(e).backgroundColor); if (bg !== 'rgb(228, 232, 238)') fail(`the period selector on #${route} is ${bg}, not the shared darker gray`); }
       }
       await ctx.close();
     }
