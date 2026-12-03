@@ -1612,7 +1612,7 @@ try {
     const gamesOf = async (pg, x) => { const t = await pg.locator('.ts-player', { hasText: nameOf(x) }).first().innerText(); const m = /(\d+)(?: of \d+)? games?/.exec(t); return m ? Number(m[1]) : null; };
     const drop = (pg, x) => pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').check();
     const addP = async (pg, x) => { await pg.getByPlaceholder('Find a player to add…').fill(nameOf(x)); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); };
-    const simulate = async (pg) => { await pg.getByRole('button', { name: 'Simulate Trade' }).click(); await pg.locator('.tl-production').waitFor({ timeout: 20_000 }); };
+    const simulate = async (pg, projects = true) => { await pg.getByRole('button', { name: 'Simulate Trade' }).click(); await pg.locator('.tl-production').waitFor({ timeout: 20_000 }); if (projects) await pg.locator('.pp-row').first().waitFor({ timeout: 30_000 }); }; // the projection waits for the statistics to load
     const teamGames = (x, win) => { const t = byNhl.get(x.id).team; const ds = new Set(eachDate(win.start, win.end)); return sched.filter((g) => (g.home === t || g.away === t) && ds.has(g.date)).map((g) => g.date); };
     const from = remainingFrom(easternToday(), rater.gamesThrough);
     for (const width of [1280, 390, 360]) {
@@ -1708,7 +1708,8 @@ try {
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
       for (const x of [sk[0], sk[1]]) await pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').uncheck();
       for (const x of [sk[2], sk[3]]) await pg.getByRole('button', { name: `Remove ${nameOf(x)}` }).click();
-      await simulate(pg);
+      await simulate(pg, false);
+      await pg.waitForTimeout(1500);
       if (await pg.locator('.pp-row').count() || !(await pg.locator('.tl-production').innerText()).includes('Goalies aren’t projected')) fail('trade lab: a goalie-only trade shows projections');
       // The builder and results do not scroll the page sideways.
       const ov2 = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
