@@ -38,13 +38,14 @@ describe('index.html', () => {
       expect(out).not.toMatch(/__OG_/);
     }
   });
-  it('only those three tags depend on the environment: descriptions, titles and the Twitter card are the same on every site', () => {
-    const strip = (s: string) => s.replace(/(og:url|og:image|twitter:image)" content="[^"]*"/g, '$1" content=""');
+  it('only those tags (og:url, og:image, twitter:image and the canonical link) depend on the environment: descriptions, titles and the Twitter card are the same on every site', () => {
+    const strip = (s: string) => s.replace(/(og:url|og:image|twitter:image)" content="[^"]*"/g, '$1" content=""').replace(/(rel="canonical" href)="[^"]*"/, '$1=""');
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, LIVE)));
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, { SITE_URL: 'https://playoffplanner.com/' })));
     const out = fillSiteUrls(html, TESTING);
     expect(tag(out, 'name', 'description')).toBe('Plan your next week — and your playoff run. Add your roster to see the best moves for your team.');
     expect(tag(out, 'property', 'og:description')).toBe(tag(out, 'name', 'description'));
+    expect(out).toContain(`rel="canonical" href="${siteUrl(TESTING)}"`);
     expect(tag(out, 'name', 'twitter:card')).toBe('summary_large_image');
     expect(out).toContain('<title>Fantasy Hockey Playoff Planner</title>');
   });

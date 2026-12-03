@@ -11,8 +11,7 @@ import { describeGaps } from '../domain/setupGaps.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import type { ISODate, Player } from '../domain/types.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
-import brandLogoPng from '../assets/playoff-planner-logo.png';
-import brandLogoWebp from '../assets/playoff-planner-logo.webp';
+import brandMark from '../assets/calendarstick-mark.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
@@ -160,13 +159,9 @@ export function App() {
     <PlayerCardProvider>
       <header className="topbar">
         <div className="topbar-inner">
-          {/* Approved horizontal lockup: the unmodified symbol file beside the name in the site's own font. */}
+          {/* Approved CalendarStick V1 logo (vector, brand/calendarstick-v1.svg; this is its tight crop) beside the name in the site's own font. */}
           <div className="brand">
-            {/* The approved logo (brand/playoff-planner-logo-original.jpeg), 4x the displayed size: lossless WebP with a PNG fallback. */}
-            <picture>
-              <source srcSet={brandLogoWebp} type="image/webp" />
-              <img src={brandLogoPng} alt="" width={40} height={36} />
-            </picture>
+            <img src={brandMark} alt="" width={41} height={36} />
             <span>Playoff Planner</span>
           </div>
         </div>
