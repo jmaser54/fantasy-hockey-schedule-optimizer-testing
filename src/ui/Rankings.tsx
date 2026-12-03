@@ -2,10 +2,11 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { isLightNight, rankTeams } from '../domain/rankings.ts';
 import { opponent } from '../domain/schedule.ts';
-import { formatRosterList, gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
+import { gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
 import type { ISODate, TeamId } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
+import { PlayerName } from './PlayerCard.tsx';
 
 /** Schedules tab: Games per Night and the NHL Team Schedules table, governed by the selected date range. */
 export function RankingsView({ onGoRoster }: { onGoRoster: () => void }) {
@@ -350,7 +351,14 @@ function MinePill({ team, count, open, onToggle }: { team: TeamId; count: number
 function TeamPlayers({ team, players }: { team: TeamId; players: RosteredPlayer[] }) {
   return (
     <div className="team-players" aria-label={`Your players on ${team}`}>
-      {formatRosterList(players)}
+      {/* Same text as formatRosterList; each name opens the Player Card. The wrapper stops the click so the row and its toggles never see it. */}
+      {players.map((p, i) => (
+        <span key={p.id} onClick={(e) => e.stopPropagation()}>
+          {i > 0 && ', '}
+          <PlayerName nhlId={p.nhlId} name={p.name} />
+          {` (${p.positions.join(', ')}${p.onIr ? ' [IR]' : ''})`}
+        </span>
+      ))}
     </div>
   );
 }

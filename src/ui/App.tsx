@@ -17,7 +17,7 @@ import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
-import { PlayerCardProvider } from './PlayerCard.tsx';
+import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
@@ -157,7 +157,7 @@ export function App() {
   const teamText = [leagueText, rosterText].filter(Boolean).join(' ');
 
   return (
-    <PlayerCardProvider scoring={state.scoring}>
+    <PlayerCardProvider>
       <header className="topbar">
         <div className="topbar-inner">
           {/* Approved horizontal lockup: the unmodified symbol file beside the name in the site's own font. */}
@@ -441,6 +441,7 @@ function Ready(props: {
       {props.periodBar && <PeriodBar {...controls} hasWindow={!!selected} />}
       {/* The league summary line shows only on the Roster tab (in-page); removed from the other tabs 2026-11-26. */}
       {props.periodBar && !selected ? <div className="empty">Enter a start and end date for your period above.</div> : props.children}
+      <PlayerCardHost />
     </Ctx.Provider>
   );
 }

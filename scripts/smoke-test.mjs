@@ -1305,36 +1305,55 @@ try {
       await pg.locator('.card-table').waitFor({ timeout: 15_000 });
       const info = await pg.evaluate(() => {
         const sc = document.querySelector('.card-scroll');
-        const heads = [...document.querySelectorAll('.card-table thead th')].slice(1).map((t) => t.querySelector('.card-date')?.textContent ?? '');
+        const heads = [...document.querySelectorAll('.card-table thead th')].map((t) => t.textContent);
         const rowsEl = [...document.querySelectorAll('.card-table tbody tr')];
-        const cat = document.querySelector('.card-table tbody .card-cat');
+        const cat = document.querySelector('.card-table tbody .card-c-date');
+        const opp = document.querySelector('.card-table tbody .card-c-opp');
+        const head = document.querySelector('.card-head').getBoundingClientRect();
+        const rk = document.querySelector('.card-rk').getBoundingClientRect();
+        const rost = document.querySelector('.card-rost').getBoundingClientRect();
+        const metricBoxes = [...document.querySelectorAll('.card-metric')].map((m) => Math.round(m.getBoundingClientRect().width));
         const d = document.querySelector('[role="dialog"].player-card').getBoundingClientRect();
         return {
-          columns: heads.length, labels: rowsEl.map((r) => r.children[0].textContent), cells: rowsEl.flatMap((r) => [...r.children].slice(1).map((c) => c.textContent)),
-          sticky: getComputedStyle(cat).position, scrollable: sc.scrollWidth > sc.clientWidth, dialog: { w: Math.round(d.width), h: Math.round(d.height) }, vw: innerWidth, vh: innerHeight,
+          heads, games: rowsEl.length, firstDates: rowsEl.map((r) => r.children[0].textContent), cells: rowsEl.flatMap((r) => [...r.children].slice(2).map((c) => c.textContent)),
+          sticky: getComputedStyle(cat).position, oppSticky: getComputedStyle(opp).position, metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' '), metricBoxes,
+          sub: document.querySelector('.card-sub').innerText, rkText: document.querySelector('.card-rk').innerText.replace(/\s+/g, ' '), rostText: document.querySelector('.card-rost').innerText,
+          rkAboveRost: rk.bottom <= rost.top + 1, rostNarrow: rost.width < head.width / 2, rkBg: getComputedStyle(document.querySelector('.card-rk')).backgroundColor, closeBox: (() => { const c = document.querySelector('.card-close').getBoundingClientRect(); return [Math.round(c.width), Math.round(c.height)]; })(), scrollable: sc.scrollWidth > sc.clientWidth, dialog: { w: Math.round(d.width), h: Math.round(d.height) }, vw: innerWidth, vh: innerHeight,
           locked: document.documentElement.classList.contains('card-open') && getComputedStyle(document.body).overflow === 'hidden', text: document.querySelector('[role="dialog"].player-card').innerText,
         };
       });
-      if (info.columns < 5) fail(`${label}: the card has only ${info.columns} game columns`);
-      if (info.labels.length !== ALL_S.length) fail(`${label}: the card shows ${info.labels.length} category rows for ${ALL_S.length} selected (${info.labels})`);
+      if (info.games < 5) fail(`${label}: the card has only ${info.games} game rows`);
+      if (info.heads.slice(0, 2).join() !== 'Date,Opp' || info.heads.length !== ALL_S.length + 2) fail(`${label}: the card columns are ${info.heads} (expected Date, Opp, then the ${ALL_S.length} selected categories)`);
+      if (!/^[A-Z]{3}\s/.test(info.sub)) fail(`${label}: the card header does not show the NHL team and positions: ${info.sub}`);
+      if (!/^POS RK [A-Z]{1,2}\d+$/.test(info.rkText)) fail(`${label}: the card's POS RK block reads "${info.rkText}"`);
+      if (!/^ROST (\d+\.\d%|—)$/.test(info.rostText.trim())) fail(`${label}: the ROST line reads "${info.rostText}"`);
+      if (!info.rkAboveRost || !info.rostNarrow) fail(`${label}: ROST is not a compact line beneath POS RK`);
+      if (info.rkBg === 'rgba(0, 0, 0, 0)') fail(`${label}: the POS RK block has no shading`);
+      if (!/^PR7 (-?\d+\.\d\d|—) PR15 (-?\d+\.\d\d|—) PR30 (-?\d+\.\d\d|—) Season PR (-?\d+\.\d\d|—)$/.test(info.metrics)) fail(`${label}: the card metrics read "${info.metrics}"`);
+      if (Math.max(...info.metricBoxes) - Math.min(...info.metricBoxes) > 1) fail(`${label}: the four metric columns are not equal width: ${info.metricBoxes}`);
+      if (info.closeBox[0] < 40 || info.closeBox[1] < 40) fail(`${label}: the close button is smaller than 40px: ${info.closeBox}`);
       if (info.cells.some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a card cell is empty or malformed`);
+      if (info.cells.length !== info.games * ALL_S.length) fail(`${label}: ${info.cells.length} cells for ${info.games} games x ${ALL_S.length} categories`);
       if (!info.cells.some((c) => /^\d+:\d\d$/.test(c))) fail(`${label}: ATOI is not shown as m:ss`);
-      if (info.sticky !== 'sticky') fail(`${label}: the category column is not sticky`);
-      if (!info.scrollable) fail(`${label}: the game columns do not scroll sideways`);
+      if (info.sticky !== 'sticky' || info.oppSticky !== 'sticky') fail(`${label}: the Date and Opponent columns are not sticky`);
       if (!info.locked) fail(`${label}: the page behind the card is not scroll-locked`);
       if (/Game Log|Scroll|swipe/i.test(info.text)) fail(`${label}: the card has explanatory text: ${info.text.slice(0, 80)}`);
-      if (touch && (info.dialog.w < info.vw - 1 || info.dialog.h < info.vh - 1)) fail(`${label}: the card is not full screen (${JSON.stringify(info.dialog)} in ${info.vw}x${info.vh})`);
+      if (touch && (info.dialog.w >= info.vw - 4 || info.dialog.h >= info.vh - 4 || info.dialog.w < info.vw - 40)) fail(`${label}: the card is not an inset card (${JSON.stringify(info.dialog)} in ${info.vw}x${info.vh})`);
       // newest first, and the category column stays in view while the games scroll
-      const dates = await pg.locator('.card-table thead .card-date').allInnerTexts();
+      const dates = await pg.locator('.card-table tbody .card-c-date').allInnerTexts();
       const asNum = (t) => { const [m, d] = t.split('/').map(Number); return (m >= 8 ? m - 12 : m) * 40 + d; };
       if (dates.some((t, i) => i > 0 && asNum(t) > asNum(dates[i - 1]))) fail(`${label}: games are not newest first: ${dates.slice(0, 6)}`);
       const stay = await pg.evaluate(async () => {
         const sc = document.querySelector('.card-scroll');
-        const cat = document.querySelector('.card-table tbody .card-cat');
-        sc.scrollLeft = 300; await new Promise((r) => setTimeout(r, 150));
-        return { moved: sc.scrollLeft > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left) };
+        const cat = document.querySelector('.card-table tbody .card-c-date');
+        const opp = document.querySelector('.card-table tbody .card-c-opp');
+        // Widen the table so there is something to scroll sideways even with few categories, then scroll both ways.
+        document.querySelector('.card-table').style.minWidth = '1400px';
+        sc.scrollLeft = 300; sc.scrollTop = 60; await new Promise((r) => setTimeout(r, 150));
+        const hd = document.querySelector('.card-table thead th').getBoundingClientRect();
+        return { moved: sc.scrollLeft > 0, vmoved: sc.scrollTop > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left), oppLeft: Math.round(opp.getBoundingClientRect().left - sc.getBoundingClientRect().left), headTop: Math.round(hd.top - sc.getBoundingClientRect().top) };
       });
-      if (!stay.moved || Math.abs(stay.left) > 1) fail(`${label}: the category column does not stay put while the games scroll: ${JSON.stringify(stay)}`);
+      if (!stay.moved || !stay.vmoved || Math.abs(stay.left) > 1 || stay.oppLeft < 30 || stay.oppLeft > 60 || Math.abs(stay.headTop) > 1) fail(`${label}: Date, Opponent and the header row do not stay in view while the table scrolls: ${JSON.stringify(stay)}`);
       await noZoom(pg, before);
       await closeAndCheckFocus(pg, link, 'esc');
       await press(pg, link, touch);
@@ -1345,8 +1364,9 @@ try {
       await gLink.waitFor({ timeout: 15_000 });
       await press(pg, gLink, touch);
       await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-      const g = await pg.evaluate(() => ({ labels: [...document.querySelectorAll('.card-table tbody tr')].map((r) => r.children[0].textContent), cells: [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(1, 12).map((c) => c.textContent)) }));
-      if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card rows are ${g.labels}`);
+      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, cells: labels.map((_, i) => rows.map((r) => r[i])), head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
+      if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card columns are ${g.labels}`);
+      if (!/POS RK G\d+/.test(g.head) || !/Season PR/.test(g.metrics)) fail(`${label}: the goalie card header is wrong: ${g.head} / ${g.metrics}`);
       const svRow = g.cells[g.labels.indexOf('SV%')].filter((c) => c !== '—' && c !== 'n/a');
       if (svRow.length && !svRow.every((c) => /^(\.\d{3}|1\.000)$/.test(c))) fail(`${label}: single-game SV% is formatted wrong: ${svRow}`);
       const gaaRow = g.cells[g.labels.indexOf('GAA')].filter((c) => c !== '—' && c !== 'n/a');
@@ -1356,7 +1376,7 @@ try {
       if (errs.length) fail(`${label}: page errors while using the Player Card: ${errs[0]}`);
       await ctx.close();
     }
-    console.log(`player card OK: opens from a name, one column per team game (newest first) by the League Settings categories (23 skater / 9 goalie), sticky category column with sideways scrolling, full screen on a 390px phone, Escape and ✕ close, background locked, focus returns to the name, no zoom or viewport change; ${manifest.players} game logs`);
+    console.log(`player card OK: opens from a name, header (team, positions, shaded POS RK with inline ROST, PR7 / PR15 / PR30 / Season PR in equal columns), one row per team game (newest first) with Date and Opp then the League Settings categories (23 skater / 9 goalie) across, Date / Opp / header pinned while scrolling both ways, an inset card on a 390px phone with a boxed ✕, Escape and ✕ close, background locked, focus returns to the name, no zoom or viewport change; ${manifest.players} game logs`);
   }
 
   // Player Cards: games the player missed, and players without an NHL id.
@@ -1383,7 +1403,7 @@ try {
     const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
     await link.click();
     await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table thead th')].slice(1).map((th, i) => ({ missed: th.classList.contains('card-off'), cells: [...document.querySelectorAll('.card-table tbody tr')].map((r) => r.children[i + 1].textContent) })));
+    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
     const expectedMissed = missed.rows.filter((r) => r[4] === 'm').length;
     const shown = cols.filter((c) => c.missed);
     if (shown.length !== expectedMissed || !shown.every((c) => c.cells.every((x) => x === '—'))) fail(`the card shows ${shown.length} missed games (expected ${expectedMissed}) or they are not all — : ${JSON.stringify(shown.slice(0, 2))}`);
@@ -1453,6 +1473,19 @@ try {
     await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.check-row .name .name-link').first().waitFor({ timeout: 30_000 });
     await opens('Trade Lab', pg.locator('.check-row .name .name-link').first());
+    // Blue-dot dropdowns: Team Schedules and the Grid. A name opens the card and the dropdown stays open.
+    for (const [where, hash, ready, scope] of [['Team Schedules blue-dot list', '#rankings', 'table.team-table tbody tr', 'table.team-table'], ['Grid blue-dot list', '#grid', '.sgrid tbody tr', '.sgrid']]) {
+      await pg.goto(`${base}${hash}`, { waitUntil: 'domcontentloaded' });
+      await pg.locator(ready).first().waitFor({ timeout: 30_000 });
+      await pg.locator(`${scope} .mine-btn`).first().click();
+      const names = pg.locator('.expand-row .team-players .name-link');
+      await names.first().waitFor({ timeout: 10_000 }).catch(() => fail(`${where}: no player name is a card link`));
+      await opens(where, names.first());
+      if (!(await pg.locator('.expand-row .team-players').count())) fail(`${where}: clicking a name collapsed the dropdown`);
+      if ((await pg.locator(`${scope} .mine-btn[aria-expanded="true"]`).count()) !== 1) fail(`${where}: the blue-dot toggle changed state when a name was clicked`);
+      await pg.locator(`${scope} .mine-btn`).first().click();
+      if (await pg.locator('.expand-row .team-players').count()) fail(`${where}: the blue-dot button no longer closes the dropdown`);
+    }
     // Search suggestions are not card links.
     await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
@@ -1460,7 +1493,7 @@ try {
     await pg.locator('.suggest li').first().waitFor({ timeout: 10_000 });
     if (await pg.locator('.suggest .name-link').count()) fail('search suggestions contain card links');
     await ctx.close();
-    console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule and Trade Lab; a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
+    console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

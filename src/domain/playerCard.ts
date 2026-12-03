@@ -115,3 +115,20 @@ export function cardTable(file: GameLogFile, selected: readonly string[]): { col
   });
   return { columns: games.map((g) => ({ date: g[0], opponent: g[1], home: g[2] === 1, team: g[3], status: g[4] })), rows };
 }
+
+export interface CardGameRow extends CardColumn {
+  /** One value per category, in the same order as `categories` (League Settings order). */
+  cells: string[];
+}
+
+/**
+ * The card's table, one row per team game (newest first): Date and Opponent, then one value per League Settings category.
+ * The same values as `cardTable` (which is per category), turned the other way round; nothing is recalculated here.
+ */
+export function cardGameRows(file: GameLogFile, selected: readonly string[]): { categories: { id: string; label: string; title: string }[]; games: CardGameRow[] } {
+  const t = cardTable(file, selected);
+  return {
+    categories: t.rows.map(({ id, label, title }) => ({ id, label, title })),
+    games: t.columns.map((c, i) => ({ ...c, cells: t.rows.map((r) => r.cells[i]!) })),
+  };
+}

@@ -1044,31 +1044,53 @@ input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow
   .slot-row > .icon-btn { display: none; }
 }
 
-/* Player Card (2026-12-02): the game-by-game table in a modal; full screen on a phone. A name that opens it looks like the text it replaces. */
+/* Player Card (2026-12-02, redesigned 2026-12-03): an inset card over a dimmed page (not a full-screen sheet). A name that opens it looks like the text it replaces. */
 .name-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; text-decoration: none; display: inline; }
 .name-link:hover, .name-link:focus-visible { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; }
 html.card-open, html.card-open body { overflow: hidden; }
 .card-backdrop { padding: 24px 12px; align-items: center; }
-.player-card { width: min(960px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
-.card-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex: none; }
-.card-head h2 { font-size: 16px; margin: 0; margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
-.card-close { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+.player-card { width: min(760px, 100%); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; }
+.card-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 8px 14px; flex: none; }
+.card-id { flex: 1 1 auto; min-width: 0; }
+.card-id h2 { font-size: 18px; line-height: 1.2; margin: 2px 0 0; overflow-wrap: anywhere; }
+.card-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.card-team { font-weight: 700; color: var(--text); }
+.card-rank { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.card-rk { display: inline-flex; flex-direction: column; align-items: center; min-width: 62px; padding: 4px 9px 5px; border-radius: 10px; background: var(--accent-soft); line-height: 1.1; }
+.card-rk-l { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
+.card-rk-v { font-size: 20px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.card-rost { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card-rost b { font-weight: 700; }
+.card-close { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); cursor: pointer; padding: 0; }
+.card-close:hover, .card-close:focus-visible { border-color: var(--accent); color: var(--accent); }
+.card-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 14px 10px; border-bottom: 1px solid var(--border); flex: none; }
+.card-metric { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; border-radius: 8px; }
+.card-metric-l { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.card-metric-v { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card-season { background: var(--surface-2); }
+.card-season .card-metric-v { font-weight: 700; }
 .card-note { padding: 18px 14px; color: var(--muted); font-size: 14px; }
+.card-legend { padding: 6px 14px 8px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); flex: none; }
 .card-scroll { overflow: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .card-table { border-collapse: separate; border-spacing: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .card-table th, .card-table td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); background: var(--surface); }
-.card-table thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; font-size: 12px; line-height: 1.25; vertical-align: bottom; }
-.card-table .card-cat { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; min-width: 44px; border-right: 1px solid var(--border); }
-.card-table thead .card-cat { z-index: 3; }
-.card-game .card-date, .card-game .card-opp { display: block; }
-.card-game .card-opp { color: var(--muted); font-weight: 500; }
-.card-off { opacity: 0.75; }
+.card-table thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; font-size: 12px; background: var(--surface-2); }
+.card-table tbody th { font-weight: 500; }
+.card-table .card-c-date, .card-table .card-c-opp { position: sticky; z-index: 1; text-align: left; }
+.card-table .card-c-date { left: 0; width: 50px; min-width: 50px; max-width: 50px; }
+.card-table .card-c-opp { left: 50px; min-width: 56px; border-right: 1px solid var(--border); }
+.card-table thead .card-c-date, .card-table thead .card-c-opp { z-index: 3; }
+.card-off th, .card-off td { color: var(--muted); }
 .card-none { color: var(--muted); }
 @media (max-width: 600px) {
-  .card-backdrop { padding: 0; align-items: stretch; }
-  .player-card { width: 100%; max-height: none; height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
-  .card-head { padding: 6px 4px 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .card-backdrop { padding: 12px 10px; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .player-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+  .card-head { padding: 10px 8px 8px 12px; gap: 8px; }
+  .card-id h2 { font-size: 17px; }
+  .card-metrics { padding: 0 10px 8px; }
   .card-table th, .card-table td { padding: 7px 8px; }
+  .card-table .card-c-date { width: 46px; min-width: 46px; max-width: 46px; }
+  .card-table .card-c-opp { left: 46px; }
 }
 
 /* League Settings section headings (2026-12-02): larger than the input text, one size, weight and colour for Daily Lineup Slots, Adjust Player Position Eligibility, Scoring Categories and Fantasy Playoff Rounds. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow } from '../data/format.ts';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from './categoryStats.ts';
-import { cardCategories, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
+import { cardCategories, cardGameRows, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 
 const base = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1 };
@@ -109,5 +109,28 @@ describe('cardCategories and formatting', () => {
     expect(formatCardValue('mmss', 59)).toBe('0:59');
     expect(formatCardValue('svpct', 0.9)).toBe('.900');
     expect(formatCardValue('gaa', 2.456)).toBe('2.46');
+  });
+});
+
+describe('cardGameRows: one row per game, newest first', () => {
+  const older = played('2026-11-01', [0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 0, 0, 0, 0, 900], 'XXX', 0);
+  const missed: GameLogRow = ['2026-11-03', 'YYY', 1, 'AAA', 'm'];
+  const newer = played('2026-11-05', [2, 1, 1, 1, 0, 0, 5, 0, 0, 2, 1, 0, 0, 0, 1200]);
+  const f = skater([older, missed, newer]);
+  const t = cardGameRows(f, ['sog', 'g', 'pm']);
+  it('has the League Settings categories in the given order', () => {
+    expect(t.categories.map((c) => c.id)).toEqual(['sog', 'g', 'pm']);
+  });
+  it('lists the games newest first with date and opponent', () => {
+    expect(t.games.map((g) => [g.date, g.opponent, g.home])).toEqual([['2026-11-05', 'BBB', true], ['2026-11-03', 'YYY', true], ['2026-11-01', 'XXX', false]]);
+  });
+  it('shows a real zero as 0 and a missed team game as the did-not-play mark', () => {
+    expect(t.games[0]!.cells).toEqual(['5', '2', '+1']);
+    expect(t.games[1]!.cells).toEqual([NOT_PLAYED, NOT_PLAYED, NOT_PLAYED]);
+    expect(t.games[2]!.cells).toEqual(['2', '0', '0']);
+  });
+  it('holds exactly the values of cardTable', () => {
+    const byCat = cardTable(f, ['sog', 'g', 'pm']);
+    t.categories.forEach((_c, ci) => t.games.forEach((g, gi) => expect(g.cells[ci]).toBe(byCat.rows[ci]!.cells[gi])));
   });
 });
