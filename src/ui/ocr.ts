@@ -4,7 +4,7 @@
  * then cached by the browser) is loaded only when the user picks a screenshot; the library itself is
  * a separate chunk, so the rest of the site never downloads it.
  */
-import type { Worker } from 'tesseract.js';
+import type { PSM, Worker } from 'tesseract.js';
 
 const OCR_PATH = `${import.meta.env.BASE_URL}ocr/`;
 /** Large screenshots are scaled down to this width: plenty for names, much faster to read. */
@@ -66,12 +66,35 @@ async function prepare(file: Blob): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
-/** Read the text in one screenshot. */
+/**
+ * Page segmentation modes the text is read with, one pass each. Tesseract's automatic layout analysis can drop a whole row it takes for a gap in the table (a bench row whose
+ * OPP and stat cells are only "-" vanished from the owner's ESPN screenshot, McAvoy's, 2026-12-03, although his name is perfectly readable), and a different single setting
+ * loses a different row, so no one setting is complete. A second, sparse-text pass (11: find text lines wherever they are, assuming no layout) finds what the first one
+ * drops; the importer de-duplicates the players found by both. 3 = fully automatic (the first pass, as before), 11 = sparse text.
+ */
+const PASSES = ['3', '11'] as const;
+
+/** One recognition at a time per worker: the page segmentation mode is a worker setting, so two screenshots sharing a worker must not interleave setting and reading. */
+const queues = new WeakMap<Worker, Promise<unknown>>();
+function exclusive<T>(worker: Worker, job: () => Promise<T>): Promise<T> {
+  const run = (queues.get(worker) ?? Promise.resolve()).then(job, job);
+  queues.set(worker, run.catch(() => undefined));
+  return run;
+}
+
+/** Read the text in one screenshot: every pass over the same prepared image, joined (a player found by more than one pass is the same player). */
 export async function readScreenshot(file: Blob): Promise<string> {
   const [canvas, worker] = await Promise.all([prepare(file), acquire()]);
   try {
-    const { data } = await worker.recognize(canvas);
-    return data.text;
+    return await exclusive(worker, async () => {
+      const texts: string[] = [];
+      for (const mode of PASSES) {
+        await worker.setParameters({ tessedit_pageseg_mode: mode as unknown as PSM });
+        const { data } = await worker.recognize(canvas);
+        texts.push(data.text);
+      }
+      return texts.join('\n');
+    });
   } finally {
     busy--;
   }

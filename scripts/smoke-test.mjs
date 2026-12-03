@@ -2372,6 +2372,30 @@ try {
     console.log(`swipes OK: ${total} swipes starting over headers, pinned rows, pinned columns, names, buttons and plain cells scrolled My Players, Player Rankings (All and D), Grid, Lineup and Team Schedules on a 390px phone with no accidental tap; Team Schedules keeps # and Team pinned (left ${a.rk}/${a.team}px before and after scrolling 400px) and a tap still expands a row`);
   }
 
+  // Screenshot import (2026-12-03): the owner's three real ESPN roster screenshots (src/domain/fixtures/espn-screenshots) go through Upload Image, OCR included. One pass of Tesseract's
+  // automatic layout dropped Charlie McAvoy's bench row (IMG_5989) although his name is readable; a second, sparse-text pass finds it. Data-sensitive (the live directory), so it
+  // checks McAvoy is added and nearly all of the 24 visible players are, desktop and a touch phone.
+  {
+    const shots = ['IMG_5988', 'IMG_5989', 'IMG_5990'];
+    const buffers = await Promise.all(shots.map((n) => readFile(new URL(`../src/domain/fixtures/espn-screenshots/${n}.png`, import.meta.url))));
+    for (const [w, h, touch] of [[1280, 900, false], [390, 844, true]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch });
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.getByRole('tab', { name: 'Upload Image' }).click();
+      await pg.locator('input[aria-label="Choose roster screenshots"]').setInputFiles(shots.map((n, i) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: buffers[i] })));
+      const add = pg.locator('.shot-actions .btn.primary');
+      await pg.waitForFunction(() => { const b = document.querySelector('.shot-actions .btn.primary'); return b && !b.disabled && b.textContent.trim() === 'Add Players'; }, null, { timeout: 240_000 });
+      await add.click();
+      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const rows = await pg.locator('.roster-table tbody tr').allInnerTexts();
+      const has = (n) => rows.some((r) => r.includes(n));
+      if (!has('McAvoy')) fail(`${w}px: the three ESPN screenshots did not add Charlie McAvoy (${rows.length} players added)`);
+      if (rows.length < 22) fail(`${w}px: the three ESPN screenshots added only ${rows.length} of the 24 visible players`);
+      await ctx.close();
+    }
+    console.log('screenshot import OK: the three real ESPN screenshots add Charlie McAvoy and nearly all of the 24 visible players (desktop and a 390px touch phone)');
+  }
   // Position buttons (2026-12-03): larger on desktop only, on My Roster (24 x 26, so the roster columns keep their place) and League Settings Daily Lineup Slots (32 x 26); phones keep 32 x 34.
   {
     const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
