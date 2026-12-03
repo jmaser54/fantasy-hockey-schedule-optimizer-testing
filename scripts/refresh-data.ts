@@ -18,7 +18,7 @@
  * .github/workflows/refresh-data.yml on a schedule.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { DATA_VERSION, type OwnershipFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
+import { DATA_VERSION, type GoalieStatsFile, type OwnershipFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
 import { ESPN_FILTER, espnPlayersUrl, parseEspnPlayers, type EspnPlayer } from '../src/data/pipeline/espn.ts';
 import { mergeClubSchedules, NHL_BASE, parseClubSchedule, parseRoster, parseStandingsTeams, type NhlRosterPlayer } from '../src/data/pipeline/nhl.ts';
 import { newSnapshotId } from '../src/data/snapshot.ts';
@@ -26,7 +26,8 @@ import { buildOwnership, ownershipUpdateProblems } from '../src/data/pipeline/ow
 import { reconcilePlayers } from '../src/data/pipeline/reconcile.ts';
 import { linkStatsToDirectory } from '../src/data/pipeline/linkStats.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
-import { validatePlayers, validateSchedule, validateSkaterStats } from '../src/data/validate.ts';
+import { fetchGoalieStats } from '../src/data/pipeline/goalieStats.ts';
+import { validateGoalieStats, validatePlayers, validateSchedule, validateSkaterStats } from '../src/data/validate.ts';
 import type { Game } from '../src/domain/types.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -172,6 +173,8 @@ async function main() {
 
   // Required (2026-12-01): a refresh without fresh stats must not publish anything, so any failure here ends the run (main() below exits 1).
   const statLines = await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId);
+  // The goalie season totals of the same snapshot (2026-12-03): same id, same fetch time, same all-or-nothing rule.
+  await refreshGoalieStats(fetchedAt, snapshotId);
   // ESPN-only directory entries the NHL stats know by id (exact name + team) get that id, so their ESPN eligibility follows them; ambiguous or missing ones are only reported.
   const linked = linkStatsToDirectory(players.players, statLines);
   linked.linked.forEach((l) => log(`  linked ${l.name} (${l.team}) ${l.id} -> NHL ${l.nhlId}`));
@@ -244,3 +247,15 @@ main().catch(async (err) => {
   await writeFile(`${RAW_DIR}/report.txt`, report.join('\n'));
   process.exit(1);
 });
+
+/** Goalie season totals (public/data/goalie-stats.json): the NHL goalie season report, required like the skater stats. Throws on any problem (nothing written). */
+async function refreshGoalieStats(fetchedAt: string, snapshotId: string) {
+  const { file, rows } = await fetchGoalieStats(getJson, { season: SEASON, fetchedAt, snapshotId });
+  await saveRaw('stats-goalie-summary-sample.json', rows.slice(0, 5));
+  const previous = await readPrevious<GoalieStatsFile>(`${OUT_DIR}/goalie-stats.json`);
+  const v = validateGoalieStats(file, { season: SEASON, previous });
+  v.warnings.forEach((w) => log(`  goalie stats warning: ${w}`));
+  if (v.errors.length) throw new Error(`Goalie stats validation failed:\n${v.errors.slice(0, 30).join('\n')}`);
+  await writeFile(`${OUT_DIR}/goalie-stats.json`, JSON.stringify(file));
+  log(`Wrote ${OUT_DIR}/goalie-stats.json: ${file.goalies.length} goalies`);
+}

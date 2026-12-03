@@ -11,13 +11,14 @@
  */
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import type { InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
+import type { GoalieStatsFile, InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
-import { validateGameLogs } from '../src/data/validate.ts';
+import { validateGameLogs, validateGoalieStats } from '../src/data/validate.ts';
+import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -217,11 +218,15 @@ async function main() {
   // fetch time it copies. If it cannot be built and validated this run fails and nothing is published: the stats never go out without it. Nothing below
   // (insights-inputs.json) can fail it, and its own failure does not.
   if (process.env.SIMULATE_RATER_FAILURE === '1') throw new Error('simulated Player Rater failure');
-  if (!season) throw new Error('no season data: the Player Rater cannot be built');
+  // The goalie season totals come from the snapshot (public/data/goalie-stats.json, fetched with the skater stats), never from the once-a-day insights season reports.
+  const goalieStats = await readJson<GoalieStatsFile>('public/data/goalie-stats.json');
+  if (!goalieStats || goalieStats.season !== SEASON) throw new Error('goalie-stats.json is missing or for another season: the Player Rater cannot be built');
+  const gv = validateGoalieStats(goalieStats, { season: SEASON });
+  if (gv.errors.length) throw new Error(`goalie-stats.json failed its checks: ${gv.errors.slice(0, 5).join('; ')}`);
   if (skaterStats?.season !== SEASON) throw new Error('skater-stats.json is missing or for another season: the Player Rater cannot be built');
-  const rater = buildPlayerRater({ state, season, skaterStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
+  const rater = buildPlayerRater({ state, skaterStats, goalieStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
   // The pair gate, before anything is written: the rater must prove it belongs to this stats snapshot (ids first, then every skater's season GP).
-  const raterProblems = [...playerRaterProblems(rater), ...pairProblems(skaterStats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED })];
+  const raterProblems = [...playerRaterProblems(rater), ...pairProblems(skaterStats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED }), ...sharedStatProblems(skaterStats, goalieStats, rater, { requireGoalies: true })];
   if (raterProblems.length) throw new Error(`player-rater.json failed its checks: ${raterProblems.join('; ')}`);
   if (sameRaterContent(await readJson<PlayerRaterFile>(RATER_OUT), rater)) log('Insights: player-rater.json unchanged');
   else {

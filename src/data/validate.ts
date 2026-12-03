@@ -7,7 +7,7 @@ import { SNAPSHOT_ID_PATTERN } from './snapshot.ts';
 import { PP_RULE } from '../domain/insightsSettings.ts';
 import { isValidISODate } from '../domain/dates.ts';
 import { POSITIONS } from '../domain/types.ts';
-import { DATA_VERSION, GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES, GAMELOG_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
+import { DATA_VERSION, GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES, GAMELOG_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type GoalieStatsFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
 
 export interface ValidationResult {
   errors: string[];
@@ -107,6 +107,53 @@ export function validatePlayers(data: unknown, teamIds: ReadonlySet<string>): Va
 const COUNTING_STATS = ['gamesPlayed', 'goals', 'assists', 'points', 'penaltyMinutes', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'faceoffWins'] as const;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isFraction = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
+
+/** Goalie season totals (public/data/goalie-stats.json): structure, per-goalie relations, and no sudden loss of goalies against the previous same-season file. */
+export function validateGoalieStats(data: unknown, opts: { season?: string; previous?: GoalieStatsFile; completeSeason?: boolean } = {}): ValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!isObj(data)) return { errors: ['Goalie stats file is not an object.'], warnings };
+  if (data.version !== DATA_VERSION) errors.push(`Unsupported goalie stats version ${String(data.version)}.`);
+  if (typeof data.season !== 'string' || !/^\d{8}$/.test(data.season)) errors.push('Goalie stats file has no season.');
+  else if (opts.season && data.season !== opts.season) errors.push(`Goalie stats are for season ${data.season}; expected ${opts.season}.`);
+  if (data.gameType !== 2) errors.push(`Goalie stats are for game type ${String(data.gameType)}; expected 2 (regular season).`);
+  if (typeof data.fetchedAt !== 'string' || Number.isNaN(Date.parse(data.fetchedAt))) errors.push('Goalie stats file has no valid fetchedAt.');
+  if (data.snapshotId !== undefined && (typeof data.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(data.snapshotId))) errors.push('Goalie stats file has a malformed snapshotId.');
+  if (!Array.isArray(data.goalies)) return { errors: [...errors, 'Goalie stats file has no goalies.'], warnings };
+  const file = data as unknown as GoalieStatsFile;
+  const ids = new Set<number>();
+  for (const g of file.goalies) {
+    if (!isObj(g) || !isInt(g.nhlId) || typeof g.name !== 'string' || !g.name || typeof g.team !== 'string') {
+      errors.push('Malformed goalie stats record.');
+      continue;
+    }
+    const who = `${g.name} (${g.nhlId})`;
+    if (ids.has(g.nhlId)) errors.push(`Goalie ${g.nhlId} appears twice.`);
+    ids.add(g.nhlId);
+    const bad = GOALIE_COUNTS.filter((k) => !isInt(g[k]) || (g[k] as number) < 0);
+    if (bad.length) {
+      errors.push(`${who} has invalid ${bad.join(', ')}.`);
+      continue;
+    }
+    const n = g as unknown as GoalieStatsFile['goalies'][number];
+    if (n.gamesPlayed < 1) errors.push(`${who} has ${n.gamesPlayed} games played.`);
+    if (n.gamesStarted > n.gamesPlayed) errors.push(`${who}: games started exceed games played.`);
+    if (n.wins + n.losses + n.otLosses > n.gamesPlayed) errors.push(`${who}: decisions exceed games played.`);
+    if (n.shutouts > n.gamesPlayed) errors.push(`${who}: shutouts exceed games played.`);
+    if (n.saves > n.shotsAgainst) errors.push(`${who}: saves exceed shots against.`);
+  }
+  if (file.goalies.length === 0) errors.push('Goalie stats file has no goalies.');
+  const prev = opts.previous;
+  if (prev && prev.season === file.season && Array.isArray(prev.goalies)) {
+    if (file.goalies.length < prev.goalies.length * 0.9) errors.push(`Only ${file.goalies.length} goalies; the previous snapshot had ${prev.goalies.length}.`);
+    else if (file.goalies.length < prev.goalies.length) warnings.push(`${prev.goalies.length - file.goalies.length} fewer goalies than the previous snapshot.`);
+    const was = new Map(prev.goalies.map((g) => [g.nhlId, g.gamesPlayed] as const));
+    const backwards = file.goalies.filter((g) => (was.get(g.nhlId) ?? 0) > g.gamesPlayed);
+    if (backwards.length) errors.push(`${backwards.length} goalies have fewer games played than the previous snapshot (e.g. ${backwards[0]!.name}).`);
+  }
+  return { errors, warnings };
+}
+const GOALIE_COUNTS = ['gamesPlayed', 'gamesStarted', 'wins', 'losses', 'otLosses', 'saves', 'shotsAgainst', 'goalsAgainst', 'timeOnIce', 'shutouts'] as const;
 
 /**
  * Player Evaluator skater statistics (public/data/skater-stats.json).

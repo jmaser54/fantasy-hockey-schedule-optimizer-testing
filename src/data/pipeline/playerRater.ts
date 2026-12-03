@@ -6,15 +6,15 @@
  * - Season skaters: skater-stats.json (the numbers Player Rankings shows); TOI = TOI/GP × GP; HAT from the
  *   private per-night hat-trick tally, published only when the tally reaches back to the season's first
  *   game night (no NHL season report has hat tricks).
- * - Season goalies: the NHL goalie season report (every goalie who played, with shutouts, L, OTL).
+ * - Season goalies: goalie-stats.json (the NHL goalie season report of the same snapshot: every goalie who played, with shutouts, L, OTL).
  * - Rolling periods: calendar days ending at the latest complete game night, summed from the window.
  *   SHG = G − EVG − PPG per game; HAT = games with 3+ goals; FOW/FOL/GWG need game lines stored since
  *   2026-11-29 (older nights are re-fetched; a line without them makes that player's total missing).
  */
-import { PLAYER_RATER_VERSION, type PlayerRaterFile, type PlayersFile, type RaterGoalieRow, type RaterSkaterRow, type SkaterStatsFile } from '../format.ts';
+import { PLAYER_RATER_VERSION, type GoalieStatsFile, type PlayerRaterFile, type PlayersFile, type RaterGoalieRow, type RaterSkaterRow, type SkaterStatsFile } from '../format.ts';
 import { addDays } from '../../domain/dates.ts';
 import { GOALIE_LINE_LENGTH, SKATER_LINE_LENGTH, type GameRecord, type SkaterLine } from './gamelog.ts';
-import type { SeasonData } from './insightsInputs.ts';
+import { goalieSeasonRow } from './goalieStats.ts';
 import type { WindowState } from './insightsWindow.ts';
 
 export const RATER_PERIOD_DAYS = { d30: 30, d15: 15, d7: 7 } as const;
@@ -93,15 +93,16 @@ export function skaterSeasonRow(s: SkaterStatsFile['skaters'][number], hat: numb
 
 export function buildPlayerRater(input: {
   state: WindowState;
-  season: SeasonData;
   skaterStats: SkaterStatsFile;
+  /** The canonical goalie season totals of the same snapshot as `skaterStats` (public/data/goalie-stats.json). */
+  goalieStats: GoalieStatsFile;
   players: PlayersFile;
   target: readonly string[];
   nowIso: string;
   /** Every scheduled game night of the season so far (for the hat-trick coverage check). */
   seasonNights: readonly string[];
 }): PlayerRaterFile {
-  const { state, season, skaterStats, players, target, nowIso, seasonNights } = input;
+  const { state, skaterStats, goalieStats, players, target, nowIso, seasonNights } = input;
   const gamesThrough = latestComplete(state, target);
   const stats = skaterStats.season === state.meta.season ? skaterStats.skaters : [];
   const posById = new Map<string, 'F' | 'D'>(stats.map((s) => [String(s.nhlId), s.position === 'D' ? 'D' : 'F']));
@@ -122,7 +123,7 @@ export function buildPlayerRater(input: {
     // The stats snapshot the season rows below were copied from (2026-12-01): the same id and fetch time, never generated here.
     ...(skaterStats.snapshotId !== undefined ? { snapshotId: skaterStats.snapshotId } : {}),
     statsFetchedAt: skaterStats.fetchedAt,
-    periods: { d30: null, d15: null, d7: null, seasonFetchedAt: season.fetchedAt },
+    periods: { d30: null, d15: null, d7: null, seasonFetchedAt: goalieStats.fetchedAt },
     skaters: {},
     goalies: {},
   };
@@ -131,11 +132,11 @@ export function buildPlayerRater(input: {
     const id = String(s.nhlId);
     out.skaters[`nhl-${id}`] = { pos: posById.get(id) ?? 'F', s: skaterSeasonRow(s, seasonHat ? (seasonHat.get(id) ?? 0) : null) };
   }
-  for (const [id, g] of Object.entries(season.goalies)) {
-    if (g.gp < 1) continue;
-    out.goalies[`nhl-${id}`] = { s: [g.gp, g.gs, g.w, g.sv, g.sa, g.ga, g.toi, g.so ?? null, g.l, g.otl] };
-    const label = season.goalieNames?.[id];
-    if (label) (out.goalieNames ??= {})[`nhl-${id}`] = label;
+  // Goalie season rows are copied from goalie-stats.json, the same way the skater rows above are copied from skater-stats.json (never fetched separately).
+  for (const g of goalieStats.goalies) {
+    if (g.gamesPlayed < 1) continue;
+    out.goalies[`nhl-${g.nhlId}`] = { s: goalieSeasonRow(g) };
+    if (g.team) (out.goalieNames ??= {})[`nhl-${g.nhlId}`] = [g.name, g.team];
   }
   if (!gamesThrough) return out;
 

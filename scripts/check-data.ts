@@ -2,9 +2,10 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
 import { HISTORICAL_SEASONS, historicalRaterPath, skaterStatsPath } from '../src/data/format.ts';
-import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
+import { GOALIE_STATS_REQUIRED, pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
+import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { historicalRaterProblems } from '../src/data/pipeline/historicalRater.ts';
-import { validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
+import { validateGoalieStats, validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
 const players = JSON.parse(await readFile('public/data/players.json', 'utf8'));
@@ -121,12 +122,52 @@ for (const h of HISTORICAL_SEASONS) {
   }
   const hr = JSON.parse(raw);
   const v = validatePlayerRater(hr, { season: h.season });
-  const problems = [...v.errors, ...(v.errors.length ? [] : historicalRaterProblems(hr))];
+  // The rater is built from this season's skater snapshot in the same run, so it must say exactly what that snapshot says (GP set and every shared season value).
+  let hs: unknown;
+  try {
+    hs = JSON.parse(await readFile(`public/${skaterStatsPath(h.season)}`, 'utf8'));
+  } catch {
+    hs = undefined;
+  }
+  const problems = [...v.errors, ...(v.errors.length ? [] : historicalRaterProblems(hr)), ...(hs ? pairProblems(hs as never, hr, { requireIds: false }) : [`public/${skaterStatsPath(h.season)} is missing`]), ...(hs ? sharedStatProblems(hs as never, undefined, hr) : [])];
   if (problems.length) {
     console.error(`${h.season} Player Rater inputs failed validation:\n${problems.slice(0, 20).join('\n')}`);
     process.exit(1);
   }
   console.log(`OK: ${h.season} player rater inputs for ${Object.keys(hr.skaters).length} skaters, ${Object.keys(hr.goalies).length} goalies`);
+}
+
+// Goalie season totals (2026-12-03): the canonical goalie source, one snapshot with the skater stats; the Player Rater's season rows (skaters and goalies) must equal the stats files'.
+let goalieRaw: string | undefined;
+try {
+  goalieRaw = await readFile('public/data/goalie-stats.json', 'utf8');
+} catch {
+  console.log('warning: public/data/goalie-stats.json not present yet');
+}
+if (goalieRaw !== undefined) {
+  const gs = JSON.parse(goalieRaw);
+  const gv = validateGoalieStats(gs, { season: data.season });
+  for (const w of gv.warnings.slice(0, 10)) console.log(`warning (goalie stats): ${w}`);
+  if (gv.errors.length) {
+    console.error(`Goalie stats failed validation:\n${gv.errors.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: goalie stats for ${gs.goalies.length} goalies (snapshot ${gs.snapshotId ?? 'no id'}, fetched ${gs.fetchedAt})`);
+  if (statsRaw !== undefined && JSON.parse(statsRaw).snapshotId !== gs.snapshotId) {
+    console.error(`goalie-stats.json (${String(gs.snapshotId)}) and skater-stats.json (${String(JSON.parse(statsRaw).snapshotId)}) are not one snapshot.`);
+    process.exit(1);
+  }
+} else if (GOALIE_STATS_REQUIRED) {
+  console.error('goalie-stats.json must be present.');
+  process.exit(1);
+}
+if (statsRaw !== undefined && raterRaw !== undefined) {
+  const problems = sharedStatProblems(JSON.parse(statsRaw), goalieRaw === undefined ? undefined : JSON.parse(goalieRaw), JSON.parse(raterRaw), { requireGoalies: GOALIE_STATS_REQUIRED });
+  if (problems.length) {
+    console.error(`player-rater.json does not match the stats files it was built from:\n${problems.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: the Player Rater season rows equal ${goalieRaw === undefined ? 'skater-stats.json (every shared value; goalie-stats.json not published yet)' : 'the skater and goalie stats files (every shared value, skaters and goalies)'}`);
 }
 
 // The stats / Player Rater pair (2026-12-01): one snapshot, proven by the snapshot ids (primary) and by every skater's season GP (independent). A hard gate

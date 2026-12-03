@@ -13,8 +13,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { DATA_VERSION, HISTORICAL_SEASONS, historicalRaterPath, skaterStatsPath, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
-import { validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
-import { fetchSeasonReport } from '../src/data/pipeline/insightsInputs.ts';
+import { validateGoalieStats, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
+import { fetchGoalieStats } from '../src/data/pipeline/goalieStats.ts';
+import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
+import { pairProblems } from '../src/data/snapshot.ts';
 import { buildHistoricalRater, historicalRaterProblems } from '../src/data/pipeline/historicalRater.ts';
 
 const RAW_DIR = 'data-raw';
@@ -76,12 +78,15 @@ async function main() {
       const maxGp = Math.max(...file.skaters.map((s) => s.gamesPlayed));
       const inDirectory = file.skaters.filter((s) => directoryIds.has(s.nhlId)).length;
       // The Player Rater inputs of the finished season (2026-12-02): these skater totals plus the NHL goalie season report. Both files are written only if both pass.
-      const goalieRows = await fetchSeasonReport(getJson, 'goalie/summary', season, 'playerId');
+      const { file: goalieStats, rows: goalieRows } = await fetchGoalieStats(getJson, { season, fetchedAt });
       await writeFile(`${RAW_DIR}/stats-${season}-goalie-summary.json`, JSON.stringify(goalieRows.slice(0, 5), null, 2));
-      const rater = buildHistoricalRater({ skaterStats: file, goalieRows, nowIso: fetchedAt });
+      const gv = validateGoalieStats(goalieStats, { season });
+      if (gv.errors.length) throw new Error(`goalie stats validation failed:\n${gv.errors.slice(0, 30).join('\n')}`);
+      const rater = buildHistoricalRater({ skaterStats: file, goalieStats, nowIso: fetchedAt });
       const rv = validatePlayerRater(rater, { season });
       rv.warnings.forEach((w) => log(`  ${season} player rater warning: ${w}`));
-      const raterProblems = [...rv.errors, ...historicalRaterProblems(rater)];
+      // The rater must say what the stats say (the same checks the current season passes before it is published).
+      const raterProblems = [...rv.errors, ...historicalRaterProblems(rater), ...pairProblems(file, rater, { requireIds: false }), ...sharedStatProblems(file, goalieStats, rater, { requireGoalies: true })];
       if (raterProblems.length) throw new Error(`player rater inputs failed:\n${raterProblems.slice(0, 30).join('\n')}`);
       await writeFile(`public/${skaterStatsPath(season)}`, JSON.stringify(file));
       await writeFile(`public/${historicalRaterPath(season)}`, JSON.stringify(rater));

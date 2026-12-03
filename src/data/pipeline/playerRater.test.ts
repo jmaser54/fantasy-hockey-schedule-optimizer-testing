@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayersFile, SkaterStatsFile } from '../format.ts';
+import type { GoalieStatLine, GoalieStatsFile, PlayersFile, SkaterStatsFile } from '../format.ts';
 import { validatePlayerRater } from '../validate.ts';
 import type { GameRecord, SkaterLine } from './gamelog.ts';
-import type { SeasonData } from './insightsInputs.ts';
 import { emptyWindow } from './insightsWindow.ts';
 import { pairProblems } from '../snapshot.ts';
 import { goalieLabel } from './insightsInputs.ts';
@@ -32,10 +31,9 @@ const stats = (): SkaterStatsFile => ({
     { nhlId: 2, name: 'Defense', teams: ['BOS'], position: 'D', gamesPlayed: 18, goals: 2, assists: 10, points: 12, plusMinus: -1, penaltyMinutes: 4, ppPoints: 4, shPoints: 0, shots: 30, hits: 20, blockedShots: 30, faceoffWins: 0, shootingPct: 0.06, faceoffWinPct: null, toiPerGame: 1400 },
   ],
 });
-const season: SeasonData = {
-  fetchedAt: '2026-11-28T12:00:00Z', skaters: {}, teams: {},
-  goalies: { '50': { gp: 15, gs: 15, sv: 400, sa: 440, ga: 40, svPct: 0.909, toi: 54000, w: 9, l: 4, otl: 2, gaa: 2.67, so: 2 }, '51': { gp: 0, gs: 0, sv: 0, sa: 0, ga: 0, svPct: null, toi: 0, w: 0, l: 0, otl: 0, gaa: null } },
-};
+const gl = (o: Partial<GoalieStatLine> & { nhlId: number }): GoalieStatLine => ({ name: `Goalie ${o.nhlId}`, team: 'BOS', gamesPlayed: 0, gamesStarted: 0, wins: 0, losses: 0, otLosses: 0, saves: 0, shotsAgainst: 0, goalsAgainst: 0, timeOnIce: 0, shutouts: 0, ...o });
+const goalieStatsOf = (goalies: GoalieStatLine[]): GoalieStatsFile => ({ version: 1, season: '20262027', gameType: 2, fetchedAt: '2026-11-28T12:00:00Z', source: 'test', goalies });
+const goalieStats = goalieStatsOf([gl({ nhlId: 50, gamesPlayed: 15, gamesStarted: 15, saves: 400, shotsAgainst: 440, goalsAgainst: 40, timeOnIce: 54000, wins: 9, losses: 4, otLosses: 2, shutouts: 2 }), gl({ nhlId: 51 })]);
 const players = { players: [{ id: 'nhl-3', name: 'New D', team: 'BOS', positions: ['D'], nhlId: 3 }] } as unknown as PlayersFile;
 
 describe('buildPlayerRater', () => {
@@ -46,7 +44,7 @@ describe('buildPlayerRater', () => {
   });
   updateHatTricks(state);
   const target = ['2026-10-07', '2026-11-14', '2026-11-25'];
-  const build = (s = state, seasonNights: string[] = target) => buildPlayerRater({ state: s, season, skaterStats: stats(), players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights });
+  const build = (s = state, seasonNights: string[] = target) => buildPlayerRater({ state: s, goalieStats, skaterStats: stats(), players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights });
   const file = build();
 
   it('season skaters come from skater-stats.json, with PPG, SHG, GWG, FOL and the season hat-trick tally', () => {
@@ -59,7 +57,7 @@ describe('buildPlayerRater', () => {
   it('copies the stats file\'s snapshot id and fetch time (never generates them), and the pair check agrees', () => {
     const id = '20261201T061112Z-a3f9c2e1';
     const st = { ...stats(), snapshotId: id };
-    const f = buildPlayerRater({ state, season, skaterStats: st, players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights: target });
+    const f = buildPlayerRater({ state, goalieStats, skaterStats: st, players, target, nowIso: '2026-11-29T00:00:00Z', seasonNights: target });
     expect(f.snapshotId).toBe(id);
     expect(f.statsFetchedAt).toBe(st.fetchedAt);
     expect(pairProblems(st, f, { requireIds: true })).toEqual([]);
@@ -114,8 +112,8 @@ describe('buildPlayerRater', () => {
     expect(playerRaterProblems(file)).toHaveLength(2); // a toy file is far below the coverage floors
     expect(sameRaterContent(file, { ...file, generatedAt: 'later' })).toBe(true);
     expect(validatePlayerRater({ ...file, skaters: { 'nhl-1': { pos: 'X', s: [0] } } }).errors.length).toBeGreaterThan(0);
-    const stale = buildPlayerRater({ state, season: { ...season, goalies: { '50': { ...season.goalies['50']!, so: undefined } } }, skaterStats: stats(), players, target, nowIso: '', seasonNights: target });
-    expect(stale.goalies['nhl-50']!.s![7]).toBeNull();
+    const stale = structuredClone(file);
+    stale.goalies['nhl-50']!.s![7] = null;
     expect(validatePlayerRater(stale).warnings.join(' ')).toMatch(/no season shutouts/);
     // Missing values and impossible relations are warned about (not errors).
     const broken = structuredClone(file);
@@ -138,17 +136,15 @@ describe('goalie names (2026-12-02: goalies the player directory lacks)', () => 
     expect(goalieLabel({ goalieFullName: 'No Team' })).toBeUndefined();
     expect(goalieLabel({ goalieFullName: '', teamAbbrevs: 'DAL' })).toBeUndefined();
   });
-  const base: SeasonData = { fetchedAt: '2026-11-28T12:00:00Z', skaters: {}, teams: {}, goalies: { '50': { gp: 3, gs: 3, sv: 80, sa: 90, ga: 10, svPct: 0.889, toi: 10000, w: 1, l: 2, otl: 0, gaa: 3, so: 0 }, '52': { gp: 0, gs: 0, sv: 0, sa: 0, ga: 0, svPct: null, toi: 0, w: 0, l: 0, otl: 0, gaa: null, so: 0 } }, goalieNames: { '50': ['Callup Goalie', 'BOS'], '52': ['No Games', 'BOS'] } };
-  const build = (season: SeasonData) => buildPlayerRater({ state: emptyWindow('20262027'), season, skaterStats: { version: 1, season: '20262027', gameType: 2, fetchedAt: '2026-11-28T12:00:00Z', source: 'test', skaters: [] }, players: { players: [] } as unknown as PlayersFile, target: [], nowIso: '2026-11-29T00:00:00Z', seasonNights: [] });
+  const base = goalieStatsOf([gl({ nhlId: 50, name: 'Callup Goalie', gamesPlayed: 3, gamesStarted: 3, saves: 80, shotsAgainst: 90, goalsAgainst: 10, timeOnIce: 10000, wins: 1, losses: 2 }), gl({ nhlId: 52, name: 'No Games' })]);
+  const build = (g: GoalieStatsFile) => buildPlayerRater({ state: emptyWindow('20262027'), goalieStats: g, skaterStats: { version: 1, season: '20262027', gameType: 2, fetchedAt: '2026-11-28T12:00:00Z', source: 'test', skaters: [] }, players: { players: [] } as unknown as PlayersFile, target: [], nowIso: '2026-11-29T00:00:00Z', seasonNights: [] });
   it('the Player Rater file carries a name and team for each goalie it lists, and only those', () => {
     const f = build(base);
     expect(f.goalieNames).toEqual({ 'nhl-50': ['Callup Goalie', 'BOS'] });
     expect(validatePlayerRater(f, { season: '20262027' }).errors).toEqual([]);
   });
-  it('a season without names writes none, and a malformed list is rejected', () => {
-    const { goalieNames: _omit, ...none } = base;
-    expect(build(none).goalieNames).toBeUndefined();
-    expect(build({ ...base, goalieNames: {} }).goalieNames).toBeUndefined();
+  it('a goalie with no team writes no name entry, and a malformed list is rejected', () => {
+    expect(build(goalieStatsOf(base.goalies.map((g) => ({ ...g, team: '' })))).goalieNames).toBeUndefined();
     const bad = { ...build(base), goalieNames: { 'nhl-50': ['Only a name'] } };
     expect(validatePlayerRater(bad, { season: '20262027' }).errors.join()).toMatch(/goalieNames/);
   });

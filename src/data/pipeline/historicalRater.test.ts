@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SkaterStatsFile } from '../format.ts';
+import type { GoalieStatsFile, SkaterStatsFile } from '../format.ts';
+import { buildGoalieStats } from './goalieStats.ts';
 import { validatePlayerRater } from '../validate.ts';
 import { buildHistoricalRater, historicalRaterProblems } from './historicalRater.ts';
 import { rateLeague } from '../../domain/playerRater.ts';
@@ -14,8 +15,10 @@ const stats = (): SkaterStatsFile => ({
 });
 const goalie = (id: number, gp: number, so: number | null) => ({ playerId: id, goalieFullName: `Goalie ${id}`, teamAbbrevs: 'NYR,BOS', gamesPlayed: gp, gamesStarted: gp, saves: 1000, shotsAgainst: 1100, goalsAgainst: 100, savePct: 0.909, timeOnIce: gp * 3600, wins: 30, losses: 10, otLosses: 3, goalsAgainstAverage: 2.5, shutouts: so });
 
+const gstats = (rows: ReturnType<typeof goalie>[]): GoalieStatsFile => buildGoalieStats(rows, { season: '20252026', fetchedAt: '2026-06-01T00:00:00Z' });
+
 describe('buildHistoricalRater', () => {
-  const file = buildHistoricalRater({ skaterStats: stats(), goalieRows: [goalie(50, 55, 4), goalie(51, 0, 0)], nowIso: '2026-06-02T00:00:00Z' });
+  const file = buildHistoricalRater({ skaterStats: stats(), goalieStats: gstats([goalie(50, 55, 4), goalie(51, 0, 0)]), nowIso: '2026-06-02T00:00:00Z' });
   it('is a valid Player Rater file of season totals only', () => {
     expect(validatePlayerRater(file, { season: '20252026' }).errors).toEqual([]);
     expect(file.periods).toMatchObject({ d30: null, d15: null, d7: null });
@@ -40,7 +43,7 @@ describe('buildHistoricalRater', () => {
   it('passes when complete', () => {
     const skaters = Array.from({ length: 700 }, (_, i) => skater(1000 + i, i % 3 ? 'C' : 'D', 40, 5));
     const goalies = Array.from({ length: 70 }, (_, i) => goalie(5000 + i, 10 + i, i === 0 ? 3 : 0));
-    const full = buildHistoricalRater({ skaterStats: { ...stats(), skaters }, goalieRows: goalies, nowIso: '2026-06-02T00:00:00Z' });
+    const full = buildHistoricalRater({ skaterStats: { ...stats(), skaters }, goalieStats: gstats(goalies), nowIso: '2026-06-02T00:00:00Z' });
     expect(historicalRaterProblems(full)).toEqual([]);
   });
 });

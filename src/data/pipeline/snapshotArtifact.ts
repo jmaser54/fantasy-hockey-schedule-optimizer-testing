@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 
 /** The only files a snapshot artifact may hold, and the only files the publish job copies into public/data. */
-export const SNAPSHOT_FILES = ['schedule.json', 'players.json', 'skater-stats.json', 'ownership.json'] as const;
+export const SNAPSHOT_FILES = ['schedule.json', 'players.json', 'skater-stats.json', 'goalie-stats.json', 'ownership.json'] as const;
 /** A publish-only retry may reuse an artifact only this long; after that the whole pipeline must run again (fresh fetch). */
 export const MAX_ARTIFACT_AGE_MS = 60 * 60 * 1000;
 

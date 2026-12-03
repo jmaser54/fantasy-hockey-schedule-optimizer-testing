@@ -1,18 +1,16 @@
-import { PLAYER_RATER_VERSION, type PlayerRaterFile, type SkaterStatsFile } from '../format.ts';
-import { goalieLabel, goalieSeasonTotals } from './insightsInputs.ts';
+import { PLAYER_RATER_VERSION, type GoalieStatsFile, type PlayerRaterFile, type SkaterStatsFile } from '../format.ts';
+import { goalieSeasonRow } from './goalieStats.ts';
 import { skaterSeasonRow } from './playerRater.ts';
-
-type Json = Record<string, unknown>;
 
 /**
  * The Player Rater inputs of a COMPLETED season (public/data/player-rater-<season>.json, 2026-12-02): season totals only, in the current file's format, so the
  * app rates them with the same code and the user's own categories. Skaters come from that season's skater-stats snapshot (the NHL season reports the Player
- * Rankings table already shows), goalies from the NHL goalie season report (every goalie who played that season, named from the report with the team he
+ * Rankings table already shows), goalies from the same fetch's goalie season totals (every goalie who played that season, named from the report with the team he
  * finished it on). Nothing is estimated and nothing comes from the current season: rolling periods do not exist for a finished season (no game window), and
  * hat tricks are in no NHL season report, so those stay null and their categories are reported unavailable exactly as for the current season.
  */
-export function buildHistoricalRater(input: { skaterStats: SkaterStatsFile; goalieRows: readonly Json[]; nowIso: string }): PlayerRaterFile {
-  const { skaterStats, goalieRows, nowIso } = input;
+export function buildHistoricalRater(input: { skaterStats: SkaterStatsFile; goalieStats: GoalieStatsFile; nowIso: string }): PlayerRaterFile {
+  const { skaterStats, goalieStats, nowIso } = input;
   const out: PlayerRaterFile = {
     version: PLAYER_RATER_VERSION,
     season: skaterStats.season,
@@ -28,13 +26,10 @@ export function buildHistoricalRater(input: { skaterStats: SkaterStatsFile; goal
     if (s.gamesPlayed < 1) continue;
     out.skaters[`nhl-${s.nhlId}`] = { pos: s.position === 'D' ? 'D' : 'F', s: skaterSeasonRow(s, null) };
   }
-  for (const r of goalieRows) {
-    const id = String(r.playerId);
-    const g = goalieSeasonTotals(r);
-    if (g.gp < 1) continue;
-    out.goalies[`nhl-${id}`] = { s: [g.gp, g.gs, g.w, g.sv, g.sa, g.ga, g.toi, g.so ?? null, g.l, g.otl] };
-    const label = goalieLabel(r);
-    if (label) (out.goalieNames ??= {})[`nhl-${id}`] = label;
+  for (const g of goalieStats.goalies) {
+    if (g.gamesPlayed < 1) continue;
+    out.goalies[`nhl-${g.nhlId}`] = { s: goalieSeasonRow(g) };
+    if (g.team) (out.goalieNames ??= {})[`nhl-${g.nhlId}`] = [g.name, g.team];
   }
   return out;
 }

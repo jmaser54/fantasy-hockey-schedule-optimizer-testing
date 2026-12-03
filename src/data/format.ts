@@ -302,6 +302,39 @@ export interface SkaterStatsFile {
   skaters: SkaterStatLine[];
 }
 
+/** One goalie's regular-season totals from the NHL goalie season report (2026-12-03). `team` is the team he finished the season with (may be empty if the report has none). */
+export interface GoalieStatLine {
+  nhlId: number;
+  name: string;
+  team: string;
+  gamesPlayed: number;
+  gamesStarted: number;
+  wins: number;
+  losses: number;
+  otLosses: number;
+  saves: number;
+  shotsAgainst: number;
+  goalsAgainst: number;
+  /** Seconds. */
+  timeOnIce: number;
+  shutouts: number;
+}
+
+/**
+ * The canonical goalie season totals (public/data/goalie-stats.json, 2026-12-03): fetched in the same refresh as skater-stats.json, carrying the same
+ * `snapshotId` and `fetchedAt`. The Player Rater's goalie season rows are copied from it (as its skater rows are copied from skater-stats.json), never fetched separately.
+ */
+export interface GoalieStatsFile {
+  version: number;
+  season: string;
+  gameType: 2;
+  fetchedAt: string;
+  snapshotId?: string;
+  source: string;
+  goalies: GoalieStatLine[];
+}
+export const GOALIE_STATS_PATH = 'data/goalie-stats.json';
+
 /**
  * Completed regular seasons with static Player Evaluator snapshots, newest first, and their games
  * per team (both 82; the current season, 2026–27, has 84). Each is fetched once by
