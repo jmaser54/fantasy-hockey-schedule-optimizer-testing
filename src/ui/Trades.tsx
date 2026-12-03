@@ -1,13 +1,14 @@
 import { PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { optimizeDates } from '../domain/optimizer.ts';
 import { describeIssue, toLineupPlayers, validateRoster } from '../domain/roster.ts';
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { useApp } from './context.ts';
-import { Delta, InfoTip, PlayerSearch, PosBadges } from './common.tsx';
-import { TradeImpact } from './TradeImpact.tsx';
+import type { RaterPeriodKey } from '../data/format.ts';
+import { Delta, PlayerSearch, PosBadges } from './common.tsx';
+import { ProjectedProduction, TradeSummary, useTradeEntries } from './TradeImpact.tsx';
 
 /**
  * Before/after comparison of games that fit optimal lineups. Both sides use the
@@ -19,6 +20,13 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const { state, dispatch, resolve, data, windows, selected, summarizeWindow, toast, openSettings } = useApp();
   const scenario = state.scenario;
   const proposed = useMemo(() => proposedRoster(state), [state]);
+  // Builder or results; the selected players live in `state.scenario`, and the rate window here, so switching between the two keeps both.
+  const [view, setView] = useState<'build' | 'results'>('build');
+  const [win, setWin] = useState<RaterPeriodKey>('s');
+  const ready = scenario.adds.length > 0 && scenario.drops.length > 0;
+  useEffect(() => {
+    if (!ready) setView('build');
+  }, [ready]);
 
   const allDates = useMemo(() => [...new Set(windows.flatMap((w) => w.dates))].sort(), [windows]);
   const mapFor = (entries: typeof proposed) => {
@@ -86,93 +94,173 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     ];
     if (!confirm(lines.join('\n'))) return;
     dispatch({ type: 'scenarioApply' });
+    setView('build');
     toast('Roster updated.');
   };
 
   const selRow = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
-  const perPlayer = (id: string, which: 'before' | 'after') => (which === 'before' ? selRow.before : selRow.after).players.find((p) => p.playerId === id);
+  const gameDates = (id: string, side: 'in' | 'out') => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date);
+  const results = view === 'results' && ready;
 
-  return (
-    <div className="stack trade-lab">
-      <section className="panel trade-impact">
-        <div className="panel-head">
-          <h2>Trade Impact</h2>
-          <button
-            className="btn small primary"
-            disabled={added.length === 0 && dropped.length === 0}
-            title="Apply the tested adds and drops to your saved roster"
-            onClick={applyProposal}
-          >
-            Update Roster
-          </button>
-        </div>
-        <div className="panel-body small muted">Test a trade or pickup before you make it and see how it changes your lineup and your categories.</div>
+  const updateButton = (
+    <button className="btn small" disabled={added.length === 0 && dropped.length === 0} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
+      Update Roster
+    </button>
+  );
+  const issues = proposedIssues.length > 0 && (
+    <div className="notice">
+      <b>The proposed roster doesn’t fit your league settings</b>
+      <ul>
+        {proposedIssues.map((i, k) => (
+          <li key={k}>{describeIssue(i)}</li>
+        ))}
+      </ul>
+    </div>
+  );
 
-        <div className="trade-grid trade-picks">
-          <div className="panel-body stack" style={{ gap: 8 }}>
-            <div className="trade-pick-head">
-              <h3>Add</h3>
-              <UsableLabel period={selected.name} />
+  if (results) {
+    return (
+      <div className="stack trade-lab tl-results">
+        <section className="tl-top">
+          <div className="tl-top-head">
+            <h2>Trade Results</h2>
+            <div className="tl-top-actions">
+              <button className="btn small primary" onClick={() => setView('build')}>
+                Edit Trade
+              </button>
+              {updateButton}
             </div>
-            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
-            {scenario.adds.length === 0 && <div className="small muted">No players added.</div>}
-            {scenario.adds.map((id) => {
-              const p = resolve(id);
-              const a = perPlayer(id, 'after');
+          </div>
+          <ResultsBody scenario={scenario} gameDates={gameDates} win={win} setWin={setWin} selected={selected} rows={rows} />
+        </section>
+        {issues}
+      </div>
+    );
+  }
+
+  const nSel = scenario.drops.length, nAdd = scenario.adds.length;
+  return (
+    <div className="stack trade-lab tl-build">
+      <section className="tl-top">
+        <div className="tl-top-head">
+          <h2>Trade Lab</h2>
+          {updateButton}
+        </div>
+        <p className="tl-lead">Build a trade or pickup, then simulate it to see how it changes the games in your lineup and your projected production, category by category.</p>
+      </section>
+
+      <div className="tl-build-grid">
+        <section className="tl-card tl-drop">
+          <div className="tl-card-head">
+            <h3>Drop</h3>
+            <span className="small muted">{nSel === 0 ? 'Tap players on your roster' : `${nSel} selected`}</span>
+          </div>
+          <div className="tl-roster">
+            {state.roster.map((e) => {
+              const p = resolve(e.playerId);
+              const dropped = scenario.drops.includes(e.playerId);
               return (
-                <div key={id} className="check-row">
+                <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
+                  <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
                   <span className="name">
-                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                    {e.onIr && <span className="badge">IR</span>}
                   </span>
-                  <span className="small num muted">{a ? `${a.usable}/${a.scheduled}` : ''}</span>
-                  <button className="icon-btn" aria-label={`Remove ${p?.name ?? id}`} onClick={() => set({ ...scenario, adds: scenario.adds.filter((x) => x !== id) })}>
-                    ✕
-                  </button>
-                </div>
+                </label>
               );
             })}
           </div>
-          <div className="panel-body">
-            <div className="trade-pick-head">
-              <h3>Drop</h3>
-              <UsableLabel period={selected.name} />
-            </div>
-            <div className="trade-drop-list">
-              {state.roster.map((e) => {
-                const p = resolve(e.playerId);
-                const dropped = scenario.drops.includes(e.playerId);
-                const b = perPlayer(e.playerId, 'before');
+        </section>
+
+        <section className="tl-card tl-add">
+          <div className="tl-card-head">
+            <h3>Add</h3>
+            <span className="small muted">{nAdd === 0 ? 'Search for players' : `${nAdd} selected`}</span>
+          </div>
+          <div className="tl-add-body">
+            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
+            {nAdd === 0 && <div className="small muted">No players added yet.</div>}
+            <div className="tl-roster">
+              {scenario.adds.map((id) => {
+                const p = resolve(id);
                 return (
-                  <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
-                    <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
+                  <div key={id} className="check-row added">
                     <span className="name">
-                      {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
-                      {e.onIr && <span className="badge">IR</span>}
+                      {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
                     </span>
-                    <span className="small num muted">{b ? `${b.usable}/${b.scheduled}` : ''}</span>
-                  </label>
+                    <button className="icon-btn" aria-label={`Remove ${p?.name ?? id}`} onClick={() => set({ ...scenario, adds: scenario.adds.filter((x) => x !== id) })}>
+                      ✕
+                    </button>
+                  </div>
                 );
               })}
             </div>
           </div>
+        </section>
+      </div>
+
+      {issues}
+
+      <div className="tl-cta">
+        <div className="tl-cta-text">
+          {ready ? (
+            <>
+              <b>Dropping {nSel}</b> · <b>Adding {nAdd}</b>
+            </>
+          ) : (
+            <span className="muted">Add at least one player and drop at least one player to simulate a trade.</span>
+          )}
         </div>
+        <button className="btn primary tl-simulate" disabled={!ready} onClick={() => setView('results')}>
+          Simulate Trade
+        </button>
+      </div>
+    </div>
+  );
+}
 
-        {proposedIssues.length > 0 && (
-          <div className="notice" style={{ margin: '0 14px 10px' }}>
-            <b>The proposed roster doesn’t fit your league settings</b>
-            <ul>
-              {proposedIssues.map((i, k) => (
-                <li key={k}>{describeIssue(i)}</li>
-              ))}
-            </ul>
+/** The results: who is traded, the games in the lineup, then projected production. */
+function ResultsBody({ scenario, gameDates, win, setWin, selected, rows }: {
+  scenario: { adds: string[]; drops: string[] };
+  gameDates: (id: string, side: 'in' | 'out') => string[];
+  win: RaterPeriodKey;
+  setWin: (w: RaterPeriodKey) => void;
+  selected: { id: string; name: string; end: string };
+  rows: { w: { id: string; name: string }; before: { usable: number }; after: { usable: number } }[];
+}) {
+  const { ins, outs, rater, periodOver } = useTradeEntries(scenario.adds, scenario.drops, gameDates, win, selected.end);
+  const cur = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
+  const diff = cur.after.usable - cur.before.usable;
+  return (
+    <>
+      <TradeSummary ins={ins} outs={outs} />
+
+      <section className="tl-card tl-lineup">
+        <div className="tl-card-head">
+          <h3>Games in Your Lineup</h3>
+          <span className="small muted">{selected.name}</span>
+        </div>
+        <div className="lu-compare">
+          <div className="lu-stat">
+            <span className="lu-stat-label">Current</span>
+            <b data-testid="lineup-current">{cur.before.usable}</b>
           </div>
-        )}
-
-        <div className="table-wrap" style={{ borderTop: '1px solid var(--border)' }}>
+          <div className="lu-stat">
+            <span className="lu-stat-label">Proposed</span>
+            <b data-testid="lineup-proposed">{cur.after.usable}</b>
+          </div>
+          <div className={`lu-stat lu-change ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}`}>
+            <span className="lu-stat-label">Change</span>
+            <b data-testid="lineup-change">{diff === 0 ? '0' : diff > 0 ? `+${diff}` : `−${-diff}`}</b>
+          </div>
+        </div>
+        <div className="small muted tl-lineup-note">Games your optimized daily lineup can use, with your lineup slots and the players on the roster.</div>
+        {rows.length > 1 && (
+        <div className="table-wrap">
           <table className="trade-lineup-table">
             <thead>
               <tr>
-                <th>Games in Your Lineup</th>
+                <th>Window</th>
                 <th className="n">Current</th>
                 <th className="n">Proposed</th>
                 <th className="n">Change</th>
@@ -192,35 +280,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             </tbody>
           </table>
         </div>
-
-        <TradeImpact
-          incoming={scenario.adds}
-          outgoing={scenario.drops}
-          gameDates={(id, side) => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date)}
-          periodName={selected.name}
-          periodEnd={selected.end}
-        />
+        )}
       </section>
-    </div>
-  );
-}
 
-/** Header for the per-player in-lineup/scheduled counts in the selected period. */
-function UsableLabel({ period }: { period: string }) {
-  return (
-    <span className="usable-label small muted">
-      <span className="usable-label-text">
-        <span>In Lineup / Scheduled</span>
-        <b>{period}</b>
-      </span>
-      <InfoTip label="What In Lineup / Scheduled means">
-        <b>In Lineup / Scheduled</b>
-        <span>
-          The first number is the number of games in which this player can be included in your optimized daily lineup. The second number is the number of games their NHL
-          team has scheduled during the selected period.
-        </span>
-        <span>A player may have fewer games accommodated in your lineup than their team has scheduled because your roster has limited lineup spots. Players on IR currently have zero games accommodated in the lineup.</span>
-      </InfoTip>
-    </span>
+      <ProjectedProduction ins={ins} outs={outs} rater={rater} window={win} onWindow={setWin} periodName={selected.name} periodOver={periodOver} />
+    </>
   );
 }

@@ -1584,136 +1584,161 @@ try {
     console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
-  // Trade Lab category impact (2026-12-03): a tested skater trade and a tested goalie trade show projected production (season rate x scheduled games, ratios from their
-  // components) and per-game comparisons that match the published season statistics, without sideways scrolling on a phone.
+  // Trade Lab redesign (2026-12-03): a builder and a results view. Checks the builder (no inner scroll area, Simulate Trade enabled only with an add and a drop), the results
+  // (Games in Your Lineup, Projected Production with each player's own calculation, goalies named but never projected), the 7D / 15D / 30D / Season window, the
+  // remaining-games rule, Edit Trade keeping the selection and the window, multi-player sums from the published statistics, and no sideways scrolling on phones.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
     const rater = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const sched = JSON.parse(await (await fetch(`${base}data/schedule.json`)).text()).games;
     const byNhl = new Map(players.filter((p) => p.nhlId).map((p) => [p.nhlId, p]));
-    const bySeason = (group, isGoalie) => Object.entries(rater[group]).filter(([, v]) => v.s && v.s[0] >= 10).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k, v]) => ({ id: Number(k.slice(4)), row: v.s })).filter((x) => byNhl.get(x.id) && (byNhl.get(x.id).positions.includes('G') === isGoalie) && !byNhl.get(x.id).inactive);
-    const sk = bySeason('skaters', false).slice(0, 2), gk = bySeason('goalies', true).slice(0, 2);
-    if (sk.length < 2 || gk.length < 2) fail('trade impact: not enough rated skaters / goalies to test with');
+    const bySeason = (group, isGoalie) => Object.entries(rater[group]).filter(([, v]) => v.s && v.s[0] >= 10).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k, v]) => ({ id: Number(k.slice(4)), key: k, row: v.s })).filter((x) => byNhl.get(x.id) && (byNhl.get(x.id).positions.includes('G') === isGoalie) && !byNhl.get(x.id).inactive);
+    const sk = bySeason('skaters', false).slice(0, 4), gk = bySeason('goalies', true).slice(0, 2);
+    if (sk.length < 4 || gk.length < 2) fail('trade lab: not enough rated skaters / goalies to test with');
     const nameOf = (x) => byNhl.get(x.id).name;
     const num = (t) => parseFloat(t.split('\n')[0].replace('−', '-').replace('+', ''));
     const scoring = { skater: ['g', 'a', 'pts', 'sog', 'hit', 'atoi'], goalie: ['w', 'svpct', 'gaa', 'sv'], confirmed: true };
-    const seeded = { ...saved, roster: [sk[0], gk[0]].map((x) => ({ playerId: `nhl-${x.id}`, onIr: false })), scoring };
+    const seeded = { ...saved, roster: [sk[0], sk[1], gk[0]].map((x) => ({ playerId: `nhl-${x.id}`, onIr: false })), scoring };
+    const rows = (pg) => pg.locator('.pp-row').evaluateAll((els) => els.map((e) => ({ cat: e.dataset.cat, net: e.querySelector('.pp-net').innerText, out: e.querySelector('.pp-out .pp-total b')?.innerText, inn: e.querySelector('.pp-in .pp-total b')?.innerText, outLines: [...e.querySelectorAll('.pp-out .pp-line')].map((l) => l.innerText.replace(/\n/g, ' ')), inLines: [...e.querySelectorAll('.pp-in .pp-line')].map((l) => l.innerText.replace(/\n/g, ' ')) })));
+    const gamesOf = async (pg, x) => { const t = await pg.locator('.ts-player', { hasText: nameOf(x) }).first().innerText(); const m = /(\d+)(?: of \d+)? games?/.exec(t); return m ? Number(m[1]) : null; };
+    const drop = (pg, x) => pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').check();
+    const addP = async (pg, x) => { await pg.getByPlaceholder('Find a player to add…').fill(nameOf(x)); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter'); };
+    const simulate = async (pg) => { await pg.getByRole('button', { name: 'Simulate Trade' }).click(); await pg.locator('.tl-production').waitFor({ timeout: 20_000 }); };
+    const teamGames = (x, win) => { const t = byNhl.get(x.id).team; const ds = new Set(eachDate(win.start, win.end)); return sched.filter((g) => (g.home === t || g.away === t) && ds.has(g.date)).map((g) => g.date); };
+    const from = remainingFrom(easternToday(), rater.gamesThrough);
     for (const width of [1280, 390, 360]) {
       const ctx = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600, isMobile: width < 600 });
       await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
       const pg = await ctx.newPage();
       await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
       await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
-      // Pre-selection state: the unified section and its headings are visible, with a subtle prompt and no table.
-      const pre = await pg.locator('.trade-impact').innerText();
-      if (!pre.includes('Trade Impact') || !pre.includes('Games in Your Lineup') || !pre.includes('Projected Production') || !pre.includes('Add at least one player and drop at least one player') || await pg.locator('.impact-table').count()) fail(`trade impact at ${width}px: the pre-selection state is wrong`);
-      if (await pg.getByText('Production per Game').count() || await pg.getByText('Category Impact').count()) fail('trade impact: a removed heading is back');
-      for (const [label, out, inc, rows] of [['skater', sk[0], sk[1], ['G', 'A', 'PTS', 'SOG', 'HIT', 'ATOI']], ['goalie', gk[0], gk[1], ['W', 'SV', 'SV%', 'GAA']]]) {
-        await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').check();
-        await pg.getByPlaceholder('Find a player to add…').fill(nameOf(inc));
-        await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
-        await pg.locator('.impact-proj .impact-table').waitFor({ timeout: 20_000 });
-        const sides = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
-        if (!sides[0].includes(nameOf(out)) || !sides[1].includes(nameOf(inc))) fail(`trade impact at ${width}px (${label}): sides read ${JSON.stringify(sides)}`);
-        const games = (t) => Number(/(\d+)(?: of \d+)? games?/.exec(t)[1]); // "2 of 5 games left" counts 2
-        const proj = await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)));
-        if (proj.map((r) => r[0]).join(',') !== rows.join(',')) fail(`trade impact at ${width}px (${label}): projected rows ${proj.map((r) => r[0])}`);
-        // Net = incoming - outgoing (to the displayed precision); the stated games and the season rate give the projected total.
-        const gOut = games(sides[0]), gIn = games(sides[1]);
-        for (const r of proj) {
-          if (r[0] === 'ATOI') { if (!/per game only/.test(r[1])) fail('ATOI has a projected total'); continue; }
-          const [o, i, n] = [num(r[1]), num(r[2]), num(r[3])];
-          if (Math.abs(n - (i - o)) > (r[0] === 'SV%' ? 0.0011 : 0.11)) fail(`trade impact at ${width}px: ${r[0]} net ${n} != ${i} - ${o}`);
-        }
-        const get = (cat) => proj.find((r) => r[0] === cat);
-        if (label === 'skater') {
-          // A = season assists / GP x games (row: GP G A ...)
-          const exp = (x, g) => (x.row[2] / x.row[0]) * g;
-          if (Math.abs(num(get('A')[1]) - exp(out, gOut)) > 0.06 || Math.abs(num(get('A')[2]) - exp(inc, gIn)) > 0.06) fail(`trade impact at ${width}px: projected assists ${get('A')} do not follow season A/GP x games (${exp(out, gOut).toFixed(2)}, ${exp(inc, gIn).toFixed(2)})`);
-        } else {
-          // SV% = SV / SA and GAA = GA x 3600 / TOI from the season components (row: GP GS W SV SA GA TOI SO L OTL), whatever the games (a ratio, never rate x games).
-          const svp = (x) => x.row[3] / x.row[4], gaa = (x) => (x.row[5] * 3600) / x.row[6];
-          if (Math.abs(num(get('SV%')[1]) - svp(out)) > 0.0011 || Math.abs(num(get('SV%')[2]) - svp(inc)) > 0.0011) fail(`trade impact at ${width}px: projected SV% ${get('SV%')} is not SV / SA (${svp(out).toFixed(3)}, ${svp(inc).toFixed(3)})`);
-          if (Math.abs(num(get('GAA')[1]) - gaa(out)) > 0.011 || Math.abs(num(get('GAA')[2]) - gaa(inc)) > 0.011) fail(`trade impact at ${width}px: projected GAA ${get('GAA')} is not GA x 60 / minutes`);
-        }
-        // Remaining games only: the default period is This Week (Monday-Sunday), whose past days must not count; Next Week (entirely future) counts every game.
-        if (label === 'skater' && width === 1280) {
-          const sched = JSON.parse(await (await fetch(`${base}data/schedule.json`)).text()).games;
-          const from = remainingFrom(easternToday(), rater.gamesThrough);
-          const teamGames = (x, win) => { const t = byNhl.get(x.id).team; const ds = new Set(eachDate(win.start, win.end)); return sched.filter((g) => (g.home === t || g.away === t) && ds.has(g.date)).map((g) => g.date); };
-          for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
-            await pg.getByRole('button', { name: mode, exact: true }).click();
-            await pg.waitForFunction((m) => document.querySelector('.impact-basis')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });
-            const sd = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
-            for (const [x, text] of [[out, sd[0]], [inc, sd[1]]]) {
-              const all = teamGames(x, win), rem = all.filter((d) => d >= from).length;
-              const want = rem < all.length ? `${rem} of ${all.length} games left` : `${rem} ${rem === 1 ? 'game' : 'games'}`;
-              if (!text.includes(want)) fail(`trade impact (${mode}): ${nameOf(x)} should read "${want}" (games before ${from} are played), got ${JSON.stringify(text)}`);
-              const cells = (await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)))).find((r) => r[0] === 'A');
-              const a = num(cells[x === out ? 1 : 2]);
-              if (Math.abs(a - (x.row[2] / x.row[0]) * rem) > 0.06) fail(`trade impact (${mode}): projected assists ${a} for ${nameOf(x)} do not use the ${rem} remaining games`);
-            }
+      // The builder: purpose, Drop (the roster, on the page) and Add, no inner scroll area, no info icons, Simulate Trade needs an add and a drop.
+      const build = await pg.locator('.tl-build').innerText();
+      if (!/Trade Lab/.test(build) || !/Drop/.test(build) || !/Add/.test(build) || !/Add at least one player and drop at least one player/.test(build)) fail(`trade lab at ${width}px: the builder is missing its purpose, Drop / Add or prompt`);
+      if (!(await pg.getByRole('button', { name: 'Simulate Trade' }).isDisabled())) fail('trade lab: Simulate Trade is enabled with nothing selected');
+      if (await pg.locator('.info-btn, .infotip').count()) fail('an info icon is still shown in Trade Lab');
+      const inner = await pg.locator('.tl-build *').evaluateAll((els) => els.filter((e) => { const o = getComputedStyle(e).overflowY; return (o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight + 1; }).length);
+      if (inner) fail(`trade lab at ${width}px: the builder has an inner scrolling area`);
+      if (await pg.locator('.tl-drop .check-row').count() !== 3) fail('trade lab: the whole roster is not listed under Drop');
+      await drop(pg, sk[0]);
+      await addP(pg, sk[2]);
+      if (await pg.getByRole('button', { name: 'Simulate Trade' }).isDisabled()) fail('trade lab: Simulate Trade is disabled with an add and a drop');
+      await simulate(pg);
+      if (!(await pg.locator('.tl-results').innerText()).includes('Trade Results') || await pg.locator('.tl-build-grid').count()) fail('trade lab: the results did not replace the builder');
+      // Games in Your Lineup: the big Current / Proposed / Change match the selected row of the table.
+      const big = await pg.locator('.lu-compare b').allInnerTexts();
+      const sel = await pg.locator('.trade-lineup-table tr.col-selected td').allInnerTexts();
+      if (big.length !== 3 || (sel.length && (String(big[0]) !== sel[1].trim() || String(big[1]) !== sel[2].trim())) || Number(big[1]) - Number(big[0]) !== Number(big[2].replace('−', '-'))) fail(`trade lab at ${width}px: lineup comparison ${big} does not match the table ${sel}`);
+      const out = sk[0], inc = sk[2];
+      // Projected production: rate x the player's own remaining games from the published statistics, and the player's own calculation line.
+      const checkA = async (label, x, side, idx, win) => {
+        const r = (await rows(pg)).find((q) => q.cat === 'A');
+        const g = await gamesOf(pg, x);
+        const w = win === 's' ? x.row : rater.skaters[x.key][win];
+        const lines = side === 'out' ? r.outLines : r.inLines;
+        if (w && w[0] >= 1) {
+          const want = (w[2] / w[0]) * g;
+          if (Math.abs(num(side === 'out' ? r.out : r.inn) - want) > 0.06) fail(`trade lab at ${width}px (${label}): ${nameOf(x)} A ${side === 'out' ? r.out : r.inn} != ${want.toFixed(2)} (${(w[2] / w[0]).toFixed(2)} x ${g})`);
+          if (!lines[idx].includes(nameOf(x)) || !lines[idx].includes(`× ${g} =`)) fail(`trade lab: calculation line ${JSON.stringify(lines[idx])} for ${nameOf(x)}`);
+        } else if (!/n\/a/.test(lines[idx])) fail(`trade lab (${label}): ${nameOf(x)} has no games in ${win} but his line reads ${JSON.stringify(lines[idx])}`);
+      };
+      await checkA('season', out, 'out', 0, 's'); await checkA('season', inc, 'in', 0, 's');
+      const proj = await rows(pg);
+      if (proj.map((r) => r.cat).join(',') !== 'G,A,PTS,SOG,HIT,ATOI') fail(`trade lab: rows ${proj.map((r) => r.cat)}`);
+      for (const r of proj.filter((q) => q.cat !== 'ATOI')) if (Math.abs(num(r.net) - (num(r.inn) - num(r.out))) > 0.11) fail(`trade lab: ${r.cat} net ${r.net} != ${r.inn} - ${r.out}`);
+      if (await pg.getByText('Production per Game').count() || await pg.locator('.info-btn, .infotip').count()) fail('trade lab: a removed element is back');
+      if (!/Season rate \(full season\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
+      // The 15D window changes the production, never the games; Edit Trade keeps the selection and the window.
+      const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
+      await pg.getByRole('button', { name: '15D', exact: true }).click();
+      await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('15D rate'), null, { timeout: 10_000 });
+      if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: changing the rate window changed the remaining games');
+      await checkA('15D', out, 'out', 0, 'd15'); await checkA('15D', inc, 'in', 0, 'd15');
+      await pg.getByRole('button', { name: 'Edit Trade' }).click();
+      await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
+      if (!(await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').isChecked()) || !(await pg.locator('.tl-add .check-row', { hasText: nameOf(inc) }).count())) fail('trade lab: Edit Trade lost the selected players');
+      await simulate(pg);
+      if ((await pg.getByRole('button', { name: '15D', exact: true }).getAttribute('aria-pressed')) !== 'true') fail('trade lab: the rate window was not kept across Edit Trade');
+      await pg.getByRole('button', { name: 'Season', exact: true }).click();
+      // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
+      if (width === 1280) {
+        for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
+          await pg.getByRole('button', { name: mode, exact: true }).click();
+          await pg.waitForFunction((m) => document.querySelector('.impact-basis')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });
+          for (const x of [out, inc]) {
+            const all = teamGames(x, win), rem = all.filter((d) => d >= from).length;
+            const want = rem < all.length ? `${rem} of ${all.length} games left` : `${rem} ${rem === 1 ? 'game' : 'games'}`;
+            const text = await pg.locator('.ts-player', { hasText: nameOf(x) }).first().innerText();
+            if (!text.includes(want)) fail(`trade lab (${mode}): ${nameOf(x)} should read "${want}", got ${JSON.stringify(text)}`);
           }
-          await pg.getByRole('button', { name: 'This Week', exact: true }).click();
+          await checkA(mode, out, 'out', 0, 's'); await checkA(mode, inc, 'in', 0, 's');
         }
-        // Rate window: 15D swaps each player's rate for his 15-day-window rate and leaves the remaining games alone; a player with no games in it reads n/a (never 0).
-        if (label === 'skater') {
-          const before = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
-          await pg.getByRole('button', { name: '15D', exact: true }).click();
-          await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('15D rate'), null, { timeout: 10_000 });
-          const after = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
-          if (JSON.stringify(before) !== JSON.stringify(after)) fail(`trade impact: changing the rate window changed the games ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
-          const cells = (await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)))).find((r) => r[0] === 'A');
-          for (const [x, g, col] of [[out, gOut, 1], [inc, gIn, 2]]) {
-            const w = rater.skaters[`nhl-${x.id}`].d15;
-            if (w && w[0] >= 1) { if (Math.abs(num(cells[col]) - (w[2] / w[0]) * g) > 0.06) fail(`trade impact: 15D assists ${cells[col]} for ${nameOf(x)} are not the 15-day rate x ${g} games`); }
-            else if (!/n\/a/.test(cells[col])) fail(`trade impact: ${nameOf(x)} has no 15D games but reads ${JSON.stringify(cells[col])}`);
-          }
-          await pg.getByRole('button', { name: 'Season', exact: true }).click();
-        }
-        // Favorable green / unfavorable red: GAA falling is green.
-        if (label === 'goalie') {
-          const cls = await pg.locator('.impact-proj tbody tr', { hasText: 'GAA' }).locator('td').last().locator('span').first().getAttribute('class');
-          const n = num(get('GAA')[3]);
-          if ((n < 0 && cls !== 'delta-pos') || (n > 0 && cls !== 'delta-neg')) fail(`trade impact: GAA net ${n} is classed ${cls} (a lower GAA is favorable)`);
-        }
-        // Reset for the next trade.
-        await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').uncheck();
-        await pg.getByRole('button', { name: `Remove ${nameOf(inc)}` }).click();
+        await pg.getByRole('button', { name: 'This Week', exact: true }).click();
       }
-      const ov = await pg.evaluate(() => ({ page: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
-      if (ov.page > 0) fail(`trade impact at ${width}px scrolls the page sideways`);
-      // Multi-player trade inside the one section: drop a skater and a goalie, add a skater and a goalie.
-      for (const x of [sk[0], gk[0]]) await pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').check();
-      for (const x of [sk[1], gk[1]]) {
-        await pg.getByPlaceholder('Find a player to add…').fill(nameOf(x));
-        await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
+      const ov1 = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      const wraps1 = await pg.locator('.tl-results .table-wrap').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
+      if (ov1 > 0 || wraps1.some((w) => w > 1)) fail(`trade lab results scroll sideways at ${width}px: page ${ov1}, tables ${wraps1}`);
+      // Multi-player trade with a goalie: drop two skaters and a goalie, add two skaters and a goalie. Each side is the sum of its players' own rate x own games.
+      await pg.getByRole('button', { name: 'Edit Trade' }).click();
+      await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
+      await drop(pg, sk[1]); await drop(pg, gk[0]);
+      await addP(pg, sk[3]); await addP(pg, gk[1]);
+      await simulate(pg);
+      const multi = (await rows(pg)).find((q) => q.cat === 'G');
+      if (multi.outLines.length !== 2 || multi.inLines.length !== 2) fail(`trade lab at ${width}px: expected two calculation lines per side, got ${multi.outLines.length} and ${multi.inLines.length}`);
+      for (const [x, lines, tot] of [[[sk[0], sk[1]], multi.outLines, multi.out], [[sk[2], sk[3]], multi.inLines, multi.inn]]) {
+        let want = 0;
+        for (const [i, p] of x.entries()) { want += (p.row[1] / p.row[0]) * (await gamesOf(pg, p)); if (!lines[i].includes(nameOf(p))) fail(`trade lab: line ${i} ${JSON.stringify(lines[i])} is not ${nameOf(p)}`); }
+        if (Math.abs(num(tot) - want) > 0.11) fail(`trade lab at ${width}px: goals total ${tot} != the sum of each player's own rate x games (${want.toFixed(2)})`);
       }
-      await pg.locator('.impact-proj .impact-table').waitFor({ timeout: 20_000 });
-      const groups = await pg.locator('.impact-group').allInnerTexts();
-      if (groups.join(',').toLowerCase() !== 'skaters,goalies') fail(`trade impact at ${width}px: multi-player groups ${groups}`);
-      if ((await pg.locator('.impact-side').first().innerText()).split(nameOf(sk[0])).length < 2 || !(await pg.locator('.impact-side').first().innerText()).includes(nameOf(gk[0]))) fail('trade impact: the outgoing side does not list both players');
-      if (await pg.getByPlaceholder('Find a player to add…').count() !== 1) fail('trade impact: duplicate add controls');
-      const wraps = await pg.locator('.trade-impact .table-wrap').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
-      if (wraps.some((w) => w > 1)) fail(`trade impact tables scroll sideways at ${width}px: ${wraps}`);
-      // A player with no games in the 7-day window has no 7D rate: n/a with a note, not zero.
-      const no7 = Object.entries(rater.skaters).filter(([k, v]) => v.s && v.s[0] >= 10 && (!v.d7 || v.d7[0] < 1) && byNhl.get(Number(k.slice(4))) && !byNhl.get(Number(k.slice(4))).inactive)[0];
-      if (no7 && width === 1280) {
-        for (const x of [sk[0], gk[0]]) await pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').uncheck();
-        for (const x of [sk[1], gk[1]]) await pg.getByRole('button', { name: `Remove ${nameOf(x)}` }).click();
-        await pg.locator('.check-row', { hasText: nameOf(sk[0]) }).first().locator('input[type=checkbox]').check();
-        await pg.getByPlaceholder('Find a player to add…').fill(byNhl.get(Number(no7[0].slice(4))).name);
-        await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
-        await pg.locator('.impact-proj .impact-table').waitFor({ timeout: 20_000 });
-        await pg.getByRole('button', { name: '7D', exact: true }).click();
-        await pg.waitForFunction(() => document.querySelector('.impact-proj')?.textContent?.includes('no games in the 7D window'), null, { timeout: 10_000 });
-        const r = (await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)))).find((x) => x[0] === 'A');
-        if (!/n\/a/.test(r[2])) fail(`trade impact: a player with no 7D games reads ${JSON.stringify(r[2])}, not n/a`);
-      }
-      if ((await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey)) !== 2) fail('testing a trade changed the saved roster');
+      const goalieRows = await pg.locator('.ts-player', { hasText: nameOf(gk[0]) }).first().innerText();
+      if (/game|est\./.test(goalieRows) || /—/.test(goalieRows)) fail(`trade lab: a goalie row shows more than his name: ${JSON.stringify(goalieRows)}`);
+      if (await pg.locator('.tl-results').getByText(/SV%|GAA|est\./).count()) fail('trade lab: goalie production is shown');
+      // A goalie-only trade has nothing to project.
+      await pg.getByRole('button', { name: 'Edit Trade' }).click();
+      await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
+      for (const x of [sk[0], sk[1]]) await pg.locator('.check-row', { hasText: nameOf(x) }).first().locator('input[type=checkbox]').uncheck();
+      for (const x of [sk[2], sk[3]]) await pg.getByRole('button', { name: `Remove ${nameOf(x)}` }).click();
+      await simulate(pg);
+      if (await pg.locator('.pp-row').count() || !(await pg.locator('.tl-production').innerText()).includes('Goalies aren’t projected')) fail('trade lab: a goalie-only trade shows projections');
+      // The builder and results do not scroll the page sideways.
+      const ov2 = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (ov2 > 0) fail(`trade lab scrolls sideways at ${width}px`);
+      if ((await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey)) !== 3) fail('testing a trade changed the saved roster');
       await ctx.close();
     }
-    console.log('trade impact OK: the unified Trade Impact section and its pre-selection prompt; a skater and a goalie trade list the League Settings categories with projected totals (season rate x REMAINING games, checked on This Week and Next Week; SV% and GAA from components, ATOI per game only), net = in - out, goalie GAA falling is favorable; the 15D rate window changes the production but not the remaining games, a player with no 7D games reads n/a, a multi-player skater + goalie trade uses the one set of Add / Drop controls; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
+    // A player with no games in the 7-day window has no 7D rate: n/a with a note, not zero.
+    const no7 = Object.entries(rater.skaters).filter(([k, v]) => v.s && v.s[0] >= 10 && (!v.d7 || v.d7[0] < 1) && byNhl.get(Number(k.slice(4))) && !byNhl.get(Number(k.slice(4))).inactive)[0];
+    if (no7) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
+      await drop(pg, sk[0]);
+      await pg.getByPlaceholder('Find a player to add…').fill(byNhl.get(Number(no7[0].slice(4))).name);
+      await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
+      await simulate(pg);
+      await pg.getByRole('button', { name: '7D', exact: true }).click();
+      await pg.waitForFunction(() => document.querySelector('.tl-production')?.textContent?.includes('no games in the 7D window'), null, { timeout: 10_000 });
+      const r = (await rows(pg)).find((x) => x.cat === 'A');
+      if (!/n\/a/.test(r.inn) || !/n\/a/.test(r.inLines[0])) fail(`trade lab: a player with no 7D games reads ${JSON.stringify([r.inn, r.inLines])}, not n/a`);
+      await ctx.close();
+    }
+    // No circled information icons anywhere on the site.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      const pg = await ctx.newPage();
+      for (const route of ['rankings', 'grid', 'lineup', 'trades', 'evaluator', 'player-rankings', 'roster', 'league-settings']) {
+        await pg.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
+        await pg.waitForTimeout(1200);
+        if (await pg.locator('.info-btn, .infotip, [role=tooltip]').count()) fail(`an info icon or tooltip is shown on #${route}`);
+      }
+      await ctx.close();
+    }
+    console.log('trade lab OK: builder (Drop = the whole roster on the page, Add = search, no inner scroll area, Simulate Trade needs an add and a drop) and results (Games in Your Lineup Current / Proposed / Change matching the table; Projected Production = rate x each player\'s own remaining games, each player\'s calculation line, multi-player totals equal to the sum of the players; goalies named with nothing after the name and never projected; 15D and 7D windows change production but not games, no-7D-games player reads n/a; remaining games on This Week / Next Week; Edit Trade keeps the selection and the window); no info icons anywhere; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

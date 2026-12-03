@@ -1,92 +1,133 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { loadGameLog, type GameLogResult } from '../data/load.ts';
+import { useMemo } from 'react';
 import type { RaterPeriodKey } from '../data/format.ts';
 import { easternToday } from '../domain/dates.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import {
-  appearanceShare, formatDelta, formatValue, projectedGames, projectedImpact, rateSample, RATE_WINDOWS, remainingFrom, remainingGameDates,
-  type ImpactPlayer, type ProjectedRow,
+  formatDelta, formatValue, projectedImpact, rateSample, RATE_WINDOWS, remainingFrom, remainingGameDates,
+  type ImpactPlayer, type PlayerLine, type ProjectedRow,
 } from '../domain/tradeImpact.ts';
-import { InfoTip } from './common.tsx';
+import type { Player } from '../domain/types.ts';
+import { PosBadges } from './common.tsx';
 import { useApp } from './context.ts';
 import { usePlayerRater } from './usePlayerRater.ts';
-
-/** One game-log request per goalie per visit (a failed one is tried again next time). Game logs feed only a goalie's appearance share. */
-const logCache = new Map<number, Promise<GameLogResult>>();
-function fetchLog(nhlId: number): Promise<GameLogResult> {
-  let p = logCache.get(nhlId);
-  if (!p) {
-    p = loadGameLog(nhlId);
-    logCache.set(nhlId, p);
-    void p.then((r) => r.status === 'error' && logCache.delete(nhlId));
-  }
-  return p;
-}
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const toneClass = (t: 'good' | 'bad' | 'even') => (t === 'good' ? 'delta-pos' : t === 'bad' ? 'delta-neg' : 'impact-even');
 
+/** A player in the tested trade. Goalies stay in the trade but have no `impact`: Trade Lab calculates nothing for them (owner decision 2026-12-03). */
+export interface TradeEntry {
+  id: string;
+  name: string;
+  positions: Player['positions'];
+  onIr: boolean;
+  impact?: ImpactPlayer;
+}
+
 /**
- * Projected production of the tested trade (2026-12-03), shown inside the Trade Impact section: each player's per-category rate over the selected rolling window
- * (7D / 15D / 30D / Season) times his remaining scheduled games in the period, summed per side. All numbers come from `src/domain/tradeImpact.ts`.
+ * The players of the tested trade with their remaining scheduled games in the selected period (NHL schedule only: the user's lineup capacity plays no part) and their
+ * production rate in the selected window. Games already played never count (`remainingFrom`).
  */
-export function TradeImpact({ incoming, outgoing, gameDates, periodName, periodEnd }: { incoming: string[]; outgoing: string[]; /** Dates of the player's games in the whole selected period (played or not). */ gameDates: (id: string, side: 'in' | 'out') => string[]; periodName: string; periodEnd: string }) {
-  const { state, resolve, openSettings } = useApp();
+export function useTradeEntries(incoming: string[], outgoing: string[], gameDates: (id: string, side: 'in' | 'out') => string[], window: RaterPeriodKey, periodEnd: string) {
+  const { resolve, state } = useApp();
   const rater = usePlayerRater();
-  const [window, setWindow] = useState<RaterPeriodKey>('s');
-  const [logs, setLogs] = useState<Record<number, GameLogResult>>({});
-
-  const goalieNhlIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const id of [...incoming, ...outgoing]) {
-      const p = resolve(id);
-      if (p?.nhlId !== undefined && p.positions.includes('G')) ids.add(p.nhlId);
-    }
-    return [...ids].sort((a, b) => a - b);
-  }, [incoming, outgoing, resolve]);
-  useEffect(() => {
-    let live = true;
-    for (const n of goalieNhlIds) void fetchLog(n).then((r) => live && setLogs((prev) => (prev[n] === r ? prev : { ...prev, [n]: r })));
-    return () => {
-      live = false;
-    };
-  }, [goalieNhlIds]);
-
-  // Remaining games only (2026-12-03): games already played in the period never count toward the projected impact.
   const from = remainingFrom(easternToday(), rater.file?.gamesThrough);
-  const build = (id: string, side: 'in' | 'out'): ImpactPlayer | undefined => {
-    const all = gameDates(id, side);
-    const sch = remainingGameDates(all, from).length;
-    const p = resolve(id);
-    if (!p) return undefined;
-    const kind = p.positions.includes('G') ? 'G' : 'S';
-    const logRes = p.nhlId === undefined ? undefined : logs[p.nhlId];
-    const log = logRes?.status === 'ok' ? logRes.file : undefined;
-    const defenseman = kind === 'S' && p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D';
-    return {
-      id, name: p.name, kind, defenseman, scheduled: sch, periodGames: all.length, share: kind === 'S' ? 1 : appearanceShare(log),
-      rate: rateSample(rater.file, p.nhlId, kind, window),
-    };
-  };
-  const ins = useMemo(() => incoming.map((id) => build(id, 'in')).filter((p): p is ImpactPlayer => p !== undefined), [incoming, gameDates, from, resolve, logs, rater.file, window]); // eslint-disable-line react-hooks/exhaustive-deps
-  const outs = useMemo(() => outgoing.map((id) => build(id, 'out')).filter((p): p is ImpactPlayer => p !== undefined), [outgoing, gameDates, from, resolve, logs, rater.file, window]); // eslint-disable-line react-hooks/exhaustive-deps
+  const entries = (ids: string[], side: 'in' | 'out'): TradeEntry[] =>
+    ids.flatMap((id) => {
+      const p = resolve(id);
+      if (!p) return [];
+      const onIr = side === 'out' && state.roster.find((e) => e.playerId === id)?.onIr === true;
+      if (p.positions.includes('G')) return [{ id, name: p.name, positions: p.positions, onIr }];
+      const all = gameDates(id, side);
+      const defenseman = p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D';
+      return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSample(rater.file, p.nhlId, window) } }];
+    });
+  const ins = entries(incoming, 'in'), outs = entries(outgoing, 'out');
+  return { ins, outs, rater, periodOver: from > periodEnd };
+}
 
-  const periodOver = from > periodEnd;
-  const started = !periodOver && ins.concat(outs).some((p) => (p.periodGames ?? 0) > p.scheduled);
+/** "2 of 3 games left"; a goalie has no text at all, his name is the end of his row. */
+function gamesText(e: TradeEntry): string | undefined {
+  const p = e.impact;
+  if (!p) return undefined;
+  return p.periodGames !== undefined && p.periodGames > p.scheduled ? `${p.scheduled} of ${p.periodGames} games left` : `${p.scheduled} ${p.scheduled === 1 ? 'game' : 'games'}`;
+}
+
+/** Who goes out and who comes in. */
+export function TradeSummary({ ins, outs }: { ins: TradeEntry[]; outs: TradeEntry[] }) {
+  const side = (label: 'Out' | 'In', list: TradeEntry[]) => (
+    <div className={`ts-side ts-${label.toLowerCase()}`}>
+      <span className="ts-label">{label}</span>
+      {list.map((e) => {
+        const g = gamesText(e);
+        return (
+          <div key={e.id} className="ts-player">
+            <b>{e.name}</b> <PosBadges positions={e.positions} />
+            {e.onIr && <span className="badge">IR</span>}
+            {g && <span className="muted"> — {g}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+  return (
+    <div className="trade-summary">
+      {side('Out', outs)}
+      <span className="ts-arrow" aria-hidden="true">→</span>
+      {side('In', ins)}
+    </div>
+  );
+}
+
+/** One player's own calculation: "0.40 × 2 = 0.8". */
+function CalcLine({ row, l }: { row: ProjectedRow; l: PlayerLine }) {
+  const avg = row.kind === 'average';
+  return (
+    <li className="pp-line">
+      <span className="pp-name">{l.name}</span>
+      <span className={`pp-calc${l.rate === null ? ' muted' : ''}`}>
+        {l.rate === null ? 'n/a' : avg ? `${formatValue(row.id, l.rate, 'rate')} per game` : `${formatValue(row.id, l.rate, 'rate')} × ${l.games} = ${formatValue(row.id, l.value ?? 0, 'total')}`}
+      </span>
+    </li>
+  );
+}
+
+function Side({ label, total, row, lines }: { label: string; total: number | null; row: ProjectedRow; lines: PlayerLine[] }) {
+  const avg = row.kind === 'average';
+  return (
+    <div className={`pp-side pp-${label.toLowerCase()}`}>
+      <div className="pp-total">
+        <span className="pp-side-label">{label}</span>
+        {!avg && <b>{total === null ? <span className="muted">n/a</span> : formatValue(row.id, total, 'total')}</b>}
+      </div>
+      {lines.length > 0 && (
+        <ul className="pp-lines">
+          {lines.map((l) => (
+            <CalcLine key={l.id} row={row} l={l} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Projected production: each skater's rate in the selected rolling window times his own remaining games, summed per side, with every player's calculation shown under the
+ * total. Goalies are not part of it.
+ */
+export function ProjectedProduction({ ins, outs, rater, window, onWindow, periodName, periodOver }: {
+  ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; window: RaterPeriodKey; onWindow: (w: RaterPeriodKey) => void; periodName: string; periodOver: boolean;
+}) {
+  const { state, openSettings } = useApp();
   const scoring = state.scoring;
-  const projected = useMemo(() => projectedImpact(ins, outs, scoring.skater, scoring.goalie), [ins, outs, scoring]);
+  const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
+  const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
+  const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
   const winDef = RATE_WINDOWS.find((w) => w.id === window)!;
   const range = window === 's' ? undefined : rater.file?.periods[window];
-  const winLabel = winDef.label === 'Season' ? 'Season' : `${winDef.label}`;
-  const hasGoalie = ins.concat(outs).some((p) => p.kind === 'G');
 
   let body;
-  if (incoming.length === 0 || outgoing.length === 0) {
-    body = (
-      <div className="small muted impact-note impact-prompt">
-        Add at least one player and drop at least one player to see the projected production.
-      </div>
-    );
+  if (inP.length === 0 && outP.length === 0) {
+    body = <div className="small muted pp-note">Goalies aren’t projected in Trade Lab. Add or drop a skater to see projected production.</div>;
   } else if (!isScoringComplete(scoring)) {
     body = (
       <div className="stack" style={{ gap: 8 }}>
@@ -99,144 +140,59 @@ export function TradeImpact({ incoming, outgoing, gameDates, periodName, periodE
       </div>
     );
   } else if (!rater.ready) {
-    body = <div className="small muted impact-note">Loading player statistics…</div>;
+    body = <div className="small muted pp-note">Loading player statistics…</div>;
   } else if (!rater.file) {
-    body = <div className="small muted impact-note">Player statistics are not available right now.</div>;
+    body = <div className="small muted pp-note">Player statistics are not available right now.</div>;
+  } else if (periodOver) {
+    body = <div className="small muted pp-note">{periodName} has no games left, so there is nothing to project.</div>;
+  } else if (projected.rows.length === 0) {
+    body = <div className="small muted pp-note">No skater scoring categories apply.</div>;
   } else {
     body = (
       <>
-        <div className="small muted impact-basis">
-          <b>{winLabel}</b> rate{range ? ` (${shortDate(range.from)}–${shortDate(range.to)})` : ' (full season)'} × games remaining in {periodName}
-          {started ? ` (from ${shortDate(from)})` : ''}
-        </div>
-        <SideList label="Out" players={outs} onIr={(id) => state.roster.find((e) => e.playerId === id)?.onIr === true} />
-        <SideList label="In" players={ins} />
-        {periodOver ? (
-          <div className="small muted impact-note">{periodName} has no games left, so there is nothing to project.</div>
-        ) : (
-          <>
-            <ProjectedTable projected={projected} />
-            {projected.noRate.length > 0 && (
-              <div className="small muted impact-note">
-                {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in the {winLabel} window, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable. Try a longer window.
+        <div className="pp-rows">
+          {projected.rows.map((r) => {
+            const d = r.net === null ? undefined : formatDelta(r.id, r.net, r.lower, 'total');
+            return (
+              <div key={r.id} className="pp-row" data-cat={r.label}>
+                <div className="pp-head">
+                  <span className="pp-cat">{r.title}</span>
+                  <span className="pp-net">{r.kind === 'average' ? <span className="muted small">per game only</span> : d ? <span className={toneClass(d.tone)}>{d.text}</span> : <span className="muted">n/a</span>}</span>
+                </div>
+                <div className="pp-sides">
+                  <Side label="Out" total={r.out} row={r} lines={r.outLines} />
+                  <Side label="In" total={r.incoming} row={r} lines={r.inLines} />
+                </div>
               </div>
-            )}
-            {hasGoalie && <div className="small muted impact-note">Goalie games are an estimate: remaining team games × the share of his team’s games he has played this season.</div>}
-          </>
+            );
+          })}
+        </div>
+        {projected.noRate.length > 0 && (
+          <div className="small muted pp-note">
+            {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in the {winDef.label} window, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable. Try a longer window.
+          </div>
         )}
+        <div className="small muted pp-note">Each line is a player’s per-game rate × his own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
       </>
     );
   }
 
   return (
-    <div className="impact-proj">
-      <div className="impact-head">
+    <section className="tl-card tl-production">
+      <div className="tl-card-head">
         <h3>Projected Production</h3>
-        <InfoTip label="How projected production is calculated">
-          <b>Projected Production</b>
-          <span>
-            Each player’s per-game rate in the selected window (rolling calendar days, ending at the latest completed game night) times his remaining scheduled games in the selected period, added up for the players coming in and going out. Games already played in the period don’t count; today’s games do until the data reports them complete. Changing the window changes the rate, never the games.
-          </span>
-          <span>
-            A player with no games in the window has no rate there (shown as n/a), never zero. Save percentage and goals-against average are calculated from projected saves, shots against, goals against and minutes, never by multiplying a percentage. Averages such as time on ice have no projected total.
-          </span>
-          <span>
-            Goalie games are an estimate: remaining team games times the share of his team’s games he has appeared in this season. It doesn’t know who will start.
-          </span>
-        </InfoTip>
         <div className="impact-window" role="group" aria-label="Rate window">
           {RATE_WINDOWS.map((w) => (
-            <button key={w.id} type="button" className={window === w.id ? 'on' : ''} aria-pressed={window === w.id} onClick={() => setWindow(w.id)}>
+            <button key={w.id} type="button" className={window === w.id ? 'on' : ''} aria-pressed={window === w.id} onClick={() => onWindow(w.id)}>
               {w.label}
             </button>
           ))}
         </div>
       </div>
+      <div className="small muted impact-basis">
+        <b>{winDef.label}</b> rate ({range ? `${shortDate(range.from)}–${shortDate(range.to)}` : 'full season'}) × games remaining in {periodName}
+      </div>
       {body}
-    </div>
-  );
-}
-
-function SideList({ label, players, onIr }: { label: string; players: ImpactPlayer[]; onIr?: (id: string) => boolean }) {
-  return (
-    <div className="impact-side small">
-      <span className="impact-side-label">{label}</span>
-      {players.map((p) => {
-        const g = projectedGames(p);
-        return (
-          <span key={p.id} className="impact-player">
-            <b>{p.name}</b>
-            {onIr?.(p.id) && <span className="badge">IR</span>}
-            <span className="muted">
-              {' '}
-              {p.periodGames !== undefined && p.periodGames > p.scheduled ? `${p.scheduled} of ${p.periodGames} games left` : `${p.scheduled} ${p.scheduled === 1 ? 'game' : 'games'}`}
-              {p.kind === 'G' && g !== null && p.scheduled > 0 && ` · ~${g.toFixed(1)} est.`}
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-function ProjectedTable({ projected }: { projected: ReturnType<typeof projectedImpact> }) {
-  const groups = [
-    { key: 'S', title: 'Skaters', rows: projected.skater },
-    { key: 'G', title: 'Goalies', rows: projected.goalie },
-  ].filter((g) => g.rows.length > 0);
-  if (groups.length === 0) return <div className="small muted impact-note">No scoring categories apply to these players.</div>;
-  const cell = (r: ProjectedRow, v: number | null, den: number | null | undefined, basis?: { rate: number; games: number }) =>
-    v === null ? (
-      <span className="muted" title={r.missing.length ? `No reliable data for ${r.missing.join(', ')}` : undefined}>{r.missing.length ? 'n/a' : '—'}</span>
-    ) : (
-      <>
-        {formatValue(r.id, v, 'total')}
-        {r.kind === 'ratio' && den !== null && den !== undefined && <small>{`${den.toFixed(r.denLabel === 'SA' ? 0 : 1)} ${r.denLabel}`}</small>}
-        {r.kind === 'count' && basis && <small>{`${formatValue(r.id, basis.rate, 'rate')} × ${basis.games.toFixed(Number.isInteger(basis.games) ? 0 : 1)}`}</small>}
-      </>
-    );
-  return (
-    <div className="table-wrap">
-      <table className="impact-table">
-        <thead>
-          <tr>
-            <th>Category</th>
-            <th className="n">Out</th>
-            <th className="n">In</th>
-            <th className="n">Net</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((g) => (
-            <Fragment key={g.key}>
-              {groups.length > 1 && (
-                <tr className="impact-group">
-                  <th colSpan={4}>{g.title}</th>
-                </tr>
-              )}
-              {g.rows.map((r) => {
-                const d = r.net === null ? undefined : formatDelta(r.id, r.net, r.lower, 'total');
-                return (
-                  <tr key={r.id}>
-                    <td title={r.title}>
-                      <b>{r.label}</b>
-                    </td>
-                    {r.kind === 'average' ? (
-                      <td colSpan={3} className="n muted small">per game only</td>
-                    ) : (
-                      <>
-                        <td className="n">{cell(r, r.out, r.outDen, r.outBasis)}</td>
-                        <td className="n">{cell(r, r.incoming, r.inDen, r.inBasis)}</td>
-                        <td className="n">{d ? <span className={toneClass(d.tone)}>{d.text}</span> : <span className="muted">{r.missing.length ? 'n/a' : '—'}</span>}</td>
-                      </>
-                    )}
-                  </tr>
-                );
-              })}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    </section>
   );
 }
