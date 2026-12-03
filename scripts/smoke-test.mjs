@@ -1287,6 +1287,10 @@ try {
       if (now.scale !== 1 || now.meta !== before.meta || now.w > now.iw) fail(`the Player Card changed the zoom or viewport: ${JSON.stringify(now)} (before ${JSON.stringify(before)})`);
     };
     let skaterBubble = 0;
+    // The canonical season statistics the SEASON / TOTAL row must equal (the card never sums its own game rows).
+    const canonSkaters = JSON.parse(await (await fetch(`${base}data/skater-stats.json`)).text()).skaters;
+    const canonGoalies = JSON.parse(await (await fetch(`${base}data/goalie-stats.json`)).text()).goalies;
+    const signedStat = (x) => (x > 0 ? `+${x}` : x < 0 ? `−${-x}` : '0');
     let skaterBubbleH = 0;
     for (const [label, touch] of [['desktop', false], ['touch 390px', true]]) {
       const ctx = await mkctx(touch);
@@ -1308,9 +1312,9 @@ try {
       const info = await pg.evaluate(() => {
         const sc = document.querySelector('.card-scroll');
         const heads = [...document.querySelectorAll('.card-table thead th')].map((t) => t.textContent);
-        const rowsEl = [...document.querySelectorAll('.card-table tbody tr')];
-        const cat = document.querySelector('.card-table tbody .card-c-date');
-        const opp = document.querySelector('.card-table tbody .card-c-opp');
+        const rowsEl = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')];
+        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-date');
+        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-opp');
         const head = document.querySelector('.card-head').getBoundingClientRect();
         const rk = document.querySelector('.card-rk').getBoundingClientRect();
         const rost = document.querySelector('.card-rost').getBoundingClientRect();
@@ -1320,6 +1324,13 @@ try {
           heads, games: rowsEl.length, firstDates: rowsEl.map((r) => r.children[0].textContent), cells: rowsEl.flatMap((r) => [...r.children].slice(2).map((c) => c.textContent)),
           sticky: getComputedStyle(cat).position, oppSticky: getComputedStyle(opp).position, metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' '), metricBoxes,
           sub: document.querySelector('.card-sub').innerText, rkText: document.querySelector('.card-rk').innerText.replace(/\s+/g, ' '), rostText: document.querySelector('.card-rost').innerText,
+          season: (() => {
+            const sr = document.querySelector('.card-table tbody tr:first-child.card-season-row');
+            if (!sr) return null;
+            const heads = [...document.querySelectorAll('.card-table thead th')], cells = [...sr.children], g1 = [...document.querySelector('.card-table tbody tr:not(.card-season-row)').children];
+            const off = heads.filter((h, i) => { const a = h.getBoundingClientRect(), b = cells[i].getBoundingClientRect(), c = g1[i].getBoundingClientRect(); return Math.abs(a.left - b.left) > 0.5 || Math.abs(a.right - b.right) > 0.5 || Math.abs(a.left - c.left) > 0.5 || Math.abs(a.right - c.right) > 0.5; }).length;
+            return { text: cells.map((c) => c.textContent), count: cells.length, off, bg: getComputedStyle(sr.children[2]).backgroundColor, gameBg: getComputedStyle(g1[2]).backgroundColor, weight: Number(getComputedStyle(sr.children[2]).fontWeight), gameWeight: Number(getComputedStyle(g1[2]).fontWeight), directlyBelow: Math.abs(sr.children[0].getBoundingClientRect().top - heads[0].getBoundingClientRect().bottom) <= 1 };
+          })(),
           rkW: Math.round(rk.width * 10) / 10, rkH: Math.round(rk.height * 10) / 10,
           rkItems: document.querySelectorAll('.card-rk-i').length, rkLines: new Set([...document.querySelectorAll('.card-rk-i')].map((e) => Math.round(e.getBoundingClientRect().top))).size, rkLabelFs: getComputedStyle(document.querySelector('.card-rk-l')).fontSize,
           rostLeft: rost.right <= rk.left, rostBelowSub: rost.top >= document.querySelector('.card-sub').getBoundingClientRect().bottom - 0.5,
@@ -1337,6 +1348,24 @@ try {
       if (info.rkLabelFs !== '10px') fail(`${label}: the POS RK label is ${info.rkLabelFs}, not 10px`);
       if (info.rkItems <= 2 && (info.rkLines !== 1 || info.rkH !== 45)) fail(`${label}: a one- or two-position POS RK is ${info.rkLines} line(s) and ${info.rkH}px tall (expected one line, 45px)`);
       if (info.closeGap < 6 || info.closeRight > 16 || info.closeTop > 16) fail(`${label}: the close button is not separate from the POS RK bubble, up in the corner: gap ${info.closeGap}, from top ${info.closeTop}, from right ${info.closeRight}`);
+      if (!info.season) fail(`${label}: the card has no SEASON / TOTAL row as the first row of the table`);
+      if (info.season.text[0] !== 'SEASON' || info.season.text[1] !== 'TOTAL' || info.season.count !== info.heads.length) fail(`${label}: the season row is ${info.season.text}`);
+      if (info.season.off) fail(`${label}: ${info.season.off} season-row cells are not aligned with their column heading and game-row values`);
+      if (!info.season.directlyBelow || info.season.bg === info.season.gameBg || info.season.weight <= info.season.gameWeight) fail(`${label}: the season row is not directly under the headings or not visibly distinct: ${JSON.stringify(info.season)}`);
+      if (info.season.text.slice(2).some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a season value is empty or malformed: ${info.season.text}`);
+      {
+        const line = canonSkaters.find((x) => x.nhlId === players.find((p) => p.name === skaterName)?.nhlId);
+        const want = line && { G: line.goals, A: line.assists, PTS: line.points, PPP: line.ppPoints, SHP: line.shPoints, SOG: line.shots, HIT: line.hits, BLK: line.blockedShots, PIM: line.penaltyMinutes, '+/-': signedStat(line.plusMinus) };
+        if (!want) fail(`${label}: ${skaterName} is not in skater-stats.json`);
+        else for (const [h, v] of Object.entries(want)) {
+          const i = info.heads.indexOf(h);
+          if (i >= 0 && info.season.text[i] !== String(v)) fail(`${label}: ${skaterName}'s season ${h} is ${info.season.text[i]}, skater-stats.json says ${v}`);
+        }
+        const atoi = info.season.text[info.heads.indexOf('ATOI')];
+        const shown = atoi.includes(':') ? Number(atoi.split(':')[0]) * 60 + Number(atoi.split(':')[1]) : NaN;
+        const secs = line && Math.round(line.toiPerGame);
+        if (line && !(Math.abs(shown - secs) <= 1)) fail(`${label}: ${skaterName}'s season ATOI is ${atoi}, skater-stats.json says ${secs}s per game`);
+      }
       if (info.heads[2] !== 'ATOI') fail(`${label}: ATOI is not the first statistical column on a skater card: ${info.heads}`);
       if (info.legend) fail(`${label}: the Player Card shows a did-not-play legend`);
       if (info.metricLooks !== 1) fail(`${label}: Season PR is not styled like PR7 / PR15 / PR30`);
@@ -1354,20 +1383,23 @@ try {
       if (/Game Log|Scroll|swipe/i.test(info.text)) fail(`${label}: the card has explanatory text: ${info.text.slice(0, 80)}`);
       if (touch && (info.dialog.w >= info.vw - 4 || info.dialog.h >= info.vh - 4 || info.dialog.w < info.vw - 40)) fail(`${label}: the card is not an inset card (${JSON.stringify(info.dialog)} in ${info.vw}x${info.vh})`);
       // newest first, and the category column stays in view while the games scroll
-      const dates = await pg.locator('.card-table tbody .card-c-date').allInnerTexts();
+      const dates = await pg.locator('.card-table tbody tr:not(.card-season-row) .card-c-date').allInnerTexts();
       const asNum = (t) => { const [m, d] = t.split('/').map(Number); return (m >= 8 ? m - 12 : m) * 40 + d; };
       if (dates.some((t, i) => i > 0 && asNum(t) > asNum(dates[i - 1]))) fail(`${label}: games are not newest first: ${dates.slice(0, 6)}`);
       const stay = await pg.evaluate(async () => {
         const sc = document.querySelector('.card-scroll');
-        const cat = document.querySelector('.card-table tbody .card-c-date');
-        const opp = document.querySelector('.card-table tbody .card-c-opp');
+        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-date');
+        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-opp');
         // Widen the table so there is something to scroll sideways even with few categories, then scroll both ways.
         document.querySelector('.card-table').style.minWidth = '1400px';
         sc.scrollLeft = 300; sc.scrollTop = 60; await new Promise((r) => setTimeout(r, 150));
         const hd = document.querySelector('.card-table thead th').getBoundingClientRect();
-        return { moved: sc.scrollLeft > 0, vmoved: sc.scrollTop > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left), oppLeft: Math.round(opp.getBoundingClientRect().left - sc.getBoundingClientRect().left), headTop: Math.round(hd.top - sc.getBoundingClientRect().top) };
+        const sr = document.querySelector('.card-season-row .card-c-date').getBoundingClientRect();
+        const seasonStuck = Math.abs(sr.top - hd.bottom) <= 1 && Math.abs(sr.left - sc.getBoundingClientRect().left) <= 1;
+        return { seasonStuck, moved: sc.scrollLeft > 0, vmoved: sc.scrollTop > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left), oppLeft: Math.round(opp.getBoundingClientRect().left - sc.getBoundingClientRect().left), headTop: Math.round(hd.top - sc.getBoundingClientRect().top) };
       });
-      if (!stay.moved || !stay.vmoved || Math.abs(stay.left) > 1 || stay.oppLeft < 30 || stay.oppLeft > 60 || Math.abs(stay.headTop) > 1) fail(`${label}: Date, Opponent and the header row do not stay in view while the table scrolls: ${JSON.stringify(stay)}`);
+      if (!stay.seasonStuck) fail(`${label}: the season row does not stay directly under the heading row while the table scrolls: ${JSON.stringify(stay)}`);
+      if (!stay.moved || !stay.vmoved || Math.abs(stay.left) > 1 || stay.oppLeft < 50 || stay.oppLeft > 80 || Math.abs(stay.headTop) > 1) fail(`${label}: Date, Opponent and the header row do not stay in view while the table scrolls: ${JSON.stringify(stay)}`);
       await noZoom(pg, before);
       await closeAndCheckFocus(pg, link, 'esc');
       await press(pg, link, touch);
@@ -1378,8 +1410,18 @@ try {
       await gLink.waitFor({ timeout: 15_000 });
       await press(pg, gLink, touch);
       await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
+      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, season: [...document.querySelector('.card-season-row').children].map((c) => c.textContent), cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
       if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card columns are ${g.labels}`);
+      {
+        const line = canonGoalies.find((x) => x.nhlId === goalieId);
+        const want = line && { GS: line.gamesStarted, W: line.wins, L: line.losses, OTL: line.otLosses, SV: line.saves, GA: line.goalsAgainst, 'SV%': (line.saves / line.shotsAgainst).toFixed(3).replace(/^0/, ''), GAA: ((line.goalsAgainst * 3600) / line.timeOnIce).toFixed(2), SO: line.shutouts };
+        if (!want) fail(`${label}: ${goalieName} is not in goalie-stats.json`);
+        else if (g.season[0] !== 'SEASON' || g.season[1] !== 'TOTAL') fail(`${label}: the goalie card has no SEASON / TOTAL row`);
+        else for (const [h, v] of Object.entries(want)) {
+          const i = g.labels.indexOf(h);
+          if (i >= 0 && g.season[i + 2] !== String(v)) fail(`${label}: ${goalieName}'s season ${h} is ${g.season[i + 2]}, goalie-stats.json says ${v}`);
+        }
+      }
       if (g.bubble !== skaterBubble) fail(`${label}: the goalie's POS RK bubble is ${g.bubble}px wide, the skater's ${skaterBubble}px`);
       if (skaterBubbleH && g.bubbleH !== skaterBubbleH) fail(`${label}: the goalie's POS RK bubble is ${g.bubbleH}px tall, the skater's ${skaterBubbleH}px`);
       if (!/POS RK G\d+/.test(g.head) || !/Season PR/.test(g.metrics)) fail(`${label}: the goalie card header is wrong: ${g.head} / ${g.metrics}`);
@@ -1419,7 +1461,7 @@ try {
     const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
     await link.click();
     await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
+    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
     const expectedMissed = missed.rows.filter((r) => r[4] === 'm').length;
     const shown = cols.filter((c) => c.missed);
     if (shown.length !== expectedMissed || !shown.every((c) => c.cells.every((x) => x === '—'))) fail(`the card shows ${shown.length} missed games (expected ${expectedMissed}) or they are not all — : ${JSON.stringify(shown.slice(0, 2))}`);

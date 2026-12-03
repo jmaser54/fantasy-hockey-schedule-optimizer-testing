@@ -283,11 +283,11 @@ export interface LeagueRatings {
 }
 
 const n = (x: number | null | undefined): number | null => (x === undefined ? null : x);
-const skaterFromRow = (pos: 'F' | 'D', r: RaterSkaterRow): SkaterTotals => ({
+export const skaterFromRow = (pos: 'F' | 'D', r: RaterSkaterRow): SkaterTotals => ({
   pos, gp: r[0], g: n(r[1]), a: n(r[2]), pts: n(r[3]), ppp: n(r[4]), shp: n(r[5]), sog: n(r[6]), hit: n(r[7]), blk: n(r[8]), pim: n(r[9]), pm: n(r[10]), fow: n(r[11]), toi: n(r[12]),
   ppg: n(r[13]), shg: n(r[14]), gwg: n(r[15]), fol: n(r[16]), hat: n(r[17]),
 });
-const goalieFromRow = (r: RaterGoalieRow): GoalieTotals => ({ gp: r[0], gs: n(r[1]), w: n(r[2]), sv: n(r[3]), sa: n(r[4]), ga: n(r[5]), toi: n(r[6]), so: n(r[7]), l: n(r[8]), otl: n(r[9]) });
+export const goalieFromRow = (r: RaterGoalieRow): GoalieTotals => ({ gp: r[0], gs: n(r[1]), w: n(r[2]), sv: n(r[3]), sa: n(r[4]), ga: n(r[5]), toi: n(r[6]), so: n(r[7]), l: n(r[8]), otl: n(r[9]) });
 
 export function periodFromFile(file: PlayerRaterFile, key: RaterPeriodKey): RaterPeriod {
   const skaters: Record<string, SkaterTotals> = {};

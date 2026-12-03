@@ -8,7 +8,8 @@
  * Derived categories follow the Player Rater / normalizer definitions (src/domain/categoryStats.ts): PPA = PPP - PPG, SHA = SHP - SHG, STP* sums, HAT = 3+ goals,
  * DEF = a defenseman's points (forwards 0), ATOI = that game's ice time as m:ss. Goalies: W / L / OTL only from the official result, single-game SV% and GAA.
  */
-import type { GameLogFile } from '../data/format.ts';
+import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
+import { goalieFromRow, skaterFromRow } from './playerRater.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from './scoring.ts';
 
 export const NOT_PLAYED = '—';
@@ -134,4 +135,44 @@ export function cardGameRows(file: GameLogFile, selected: readonly string[]): { 
     categories: t.rows.map(({ id, label, title }) => ({ id, label, title })),
     games: t.columns.map((c, i) => ({ ...c, cells: t.rows.map((r) => r.cells[i]!) })),
   };
+}
+
+/**
+ * The Player Card's SEASON / TOTAL row (2026-12-03): the player's complete current-season value of each category, in the card's column order.
+ * Source: the Player Rater file's season row (`s`), which is a copy of the canonical season statistics (skater-stats.json / goalie-stats.json of the same
+ * snapshot; the refresh and CI gates require them to match), never the sum of the game rows shown. Counting categories are the season totals; PPA / SHA / STPG / STPA / STP
+ * and DEF are derived from them with the same definitions as the game rows; HAT is the season's hat tricks; ATOI is time on ice per game played; a goalie's SV% is SV / SA and GAA is
+ * GA x 3600 / TOI over the season (rates are recomputed from season totals, never added or averaged from games). A value the file does not carry is "n/a", never 0.
+ * Undefined when the player has no season row in the file (the row is then not shown).
+ */
+export function cardSeasonRow(file: PlayerRaterFile | undefined, nhlId: number, kind: 'S' | 'G', ids: readonly string[]): string[] | undefined {
+  if (!file) return undefined;
+  const key = `nhl-${nhlId}`;
+  const out = (vals: Record<string, [N, Fmt]>) => ids.map((id) => {
+    const v = vals[id];
+    return !v || v[0] === null || v[0] === undefined ? NOT_AVAILABLE : formatCardValue(v[1], v[0]);
+  });
+  const nn = (x: number | null | undefined): N => (x === undefined ? null : x);
+  if (kind === 'S') {
+    const e = file.skaters[key];
+    const row = e?.s;
+    if (!e || !row) return undefined;
+    const t = skaterFromRow(e.pos, row);
+    const ppg = nn(t.ppg), shg = nn(t.shg);
+    const ppaV = sub(t.ppp, ppg), shaV = sub(t.shp, shg);
+    return out({
+      g: [t.g, 'int'], a: [t.a, 'int'], pts: [t.pts, 'int'], ppg: [ppg, 'int'], ppa: [ppaV, 'int'], ppp: [t.ppp, 'int'], shg: [shg, 'int'], sha: [shaV, 'int'], shp: [t.shp, 'int'],
+      stpg: [add(ppg, shg), 'int'], stpa: [add(ppaV, shaV), 'int'], stp: [add(t.ppp, t.shp), 'int'], gwg: [nn(t.gwg), 'int'], hat: [nn(t.hat), 'int'], def: [e.pos === 'D' ? t.pts : 0, 'int'],
+      sog: [t.sog, 'int'], hit: [t.hit, 'int'], blk: [t.blk, 'int'], pim: [t.pim, 'int'], pm: [t.pm, 'signed'], fow: [t.fow, 'int'], fol: [nn(t.fol), 'int'],
+      atoi: [t.toi === null || t.gp <= 0 ? null : t.toi / t.gp, 'mmss'],
+    });
+  }
+  const row = file.goalies[key]?.s;
+  if (!row) return undefined;
+  const t = goalieFromRow(row);
+  const sv = nn(t.sv), sa = t.sa, ga = t.ga, toi = t.toi;
+  return out({
+    gs: [nn(t.gs), 'int'], w: [t.w, 'int'], l: [nn(t.l), 'int'], otl: [nn(t.otl), 'int'], sv: [sv, 'int'], ga: [ga, 'int'],
+    svpct: [sv === null || sa === null || sa === 0 ? null : sv / sa, 'svpct'], gaa: [ga === null || toi === null || toi === 0 ? null : (ga * 3600) / toi, 'gaa'], so: [t.so, 'int'],
+  });
 }

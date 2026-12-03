@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
-import { cardGameRows, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
+import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
 import { useApp } from './context.ts';
 import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.ts';
@@ -118,6 +118,11 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     if (result === 'loading' || result.status !== 'ok') return null;
     return cardGameRows(result.file, result.file.kind === 'S' ? scoring.skater : scoring.goalie);
   }, [result, scoring]);
+  // The SEASON / TOTAL row: the player's complete season values from the Player Rater file's season row (a copy of the canonical season statistics), not the games listed.
+  const seasonCells = useMemo(
+    () => (table && result !== 'loading' && result.status === 'ok' ? cardSeasonRow(rater.file, card.nhlId, result.file.kind, table.categories.map((c) => c.id)) : undefined),
+    [table, result, rater.file, card.nhlId],
+  );
 
   // Header facts: the directory entry for this NHL id (team, eligibility), with the roster's own eligibility override when he is on the roster.
   const player = useMemo(() => data.players.find((p) => p.nhlId === card.nhlId), [data.players, card.nhlId]);
@@ -208,6 +213,17 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                   </tr>
                 </thead>
                 <tbody>
+                  {seasonCells && (
+                    <tr className="card-season-row">
+                      <th scope="row" className="card-c-date">SEASON</th>
+                      <th scope="row" className="card-c-opp">TOTAL</th>
+                      {seasonCells.map((x, j) => (
+                        <td key={j} className={x === NOT_AVAILABLE ? 'card-none' : undefined} title={x === NOT_AVAILABLE ? 'Not available' : undefined}>
+                          {x}
+                        </td>
+                      ))}
+                    </tr>
+                  )}
                   {table.games.map((g, i) => (
                     <tr key={i} className={g.status === 'p' ? undefined : 'card-off'}>
                       <th scope="row" className="card-c-date" title={g.date}>

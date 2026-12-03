@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { GameLogFile, GameLogRow } from '../data/format.ts';
+import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from './categoryStats.ts';
-import { cardCategories, cardGameRows, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
+import { cardCategories, cardGameRows, cardSeasonRow, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 
 const base = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1 };
@@ -151,5 +151,40 @@ describe('cardGameRows: ATOI is the first statistical column (Player Card only)'
     cardGameRows(f, sel);
     expect(sel).toEqual(['sog', 'atoi', 'g']);
     expect(cardGameRows(goalie([['2026-11-05', 'BBB', 1, 'AAA', 'p', 1, 1, 0, 0, 20, 22, 2, 3600, 0]]), ['w', 'sv']).categories.map((c) => c.id)).toEqual(['w', 'sv']);
+  });
+});
+
+describe('cardSeasonRow: the complete season values, not the games shown', () => {
+  // GP G A PTS PPP SHP SOG HIT BLK PIM +/- FOW TOI PPG SHG GWG FOL HAT
+  const file = {
+    skaters: {
+      'nhl-1': { pos: 'F', s: [20, 10, 15, 25, 8, 2, 60, 12, 6, 8, -3, 100, 24000, 4, 1, 2, 90, 1] },
+      'nhl-2': { pos: 'D', s: [10, 1, 4, 5, 1, 0, 20, 10, 15, 2, 5, 0, 15000, 0, 0, 0, 0, 0] },
+    },
+    goalies: { 'nhl-3': { s: [20, 18, 9, 480, 520, 40, 72000, 2, 7, 2] } },
+  } as unknown as PlayerRaterFile;
+  const ALL = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
+  it('gives every skater category its season total, derived ones from the totals', () => {
+    const row = cardSeasonRow(file, 1, 'S', ALL)!;
+    expect(Object.fromEntries(ALL.map((c, i) => [c, row[i]]))).toEqual({
+      g: '10', a: '15', pts: '25', ppg: '4', ppa: '4', ppp: '8', shg: '1', sha: '1', shp: '2', stpg: '5', stpa: '5', stp: '10', gwg: '2', hat: '1', def: '0', sog: '60', hit: '12', blk: '6', pim: '8', pm: '−3', fow: '100', fol: '90', atoi: '20:00',
+    });
+  });
+  it('counts a defenseman\'s points as DEF and averages time on ice per game', () => {
+    const row = cardSeasonRow(file, 2, 'S', ['def', 'pm', 'atoi'])!;
+    expect(row).toEqual(['5', '+5', '25:00']);
+  });
+  it('keeps the requested column order', () => {
+    expect(cardSeasonRow(file, 1, 'S', ['atoi', 'g', 'sog'])).toEqual(['20:00', '10', '60']);
+  });
+  it('recomputes a goalie\'s rates from the season totals', () => {
+    const row = cardSeasonRow(file, 3, 'G', ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'svpct', 'gaa', 'so'])!;
+    expect(row).toEqual(['18', '9', '7', '2', '480', '40', '.923', '2.00', '2']);
+  });
+  it('is n/a (never 0) for a value the file lacks, and absent without a season row', () => {
+    const old = { skaters: { 'nhl-1': { pos: 'F', s: [20, 10, 15, 25, 8, 2, 60, 12, 6, 8, -3, 100, 24000] } }, goalies: {} } as unknown as PlayerRaterFile;
+    expect(cardSeasonRow(old, 1, 'S', ['g', 'ppg', 'hat', 'fol', 'atoi'])).toEqual(['10', 'n/a', 'n/a', 'n/a', '20:00']);
+    expect(cardSeasonRow(file, 99, 'S', ['g'])).toBeUndefined();
+    expect(cardSeasonRow(undefined, 1, 'S', ['g'])).toBeUndefined();
   });
 });
