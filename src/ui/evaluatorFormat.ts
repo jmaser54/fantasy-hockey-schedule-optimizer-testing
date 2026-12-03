@@ -108,10 +108,15 @@ export const seasonLabel = (season: string): string => `${season.slice(0, 4)}–
 export const POSITION_SHORT: Record<SkaterPositionCode, string> = { C: 'C', L: 'LW', R: 'RW', D: 'D' };
 
 /**
- * Normalized counting stats: two decimals, or three for the Per Game benchmark, trailing zeros kept
- * (8.80, 0.900). Display only: sorting and ranking use the full values; the full value is in the title.
+ * Normalized counting stats: up to two decimals (three for the Per Game benchmark) with the trailing zeros dropped (owner request 2026-12-03): 64.00 → 64, 42.50 → 42.5,
+ * 12.25 → 12.25. The value is the same one as before, only its meaningless zeros are not drawn; nothing is rounded further. Display only: sorting and ranking use the
+ * full values; the full value is in the title. Rates (TOI, GAA, SV%), Player Rater values and %ROST have their own formats and don't come through here.
  */
-export const formatAdjusted = (v: number, decimals = 2): string => v.toFixed(decimals);
+export const formatAdjusted = (v: number, decimals = 2): string => {
+  const s = v.toFixed(decimals);
+  const t = s.includes('.') ? s.replace(/\.?0+$/, '') : s;
+  return t === '-0' ? '0' : t;
+};
 /** Decimal places for normalized values under a benchmark basis. */
 export const adjustedDecimals = (basis: string | undefined): number => (basis === 'per-game' ? 3 : 2);
 

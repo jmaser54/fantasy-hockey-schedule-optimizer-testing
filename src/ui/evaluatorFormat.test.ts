@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { CATEGORY_STATS, RANKING_STATS, SCALED_STATS, UNCHANGED_STATS } from '../domain/evaluator.ts';
 import { positionRanks } from '../domain/positionRank.ts';
+import { formatRating, formatRostered } from './usePlayerRater.ts';
 import { compareSearchExclude, eligibleAt, adjustedDecimals, availableGroups, rankMixed, researchValue, visibleStats, formatAdjusted, formatStat, mergeComparisons, goalieLookup, searchPlayers, searchSkaters, sortRows, STAT_GROUPS, STAT_SHORT } from './evaluatorFormat.ts';
 
 const s = (nhlId: number, name: string, gamesPlayed: number) => ({ nhlId, name, gamesPlayed }) as SkaterStatLine;
@@ -14,16 +15,39 @@ describe('Player Evaluator formatting', () => {
     for (const k of RANKING_STATS) expect(STAT_SHORT[k]).toBeTruthy();
   });
 
+  it('drops only the meaningless trailing zeros of normalized counts and never rounds further (owner request 2026-12-03)', () => {
+    expect(formatAdjusted(64)).toBe('64');
+    expect(formatAdjusted(64.0)).toBe('64');
+    expect(formatAdjusted(42.5)).toBe('42.5');
+    expect(formatAdjusted(12.25)).toBe('12.25');
+    // the same two decimals as before, not fewer: 12.254 is still shown as 12.25, 12.256 as 12.26, never 12.3
+    expect(formatAdjusted(12.254)).toBe('12.25');
+    expect(formatAdjusted(12.256)).toBe('12.26');
+    expect(formatAdjusted(100)).toBe('100');
+    expect(formatAdjusted(30.1)).toBe('30.1');
+    expect(formatAdjusted(-3.5)).toBe('-3.5');
+    expect(formatAdjusted(-0.001)).toBe('0');
+    expect(formatAdjusted(0.5, 3)).toBe('0.5');
+    // other formats are untouched: rates and Player Rater values keep their fixed decimals, %ROST always has one decimal
+    expect(formatStat('toiPerGame', 1200)).toBe('20:00');
+    expect(formatStat('shootingPct', 0.1)).toBe('10.0%');
+    expect(formatRating(1.2)).toBe('1.20');
+    expect(formatRating(-0.5)).toBe('-0.50');
+    expect(formatRostered(95)).toBe('95.0');
+    expect(formatRostered(0.1)).toBe('0.1');
+    expect(formatRostered(100)).toBe('100.0');
+  });
+
   it('formats values by kind', () => {
     expect(formatAdjusted(12.3456)).toBe('12.35');
-    // Per Game shows three decimals, every other benchmark two; trailing zeros kept.
+    // Per Game shows up to three decimals, every other benchmark up to two; trailing zeros are dropped (2026-12-03).
     expect([adjustedDecimals('per-game'), adjustedDecimals('league-max'), adjustedDecimals('roster-max'), adjustedDecimals('custom'), adjustedDecimals('player'), adjustedDecimals(undefined)]).toEqual([3, 2, 2, 2, 2, 2]);
-    expect(formatAdjusted(8.8, 2)).toBe('8.80');
-    expect(formatAdjusted(0, 2)).toBe('0.00');
+    expect(formatAdjusted(8.8, 2)).toBe('8.8');
+    expect(formatAdjusted(0, 2)).toBe('0');
     expect(formatAdjusted(22.4166, 2)).toBe('22.42');
     expect(formatAdjusted(0.875, 3)).toBe('0.875');
-    expect(formatAdjusted(0.9, 3)).toBe('0.900');
-    expect(formatAdjusted(0, 3)).toBe('0.000');
+    expect(formatAdjusted(0.9, 3)).toBe('0.9');
+    expect(formatAdjusted(0, 3)).toBe('0');
     expect(formatAdjusted(1.23456, 3)).toBe('1.235');
     expect(formatStat('shootingPct', 0.1534)).toBe('15.3%');
     expect(formatStat('faceoffWinPct', null)).toBe('—');

@@ -502,8 +502,9 @@ function RosterTable() {
             <tr>
               <th>Player</th>
               <th>Team</th>
-              <th title="Fantasy positions this player can fill">Eligible</th>
-              <th className="n" title={`NHL games next week (${formatRange(week.start, week.end)})`}>
+              <th className="r-elig-h" title="Fantasy positions this player can fill">Eligible</th>
+              <th className="r-status-h">Status</th>
+              <th className="n r-games-h" title={`NHL games next week (${formatRange(week.start, week.end)})`}>
                 Games next week
               </th>
               {/* Player Rater (2026-11-29), with your League Settings categories; on phones one line under each player. */}
@@ -512,7 +513,6 @@ function RosterTable() {
                   {c.short}
                 </th>
               ))}
-              <th>Status</th>
               <th />
             </tr>
           </thead>
@@ -561,6 +561,16 @@ function RosterTable() {
                       </span>
                     ) : null}
                   </td>
+                  <td className="r-status">
+                    <select
+                      value={e.onIr ? 'ir' : 'active'}
+                      aria-label={`${p.name} status`}
+                      onChange={(ev) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { onIr: ev.target.value === 'ir' } })}
+                    >
+                      <option value="active">Active</option>
+                      <option value="ir">IR</option>
+                    </select>
+                  </td>
                   <td className="n r-games">{games}</td>
                   {(() => {
                     const v = rater.of(p.nhlId);
@@ -588,16 +598,6 @@ function RosterTable() {
                       </>
                     );
                   })()}
-                  <td className="r-status">
-                    <select
-                      value={e.onIr ? 'ir' : 'active'}
-                      aria-label={`${p.name} status`}
-                      onChange={(ev) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { onIr: ev.target.value === 'ir' } })}
-                    >
-                      <option value="active">Active</option>
-                      <option value="ir">IR</option>
-                    </select>
-                  </td>
                   <td className="r-remove">
                     <button className="icon-btn" onClick={() => dispatch({ type: 'removePlayer', id: e.playerId })} aria-label={`Remove ${p.name}`} title="Remove">
                       ✕

@@ -201,7 +201,7 @@ table.team-table tbody tr:hover td.rk, table.team-table tbody tr:hover td.sticky
 .strip .bar-col { flex: 1 0 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 14px; }
 .strip .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--heat-3); }
 .strip .bar.light { background: var(--good); }
-.strip .lbl { font-size: 9px; color: var(--muted); }
+.strip .lbl { font-size: 11px; line-height: 13px; font-weight: 500; color: var(--muted); } /* the date under each night (owner request 2026-12-03): 11px was 9px; the 13px line keeps the chart's height as it was */
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); align-items: center; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
 
@@ -558,6 +558,12 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .opt[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .ok { color: var(--good); font-weight: 700; }
 .pos-toggles { display: inline-flex; gap: 2px; }
+/* My Roster table, desktop (owner request 2026-12-03): Status sits right after Eligible; the Eligible column is only as wide as its buttons so the gap before Games next week is
+   not left over, and the Games next week numbers (and their heading) are centered. Phones place these cells by grid area (below), so none of this applies there. */
+@media (min-width: 601px) {
+  .roster-table .r-elig-h, .roster-table td.r-elig { width: 1%; white-space: nowrap; }
+  .roster-table .r-games-h, .roster-table td.r-games { text-align: center; }
+}
 .pos-toggles button { border: 1px solid var(--border); background: var(--surface); border-radius: 4px; font-size: 11px; font-weight: 700; padding: 1px 5px; color: var(--muted); }
 .pos-toggles button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Desktop only (owner request 2026-12-03): the position buttons of the My Roster table and the League Settings Daily Lineup Slots are a little larger, all five the same size
