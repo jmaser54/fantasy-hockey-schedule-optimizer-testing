@@ -1,5 +1,6 @@
 import { PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatRange } from '../domain/dates.ts';
 import { playerGames } from '../domain/schedule.ts';
 import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts';
@@ -636,7 +637,8 @@ function ClearRosterButton() {
       <button type="button" className="clear-roster-btn" ref={btn} onClick={() => setAsking(true)}>
         Clear Roster
       </button>
-      {asking && (
+      {/* Rendered in the body, outside the roster header, so the header's own styles (the phone header hides its h2) don't reach the dialog. */}
+      {asking && createPortal(
         <ConfirmClearDialog
           count={state.roster.length}
           onCancel={() => {
@@ -648,7 +650,8 @@ function ClearRosterButton() {
             dispatch({ type: 'clearRoster' });
             toast('Roster cleared');
           }}
-        />
+        />,
+        document.body,
       )}
     </>
   );
@@ -685,12 +688,21 @@ export function ConfirmClearDialog({ count, onCancel, onConfirm }: { count: numb
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+    <div className="backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
       <div className="panel modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="clear-roster-title" aria-describedby="clear-roster-msg">
-        <h2 id="clear-roster-title" className="confirm-title">Clear Roster</h2>
-        <p id="clear-roster-msg" className="confirm-msg">{clearRosterMessage(count)}</p>
-        <div className="modal-actions confirm-actions">
-          <button type="button" className="btn ghost" ref={cancelBtn} onClick={onCancel}>
+        <div className="confirm-body">
+          <span className="confirm-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6" />
+            </svg>
+          </span>
+          <div className="confirm-text">
+            <h2 id="clear-roster-title" className="confirm-title">Clear Roster</h2>
+            <p id="clear-roster-msg" className="confirm-msg">{clearRosterMessage(count)}</p>
+          </div>
+        </div>
+        <div className="confirm-actions">
+          <button type="button" className="btn" ref={cancelBtn} onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="btn danger" ref={confirmBtn} onClick={onConfirm}>

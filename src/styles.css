@@ -649,11 +649,17 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 /* Modal */
 .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 40px 12px; overflow-y: auto; }
 .modal { width: min(720px, 100%); }
-.confirm-modal { width: min(400px, 100%); margin-top: 12vh; }
-.confirm-title { margin: 0 0 8px; font-size: 17px; }
-.confirm-msg { margin: 0; font-size: 14px; line-height: 1.45; }
-.confirm-actions .btn { min-height: 40px; }
-.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.backdrop.confirm-backdrop { align-items: center; padding: 16px; }
+.confirm-modal { width: min(440px, 100%); padding: 24px 24px 20px; border-radius: 14px; box-shadow: 0 18px 48px rgb(15 23 42 / 28%), 0 2px 8px rgb(15 23 42 / 12%); }
+.confirm-body { display: flex; align-items: flex-start; gap: 16px; }
+.confirm-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--bad-soft); color: var(--bad); }
+.confirm-text { min-width: 0; }
+.confirm-title { margin: 2px 0 6px; padding: 0; font-size: 18px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.confirm-msg { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.confirm-actions .btn { min-height: 42px; min-width: 110px; padding: 0 18px; border-radius: 10px; font-size: 14.5px; font-weight: 600; }
+@media (max-width: 480px) { .confirm-modal { padding: 20px 18px 18px; } .confirm-body { gap: 12px; } .confirm-icon { width: 40px; height: 40px; } .confirm-actions .btn { flex: 1 1 0; min-width: 0; } }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; box-shadow: 0 1px 2px rgb(194 65 12 / 30%); }
 .btn.danger:hover { filter: brightness(1.08); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .field { display: grid; gap: 4px; }
