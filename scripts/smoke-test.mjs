@@ -420,10 +420,10 @@ try {
   await checkBrand();
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
-  if (order.join('|') !== 'Schedules|Grid|Lineup|Trade Lab') fail(`Games Optimizer tab order: ${order.join(', ')}`);
-  // Three product areas (Insights interface removed 2026-11-30): My Team holds My Roster and League Settings.
+  if (order.join('|') !== 'Schedules|Grid|Lineup') fail(`Games Optimizer tab order: ${order.join(', ')}`);
+  // Four product areas (2026-12-03: Trade Lab is its own top-level destination, after My Team, with no second row): My Team holds My Roster and League Settings.
   const areaNames = (await page.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|My Team') fail(`product areas: ${areaNames.join(', ')}`);
+  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|My Team|Trade Lab') fail(`product areas: ${areaNames.join(', ')}`);
   if (await page.locator('.settings-btn').count()) fail('the top-bar League Settings button is still shown');
   await page.getByRole('tab', { name: 'Grid', exact: true }).click();
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
@@ -435,6 +435,25 @@ try {
   await page.getByRole('tab', { name: 'Schedules', exact: true }).click();
   await page.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 30_000 });
 
+  // Primary navigation (2026-12-03): four destinations in this order, Games Optimizer is the default landing, Trade Lab keeps #trades, has no second tab row and still shows the period bar; each area reopens its last tab.
+  {
+    const areaBtn = (n) => page.getByRole('button', { name: n, exact: true });
+    const cur = async () => (await page.locator('.areas .area[aria-current="true"]').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim()).join('|');
+    if ((await cur()) !== 'Games Optimizer') fail(`landing area is "${await cur()}", not Games Optimizer`);
+    await areaBtn('Trade Lab').click();
+    if (!page.url().endsWith('#trades') || (await cur()) !== 'Trade Lab') fail(`Trade Lab did not open as its own area (${page.url()}, current "${await cur()}")`);
+    if (await page.locator('.tabbar-row').count()) fail('Trade Lab shows a second tab row');
+    if (!(await page.locator('.periodbar .segmented').first().isVisible())) fail('Trade Lab lost its period bar');
+    await areaBtn('Stats Normalizer').click();
+    if (!page.url().endsWith('#evaluator') || (await cur()) !== 'Stats Normalizer') fail(`Stats Normalizer did not open (${page.url()})`);
+    await page.getByRole('tab', { name: 'Player Rankings', exact: true }).click();
+    await areaBtn('Trade Lab').click();
+    await areaBtn('Stats Normalizer').click();
+    if (!page.url().endsWith('#player-rankings')) fail(`Stats Normalizer did not reopen on its last tab (${page.url()})`);
+    await areaBtn('Games Optimizer').click();
+    if ((await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.trim()).join('|') !== 'Schedules|Grid|Lineup') fail('Games Optimizer tabs changed');
+    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | My Team | Trade Lab, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
+  }
   const myTeam = () => page.getByRole('button', { name: 'My Team', exact: true }).click();
   await myTeam();
   const teamTabs = (await page.locator('.team-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
@@ -756,8 +775,9 @@ try {
   await checkHistoricalSeasons(rosterSaved);
   await page.getByRole('button', { name: 'Games Optimizer', exact: true }).click();
   if (await page.getByRole('tab', { name: 'My Players' }).count()) fail('Player Evaluator destinations still shown in Playoff Planner');
-  for (const tab of ['Lineup', 'Trade Lab']) {
-    await page.getByRole('tab', { name: tab }).click();
+  for (const tab of ['Trade Lab', 'Lineup']) {
+    if (tab !== 'Trade Lab') await page.getByRole('button', { name: 'Games Optimizer', exact: true }).click();
+    await (tab === 'Trade Lab' ? page.getByRole('button', { name: 'Trade Lab', exact: true }) : page.getByRole('tab', { name: tab })).click();
     if (await page.locator('#season-select').count()) fail(`season selector shown in the Games Optimizer (${tab})`);
   }
   console.log('games optimizer OK: no season selector');
@@ -2842,7 +2862,7 @@ try {
   await page.waitForSelector('table tbody tr');
   await page.waitForTimeout(3000);
   for (const tab of ['Grid', 'Lineup', 'Trade Lab']) {
-    await page.getByRole('tab', { name: tab }).click();
+    await (tab === 'Trade Lab' ? page.getByRole('button', { name: 'Trade Lab', exact: true }) : page.getByRole('tab', { name: tab })).click();
     await page.waitForTimeout(1500);
   }
   await page.getByRole('button', { name: 'My Team', exact: true }).click();

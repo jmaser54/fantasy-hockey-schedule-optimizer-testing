@@ -28,7 +28,6 @@ const TABS = [
   { id: 'rankings', label: 'Schedules' },
   { id: 'grid', label: 'Grid' },
   { id: 'lineup', label: 'Lineup' },
-  { id: 'trades', label: 'Trade Lab' },
 ] as const;
 /** Player Evaluator's destinations (no period bar). */
 const EVALUATOR_TABS = [
@@ -40,20 +39,24 @@ const TEAM_TABS = [
   { id: 'roster', label: 'My Roster' },
   { id: 'league-settings', label: 'League Settings' },
 ] as const;
-const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...TEAM_TABS];
+/** Trade Lab is its own top-level destination (owner decision 2026-12-03); #trades is unchanged. */
+const TRADE_TABS = [{ id: 'trades', label: 'Trade Lab' }] as const;
+const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...TEAM_TABS, ...TRADE_TABS];
 type TabId = (typeof ALL_TABS)[number]['id'];
 const isEvaluatorTab = (t: TabId) => EVALUATOR_TABS.some((e) => e.id === t);
 const isTeamTab = (t: TabId) => TEAM_TABS.some((e) => e.id === t);
+const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
-type AreaId = 'planner' | 'evaluator' | 'team';
+type AreaId = 'planner' | 'evaluator' | 'team' | 'trades';
 const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
   { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
   { id: 'team', label: 'My Team', first: 'roster' },
+  { id: 'trades', label: 'Trade Lab', first: 'trades' },
 ];
-const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, team: TEAM_TABS };
-const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : 'planner');
+const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, team: TEAM_TABS, trades: TRADE_TABS };
+const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : isTradeTab(t) ? 'trades' : 'planner');
 
 const isAboutHash = () => globalThis.location?.hash === '#about';
 
@@ -188,7 +191,8 @@ export function App() {
           <span id="needs-league" hidden>{leagueText}</span>
           <span id="needs-roster" hidden>{rosterText}</span>
         </div>
-        <div className="topbar-inner tabbar-row">
+        {/* An area with a single destination (Trade Lab) has no second row: its tab would only repeat the area button. */}
+        {AREA_TABS[area].length > 1 && <div className="topbar-inner tabbar-row">
           <nav className={`tabs ${area}-tabs`} role="tablist" aria-label={AREAS.find((a) => a.id === area)!.label}>
             {AREA_TABS[area].map((t) => {
               // Each "needs your input" mark clears on its own (roster has a player / league complete).
@@ -210,7 +214,7 @@ export function App() {
               );
             })}
           </nav>
-        </div>
+        </div>}
       </div>
       <main>
         {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>Changes can’t be saved in this browser (storage is blocked or full).</div>}
@@ -227,7 +231,7 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
-            periodBar={!about && area === 'planner'}
+            periodBar={!about && (area === 'planner' || area === 'trades')}
             onOpenSettings={() => go('league-settings')}
           >
             {about && <AboutView />}
