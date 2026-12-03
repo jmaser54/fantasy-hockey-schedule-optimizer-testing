@@ -1377,7 +1377,7 @@ try {
       if (info.heads.slice(0, 2).join() !== 'Date,Opp' || info.heads.length !== ALL_S.length + 2) fail(`${label}: the card columns are ${info.heads} (expected Date, Opp, then the ${ALL_S.length} selected categories)`);
       if (!/^[A-Z]{3}\s/.test(info.sub)) fail(`${label}: the card header does not show the NHL team and positions: ${info.sub}`);
       if (!/^POS RK [A-Z]{1,2}\d+(, [A-Z]{1,2}\d+)*$/.test(info.rkText)) fail(`${label}: the card's POS RK block reads "${info.rkText}"`);
-      if (!/^ROST (\d+\.\d%|—)$/.test(info.rostText.trim())) fail(`${label}: the ROST line reads "${info.rostText}"`);
+      if (!/^ROST (\d+\.\d%|—)\s*GP \d+$/.test(info.rostText.trim())) fail(`${label}: the ROST line reads "${info.rostText}"`);
       if (info.rkItems <= 2 && Math.abs(info.groupCenter - info.rkCenter) > 1) fail(`${label}: the name / team / ROST group is not vertically centered on the POS RK bubble (${info.groupCenter} vs ${info.rkCenter})`);
       if (!info.rostLeft || !info.rostBelowSub) fail(`${label}: ROST is not on the left beneath the team and positions`);
       if (info.rkLabelFs !== '10px') fail(`${label}: the POS RK label is ${info.rkLabelFs}, not 10px`);
@@ -1462,6 +1462,11 @@ try {
       }
       if (g.bubble !== skaterBubble) fail(`${label}: the goalie's POS RK bubble is ${g.bubble}px wide, the skater's ${skaterBubble}px`);
       if (skaterBubbleH && g.bubbleH !== skaterBubbleH) fail(`${label}: the goalie's POS RK bubble is ${g.bubbleH}px tall, the skater's ${skaterBubbleH}px`);
+      {
+        const line = canonGoalies.find((x) => x.nhlId === goalieId);
+        const m = /GP (\d+)/.exec(g.head);
+        if (!m || (line && Number(m[1]) !== line.gamesPlayed)) fail(`${label}: the goalie card GP is ${m && m[1]}, goalie-stats.json says ${line && line.gamesPlayed}`);
+      }
       if (!/POS RK G\d+/.test(g.head) || !/Season PR/.test(g.metrics)) fail(`${label}: the goalie card header is wrong: ${g.head} / ${g.metrics}`);
       const svRow = g.cells[g.labels.indexOf('SV%')].filter((c) => c !== '—' && c !== 'n/a');
       if (svRow.length && !svRow.every((c) => /^(\.\d{3}|1\.000)$/.test(c))) fail(`${label}: single-game SV% is formatted wrong: ${svRow}`);

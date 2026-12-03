@@ -131,6 +131,9 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     const mine = state.roster.find((e) => e.playerId === player.id);
     return mine?.positionsOverride && mine.positionsOverride.length > 0 ? mine.positionsOverride : player.positions;
   }, [player, state.roster]);
+  const onIr = !!player && state.roster.find((e) => e.playerId === player.id)?.onIr === true;
+  // Season games played: the Player Rater file's season row (the canonical season statistics), first column for skaters and goalies alike.
+  const seasonGp = rater.file ? (rater.file.skaters[`nhl-${card.nhlId}`]?.s ?? rater.file.goalies[`nhl-${card.nhlId}`]?.s)?.[0] : undefined;
   const ratings = rater.of(card.nhlId);
   const rank = rater.posRank(card.nhlId);
   const rost = rater.rostered(card.nhlId);
@@ -150,12 +153,15 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             {player && (
               <div className="card-sub">
                 <span className="card-team">{player.team}</span>
-                {positions.length > 0 && <span className="card-pos">{positions.join(', ')}</span>}
+                {positions.length > 0 && <span className="card-pos">{positions.join(', ')}{onIr && <> <span className="card-ir">[IR]</span></>}</span>}
               </div>
             )}
             <div className="card-rost" title="Percent of ESPN leagues that roster this player">
               <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
               {rater.ready && rost !== null ? '%' : ''}
+              <span className="card-gp" title="Games played this season">
+                <b>GP</b> {!rater.ready ? '…' : seasonGp === undefined || seasonGp === null ? '—' : seasonGp}
+              </span>
             </div>
           </div>
           <div className="card-rank">
