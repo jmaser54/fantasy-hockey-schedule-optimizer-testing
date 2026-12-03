@@ -582,6 +582,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .check-row .name { flex: 1; }
 /* Trade Lab unified Trade Impact section (2026-12-03). */
 .trade-impact > .panel-body { padding: 8px 14px; }
+.trade-lineup-table th:first-child, .trade-lineup-table td:first-child { white-space: normal; }
 .trade-picks { gap: 0; border-top: 1px solid var(--border); }
 .trade-picks > .panel-body { padding: 8px 14px; }
 .trade-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }

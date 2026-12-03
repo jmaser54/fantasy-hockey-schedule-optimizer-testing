@@ -169,7 +169,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         )}
 
         <div className="table-wrap" style={{ borderTop: '1px solid var(--border)' }}>
-          <table>
+          <table className="trade-lineup-table">
             <thead>
               <tr>
                 <th>Games in Your Lineup</th>
