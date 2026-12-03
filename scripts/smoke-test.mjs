@@ -1239,8 +1239,16 @@ try {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
     const raterFile = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
-    const named = Object.entries(raterFile.goalies).filter(([, v]) => v.s).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k]) => Number(k.slice(4))).filter((id) => players.some((p) => p.nhlId === id && p.positions?.[0] === 'G'));
-    const [irId, activeId] = [named[4], named[5]];
+    // The two goalies are the top-rated ones in the G view (always among the displayed rows), so a data refresh cannot push them off the table.
+    const probe = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await probe.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await probe.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await probe.getByLabel(/Min GP/).first().fill('0');
+    await probe.getByRole('button', { name: 'G', exact: true }).click();
+    await probe.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const topNames = await probe.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) .ev-name span').evaluateAll((els) => els.slice(0, 2).map((e) => e.textContent.trim()));
+    await probe.close();
+    const [irId, activeId] = topNames.map((n) => players.find((p) => p.name === n && p.positions?.[0] === 'G').nhlId);
     const nameOf = (id) => players.find((p) => p.nhlId === id).name;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const roster = [...saved.roster.filter((r) => ![irId, activeId].some((id) => r.playerId === `nhl-${id}`)), { playerId: `nhl-${irId}`, onIr: true }, { playerId: `nhl-${activeId}`, onIr: false }];
