@@ -148,11 +148,20 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                 {positions.length > 0 && <span className="card-pos">{positions.join(', ')}</span>}
               </div>
             )}
+            <div className="card-rost" title="Percent of ESPN leagues that roster this player">
+              <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
+              {rater.ready && rost !== null ? '%' : ''}
+            </div>
           </div>
           <div className="card-rank">
+            <button type="button" className="card-close" aria-label="Close" onClick={onClose} ref={closeBtn}>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
             <div className="card-rk" title={rank ? describePosRank(rank) : 'No position rank yet'}>
               <span className="card-rk-l">POS RK</span>
-              {/* Every eligible position's rank (C, LW, RW, D, G order) in the same fixed-width bubble; the text steps down with the count (data-n), it never widens the bubble. */}
+              {/* Every eligible position's rank (C, LW, RW, D, G order). One and two positions are one line in the standard bubble; only three positions may wrap (smaller text, taller bubble). */}
               <span className="card-rk-v" data-n={rank ? rank.all.length : 1}>
                 {!rater.ready ? '…' : rank ? rank.all.map((e, i) => (
                   <span key={e.pos} className="card-rk-i">
@@ -162,16 +171,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                 )) : '—'}
               </span>
             </div>
-            <div className="card-rost" title="Percent of ESPN leagues that roster this player">
-              <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
-              {rater.ready && rost !== null ? '%' : ''}
-            </div>
           </div>
-          <button type="button" className="card-close" aria-label="Close" onClick={onClose} ref={closeBtn}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
         </div>
         <div className="card-metrics">
           {metrics.map((m) => (

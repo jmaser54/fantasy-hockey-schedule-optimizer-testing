@@ -1287,6 +1287,7 @@ try {
       if (now.scale !== 1 || now.meta !== before.meta || now.w > now.iw) fail(`the Player Card changed the zoom or viewport: ${JSON.stringify(now)} (before ${JSON.stringify(before)})`);
     };
     let skaterBubble = 0;
+    let skaterBubbleH = 0;
     for (const [label, touch] of [['desktop', false], ['touch 390px', true]]) {
       const ctx = await mkctx(touch);
       const pg = await ctx.newPage();
@@ -1319,7 +1320,11 @@ try {
           heads, games: rowsEl.length, firstDates: rowsEl.map((r) => r.children[0].textContent), cells: rowsEl.flatMap((r) => [...r.children].slice(2).map((c) => c.textContent)),
           sticky: getComputedStyle(cat).position, oppSticky: getComputedStyle(opp).position, metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' '), metricBoxes,
           sub: document.querySelector('.card-sub').innerText, rkText: document.querySelector('.card-rk').innerText.replace(/\s+/g, ' '), rostText: document.querySelector('.card-rost').innerText,
-          rkAboveRost: rk.bottom <= rost.top + 1, rostNarrow: rost.width < head.width / 2, rkW: Math.round(rk.width * 10) / 10, rostInside: (() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-rost')); const t = r.getBoundingClientRect(); return t.left >= rk.left && t.right <= rk.right; })(), legend: !!document.querySelector('.card-legend') || /did not play/i.test(document.querySelector('[role="dialog"].player-card').innerText), metricLooks: new Set([...document.querySelectorAll('.card-metric')].map((m) => { const c = getComputedStyle(m), v = getComputedStyle(m.querySelector('.card-metric-v')), l = getComputedStyle(m.querySelector('.card-metric-l')); return [c.backgroundColor, c.paddingTop, v.fontWeight, v.fontSize, l.fontWeight, l.fontSize].join('|'); })).size, rkBg: getComputedStyle(document.querySelector('.card-rk')).backgroundColor, closeBox: (() => { const c = document.querySelector('.card-close').getBoundingClientRect(); return [Math.round(c.width), Math.round(c.height)]; })(), scrollable: sc.scrollWidth > sc.clientWidth, dialog: { w: Math.round(d.width), h: Math.round(d.height) }, vw: innerWidth, vh: innerHeight,
+          rkW: Math.round(rk.width * 10) / 10, rkH: Math.round(rk.height * 10) / 10,
+          rkItems: document.querySelectorAll('.card-rk-i').length, rkLines: new Set([...document.querySelectorAll('.card-rk-i')].map((e) => Math.round(e.getBoundingClientRect().top))).size, rkLabelFs: getComputedStyle(document.querySelector('.card-rk-l')).fontSize,
+          rostLeft: rost.right <= rk.left, rostBelowSub: rost.top >= document.querySelector('.card-sub').getBoundingClientRect().bottom - 0.5,
+          closeGap: Math.round((rk.top - document.querySelector('.card-close').getBoundingClientRect().bottom) * 10) / 10, closeTop: Math.round(document.querySelector('.card-close').getBoundingClientRect().top - d.top), closeRight: Math.round(d.right - document.querySelector('.card-close').getBoundingClientRect().right),
+          legend: !!document.querySelector('.card-legend') || /did not play/i.test(document.querySelector('[role="dialog"].player-card').innerText), metricLooks: new Set([...document.querySelectorAll('.card-metric')].map((m) => { const c = getComputedStyle(m), v = getComputedStyle(m.querySelector('.card-metric-v')), l = getComputedStyle(m.querySelector('.card-metric-l')); return [c.backgroundColor, c.paddingTop, v.fontWeight, v.fontSize, l.fontWeight, l.fontSize].join('|'); })).size, rkBg: getComputedStyle(document.querySelector('.card-rk')).backgroundColor, closeBox: (() => { const c = document.querySelector('.card-close').getBoundingClientRect(); return [Math.round(c.width), Math.round(c.height)]; })(), scrollable: sc.scrollWidth > sc.clientWidth, dialog: { w: Math.round(d.width), h: Math.round(d.height) }, vw: innerWidth, vh: innerHeight,
           locked: document.documentElement.classList.contains('card-open') && getComputedStyle(document.body).overflow === 'hidden', text: document.querySelector('[role="dialog"].player-card').innerText,
         };
       });
@@ -1328,16 +1333,19 @@ try {
       if (!/^[A-Z]{3}\s/.test(info.sub)) fail(`${label}: the card header does not show the NHL team and positions: ${info.sub}`);
       if (!/^POS RK [A-Z]{1,2}\d+(, [A-Z]{1,2}\d+)*$/.test(info.rkText)) fail(`${label}: the card's POS RK block reads "${info.rkText}"`);
       if (!/^ROST (\d+\.\d%|—)$/.test(info.rostText.trim())) fail(`${label}: the ROST line reads "${info.rostText}"`);
-      if (!info.rkAboveRost || !info.rostNarrow) fail(`${label}: ROST is not a compact line beneath POS RK`);
+      if (!info.rostLeft || !info.rostBelowSub) fail(`${label}: ROST is not on the left beneath the team and positions`);
+      if (info.rkLabelFs !== '10px') fail(`${label}: the POS RK label is ${info.rkLabelFs}, not 10px`);
+      if (info.rkItems <= 2 && (info.rkLines !== 1 || info.rkH !== 45)) fail(`${label}: a one- or two-position POS RK is ${info.rkLines} line(s) and ${info.rkH}px tall (expected one line, 45px)`);
+      if (info.closeGap < 6 || info.closeRight > 16 || info.closeTop > 16) fail(`${label}: the close button is not separate from the POS RK bubble, up in the corner: gap ${info.closeGap}, from top ${info.closeTop}, from right ${info.closeRight}`);
       if (info.heads[2] !== 'ATOI') fail(`${label}: ATOI is not the first statistical column on a skater card: ${info.heads}`);
       if (info.legend) fail(`${label}: the Player Card shows a did-not-play legend`);
       if (info.metricLooks !== 1) fail(`${label}: Season PR is not styled like PR7 / PR15 / PR30`);
-      if (!info.rostInside) fail(`${label}: the ROST line does not fit inside the POS RK bubble`);
       skaterBubble = info.rkW;
+      skaterBubbleH = info.rkItems <= 2 ? info.rkH : 0;
       if (info.rkBg === 'rgba(0, 0, 0, 0)') fail(`${label}: the POS RK block has no shading`);
       if (!/^PR7 (-?\d+\.\d\d|—) PR15 (-?\d+\.\d\d|—) PR30 (-?\d+\.\d\d|—) Season PR (-?\d+\.\d\d|—)$/.test(info.metrics)) fail(`${label}: the card metrics read "${info.metrics}"`);
       if (Math.max(...info.metricBoxes) - Math.min(...info.metricBoxes) > 1) fail(`${label}: the four metric columns are not equal width: ${info.metricBoxes}`);
-      if (info.closeBox[0] < 40 || info.closeBox[1] < 40) fail(`${label}: the close button is smaller than 40px: ${info.closeBox}`);
+      if (info.closeBox[0] < 24 || info.closeBox[0] > 36 || info.closeBox[1] >= info.rkH) fail(`${label}: the close button is ${info.closeBox} (expected a small control, shorter than the POS RK bubble)`);
       if (info.cells.some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a card cell is empty or malformed`);
       if (info.cells.length !== info.games * ALL_S.length) fail(`${label}: ${info.cells.length} cells for ${info.games} games x ${ALL_S.length} categories`);
       if (!info.cells.some((c) => /^\d+:\d\d$/.test(c))) fail(`${label}: ATOI is not shown as m:ss`);
@@ -1370,9 +1378,10 @@ try {
       await gLink.waitFor({ timeout: 15_000 });
       await press(pg, gLink, touch);
       await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
+      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
       if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card columns are ${g.labels}`);
       if (g.bubble !== skaterBubble) fail(`${label}: the goalie's POS RK bubble is ${g.bubble}px wide, the skater's ${skaterBubble}px`);
+      if (skaterBubbleH && g.bubbleH !== skaterBubbleH) fail(`${label}: the goalie's POS RK bubble is ${g.bubbleH}px tall, the skater's ${skaterBubbleH}px`);
       if (!/POS RK G\d+/.test(g.head) || !/Season PR/.test(g.metrics)) fail(`${label}: the goalie card header is wrong: ${g.head} / ${g.metrics}`);
       const svRow = g.cells[g.labels.indexOf('SV%')].filter((c) => c !== '—' && c !== 'n/a');
       if (svRow.length && !svRow.every((c) => /^(\.\d{3}|1\.000)$/.test(c))) fail(`${label}: single-game SV% is formatted wrong: ${svRow}`);
