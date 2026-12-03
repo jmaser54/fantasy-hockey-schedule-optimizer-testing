@@ -11,6 +11,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { rateLeague } from '../src/domain/playerRater.ts';
 import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
@@ -57,10 +58,11 @@ console.log(`live data OK: ${live.games.length} games, ${live.teams.length} team
   let rater;
   for (let attempt = 1; attempt <= 10; attempt++) {
     try {
-      const [s, r] = await Promise.all([`${base}data/skater-stats.json`, `${base}data/player-rater.json`].map(async (u) => (await fetch(`${u}?check=${Date.now()}`, { cache: 'no-store' })).json()));
+      const [s, r, g] = await Promise.all([`${base}data/skater-stats.json`, `${base}data/player-rater.json`, `${base}data/goalie-stats.json`].map(async (u) => (await fetch(`${u}?check=${Date.now()}`, { cache: 'no-store' })).json()));
       stats = s;
       rater = r;
-      problems = pairProblems(stats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED });
+      // The live files must be one snapshot and say the same thing (2026-12-03): the pair, plus every shared season value of the skaters and the goalies.
+      problems = [...pairProblems(stats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED }), ...sharedStatProblems(stats, g, rater, { requireGoalies: true })];
     } catch (err) {
       problems = [`could not fetch the pair: ${err.message}`];
     }
