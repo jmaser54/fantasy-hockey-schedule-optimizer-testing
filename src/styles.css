@@ -1050,8 +1050,8 @@ input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow
 html.card-open, html.card-open body { overflow: hidden; }
 .card-backdrop { padding: 24px 12px; align-items: center; }
 .player-card { width: min(760px, 100%); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; }
-.card-head { --rk-w: 128px; display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 10px 14px; flex: none; }
-.card-id { flex: 1 1 auto; min-width: 0; padding-top: 18px; }
+.card-head { --rk-w: 128px; display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 10.2px 14px; flex: none; }
+.card-id { flex: 1 1 auto; min-width: 0; padding-top: 28.1px; } /* centers the whole name / team / positions / ROST group on the POS RK bubble (the group is 64.8px tall, the bubble's centre is 60.5px below the top of the header content) */
 .card-id h2 { font-size: 18px; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
 .card-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; font-size: 13px; color: var(--muted); }
 .card-team { font-weight: 700; color: var(--text); }
@@ -1081,24 +1081,32 @@ html.card-open, html.card-open body { overflow: hidden; }
 .card-table thead th { position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: var(--card-head-h); font-weight: 600; font-size: 12px; background: var(--surface-2); }
 .card-table tbody th { font-weight: 500; }
 .card-table .card-c-date, .card-table .card-c-opp { position: sticky; z-index: 1; text-align: left; }
-.card-table .card-c-date { left: 0; width: 66px; min-width: 66px; max-width: 66px; padding-right: 4px; } /* wide enough for the SEASON label (12px bold) */
-.card-table .card-c-opp { left: 66px; min-width: 56px; border-right: 1px solid var(--border); }
+.card-table .card-c-date { left: 0; width: 50px; min-width: 50px; max-width: 50px; }
+.card-table .card-c-opp { left: 50px; min-width: 56px; border-right: 1px solid var(--border); }
 .card-table thead .card-c-date, .card-table thead .card-c-opp { z-index: 3; }
 .card-off th, .card-off td { color: var(--muted); }
 /* SEASON / TOTAL: the first row of the same table, stuck directly under the heading row (same columns, no separate layout). */
-.card-table .card-season-row th, .card-table .card-season-row td { position: sticky; top: var(--card-head-h); z-index: 2; box-sizing: border-box; background: #e6ecf4; font-weight: 700; border-bottom: 1px solid #c3cddb; }
-.card-table .card-season-row .card-c-date, .card-table .card-season-row .card-c-opp { z-index: 3; font-size: 12px; }
+.card-table .card-season-row th, .card-table .card-season-row td { position: sticky; top: var(--card-head-h); z-index: 2; box-sizing: border-box; background: #f6f8fb; font-weight: 700; border-bottom: 1px solid var(--border); }
+.card-table .card-season-row .card-c-label { position: sticky; left: 0; z-index: 3; padding: 0; text-align: center; font-size: 12px; border-right: 1px solid var(--border); }
+/* The label is centred across the Date and Opp columns without adding to their width: its text is out of flow (absolute), so column sizing ignores it. */
+.card-season-row .card-c-label > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
 .card-table .card-season-row .card-none { font-weight: 500; }
+/* Season values sit out of flow (right-aligned at the cell's padding edge, exactly where the game values end), so they never widen a statistical column: the columns are sized by the headings and the game rows alone. */
+.card-table .card-season-row { height: 35px; }
+.card-table .card-season-row th, .card-table .card-season-row td { height: 35px; }
+.card-season-row td > span { position: absolute; top: 0; bottom: 0; right: 10px; display: flex; align-items: center; white-space: nowrap; }
 .card-none { color: var(--muted); }
 @media (max-width: 600px) {
   .card-backdrop { padding: 12px 10px; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .player-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
-  .card-head { padding: 8px 8px 10px 12px; gap: 8px; }
+  .card-head { padding: 8px 8px 11.4px 12px; gap: 8px; }
   .card-id h2 { font-size: 17px; }
+  .card-id { padding-top: 28.7px; }
   .card-metrics { padding: 0 10px 8px; }
   .card-table th, .card-table td { padding: 7px 8px; }
-  .card-table .card-c-date { width: 64px; min-width: 64px; max-width: 64px; }
-  .card-table .card-c-opp { left: 64px; }
+  .card-season-row td > span { right: 8px; }
+  .card-table .card-c-date { width: 46px; min-width: 46px; max-width: 46px; }
+  .card-table .card-c-opp { left: 46px; }
 }
 
 /* League Settings section headings (2026-12-02): larger than the input text, one size, weight and colour for Daily Lineup Slots, Adjust Player Position Eligibility, Scoring Categories and Fantasy Playoff Rounds. */

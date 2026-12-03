@@ -215,11 +215,12 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                 <tbody>
                   {seasonCells && (
                     <tr className="card-season-row">
-                      <th scope="row" className="card-c-date">SEASON</th>
-                      <th scope="row" className="card-c-opp">TOTAL</th>
+                      <th scope="row" colSpan={2} className="card-c-label">
+                        <span>FULL SEASON</span>
+                      </th>
                       {seasonCells.map((x, j) => (
                         <td key={j} className={x === NOT_AVAILABLE ? 'card-none' : undefined} title={x === NOT_AVAILABLE ? 'Not available' : undefined}>
-                          {x}
+                          <span>{x}</span>
                         </td>
                       ))}
                     </tr>

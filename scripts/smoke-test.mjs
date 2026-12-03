@@ -1328,9 +1328,22 @@ try {
             const sr = document.querySelector('.card-table tbody tr:first-child.card-season-row');
             if (!sr) return null;
             const heads = [...document.querySelectorAll('.card-table thead th')], cells = [...sr.children], g1 = [...document.querySelector('.card-table tbody tr:not(.card-season-row)').children];
-            const off = heads.filter((h, i) => { const a = h.getBoundingClientRect(), b = cells[i].getBoundingClientRect(), c = g1[i].getBoundingClientRect(); return Math.abs(a.left - b.left) > 0.5 || Math.abs(a.right - b.right) > 0.5 || Math.abs(a.left - c.left) > 0.5 || Math.abs(a.right - c.right) > 0.5; }).length;
-            return { text: cells.map((c) => c.textContent), count: cells.length, off, bg: getComputedStyle(sr.children[2]).backgroundColor, gameBg: getComputedStyle(g1[2]).backgroundColor, weight: Number(getComputedStyle(sr.children[2]).fontWeight), gameWeight: Number(getComputedStyle(g1[2]).fontWeight), directlyBelow: Math.abs(sr.children[0].getBoundingClientRect().top - heads[0].getBoundingClientRect().bottom) <= 1 };
+            const R = (e) => e.getBoundingClientRect();
+            const label = cells[0], span = label.querySelector('span'), rng = document.createRange();
+            rng.selectNodeContents(span);
+            const t = R(span.firstChild ? rng : span), tr = (e) => { const r = document.createRange(); r.selectNodeContents(e); return R(r); };
+            // The label spans the Date and Opp columns exactly; every other season cell sits under its own heading, its value ending where the game values end.
+            const labelOff = Math.abs(R(label).left - R(heads[0]).left) > 0.5 || Math.abs(R(label).right - R(heads[1]).right) > 0.5 || label.colSpan !== 2;
+            const off = heads.slice(2).filter((h, i) => { const a = R(h), b = R(cells[i + 1]), c = R(g1[i + 2]); return Math.abs(a.left - b.left) > 0.5 || Math.abs(a.right - b.right) > 0.5 || Math.abs(a.left - c.left) > 0.5 || Math.abs(a.right - c.right) > 0.5 || Math.abs(tr(cells[i + 1]).right - tr(g1[i + 2]).right) > 0.5; }).length + (labelOff ? 1 : 0);
+            const lum = (c) => c.match(/\d+/g).slice(0, 3).reduce((a, v) => a + Number(v), 0);
+            return {
+              text: cells.map((c) => c.textContent), count: cells.length, off, bg: getComputedStyle(cells[1]).backgroundColor, gameBg: getComputedStyle(g1[2]).backgroundColor, headBg: getComputedStyle(heads[2]).backgroundColor,
+              lighterThanHead: lum(getComputedStyle(cells[1]).backgroundColor) > lum(getComputedStyle(heads[2]).backgroundColor), weight: Number(getComputedStyle(cells[1]).fontWeight), gameWeight: Number(getComputedStyle(g1[2]).fontWeight),
+              directlyBelow: Math.abs(R(cells[0]).top - R(heads[0]).bottom) <= 1, dateW: Math.round(R(heads[0]).width), labelCell: Math.round(R(label).width), labelText: Math.round(t.width), labelGapDiff: Math.round(Math.abs((t.left - R(label).left) - (R(label).right - t.right))),
+              labelFs: getComputedStyle(span).fontSize,
+            };
           })(),
+          groupCenter: Math.round(((document.querySelector('.card-id h2').getBoundingClientRect().top + rost.bottom) / 2) * 10) / 10, rkCenter: Math.round(((rk.top + rk.bottom) / 2) * 10) / 10,
           rkW: Math.round(rk.width * 10) / 10, rkH: Math.round(rk.height * 10) / 10,
           rkItems: document.querySelectorAll('.card-rk-i').length, rkLines: new Set([...document.querySelectorAll('.card-rk-i')].map((e) => Math.round(e.getBoundingClientRect().top))).size, rkLabelFs: getComputedStyle(document.querySelector('.card-rk-l')).fontSize,
           rostLeft: rost.right <= rk.left, rostBelowSub: rost.top >= document.querySelector('.card-sub').getBoundingClientRect().bottom - 0.5,
@@ -1344,24 +1357,28 @@ try {
       if (!/^[A-Z]{3}\s/.test(info.sub)) fail(`${label}: the card header does not show the NHL team and positions: ${info.sub}`);
       if (!/^POS RK [A-Z]{1,2}\d+(, [A-Z]{1,2}\d+)*$/.test(info.rkText)) fail(`${label}: the card's POS RK block reads "${info.rkText}"`);
       if (!/^ROST (\d+\.\d%|—)$/.test(info.rostText.trim())) fail(`${label}: the ROST line reads "${info.rostText}"`);
+      if (info.rkItems <= 2 && Math.abs(info.groupCenter - info.rkCenter) > 1) fail(`${label}: the name / team / ROST group is not vertically centered on the POS RK bubble (${info.groupCenter} vs ${info.rkCenter})`);
       if (!info.rostLeft || !info.rostBelowSub) fail(`${label}: ROST is not on the left beneath the team and positions`);
       if (info.rkLabelFs !== '10px') fail(`${label}: the POS RK label is ${info.rkLabelFs}, not 10px`);
       if (info.rkItems <= 2 && (info.rkLines !== 1 || info.rkH !== 45)) fail(`${label}: a one- or two-position POS RK is ${info.rkLines} line(s) and ${info.rkH}px tall (expected one line, 45px)`);
       if (info.closeGap < 6 || info.closeRight > 16 || info.closeTop > 16) fail(`${label}: the close button is not separate from the POS RK bubble, up in the corner: gap ${info.closeGap}, from top ${info.closeTop}, from right ${info.closeRight}`);
-      if (!info.season) fail(`${label}: the card has no SEASON / TOTAL row as the first row of the table`);
-      if (info.season.text[0] !== 'SEASON' || info.season.text[1] !== 'TOTAL' || info.season.count !== info.heads.length) fail(`${label}: the season row is ${info.season.text}`);
+      if (!info.season) fail(`${label}: the card has no FULL SEASON row as the first row of the table`);
+      if (info.season.text[0] !== 'FULL SEASON' || info.season.count !== info.heads.length - 1) fail(`${label}: the season row is ${info.season.text}`);
+      if (info.season.dateW !== (touch ? 46 : 50)) fail(`${label}: the Date column is ${info.season.dateW}px wide, not ${touch ? 46 : 50}px`);
+      if (info.season.labelText > info.season.labelCell - 8 || info.season.labelGapDiff > 2 || info.season.labelFs !== '12px') fail(`${label}: FULL SEASON does not fit centered across Date and Opp: ${JSON.stringify(info.season)}`);
+      if (!info.season.lighterThanHead) fail(`${label}: the season row is not lighter than the heading row: ${info.season.bg} vs ${info.season.headBg}`);
       if (info.season.off) fail(`${label}: ${info.season.off} season-row cells are not aligned with their column heading and game-row values`);
       if (!info.season.directlyBelow || info.season.bg === info.season.gameBg || info.season.weight <= info.season.gameWeight) fail(`${label}: the season row is not directly under the headings or not visibly distinct: ${JSON.stringify(info.season)}`);
-      if (info.season.text.slice(2).some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a season value is empty or malformed: ${info.season.text}`);
+      if (info.season.text.slice(1).some((c) => c === '' || /NaN|undefined|null/.test(c))) fail(`${label}: a season value is empty or malformed: ${info.season.text}`);
       {
         const line = canonSkaters.find((x) => x.nhlId === players.find((p) => p.name === skaterName)?.nhlId);
         const want = line && { G: line.goals, A: line.assists, PTS: line.points, PPP: line.ppPoints, SHP: line.shPoints, SOG: line.shots, HIT: line.hits, BLK: line.blockedShots, PIM: line.penaltyMinutes, '+/-': signedStat(line.plusMinus) };
         if (!want) fail(`${label}: ${skaterName} is not in skater-stats.json`);
         else for (const [h, v] of Object.entries(want)) {
           const i = info.heads.indexOf(h);
-          if (i >= 0 && info.season.text[i] !== String(v)) fail(`${label}: ${skaterName}'s season ${h} is ${info.season.text[i]}, skater-stats.json says ${v}`);
+          if (i >= 0 && info.season.text[i - 1] !== String(v)) fail(`${label}: ${skaterName}'s season ${h} is ${info.season.text[i - 1]}, skater-stats.json says ${v}`);
         }
-        const atoi = info.season.text[info.heads.indexOf('ATOI')];
+        const atoi = info.season.text[info.heads.indexOf('ATOI') - 1];
         const shown = atoi.includes(':') ? Number(atoi.split(':')[0]) * 60 + Number(atoi.split(':')[1]) : NaN;
         const secs = line && Math.round(line.toiPerGame);
         if (line && !(Math.abs(shown - secs) <= 1)) fail(`${label}: ${skaterName}'s season ATOI is ${atoi}, skater-stats.json says ${secs}s per game`);
@@ -1394,12 +1411,12 @@ try {
         document.querySelector('.card-table').style.minWidth = '1400px';
         sc.scrollLeft = 300; sc.scrollTop = 60; await new Promise((r) => setTimeout(r, 150));
         const hd = document.querySelector('.card-table thead th').getBoundingClientRect();
-        const sr = document.querySelector('.card-season-row .card-c-date').getBoundingClientRect();
+        const sr = document.querySelector('.card-season-row .card-c-label').getBoundingClientRect();
         const seasonStuck = Math.abs(sr.top - hd.bottom) <= 1 && Math.abs(sr.left - sc.getBoundingClientRect().left) <= 1;
         return { seasonStuck, moved: sc.scrollLeft > 0, vmoved: sc.scrollTop > 0, left: Math.round(cat.getBoundingClientRect().left - sc.getBoundingClientRect().left), oppLeft: Math.round(opp.getBoundingClientRect().left - sc.getBoundingClientRect().left), headTop: Math.round(hd.top - sc.getBoundingClientRect().top) };
       });
       if (!stay.seasonStuck) fail(`${label}: the season row does not stay directly under the heading row while the table scrolls: ${JSON.stringify(stay)}`);
-      if (!stay.moved || !stay.vmoved || Math.abs(stay.left) > 1 || stay.oppLeft < 50 || stay.oppLeft > 80 || Math.abs(stay.headTop) > 1) fail(`${label}: Date, Opponent and the header row do not stay in view while the table scrolls: ${JSON.stringify(stay)}`);
+      if (!stay.moved || !stay.vmoved || Math.abs(stay.left) > 1 || stay.oppLeft < 40 || stay.oppLeft > 80 || Math.abs(stay.headTop) > 1) fail(`${label}: Date, Opponent and the header row do not stay in view while the table scrolls: ${JSON.stringify(stay)}`);
       await noZoom(pg, before);
       await closeAndCheckFocus(pg, link, 'esc');
       await press(pg, link, touch);
@@ -1416,10 +1433,10 @@ try {
         const line = canonGoalies.find((x) => x.nhlId === goalieId);
         const want = line && { GS: line.gamesStarted, W: line.wins, L: line.losses, OTL: line.otLosses, SV: line.saves, GA: line.goalsAgainst, 'SV%': (line.saves / line.shotsAgainst).toFixed(3).replace(/^0/, ''), GAA: ((line.goalsAgainst * 3600) / line.timeOnIce).toFixed(2), SO: line.shutouts };
         if (!want) fail(`${label}: ${goalieName} is not in goalie-stats.json`);
-        else if (g.season[0] !== 'SEASON' || g.season[1] !== 'TOTAL') fail(`${label}: the goalie card has no SEASON / TOTAL row`);
+        else if (g.season[0] !== 'FULL SEASON') fail(`${label}: the goalie card has no FULL SEASON row`);
         else for (const [h, v] of Object.entries(want)) {
           const i = g.labels.indexOf(h);
-          if (i >= 0 && g.season[i + 2] !== String(v)) fail(`${label}: ${goalieName}'s season ${h} is ${g.season[i + 2]}, goalie-stats.json says ${v}`);
+          if (i >= 0 && g.season[i + 1] !== String(v)) fail(`${label}: ${goalieName}'s season ${h} is ${g.season[i + 1]}, goalie-stats.json says ${v}`);
         }
       }
       if (g.bubble !== skaterBubble) fail(`${label}: the goalie's POS RK bubble is ${g.bubble}px wide, the skater's ${skaterBubble}px`);
