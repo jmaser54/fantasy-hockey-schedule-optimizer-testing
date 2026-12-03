@@ -668,9 +668,9 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .roster-table .r-remove { grid-area: remove; }
   /* Player Rater (2026-11-29): one compact line per player instead of five columns. */
   .roster-table .r-pr { display: none; }
-  .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 9px; font-size: 11.5px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
   .roster-table .r-rater > span { white-space: nowrap; }
-  /* 2026-12-02: bold labels, regular values. Metrics sit 9px apart (6px and a 10.5px font at 360px, where the line has about 6px to spare); it must stay on one row at 402, 390 and 360px. */
+  /* 2026-12-02: bold labels, regular values. Bold labels and ROST are wider, so the font steps down (11px; 10.5px at 360px) to buy the gap (8px; 5px at 360px); the CI browser renders wider than local, so the line keeps about 30px spare there. It must stay on one row at 402, 390 and 360px. */
   .roster-table .r-rater .r-lbl { font-weight: 700; }
 }
 /* iPhone widths and narrower (2026-12-01): sized to still fit one row with a wide fallback font (DejaVu Sans, what the CI runner draws), so it has room to spare with SF Pro. */
@@ -979,7 +979,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .roster-table th.r-pr, .roster-table td.r-pr { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rater-foot { margin: 0; padding: 8px 14px; }
 @media (max-width: 380px) {
-  .roster-table .r-rater { gap: 2px 6px; font-size: 10.5px; }
+  .roster-table .r-rater { gap: 2px 5px; font-size: 10.5px; }
 }
 
 /* None benchmark (2026-11-29): the raw value as one bold black number. */
