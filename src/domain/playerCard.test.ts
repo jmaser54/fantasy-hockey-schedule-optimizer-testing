@@ -118,19 +118,38 @@ describe('cardGameRows: one row per game, newest first', () => {
   const newer = played('2026-11-05', [2, 1, 1, 1, 0, 0, 5, 0, 0, 2, 1, 0, 0, 0, 1200]);
   const f = skater([older, missed, newer]);
   const t = cardGameRows(f, ['sog', 'g', 'pm']);
-  it('has the League Settings categories in the given order', () => {
-    expect(t.categories.map((c) => c.id)).toEqual(['sog', 'g', 'pm']);
+  it('has ATOI first, then the League Settings categories in the given order', () => {
+    expect(t.categories.map((c) => c.id)).toEqual(['atoi', 'sog', 'g', 'pm']);
   });
   it('lists the games newest first with date and opponent', () => {
     expect(t.games.map((g) => [g.date, g.opponent, g.home])).toEqual([['2026-11-05', 'BBB', true], ['2026-11-03', 'YYY', true], ['2026-11-01', 'XXX', false]]);
   });
   it('shows a real zero as 0 and a missed team game as the did-not-play mark', () => {
-    expect(t.games[0]!.cells).toEqual(['5', '2', '+1']);
-    expect(t.games[1]!.cells).toEqual([NOT_PLAYED, NOT_PLAYED, NOT_PLAYED]);
-    expect(t.games[2]!.cells).toEqual(['2', '0', '0']);
+    expect(t.games[0]!.cells).toEqual(['20:00', '5', '2', '+1']);
+    expect(t.games[1]!.cells).toEqual([NOT_PLAYED, NOT_PLAYED, NOT_PLAYED, NOT_PLAYED]);
+    expect(t.games[2]!.cells).toEqual(['15:00', '2', '0', '0']);
   });
   it('holds exactly the values of cardTable', () => {
-    const byCat = cardTable(f, ['sog', 'g', 'pm']);
+    const byCat = cardTable(f, ['atoi', 'sog', 'g', 'pm']);
     t.categories.forEach((_c, ci) => t.games.forEach((g, gi) => expect(g.cells[ci]).toBe(byCat.rows[ci]!.cells[gi])));
+  });
+});
+
+describe('cardGameRows: ATOI is the first statistical column (Player Card only)', () => {
+  const g = played('2026-11-05', [2, 1, 1, 1, 0, 0, 5, 0, 0, 2, 1, 0, 0, 0, 1200]);
+  const f = skater([g]);
+  it('moves a selected ATOI to the front without repeating it, keeping the rest in order', () => {
+    expect(cardGameRows(f, ['sog', 'atoi', 'g']).categories.map((c) => c.id)).toEqual(['atoi', 'sog', 'g']);
+  });
+  it('adds ATOI first when it is not selected', () => {
+    const t = cardGameRows(f, ['sog', 'g']);
+    expect(t.categories.map((c) => c.id)).toEqual(['atoi', 'sog', 'g']);
+    expect(t.games[0]!.cells).toEqual(['20:00', '5', '2']);
+  });
+  it('does not touch the selected order itself or a goalie card', () => {
+    const sel = ['sog', 'atoi', 'g'];
+    cardGameRows(f, sel);
+    expect(sel).toEqual(['sog', 'atoi', 'g']);
+    expect(cardGameRows(goalie([['2026-11-05', 'BBB', 1, 'AAA', 'p', 1, 1, 0, 0, 20, 22, 2, 3600, 0]]), ['w', 'sv']).categories.map((c) => c.id)).toEqual(['w', 'sv']);
   });
 });

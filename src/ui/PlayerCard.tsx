@@ -130,11 +130,11 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   const rank = rater.posRank(card.nhlId);
   const rost = rater.rostered(card.nhlId);
   const metric = (v: number | null | undefined) => (!rater.ready ? '…' : formatRating(v));
-  const metrics: { key: string; label: string; value: string; title: string; season?: boolean }[] = [
+  const metrics: { key: string; label: string; value: string; title: string }[] = [
     { key: 'pr7', label: 'PR7', value: metric(ratings?.pr7), title: 'Player Rater, last 7 days (your League Settings categories)' },
     { key: 'pr15', label: 'PR15', value: metric(ratings?.pr15), title: 'Player Rater, last 15 days (your League Settings categories)' },
     { key: 'pr30', label: 'PR30', value: metric(ratings?.pr30), title: 'Player Rater, last 30 days (your League Settings categories)' },
-    { key: 'pr', label: 'Season PR', value: metric(ratings?.pr), title: 'Player Rater, whole season (your League Settings categories)', season: true },
+    { key: 'pr', label: 'Season PR', value: metric(ratings?.pr), title: 'Player Rater, whole season (your League Settings categories)' },
   ];
   return (
     <div className="backdrop card-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -152,7 +152,15 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
           <div className="card-rank">
             <div className="card-rk" title={rank ? describePosRank(rank) : 'No position rank yet'}>
               <span className="card-rk-l">POS RK</span>
-              <span className="card-rk-v">{!rater.ready ? '…' : rank ? formatPosRank(rank.primary) : '—'}</span>
+              {/* Every eligible position's rank (C, LW, RW, D, G order) in the same fixed-width bubble; the text steps down with the count (data-n), it never widens the bubble. */}
+              <span className="card-rk-v" data-n={rank ? rank.all.length : 1}>
+                {!rater.ready ? '…' : rank ? rank.all.map((e, i) => (
+                  <span key={e.pos} className="card-rk-i">
+                    {formatPosRank(e)}
+                    {i < rank.all.length - 1 ? ',' : ''}
+                  </span>
+                )) : '—'}
+              </span>
             </div>
             <div className="card-rost" title="Percent of ESPN leagues that roster this player">
               <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
@@ -167,7 +175,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
         </div>
         <div className="card-metrics">
           {metrics.map((m) => (
-            <div key={m.key} className={`card-metric${m.season ? ' card-season' : ''}`} title={m.title}>
+            <div key={m.key} className="card-metric" title={m.title}>
               <span className="card-metric-l">{m.label}</span>
               <span className="card-metric-v">{m.value}</span>
             </div>
@@ -218,9 +226,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                   ))}
                 </tbody>
               </table>
-            </div>
-            <div className="card-legend">
-              {NOT_PLAYED} did not play{table.games.some((g) => g.cells.includes(NOT_AVAILABLE)) ? ` · ${NOT_AVAILABLE} not available` : ''}. A 0 is a game he played.
             </div>
           </>
         )}

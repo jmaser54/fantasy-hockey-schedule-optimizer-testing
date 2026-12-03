@@ -122,11 +122,14 @@ export interface CardGameRow extends CardColumn {
 }
 
 /**
- * The card's table, one row per team game (newest first): Date and Opponent, then one value per League Settings category.
+ * The card's table, one row per team game (newest first): Date and Opponent, then a skater's ATOI, then one value per League Settings category.
  * The same values as `cardTable` (which is per category), turned the other way round; nothing is recalculated here.
  */
 export function cardGameRows(file: GameLogFile, selected: readonly string[]): { categories: { id: string; label: string; title: string }[]; games: CardGameRow[] } {
-  const t = cardTable(file, selected);
+  // Player Card only (owner 2026-12-03): a skater's ATOI is the first statistical column, then the League Settings categories in their configured order (ATOI is not repeated,
+  // and is shown even when it is not selected). League Settings and every other table keep their own order.
+  const ordered = file.kind === 'S' ? ['atoi', ...selected.filter((c) => c !== 'atoi')] : selected;
+  const t = cardTable(file, selected.length === 0 ? selected : ordered);
   return {
     categories: t.rows.map(({ id, label, title }) => ({ id, label, title })),
     games: t.columns.map((c, i) => ({ ...c, cells: t.rows.map((r) => r.cells[i]!) })),
