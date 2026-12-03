@@ -1642,6 +1642,7 @@ try {
       const lines = await mp.evaluate(() => [...document.querySelectorAll('.r-rater')].filter((e) => /PR -?\d/.test(e.textContent)).map((e) => ({ text: e.textContent.replace(/\s+/g, ' '), h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) || 15, spans: e.children.length })));
       if (!lines.length) fail(`My Roster phone line: no rated player at ${w}px`);
       if (lines.some((l) => /POS|RK/.test(l.text) || l.spans !== 5)) fail(`My Roster phone line still has POS RK or the wrong items at ${w}px: ${JSON.stringify(lines[0])}`);
+      if (lines.some((l) => !/ROST \d+\.\d%$/.test(l.text) || /rost/.test(l.text))) fail(`My Roster phone line: the roster percentage is not "ROST 90.0%" at ${w}px: ${JSON.stringify(lines[0])}`);
       if (lines.some((l) => l.h > l.line * 1.6)) fail(`My Roster phone line wraps at ${w}px: ${JSON.stringify(lines.find((l) => l.h > l.line * 1.6))}`);
       await mctx.close();
     }

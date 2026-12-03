@@ -6,7 +6,7 @@ import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts'
 import { describeIssue, effectivePositions, validateRoster } from '../domain/roster.ts';
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
-import { PlayerSearch, PosBadges, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
+import { PlayerSearch, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 import { ROSTER_RATER_COLUMNS } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater } from './usePlayerRater.ts';
 
@@ -580,8 +580,8 @@ function RosterTable() {
                             </span>
                           ))}
                           <span>
-                            {rost}
-                            <b className="muted r-lbl">% rost</b>
+                            <b className="muted r-lbl">ROST</b> {rost}
+                            {/^\d/.test(rost) ? '%' : ''}
                           </span>
                         </td>
                       </>
@@ -614,7 +614,7 @@ function RosterTable() {
             {n}{' '}
           </span>
         ))}
-        <PosBadges positions={['C', 'LW', 'RW', 'D', 'G']} /> toggles change eligibility for your league. ★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit and never play.
+        ★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit.
       </div>
     </section>
   );
