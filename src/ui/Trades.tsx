@@ -202,8 +202,9 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
       <TradeImpact
         incoming={scenario.adds}
         outgoing={scenario.drops}
-        scheduled={(id, side) => perPlayer(id, side === 'in' ? 'after' : 'before')?.scheduled ?? 0}
+        gameDates={(id, side) => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date)}
         periodName={selected.name}
+        periodEnd={selected.end}
       />
     </div>
   );

@@ -9,14 +9,16 @@
  * percentage and ratio categories (SV%, GAA) come from their numerator and denominator, and ATOI is an average. Nothing is derived from another percentage.
  *
  * Projection (the baseline is always the season rate; recent form is context only and never substituted):
- *   projected games = scheduled games in the period (from the Games Optimizer); a goalie's are scaled by the share of his team's games he has appeared in this season;
+ *   projected games = the player's REMAINING scheduled games in the period (Games Optimizer schedule; games already played never count, see `remainingFrom`); a goalie's are scaled by the share of his team's games he has appeared in this season;
  *   counting category: per-game rate x projected games, summed over the players on a side;
  *   SV% / GAA: the side's projected components added first (saves / shots against, goals against x 3600 / minutes), then divided, never a rate times games;
  *   ATOI: an average with no total, so it has a per-game comparison only.
  * A category a side's data cannot support is null ("n/a" on screen), never a guess and never 0.
  */
 import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
+import { addDays } from './dates.ts';
 import { goalieFromRow, skaterFromRow } from './playerRater.ts';
+import type { ISODate } from './types.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 
 type N = number | null;
@@ -45,8 +47,10 @@ export interface ImpactPlayer {
   kind: 'S' | 'G';
   /** A defenseman (the DEF category). */
   defenseman: boolean;
-  /** The player's team games in the selected period (Games Optimizer). */
+  /** The player's team games still to be played in the selected period (Games Optimizer schedule; completed games are never counted). */
   scheduled: number;
+  /** All of his team's games in the period, played or not (display only; the projection uses `scheduled`). */
+  periodGames?: number;
   /**
    * Share of projected games he is expected to play: 1 for a skater; a goalie's is the share of his team's games he has appeared in this season (null: unknown, so no
    * projection for him).
@@ -55,6 +59,20 @@ export interface ImpactPlayer {
   season?: Sample;
   recent: Partial<Record<RecentBasis, Sample>>;
 }
+
+// ----- remaining games -----
+
+/**
+ * The first date whose games still count (2026-12-03): the current Eastern date, or the day after the latest complete game night when that is today or later (the
+ * data has already counted every game of that night as played). The schedule carries no tip-off times or results, so a game earlier today that the data has not yet
+ * reported complete is still counted: the day is the finest granularity there is.
+ */
+export function remainingFrom(today: ISODate, gamesThrough: ISODate | null | undefined): ISODate {
+  return gamesThrough && gamesThrough >= today ? addDays(gamesThrough, 1) : today;
+}
+
+/** The dates of a player's games that are still to come, from `from` on (an entirely future period keeps all of them; an entirely past one keeps none). */
+export const remainingGameDates = (dates: readonly ISODate[], from: ISODate): ISODate[] => dates.filter((d) => d >= from);
 
 // ----- components -----
 

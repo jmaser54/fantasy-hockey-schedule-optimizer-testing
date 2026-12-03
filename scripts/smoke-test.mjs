@@ -13,8 +13,10 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
+import { easternToday, eachDate, nextWeek, thisWeek } from '../src/domain/dates.ts';
 import { rateLeague } from '../src/domain/playerRater.ts';
 import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
+import { remainingFrom } from '../src/domain/tradeImpact.ts';
 
 const base = (process.argv[2] ?? '').replace(/\/?$/, '/');
 if (!/^https?:\/\//.test(base)) {
@@ -1610,7 +1612,7 @@ try {
         await pg.locator('.impact-proj .impact-table').waitFor({ timeout: 20_000 });
         const sides = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
         if (!sides[0].includes(nameOf(out)) || !sides[1].includes(nameOf(inc))) fail(`trade impact at ${width}px (${label}): sides read ${JSON.stringify(sides)}`);
-        const games = (t) => Number(/(\d+) games?/.exec(t)[1]);
+        const games = (t) => Number(/(\d+)(?: of \d+)? games?/.exec(t)[1]); // "2 of 5 games left" counts 2
         const proj = await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)));
         if (proj.map((r) => r[0]).join(',') !== rows.join(',')) fail(`trade impact at ${width}px (${label}): projected rows ${proj.map((r) => r[0])}`);
         // Net = incoming - outgoing (to the displayed precision); the stated games and the season rate give the projected total.
@@ -1630,6 +1632,26 @@ try {
           const svp = (x) => x.row[3] / x.row[4], gaa = (x) => (x.row[5] * 3600) / x.row[6];
           if (Math.abs(num(get('SV%')[1]) - svp(out)) > 0.0011 || Math.abs(num(get('SV%')[2]) - svp(inc)) > 0.0011) fail(`trade impact at ${width}px: projected SV% ${get('SV%')} is not SV / SA (${svp(out).toFixed(3)}, ${svp(inc).toFixed(3)})`);
           if (Math.abs(num(get('GAA')[1]) - gaa(out)) > 0.011 || Math.abs(num(get('GAA')[2]) - gaa(inc)) > 0.011) fail(`trade impact at ${width}px: projected GAA ${get('GAA')} is not GA x 60 / minutes`);
+        }
+        // Remaining games only: the default period is This Week (Monday-Sunday), whose past days must not count; Next Week (entirely future) counts every game.
+        if (label === 'skater' && width === 1280) {
+          const sched = JSON.parse(await (await fetch(`${base}data/schedule.json`)).text()).games;
+          const from = remainingFrom(easternToday(), rater.gamesThrough);
+          const teamGames = (x, win) => { const t = byNhl.get(x.id).team; const ds = new Set(eachDate(win.start, win.end)); return sched.filter((g) => (g.home === t || g.away === t) && ds.has(g.date)).map((g) => g.date); };
+          for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
+            await pg.getByRole('button', { name: mode, exact: true }).click();
+            await pg.waitForFunction((m) => document.querySelector('.impact-proj .small')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });
+            const sd = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
+            for (const [x, text] of [[out, sd[0]], [inc, sd[1]]]) {
+              const all = teamGames(x, win), rem = all.filter((d) => d >= from).length;
+              const want = rem < all.length ? `${rem} of ${all.length} games left` : `${rem} ${rem === 1 ? 'game' : 'games'}`;
+              if (!text.includes(want)) fail(`trade impact (${mode}): ${nameOf(x)} should read "${want}" (games before ${from} are played), got ${JSON.stringify(text)}`);
+              const cells = (await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)))).find((r) => r[0] === 'A');
+              const a = num(cells[x === out ? 1 : 2]);
+              if (Math.abs(a - (x.row[2] / x.row[0]) * rem) > 0.06) fail(`trade impact (${mode}): projected assists ${a} for ${nameOf(x)} do not use the ${rem} remaining games`);
+            }
+          }
+          await pg.getByRole('button', { name: 'This Week', exact: true }).click();
         }
         // Per game: Season, Last 20, Last 10, Last 5, with the season difference equal to the published season rates; recent columns fill in once the game logs load.
         await pg.waitForFunction(() => ![...document.querySelectorAll('.impact-pg tbody td')].some((c) => c.innerText.trim() === '…'), null, { timeout: 20_000 });
@@ -1662,7 +1684,7 @@ try {
       if ((await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey)) !== 2) fail('testing a trade changed the saved roster');
       await ctx.close();
     }
-    console.log('trade impact OK: Category Impact empty state; a skater and a goalie trade list the League Settings categories with projected totals (season rate x scheduled games; SV% and GAA from components, ATOI per game only), net = in - out, goalie GAA falling is favorable; per-game Season / Last 20 / Last 10 / Last 5 with the season difference equal to the published season rates; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
+    console.log('trade impact OK: Category Impact empty state; a skater and a goalie trade list the League Settings categories with projected totals (season rate x REMAINING games, checked on This Week and Next Week; SV% and GAA from components, ATOI per game only), net = in - out, goalie GAA falling is favorable; per-game Season / Last 20 / Last 10 / Last 5 with the season difference equal to the published season rates; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

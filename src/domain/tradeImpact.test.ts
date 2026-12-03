@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
-import { appearanceShare, formatDelta, formatValue, perGameComparison, perGameValue, projectedGames, projectedImpact, recentSample, seasonSample, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { appearanceShare, formatDelta, remainingFrom, remainingGameDates, formatValue, perGameComparison, perGameValue, projectedGames, projectedImpact, recentSample, seasonSample, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 const ALL_G = ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'svpct', 'gaa', 'so'];
@@ -280,5 +280,38 @@ describe('formatting', () => {
     expect(formatDelta('g', 0.004, false, 'rate')).toEqual({ text: '0.00', tone: 'even' });
     expect(formatDelta('svpct', -0.0123, false, 'rate')).toEqual({ text: '−.012', tone: 'bad' });
     expect(formatDelta('gaa', 0.3, true, 'rate')).toEqual({ text: '+0.30', tone: 'bad' });
+  });
+});
+
+describe('remaining games only (completed games never count)', () => {
+  // A week Mon 2026-12-07 .. Sun 2026-12-13 in which the team plays Mon, Wed, Fri, Sat.
+  const week = ['2026-12-07', '2026-12-09', '2026-12-11', '2026-12-12'];
+  it('the first counted date is today, or the day after the latest complete night when that is today or later', () => {
+    expect(remainingFrom('2026-12-09', '2026-12-08')).toBe('2026-12-09');
+    expect(remainingFrom('2026-12-09', null)).toBe('2026-12-09');
+    expect(remainingFrom('2026-12-09', undefined)).toBe('2026-12-09');
+    expect(remainingFrom('2026-12-09', '2026-12-09')).toBe('2026-12-10'); // tonight's games are already complete in the data
+    expect(remainingFrom('2026-12-09', '2026-12-05')).toBe('2026-12-09'); // a stale file never moves the date back
+  });
+  it('a period overlapping the current week counts only the games from today to its end', () => {
+    expect(remainingGameDates(week, '2026-12-09')).toEqual(['2026-12-09', '2026-12-11', '2026-12-12']); // today counts
+    expect(remainingGameDates(week, '2026-12-10')).toEqual(['2026-12-11', '2026-12-12']);
+  });
+  it('a playoff round that has started counts only its remaining games; one entirely in the future counts all; one over counts none', () => {
+    const round = ['2027-02-22', '2027-02-24', '2027-02-26', '2027-02-28', '2027-03-02', '2027-03-04', '2027-03-06'];
+    expect(remainingGameDates(round, '2027-02-27')).toEqual(['2027-02-28', '2027-03-02', '2027-03-04', '2027-03-06']);
+    expect(remainingGameDates(round, '2026-12-03')).toEqual(round);
+    expect(remainingGameDates(round, '2027-03-07')).toEqual([]);
+  });
+  it('the projection follows the remaining count: the same two players flip or vanish as the period is played out', () => {
+    const at = (from: string, games: string[]) => remainingGameDates(games, from).length;
+    const outGames = ['2026-12-07', '2026-12-09', '2026-12-11'], inGames = ['2026-12-10', '2026-12-12', '2026-12-13', '2026-12-14'];
+    const net = (from: string) => projectedImpact([hughes(at(from, inGames))], [mcdavid(at(from, outGames))], ['a'], []).skater[0]!;
+    expect(net('2026-12-07').out).toBeCloseTo(4.5, 10); // the full period: 3 games vs 4
+    expect(net('2026-12-07').incoming).toBeCloseTo(5.2, 10);
+    expect(net('2026-12-10').out).toBeCloseTo(1.5, 10); // two of his games are already played: only one remains
+    expect(net('2026-12-10').incoming).toBeCloseTo(5.2, 10);
+    expect(net('2026-12-14').incoming).toBeCloseTo(1.3, 10);
+    expect(net('2026-12-15').net).toBeCloseTo(0, 10); // nothing left to play on either side
   });
 });

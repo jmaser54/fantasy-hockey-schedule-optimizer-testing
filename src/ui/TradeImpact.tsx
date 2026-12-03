@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
+import { easternToday } from '../domain/dates.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import {
-  appearanceShare, BASES, formatDelta, formatValue, perGameComparison, projectedGames, projectedImpact, RECENT_BASES, recentSample, seasonSample,
+  appearanceShare, BASES, formatDelta, formatValue, perGameComparison, projectedGames, projectedImpact, RECENT_BASES, recentSample, remainingFrom, remainingGameDates, seasonSample,
   type ImpactPlayer, type PerGameRow, type ProjectedRow,
 } from '../domain/tradeImpact.ts';
 import { InfoTip, PosBadges } from './common.tsx';
@@ -21,13 +22,14 @@ function fetchLog(nhlId: number): Promise<GameLogResult> {
   return p;
 }
 
+const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const toneClass = (t: 'good' | 'bad' | 'even') => (t === 'good' ? 'delta-pos' : t === 'bad' ? 'delta-neg' : 'impact-even');
 
 /**
  * Category impact of the tested trade (2026-12-03): what the incoming players add and the outgoing players take away, category by category, over the selected period
  * (projected totals), plus the per-game production behind it (season and recent form). All numbers come from `src/domain/tradeImpact.ts`.
  */
-export function TradeImpact({ incoming, outgoing, scheduled, periodName }: { incoming: string[]; outgoing: string[]; scheduled: (id: string, side: 'in' | 'out') => number; periodName: string }) {
+export function TradeImpact({ incoming, outgoing, gameDates, periodName, periodEnd }: { incoming: string[]; outgoing: string[]; /** Dates of the player's games in the whole selected period (played or not). */ gameDates: (id: string, side: 'in' | 'out') => string[]; periodName: string; periodEnd: string }) {
   const { state, resolve, openSettings } = useApp();
   const rater = usePlayerRater();
   const [logs, setLogs] = useState<Record<number, GameLogResult>>({});
@@ -50,7 +52,11 @@ export function TradeImpact({ incoming, outgoing, scheduled, periodName }: { inc
   }, [nhlIds]);
   const logsPending = nhlIds.some((n) => logs[n] === undefined);
 
-  const build = (id: string, sch: number): ImpactPlayer | undefined => {
+  // Remaining games only (2026-12-03): games already played in the period never count toward the projected impact.
+  const from = remainingFrom(easternToday(), rater.file?.gamesThrough);
+  const build = (id: string, side: 'in' | 'out'): ImpactPlayer | undefined => {
+    const all = gameDates(id, side);
+    const sch = remainingGameDates(all, from).length;
     const p = resolve(id);
     if (!p) return undefined;
     const kind = p.positions.includes('G') ? 'G' : 'S';
@@ -58,14 +64,16 @@ export function TradeImpact({ incoming, outgoing, scheduled, periodName }: { inc
     const log = logRes?.status === 'ok' ? logRes.file : undefined;
     const defenseman = kind === 'S' && (p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D' ? true : log?.d === true);
     return {
-      id, name: p.name, kind, defenseman, scheduled: sch, share: kind === 'S' ? 1 : appearanceShare(log),
+      id, name: p.name, kind, defenseman, scheduled: sch, periodGames: all.length, share: kind === 'S' ? 1 : appearanceShare(log),
       season: seasonSample(rater.file, p.nhlId, kind),
       recent: Object.fromEntries(RECENT_BASES.map((b) => [b.id, recentSample(log, b.games)])),
     };
   };
-  const ins = useMemo(() => incoming.map((id) => build(id, scheduled(id, 'in'))).filter((p): p is ImpactPlayer => p !== undefined), [incoming, scheduled, resolve, logs, rater.file]); // eslint-disable-line react-hooks/exhaustive-deps
-  const outs = useMemo(() => outgoing.map((id) => build(id, scheduled(id, 'out'))).filter((p): p is ImpactPlayer => p !== undefined), [outgoing, scheduled, resolve, logs, rater.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ins = useMemo(() => incoming.map((id) => build(id, 'in')).filter((p): p is ImpactPlayer => p !== undefined), [incoming, gameDates, from, resolve, logs, rater.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outs = useMemo(() => outgoing.map((id) => build(id, 'out')).filter((p): p is ImpactPlayer => p !== undefined), [outgoing, gameDates, from, resolve, logs, rater.file]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const periodOver = from > periodEnd;
+  const started = !periodOver && (ins.concat(outs).some((p) => (p.periodGames ?? 0) > p.scheduled));
   const scoring = state.scoring;
   const projected = useMemo(() => projectedImpact(ins, outs, scoring.skater, scoring.goalie), [ins, outs, scoring]);
 
@@ -98,8 +106,8 @@ export function TradeImpact({ incoming, outgoing, scheduled, periodName }: { inc
 
         <div className="impact-block impact-proj">
           <h3>Projected production</h3>
-          <div className="small muted">Season rate × games in {periodName}</div>
-          <ProjectedTable projected={projected} />
+          <div className="small muted">Season rate × games remaining in {periodName}{started ? ` (from ${shortDate(from)})` : ''}</div>
+          {periodOver ? <div className="small muted impact-note">{periodName} has no games left, so there is nothing to project.</div> : <ProjectedTable projected={projected} />}
         </div>
 
         <div className="impact-block impact-pergame">
@@ -136,7 +144,7 @@ export function TradeImpact({ incoming, outgoing, scheduled, periodName }: { inc
         <InfoTip label="How category impact is calculated">
           <b>Category Impact</b>
           <span>
-            Projected production is each player’s full-season per-game rate times his scheduled games in the selected period, added up for the players coming in and going out. Goalie games are
+            Projected production is each player’s full-season per-game rate times his remaining scheduled games in the selected period (games already played don’t count; today’s games do until the data reports them complete), added up for the players coming in and going out. Goalie games are
             scaled by the share of his team’s games he has played this season.
           </span>
           <span>Save percentage and goals-against average are calculated from projected saves, shots against, goals against and minutes, never by multiplying a percentage. Averages such as time on ice have no projected total.</span>
@@ -162,7 +170,7 @@ function SideList({ label, players, onIr }: { label: string; players: ImpactPlay
             <span className="impact-name">{p.name}</span> {r && <PosBadges positions={r.positions} />}
             {onIr?.(p.id) && <span className="badge">IR</span>}
             <span className="small muted impact-games">
-              {p.scheduled} {p.scheduled === 1 ? 'game' : 'games'}
+              {p.periodGames !== undefined && p.periodGames > p.scheduled ? `${p.scheduled} of ${p.periodGames} games left` : `${p.scheduled} ${p.scheduled === 1 ? 'game' : 'games'}`}
               {p.kind === 'G' && g !== null && p.scheduled > 0 && ` · ~${g.toFixed(1)} expected`}
             </span>
           </div>
