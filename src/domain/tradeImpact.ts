@@ -1,21 +1,23 @@
 /**
- * Trade Lab category impact (2026-12-03): how a tested trade changes the user's production in each League Settings category over the selected period.
- * Pure: players' statistics and scheduled games in, numbers out. The Trade Lab view (`src/ui/TradeImpact.tsx`) only loads and formats.
+ * Trade Lab category impact (2026-12-03): how a tested trade changes the user's production in each League Settings category over the remaining games of the selected
+ * period. Pure: players' statistics and games in, numbers out. The Trade Lab view (`src/ui/TradeImpact.tsx`) only loads and formats.
  *
- * Sources (the same ones every other surface uses, nothing new):
- *   season   the Player Rater file's season row (`s`), a copy of the canonical season statistics (skater-stats.json / goalie-stats.json of one snapshot);
- *   last 20 / 10 / 5 games   the player's game log (`public/data/gamelogs/<nhlId>.json`): the most recent games he appeared in, summed from the raw game values.
+ * Production rates come from the Player Rater file (the same published totals every other surface uses, nothing new), for one calendar-day rate window the user picks:
+ *   Season (`s`), or the last 30 / 15 / 7 CALENDAR DAYS ending at the latest complete game night (`d30`, `d15`, `d7`, the windows behind PR30, PR15 and PR7), never the last N games.
+ * A rate is the window's total divided by the games the player actually played in it (the per-game form of the Normalized Player Rater's measurement, which multiplies the same
+ * per-game amounts by the period's baseline). A player with no game in the window has no rate there: it is unavailable (null), never zero and never another window's.
  * Everything is kept as raw components (goals, shots against, time on ice ...) so that a category is always computed from its parts: counting categories are totals,
  * percentage and ratio categories (SV%, GAA) come from their numerator and denominator, and ATOI is an average. Nothing is derived from another percentage.
  *
- * Projection (the baseline is always the season rate; recent form is context only and never substituted):
- *   projected games = the player's REMAINING scheduled games in the period (Games Optimizer schedule; games already played never count, see `remainingFrom`); a goalie's are scaled by the share of his team's games he has appeared in this season;
+ * Projection:
+ *   projected games = the player's REMAINING scheduled games in the period (Games Optimizer schedule; games already played never count, see `remainingFrom`); the rate window
+ *   never changes this number. A goalie's are scaled by the share of his team's games he has appeared in this season (an estimate, see `appearanceShare`);
  *   counting category: per-game rate x projected games, summed over the players on a side;
- *   SV% / GAA: the side's projected components added first (saves / shots against, goals against x 3600 / minutes), then divided, never a rate times games;
- *   ATOI: an average with no total, so it has a per-game comparison only.
+ *   SV% / GAA: the side's projected components added first (saves / shots against, goals against x 3600 / seconds), then divided, never a rate times games;
+ *   ATOI: an average with no total, so it is shown per game only.
  * A category a side's data cannot support is null ("n/a" on screen), never a guess and never 0.
  */
-import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
+import type { GameLogFile, PlayerRaterFile, RaterPeriodKey } from '../data/format.ts';
 import { addDays } from './dates.ts';
 import { goalieFromRow, skaterFromRow } from './playerRater.ts';
 import type { ISODate } from './types.ts';
@@ -27,19 +29,19 @@ const get = (c: Comps, k: string): N => c[k] ?? null;
 const add = (a: N, b: N): N => (a === null || b === null ? null : a + b);
 const sub = (a: N, b: N): N => (a === null || b === null ? null : a - b);
 
-/** A player's production over a sample of games: raw components, and how many games they cover. */
+/** A player's production over a window: raw components, and how many games he played in it. */
 export interface Sample {
   games: number;
   c: Comps;
 }
-export type RecentBasis = 'l20' | 'l10' | 'l5';
-export type Basis = 'season' | RecentBasis;
-export const RECENT_BASES: { id: RecentBasis; games: number; label: string }[] = [
-  { id: 'l20', games: 20, label: 'Last 20' },
-  { id: 'l10', games: 10, label: 'Last 10' },
-  { id: 'l5', games: 5, label: 'Last 5' },
+/** The production-rate window: the whole season, or the last 30 / 15 / 7 calendar days (PR30 / PR15 / PR7). */
+export type RateWindow = RaterPeriodKey;
+export const RATE_WINDOWS: { id: RateWindow; label: string; days?: number }[] = [
+  { id: 'd7', label: '7D', days: 7 },
+  { id: 'd15', label: '15D', days: 15 },
+  { id: 'd30', label: '30D', days: 30 },
+  { id: 's', label: 'Season' },
 ];
-export const BASES: { id: Basis; label: string }[] = [{ id: 'season', label: 'Season' }, ...RECENT_BASES.map(({ id, label }) => ({ id, label }))];
 
 export interface ImpactPlayer {
   id: string;
@@ -56,8 +58,8 @@ export interface ImpactPlayer {
    * projection for him).
    */
   share: N;
-  season?: Sample;
-  recent: Partial<Record<RecentBasis, Sample>>;
+  /** The player's production in the selected rate window; undefined when he played no game in it (or has no row). */
+  rate?: Sample;
 }
 
 // ----- remaining games -----
@@ -76,53 +78,35 @@ export const remainingGameDates = (dates: readonly ISODate[], from: ISODate): IS
 
 // ----- components -----
 
-const SKATER_GAME = ['g', 'a', 'ppp', 'ppg', 'shg', 'shp', 'sog', 'hit', 'blk', 'pim', 'pm', 'gwg', 'fow', 'fol', 'toi'] as const;
-const GOALIE_GAME = ['gs', 'w', 'l', 'otl', 'sv', 'sa', 'ga', 'toi', 'so'] as const;
 
-/** The season sample from the Player Rater file's season row; undefined when the player has none. */
-export function seasonSample(file: PlayerRaterFile | undefined, nhlId: number | undefined, kind: 'S' | 'G'): Sample | undefined {
+/**
+ * The player's production in one rate window, from the Player Rater file's row for it (`s` season, or `d30` / `d15` / `d7`, the calendar-day windows ending at the
+ * latest complete game night). Undefined when he has no row or played no game in the window: the window's rate is then unavailable, never zero.
+ */
+export function rateSample(file: PlayerRaterFile | undefined, nhlId: number | undefined, kind: 'S' | 'G', window: RateWindow): Sample | undefined {
   if (!file || nhlId === undefined) return undefined;
   const key = `nhl-${nhlId}`;
   const n = (x: number | null | undefined): N => (x === undefined ? null : x);
   if (kind === 'S') {
     const e = file.skaters[key];
-    if (!e?.s) return undefined;
-    const t = skaterFromRow(e.pos, e.s);
+    const row = e?.[window];
+    if (!e || !row || !(row[0] >= 1)) return undefined;
+    const t = skaterFromRow(e.pos, row);
     return {
       games: t.gp,
       c: { g: t.g, a: t.a, ppp: t.ppp, ppg: n(t.ppg), shg: n(t.shg), shp: t.shp, sog: t.sog, hit: t.hit, blk: t.blk, pim: t.pim, pm: t.pm, gwg: n(t.gwg), fow: t.fow, fol: n(t.fol), toi: t.toi, hat: n(t.hat) },
     };
   }
-  const row = file.goalies[key]?.s;
-  if (!row) return undefined;
+  const row = file.goalies[key]?.[window];
+  if (!row || !(row[0] >= 1)) return undefined;
   const t = goalieFromRow(row);
   return { games: t.gp, c: { gs: n(t.gs), w: t.w, l: n(t.l), otl: n(t.otl), sv: t.sv, sa: t.sa, ga: t.ga, toi: t.toi, so: t.so } };
 }
 
 /**
- * The player's last `n` games he appeared in (a game his team played without him does not count), newest first from the log; summed from the raw game values.
- * A component with a missing value in any of those games is null. Undefined when he has no appearance.
+ * Share of his team's games a goalie has appeared in this season: appearances ('p' rows) / team games (every row of the log, one per team game); null without a log.
+ * Used only to estimate a goalie's remaining games (remaining team games x this share). An estimate, not a known start schedule.
  */
-export function recentSample(log: GameLogFile | undefined, n: number): Sample | undefined {
-  if (!log) return undefined;
-  const played = log.games.filter((g) => g[4] === 'p').slice(-n);
-  if (played.length === 0) return undefined;
-  const keys: readonly string[] = log.kind === 'S' ? SKATER_GAME : GOALIE_GAME;
-  const c: Comps = {};
-  keys.forEach((k, i) => {
-    let sum: N = 0;
-    for (const g of played) sum = add(sum, (g[5 + i] ?? null) as N);
-    c[k] = sum;
-  });
-  if (log.kind === 'S') {
-    let hats: N = 0;
-    for (const g of played) hats = add(hats, g[5] === null || g[5] === undefined ? null : g[5] >= 3 ? 1 : 0);
-    c.hat = hats;
-  }
-  return { games: played.length, c };
-}
-
-/** Share of his team's games a player has appeared in (the log holds one row per team game): null without a log. */
 export function appearanceShare(log: GameLogFile | undefined): N {
   if (!log || log.games.length === 0) return null;
   return log.games.filter((g) => g[4] === 'p').length / log.games.length;
@@ -185,47 +169,8 @@ export function perGameValue(kind: 'S' | 'G', id: string, s: Sample | undefined,
   return t === null ? null : t / s.games;
 }
 
-// ----- per-game comparison -----
-
-export interface PerGameCell {
-  /** The outgoing and incoming per-game values, and incoming minus outgoing (null when either is unavailable). */
-  out: N;
-  incoming: N;
-  delta: N;
-  /** Games behind each value (fewer than the basis names when the player has not played that many). */
-  outGames: number;
-  inGames: number;
-  short: boolean;
-}
-export interface PerGameRow {
-  id: string;
-  label: string;
-  title: string;
-  kind: Kind;
-  lower: boolean;
-  cells: Record<Basis, PerGameCell>;
-}
-const sampleFor = (p: ImpactPlayer, b: Basis): Sample | undefined => (b === 'season' ? p.season : p.recent[b]);
-const basisGames = (b: Basis) => RECENT_BASES.find((r) => r.id === b)?.games ?? 0; // the season has no window, so it is never short
-
 /** The categories (League Settings order) as definitions for a player kind; unknown ids are skipped. */
 const defsFor = (kind: 'S' | 'G', ids: readonly string[]) => ids.map((id) => DEFS[kind].get(id)).filter((d): d is CatDef => d !== undefined);
-
-/** One outgoing and one incoming player of the same kind compared per game, for the season and each recent basis. */
-export function perGameComparison(out: ImpactPlayer, incoming: ImpactPlayer, ids: readonly string[]): PerGameRow[] {
-  return defsFor(out.kind, ids).map((d) => {
-    const cells = {} as Record<Basis, PerGameCell>;
-    for (const b of BASES.map((x) => x.id)) {
-      const so = sampleFor(out, b), si = sampleFor(incoming, b);
-      const o = perGameValue(out.kind, d.id, so, out.defenseman), i = perGameValue(incoming.kind, d.id, si, incoming.defenseman);
-      cells[b] = {
-        out: o, incoming: i, delta: o === null || i === null ? null : i - o, outGames: so?.games ?? 0, inGames: si?.games ?? 0,
-        short: (so !== undefined && so.games < basisGames(b)) || (si !== undefined && si.games < basisGames(b)),
-      };
-    }
-    return { id: d.id, label: CATEGORY_SHORT[d.id as keyof typeof CATEGORY_SHORT], title: LABELS.get(d.id) ?? d.id, kind: d.kind, lower: d.lower, cells };
-  });
-}
 
 // ----- projection over the selected period -----
 
@@ -243,12 +188,17 @@ export interface ProjectedRow {
   outDen?: N;
   inDen?: N;
   denLabel?: string;
+  /** A side with a single player: the per-game rate and the projected games it is multiplied by (counting categories), for display. */
+  outBasis?: { rate: number; games: number };
+  inBasis?: { rate: number; games: number };
   /** Names of players whose data does not support this category (their side is null). */
   missing: string[];
 }
 export interface ProjectedImpact {
   skater: ProjectedRow[];
   goalie: ProjectedRow[];
+  /** Players with no production rate in the selected window (no game in it): their categories are unavailable. */
+  noRate: string[];
 }
 
 /** A player's projected games: scheduled games, times a goalie's appearance share. Null when a goalie's share is unknown. */
@@ -260,20 +210,22 @@ const scale = (s: Sample, games: number): Comps => {
   return out;
 };
 
-function side(d: CatDef, players: ImpactPlayer[]): { value: N; den: N; missing: string[] } {
+function side(d: CatDef, players: ImpactPlayer[]): { value: N; den: N; missing: string[]; basis?: { rate: number; games: number } } {
   if (players.length === 0) return { value: d.kind === 'count' ? 0 : null, den: null, missing: [] };
   const missing: string[] = [];
   const parts: { p: ImpactPlayer; c: Comps }[] = [];
   for (const p of players) {
     const g = projectedGames(p);
-    if (!p.season || p.season.games <= 0 || g === null || !available(d, p.season.c, p.defenseman)) missing.push(p.name);
-    else parts.push({ p, c: scale(p.season, g) });
+    if (!p.rate || p.rate.games <= 0 || g === null || !available(d, p.rate.c, p.defenseman)) missing.push(p.name);
+    else parts.push({ p, c: scale(p.rate, g) });
   }
   if (missing.length > 0) return { value: null, den: null, missing };
+  const only = parts.length === 1 ? parts[0]! : undefined;
+  const basis = only && d.kind === 'count' ? (() => { const r = perGameValue(only.p.kind, d.id, only.p.rate, only.p.defenseman); return r === null ? undefined : { rate: r, games: projectedGames(only.p)! }; })() : undefined;
   if (d.kind === 'count') {
     let sum: N = 0;
     for (const { p, c } of parts) sum = add(sum, d.total!(c, p.defenseman));
-    return { value: sum, den: null, missing };
+    return { value: sum, den: null, missing, basis };
   }
   // Ratio: add the projected components first, then divide.
   const total: Comps = {};
@@ -297,10 +249,11 @@ export function projectedImpact(incoming: ImpactPlayer[], outgoing: ImpactPlayer
       const base = { id: d.id, label: CATEGORY_SHORT[d.id as keyof typeof CATEGORY_SHORT], title: LABELS.get(d.id) ?? d.id, kind: d.kind, lower: d.lower, denLabel: d.denLabel };
       if (d.kind === 'average') return { ...base, out: null, incoming: null, net: null, missing: [] };
       const o = side(d, outs), i = side(d, ins);
-      return { ...base, out: o.value, incoming: i.value, net: o.value === null || i.value === null ? null : i.value - o.value, outDen: o.den, inDen: i.den, missing: [...o.missing, ...i.missing] };
+      return { ...base, out: o.value, incoming: i.value, net: o.value === null || i.value === null ? null : i.value - o.value, outDen: o.den, inDen: i.den, outBasis: o.basis, inBasis: i.basis, missing: [...o.missing, ...i.missing] };
     });
   };
-  return { skater: build('S', skaterIds), goalie: build('G', goalieIds) };
+  const noRate = [...new Set([...incoming, ...outgoing].filter((p) => !p.rate).map((p) => p.name))];
+  return { skater: build('S', skaterIds), goalie: build('G', goalieIds), noRate };
 }
 
 // ----- formatting -----

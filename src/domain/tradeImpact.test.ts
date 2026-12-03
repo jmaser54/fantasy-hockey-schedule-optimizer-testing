@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
-import { appearanceShare, formatDelta, remainingFrom, remainingGameDates, formatValue, perGameComparison, perGameValue, projectedGames, projectedImpact, recentSample, seasonSample, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { appearanceShare, formatDelta, formatValue, perGameValue, projectedGames, projectedImpact, rateSample, RATE_WINDOWS, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 const ALL_G = ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'svpct', 'gaa', 'so'];
@@ -8,10 +8,10 @@ const ALL_G = ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'svpct', 'gaa', 'so'];
 // A skater sample: only the components a test cares about.
 const skaterSample = (games: number, c: Record<string, number | null>): Sample => ({ games, c });
 const player = (id: string, scheduled: number, season: Sample | undefined, extra: Partial<ImpactPlayer> = {}): ImpactPlayer => ({
-  id, name: id, kind: 'S', defenseman: false, scheduled, share: 1, season, recent: {}, ...extra,
+  id, name: id, kind: 'S', defenseman: false, scheduled, share: 1, rate: season, ...extra,
 });
 const goalie = (id: string, scheduled: number, share: number | null, season: Sample | undefined, extra: Partial<ImpactPlayer> = {}): ImpactPlayer => ({
-  id, name: id, kind: 'G', defenseman: false, scheduled, share, season, recent: {}, ...extra,
+  id, name: id, kind: 'G', defenseman: false, scheduled, share, rate: season, ...extra,
 });
 const row = (r: ReturnType<typeof projectedImpact>['skater'], id: string) => r.find((x) => x.id === id)!;
 
@@ -117,8 +117,8 @@ describe('percentage and ratio categories', () => {
     expect(row(p, 'w').out).toBe(0);
   });
   it('SV% and GAA per game are the ratios themselves; an empty denominator is unavailable', () => {
-    expect(perGameValue('G', 'svpct', starter(3).season, false)).toBeCloseTo(0.91, 10);
-    expect(perGameValue('G', 'gaa', starter(3).season, false)).toBeCloseTo(2.25, 10);
+    expect(perGameValue('G', 'svpct', starter(3).rate, false)).toBeCloseTo(0.91, 10);
+    expect(perGameValue('G', 'gaa', starter(3).rate, false)).toBeCloseTo(2.25, 10);
     expect(perGameValue('G', 'svpct', { games: 1, c: { sv: 0, sa: 0 } }, false)).toBeNull();
     expect(perGameValue('G', 'gaa', { games: 1, c: { ga: 0, toi: 0 } }, false)).toBeNull();
   });
@@ -164,102 +164,72 @@ describe('missing or unavailable data', () => {
   it('a period with no scheduled games projects zero for counting categories', () => {
     expect(projectedImpact([hughes(0)], [mcdavid(4)], ['a'], []).skater[0]!.net).toBeCloseTo(-6, 10);
   });
-  it('seasonSample reads the Player Rater file\'s season row; a player without one has none', () => {
+  it('rateSample reads the chosen calendar-day window row of the Player Rater file; a player with no games in it has no rate (not zero)', () => {
     const file = {
-      skaters: { 'nhl-1': { pos: 'F', s: [20, 12, 30, 42, 14, 0, 80, 10, 8, 6, 9, 200, 25000, 5, 0, 2, 180, 1] } },
+      skaters: { 'nhl-1': { pos: 'F', s: [20, 12, 30, 42, 14, 0, 80, 10, 8, 6, 9, 200, 25000, 5, 0, 2, 180, 1], d7: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], d15: [4, 3, 5, 8, 2, 0, 12, 1, 1, 0, 1, 20, 4800, 1, 0, 0, 18, 0] } },
       goalies: { 'nhl-2': { s: [10, 9, 5, 250, 280, 30, 36000, 1, 4, 1] } },
     } as unknown as PlayerRaterFile;
-    const s = seasonSample(file, 1, 'S')!;
+    const s = rateSample(file, 1, 'S', 's')!;
     expect(s.games).toBe(20);
     expect(s.c).toMatchObject({ g: 12, a: 30, ppp: 14, ppg: 5, hat: 1, toi: 25000, fol: 180 });
-    const g = seasonSample(file, 2, 'G')!;
+    expect(rateSample(file, 1, 'S', 'd15')!.games).toBe(4);
+    expect(rateSample(file, 1, 'S', 'd15')!.c.a).toBe(5);
+    expect(rateSample(file, 1, 'S', 'd7')).toBeUndefined(); // row present, no games
+    expect(rateSample(file, 1, 'S', 'd30')).toBeUndefined(); // no row
+    const g = rateSample(file, 2, 'G', 's')!;
     expect(g.c).toMatchObject({ gs: 9, w: 5, sv: 250, sa: 280, ga: 30, toi: 36000, so: 1, l: 4, otl: 1 });
-    expect(seasonSample(file, 3, 'S')).toBeUndefined();
-    expect(seasonSample(undefined, 1, 'S')).toBeUndefined();
-    expect(seasonSample(file, undefined, 'S')).toBeUndefined();
+    expect(rateSample(file, 2, 'G', 'd7')).toBeUndefined();
+    expect(rateSample(file, 3, 'S', 's')).toBeUndefined();
+    expect(rateSample(undefined, 1, 'S', 's')).toBeUndefined();
+    expect(rateSample(file, undefined, 'S', 's')).toBeUndefined();
+    expect(RATE_WINDOWS.map((w) => w.label)).toEqual(['7D', '15D', '30D', 'Season']);
   });
 });
 
-describe('recent form (last 20 / 10 / 5 games)', () => {
-  const base = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1 };
-  const g = (day: number, status: 'p' | 'm' | 'u', v: (number | null)[]): GameLogRow => [`2026-10-${String(day).padStart(2, '0')}`, 'BBB', 1, 'AAA', status, ...v];
-  // G A PPP PPG SHG SHP SOG HIT BLK PIM +/- GWG FOW FOL TOI
-  const line = (goals: number, assists: number) => [goals, assists, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0, 0, 0, 1000];
-  // 26 team games: appearances in 1..24 except a missed game at 10, plus an unknown one at 25, plus a hat trick on the last night
-  const games: GameLogRow[] = [];
-  for (let d = 1; d <= 24; d++) games.push(g(d, d === 10 ? 'm' : 'p', line(d === 24 ? 3 : 0, d > 19 ? 2 : 0)));
-  games.push(g(25, 'u', line(9, 9)));
-  const log: GameLogFile = { ...base, kind: 'S', games };
-  it('uses the most recent games he appeared in: missed and unknown games are skipped, and the window is counted in appearances', () => {
-    const l5 = recentSample(log, 5)!;
-    expect(l5.games).toBe(5);
-    expect(l5.c.g).toBe(3); // the hat trick night is inside the last 5
-    expect(l5.c.a).toBe(10); // days 20-24, 2 assists each
-    expect(l5.c.hat).toBe(1);
-    expect(recentSample(log, 10)!.games).toBe(10);
-    const l20 = recentSample(log, 20)!;
-    expect(l20.games).toBe(20); // 23 appearances, the last 20
-    expect(l20.c.a).toBe(10);
-    expect(appearanceShare(log)).toBeCloseTo(23 / 25, 10);
+describe('rate window', () => {
+  const win = (w: Sample | undefined) => ({ ...mcdavid(3), rate: w });
+  it('the window changes the production but never the games it is multiplied by', () => {
+    const season = mcdavid(3);
+    const d7 = win(skaterSample(5, { a: 10 })); // 2 A/G over the last 7 days
+    expect(projectedGames(season)).toBe(3);
+    expect(projectedGames(d7)).toBe(3);
+    expect(projectedImpact([season], [], ['a'], []).skater[0]!.incoming).toBeCloseTo(4.5, 10);
+    expect(projectedImpact([d7], [], ['a'], []).skater[0]!.incoming).toBeCloseTo(6, 10);
   });
-  it('fewer appearances than the window gives a shorter sample, and none gives no sample', () => {
-    const few = recentSample({ ...log, games: games.slice(0, 3) }, 10)!;
-    expect(few.games).toBe(3);
-    expect(recentSample({ ...log, games: [g(1, 'm', line(0, 0))] }, 5)).toBeUndefined();
-    expect(recentSample(undefined, 5)).toBeUndefined();
+  it('a player with no games in the window is unavailable and named, never zero or a substituted season rate', () => {
+    const r = projectedImpact([win(undefined)], [hughes(4)], ['a'], []);
+    expect(r.skater[0]!.incoming).toBeNull();
+    expect(r.skater[0]!.net).toBeNull();
+    expect(r.skater[0]!.missing).toEqual(['mcdavid']);
+    expect(r.noRate).toEqual(['mcdavid']);
+    expect(r.skater[0]!.out).toBeCloseTo((26 / 20) * 4, 10);
+  });
+  it('several players on a side are summed, each at their own rate x their own remaining games', () => {
+    const both = projectedImpact([mcdavid(3), hughes(2), win(skaterSample(5, { a: 10 }))].map((p, i) => ({ ...p, id: `p${i}` })), [], ['a'], []).skater[0]!;
+    expect(both.incoming).toBeCloseTo(1.5 * 3 + 1.3 * 2 + 2 * 3, 10);
+  });
+  it('the single-player basis shows rate and games; it is hidden with several players', () => {
+    const one = projectedImpact([mcdavid(3)], [], ['a'], []).skater[0]!;
+    expect(one.inBasis).toBeDefined();
+    const two = projectedImpact([mcdavid(3), { ...hughes(2) }], [], ['a'], []).skater[0]!;
+    expect(two.inBasis).toBeUndefined();
+  });
+});
+
+describe('goalie appearance share', () => {
+  const g = (day: number, status: 'p' | 'm' | 'u'): GameLogRow => [`2026-10-${String(day).padStart(2, '0')}`, 'BBB', 1, 'AAA', status, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const log: GameLogFile = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1, kind: 'G', games: [g(1, 'p'), g(2, 'm'), g(3, 'p'), g(4, 'm')] };
+  it('is appearances divided by all team games in the log, and null without a log or games', () => {
+    expect(appearanceShare(log)).toBe(0.5);
     expect(appearanceShare({ ...log, games: [] })).toBeNull();
-  });
-  it('a missing value in any of the games leaves that component unavailable, and the others intact', () => {
-    const holes: GameLogFile = { ...log, games: [g(1, 'p', line(1, 1)), g(2, 'p', [1, 1, 0, 0, 0, 0, 3, 1, 1, 0, 0, null, null, null, 1000])] };
-    const s = recentSample(holes, 5)!;
-    expect(s.c.g).toBe(2);
-    expect(s.c.gwg).toBeNull();
-    expect(s.c.fow).toBeNull();
-  });
-  it('goalie games are summed into SV, SA, GA and TOI, so recent SV% and GAA are ratios of sums', () => {
-    // GS W L OTL SV SA GA TOI SO
-    const gl: GameLogFile = { ...base, kind: 'G', games: [g(1, 'p', [1, 1, 0, 0, 30, 32, 2, 3600, 0]), g(2, 'p', [1, 0, 1, 0, 20, 30, 10, 3600, 0])] };
-    const s = recentSample(gl, 5)!;
-    expect(perGameValue('G', 'svpct', s, false)).toBeCloseTo(50 / 62, 10);
-    expect(perGameValue('G', 'gaa', s, false)).toBeCloseTo(6, 10);
-    expect(perGameValue('G', 'w', s, false)).toBeCloseTo(0.5, 10);
-  });
-  const withRecent = (p: ImpactPlayer, l20: Sample | undefined, l10: Sample | undefined, l5: Sample | undefined): ImpactPlayer => ({ ...p, recent: { l20, l10, l5 } });
-  it('per-game comparison: season baseline plus last 20 / 10 / 5, with differences incoming minus outgoing and the sample sizes', () => {
-    const out = withRecent(mcdavid(3), skaterSample(20, { a: 30, g: 12 }), skaterSample(10, { a: 18, g: 6 }), skaterSample(5, { a: 10, g: 2 }));
-    const inc = withRecent(hughes(4), skaterSample(20, { a: 26, g: 10 }), skaterSample(10, { a: 14, g: 5 }), skaterSample(3, { a: 6, g: 3 }));
-    const a = perGameComparison(out, inc, ['a', 'g']).find((r) => r.id === 'a')!;
-    expect(a.cells.season.out).toBeCloseTo(1.5, 10);
-    expect(a.cells.season.incoming).toBeCloseTo(1.3, 10);
-    expect(a.cells.season.delta).toBeCloseTo(-0.2, 10);
-    expect(a.cells.l10.delta).toBeCloseTo(1.4 - 1.8, 10);
-    expect(a.cells.l5.out).toBeCloseTo(2, 10);
-    expect(a.cells.l5.incoming).toBeCloseTo(2, 10);
-    expect(a.cells.l5.delta).toBeCloseTo(0, 10);
-    expect(a.cells.l5.short).toBe(true); // the incoming player has only 3 games in the sample
-    expect(a.cells.l5.inGames).toBe(3);
-    expect(a.cells.l10.short).toBe(false);
-    expect(a.cells.season.short).toBe(false);
-    expect(perGameComparison(out, inc, ['g'])[0]!.cells.season.delta).toBeCloseTo(10 / 20 - 12 / 20, 10);
-  });
-  it('recent form is context only: it never changes the projection, which stays on the season rate', () => {
-    const hot = withRecent(hughes(4), skaterSample(20, { a: 99 }), skaterSample(10, { a: 99 }), skaterSample(5, { a: 99 }));
-    expect(projectedImpact([hot], [], ['a'], []).skater[0]!.incoming).toBeCloseTo((26 / 20) * 4, 10);
-  });
-  it('a basis with no sample, or missing parts, is unavailable (null), not zero', () => {
-    const out = mcdavid(3);
-    const cells = perGameComparison(out, withRecent(hughes(4), undefined, undefined, skaterSample(5, { a: null })), ['a'])[0]!.cells;
-    expect(cells.l20.delta).toBeNull();
-    expect(cells.l5.delta).toBeNull();
-    expect(cells.season.delta).not.toBeNull();
+    expect(appearanceShare(undefined)).toBeNull();
   });
   it('ATOI is compared per game (seconds) and never projected', () => {
-    const c = perGameComparison(mcdavid(3), hughes(4), ['atoi'])[0]!;
-    expect(c.cells.season.out).toBeCloseTo(1250, 10);
-    expect(c.cells.season.delta).toBeCloseTo(-100, 10);
+    expect(perGameValue('S', 'atoi', mcdavid(3).rate, false)).toBeCloseTo(1250, 10);
     expect(formatDelta('atoi', -100, false, 'rate').text).toBe('−1:40');
   });
 });
+
 
 describe('formatting', () => {
   it('values: per-game rates 2 decimals, totals 1, ratios in their own format, ATOI m:ss, +/- signed', () => {

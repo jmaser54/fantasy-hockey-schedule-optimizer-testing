@@ -94,9 +94,9 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
 
   return (
     <div className="stack trade-lab">
-      <section className="panel">
+      <section className="panel trade-impact">
         <div className="panel-head">
-          <h2>Games in Your Lineup: Current vs Proposed</h2>
+          <h2>Trade Impact</h2>
           <button
             className="btn small primary"
             disabled={added.length === 0 && dropped.length === 0}
@@ -106,11 +106,73 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             Update Roster
           </button>
         </div>
-        <div className="table-wrap">
+        <div className="panel-body small muted">Test a trade or pickup before you make it and see how it changes your lineup and your categories.</div>
+
+        <div className="trade-grid trade-picks">
+          <div className="panel-body stack" style={{ gap: 8 }}>
+            <div className="trade-pick-head">
+              <h3>Add</h3>
+              <UsableLabel period={selected.name} />
+            </div>
+            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
+            {scenario.adds.length === 0 && <div className="small muted">No players added.</div>}
+            {scenario.adds.map((id) => {
+              const p = resolve(id);
+              const a = perPlayer(id, 'after');
+              return (
+                <div key={id} className="check-row">
+                  <span className="name">
+                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                  </span>
+                  <span className="small num muted">{a ? `${a.usable}/${a.scheduled}` : ''}</span>
+                  <button className="icon-btn" aria-label={`Remove ${p?.name ?? id}`} onClick={() => set({ ...scenario, adds: scenario.adds.filter((x) => x !== id) })}>
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="panel-body">
+            <div className="trade-pick-head">
+              <h3>Drop</h3>
+              <UsableLabel period={selected.name} />
+            </div>
+            <div className="trade-drop-list">
+              {state.roster.map((e) => {
+                const p = resolve(e.playerId);
+                const dropped = scenario.drops.includes(e.playerId);
+                const b = perPlayer(e.playerId, 'before');
+                return (
+                  <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
+                    <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
+                    <span className="name">
+                      {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                      {e.onIr && <span className="badge">IR</span>}
+                    </span>
+                    <span className="small num muted">{b ? `${b.usable}/${b.scheduled}` : ''}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {proposedIssues.length > 0 && (
+          <div className="notice" style={{ margin: '0 14px 10px' }}>
+            <b>The proposed roster doesn’t fit your league settings</b>
+            <ul>
+              {proposedIssues.map((i, k) => (
+                <li key={k}>{describeIssue(i)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="table-wrap" style={{ borderTop: '1px solid var(--border)' }}>
           <table>
             <thead>
               <tr>
-                <th>Window</th>
+                <th>Games in Your Lineup</th>
                 <th className="n">Current</th>
                 <th className="n">Proposed</th>
                 <th className="n">Change</th>
@@ -130,82 +192,15 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             </tbody>
           </table>
         </div>
-        <div className="panel-body small muted" style={{ borderTop: '1px solid var(--border)' }}>
-          Test a trade or pickup before you make it and see how it changes your lineup.
-        </div>
+
+        <TradeImpact
+          incoming={scenario.adds}
+          outgoing={scenario.drops}
+          gameDates={(id, side) => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date)}
+          periodName={selected.name}
+          periodEnd={selected.end}
+        />
       </section>
-
-      {proposedIssues.length > 0 && (
-        <div className="notice">
-          <b>The proposed roster doesn’t fit your league settings</b>
-          <ul>
-            {proposedIssues.map((i, k) => (
-              <li key={k}>{describeIssue(i)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="trade-grid">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Add</h2>
-            <UsableLabel period={selected.name} />
-          </div>
-          <div className="panel-body stack" style={{ gap: 8 }}>
-            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
-            {scenario.adds.length === 0 && <div className="small muted">No players added.</div>}
-            {scenario.adds.map((id) => {
-              const p = resolve(id);
-              const a = perPlayer(id, 'after');
-              return (
-                <div key={id} className="check-row">
-                  <span className="name">
-                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
-                  </span>
-                  <span className="small num muted">{a ? `${a.usable}/${a.scheduled}` : ''}</span>
-                  <button className="icon-btn" aria-label={`Remove ${p?.name ?? id}`} onClick={() => set({ ...scenario, adds: scenario.adds.filter((x) => x !== id) })}>
-                    ✕
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Drop</h2>
-            <UsableLabel period={selected.name} />
-          </div>
-          <div className="panel-body">
-            {state.roster.map((e) => {
-              const p = resolve(e.playerId);
-              const dropped = scenario.drops.includes(e.playerId);
-              const b = perPlayer(e.playerId, 'before');
-              return (
-                <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
-                  <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
-                  <span className="name">
-                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
-                    {e.onIr && <span className="badge">IR</span>}
-                  </span>
-                  <span className="small num muted">
-                    {b ? `${b.usable}/${b.scheduled}` : ''}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </section>
-      </div>
-
-      <TradeImpact
-        incoming={scenario.adds}
-        outgoing={scenario.drops}
-        gameDates={(id, side) => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date)}
-        periodName={selected.name}
-        periodEnd={selected.end}
-      />
     </div>
   );
 }

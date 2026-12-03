@@ -580,31 +580,29 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .check-row:last-child { border-bottom: 0; }
 .check-row.dropped .name { text-decoration: line-through; color: var(--muted); }
 .check-row .name { flex: 1; }
-/* Trade Lab category impact (2026-12-03). The projected block has an accent rule, the per-game block a neutral one, so the two never read as one table. */
-.impact-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 16px; }
-.impact-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; }
-@media (max-width: 560px) { .impact-sides { grid-template-columns: 1fr; } }
-.impact-side { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.impact-side-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
-.impact-player { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
-.impact-name { font-weight: 600; }
-.impact-block { padding-left: 10px; border-left: 3px solid var(--border); }
-.impact-block.impact-proj { border-left-color: var(--accent); }
-.impact-block h3 { margin: 0; font-size: 14px; }
-.impact-block .table-wrap { margin-top: 6px; }
-.impact-note { margin-top: 6px; }
+/* Trade Lab unified Trade Impact section (2026-12-03). */
+.trade-impact > .panel-body { padding: 8px 14px; }
+.trade-picks { gap: 0; border-top: 1px solid var(--border); }
+.trade-picks > .panel-body { padding: 8px 14px; }
+.trade-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.trade-pick-head h3 { margin: 0; font-size: 14px; }
+.trade-drop-list { max-height: 260px; overflow-y: auto; }
+.impact-proj { border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+.impact-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.impact-head h3 { margin: 0; font-size: 14px; }
+.impact-window { margin-left: auto; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.impact-window button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 4px 10px; cursor: pointer; min-height: 30px; }
+.impact-window button + button { border-left: 1px solid var(--border); }
+.impact-window button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.impact-side { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.impact-side-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); min-width: 28px; }
+.impact-note { margin-top: 2px; }
 .impact-table th, .impact-table td { padding: 5px 8px; }
 .impact-table th.n, .impact-table td.n { text-align: right; }
 .impact-table td small { display: block; font-size: 11px; line-height: 1.2; color: var(--muted); font-weight: 400; }
 .impact-table .impact-group th { background: var(--surface-2); font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
-.impact-pg th, .impact-pg td { padding-left: 6px; padding-right: 6px; }
 .impact-even { color: var(--muted); font-weight: 600; }
-.impact-pair + .impact-pair { margin-top: 12px; }
-.impact-pick { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; align-items: center; }
-.impact-select { display: inline-flex; align-items: center; gap: 6px; }
-.impact-select select { font-size: 16px; max-width: 200px; }
-.impact-kind { margin-top: 8px; font-weight: 600; }
-@media (max-width: 600px) { .impact-body { padding: 10px 10px 12px; } .impact-table th, .impact-table td { padding: 5px 5px; } .impact-pg th, .impact-pg td { padding-left: 3px; padding-right: 3px; font-size: 13px; } .impact-pg th { font-size: 11px; } .impact-pg td.recent small { display: none; } /* phones: the recent columns show the difference only (the values are in each cell's tooltip), so all four fit */ }
+@media (max-width: 600px) { .impact-proj { padding: 10px 10px 12px; } .impact-window button { padding: 4px 8px; } .impact-table th, .impact-table td { padding: 5px 5px; } }
 
 /* Modal */
 .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 40px 12px; overflow-y: auto; }
