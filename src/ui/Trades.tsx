@@ -103,7 +103,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const results = view === 'results' && ready;
 
   const updateButton = (
-    <button className="btn small" disabled={added.length === 0 && dropped.length === 0} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
+    <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={added.length === 0 && dropped.length === 0} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
       Update Roster
     </button>
   );
@@ -146,32 +146,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           <h2>Trade Lab</h2>
           {updateButton}
         </div>
-        <p className="tl-lead">Build a trade or pickup, then simulate it to see how it changes the games in your lineup and your projected production, category by category.</p>
+        <p className="tl-lead">Simulate a trade or pickup to see how it changes your lineup and projected production, category by category.</p>
       </section>
 
       <div className="tl-build-grid">
-        <section className="tl-card tl-drop">
-          <div className="tl-card-head">
-            <h3>Drop</h3>
-            <span className="small muted">{nSel === 0 ? 'Tap players on your roster' : `${nSel} selected`}</span>
-          </div>
-          <div className="tl-roster">
-            {state.roster.map((e) => {
-              const p = resolve(e.playerId);
-              const dropped = scenario.drops.includes(e.playerId);
-              return (
-                <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
-                  <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
-                  <span className="name">
-                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
-                    {e.onIr && <span className="badge">IR</span>}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </section>
-
         <section className="tl-card tl-add">
           <div className="tl-card-head">
             <h3>Add</h3>
@@ -195,6 +173,28 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        <section className="tl-card tl-drop">
+          <div className="tl-card-head">
+            <h3>Drop</h3>
+            <span className="small muted">{nSel === 0 ? 'Tap players on your roster' : `${nSel} selected`}</span>
+          </div>
+          <div className="tl-roster">
+            {state.roster.map((e) => {
+              const p = resolve(e.playerId);
+              const dropped = scenario.drops.includes(e.playerId);
+              return (
+                <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
+                  <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
+                  <span className="name">
+                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                    {e.onIr && <span className="badge">IR</span>}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </section>
       </div>

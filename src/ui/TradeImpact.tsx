@@ -172,7 +172,7 @@ export function ProjectedProduction({ ins, outs, rater, window, onWindow, period
             {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in the {winDef.label} window, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable. Try a longer window.
           </div>
         )}
-        <div className="small muted pp-note">Each line is a player’s per-game rate × his own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
+        <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
       </>
     );
   }

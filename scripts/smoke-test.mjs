@@ -1626,12 +1626,21 @@ try {
       if (!/Trade Lab/.test(build) || !/Drop/.test(build) || !/Add/.test(build) || !/Add at least one player and drop at least one player/.test(build)) fail(`trade lab at ${width}px: the builder is missing its purpose, Drop / Add or prompt`);
       if (!(await pg.getByRole('button', { name: 'Simulate Trade' }).isDisabled())) fail('trade lab: Simulate Trade is enabled with nothing selected');
       if (await pg.locator('.info-btn, .infotip').count()) fail('an info icon is still shown in Trade Lab');
+      if (!(await pg.getByRole('button', { name: 'Update Roster' }).isDisabled())) fail('trade lab: Update Roster is enabled with nothing to apply');
       const inner = await pg.locator('.tl-build *').evaluateAll((els) => els.filter((e) => { const o = getComputedStyle(e).overflowY; return (o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight + 1; }).length);
       if (inner) fail(`trade lab at ${width}px: the builder has an inner scrolling area`);
       if (await pg.locator('.tl-drop .check-row').count() !== 3) fail('trade lab: the whole roster is not listed under Drop');
       await drop(pg, sk[0]);
       await addP(pg, sk[2]);
       if (await pg.getByRole('button', { name: 'Simulate Trade' }).isDisabled()) fail('trade lab: Simulate Trade is disabled with an add and a drop');
+      // Refinements: Add above Drop, the new intro copy, equal row heights, and Update Roster green only when it has changes to apply.
+      const ys = await pg.evaluate(() => [document.querySelector('.tl-add').getBoundingClientRect().top, document.querySelector('.tl-drop').getBoundingClientRect().top, document.querySelector('.tl-add').getBoundingClientRect().left, document.querySelector('.tl-drop').getBoundingClientRect().left]);
+      if (!(ys[0] < ys[1] || (ys[0] === ys[1] && ys[2] < ys[3]))) fail(`trade lab at ${width}px: Add is not before Drop ${ys}`);
+      if (!(await pg.locator('.tl-lead').innerText()).startsWith('Simulate a trade or pickup to see how it changes your lineup and projected production, category by category.')) fail('trade lab: the intro copy is wrong');
+      const hs = await pg.evaluate(() => [...document.querySelectorAll('.tl-roster .check-row')].map((e) => Math.round(e.getBoundingClientRect().height)));
+      if (new Set(hs).size !== 1 || hs[0] > 44) fail(`trade lab at ${width}px: the Add and Drop rows differ in height or are too tall ${hs}`);
+      const green = await pg.getByRole('button', { name: 'Update Roster' }).evaluate((e) => getComputedStyle(e).backgroundColor);
+      if (green !== 'rgb(43, 138, 62)') fail(`trade lab: an enabled Update Roster is ${green}, not green`);
       await simulate(pg);
       if (!(await pg.locator('.tl-results').innerText()).includes('Trade Results') || await pg.locator('.tl-build-grid').count()) fail('trade lab: the results did not replace the builder');
       // Games in Your Lineup: the big Current / Proposed / Change match the selected row of the table.
