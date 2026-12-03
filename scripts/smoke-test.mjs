@@ -1582,6 +1582,89 @@ try {
     console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
+  // Trade Lab category impact (2026-12-03): a tested skater trade and a tested goalie trade show projected production (season rate x scheduled games, ratios from their
+  // components) and per-game comparisons that match the published season statistics, without sideways scrolling on a phone.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const rater = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const byNhl = new Map(players.filter((p) => p.nhlId).map((p) => [p.nhlId, p]));
+    const bySeason = (group, isGoalie) => Object.entries(rater[group]).filter(([, v]) => v.s && v.s[0] >= 10).sort((a, b) => b[1].s[0] - a[1].s[0]).map(([k, v]) => ({ id: Number(k.slice(4)), row: v.s })).filter((x) => byNhl.get(x.id) && (byNhl.get(x.id).positions.includes('G') === isGoalie) && !byNhl.get(x.id).inactive);
+    const sk = bySeason('skaters', false).slice(0, 2), gk = bySeason('goalies', true).slice(0, 2);
+    if (sk.length < 2 || gk.length < 2) fail('trade impact: not enough rated skaters / goalies to test with');
+    const nameOf = (x) => byNhl.get(x.id).name;
+    const num = (t) => parseFloat(t.split('\n')[0].replace('−', '-').replace('+', ''));
+    const scoring = { skater: ['g', 'a', 'pts', 'sog', 'hit', 'atoi'], goalie: ['w', 'svpct', 'gaa', 'sv'], confirmed: true };
+    const seeded = { ...saved, roster: [sk[0], gk[0]].map((x) => ({ playerId: `nhl-${x.id}`, onIr: false })), scoring };
+    for (const width of [1280, 390, 360]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600, isMobile: width < 600 });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
+      if (!(await pg.locator('.impact').innerText()).includes('Add or drop players below') || await pg.locator('.impact-table').count()) fail(`trade impact at ${width}px: the empty state is wrong`);
+      for (const [label, out, inc, rows] of [['skater', sk[0], sk[1], ['G', 'A', 'PTS', 'SOG', 'HIT', 'ATOI']], ['goalie', gk[0], gk[1], ['W', 'SV', 'SV%', 'GAA']]]) {
+        await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').check();
+        await pg.getByPlaceholder('Find a player to add…').fill(nameOf(inc));
+        await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
+        await pg.locator('.impact-proj .impact-table').waitFor({ timeout: 20_000 });
+        const sides = await pg.locator('.impact-side').evaluateAll((els) => els.map((e) => e.innerText));
+        if (!sides[0].includes(nameOf(out)) || !sides[1].includes(nameOf(inc))) fail(`trade impact at ${width}px (${label}): sides read ${JSON.stringify(sides)}`);
+        const games = (t) => Number(/(\d+) games?/.exec(t)[1]);
+        const proj = await pg.locator('.impact-proj tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)));
+        if (proj.map((r) => r[0]).join(',') !== rows.join(',')) fail(`trade impact at ${width}px (${label}): projected rows ${proj.map((r) => r[0])}`);
+        // Net = incoming - outgoing (to the displayed precision); the stated games and the season rate give the projected total.
+        const gOut = games(sides[0]), gIn = games(sides[1]);
+        for (const r of proj) {
+          if (r[0] === 'ATOI') { if (!/per game only/.test(r[1])) fail('ATOI has a projected total'); continue; }
+          const [o, i, n] = [num(r[1]), num(r[2]), num(r[3])];
+          if (Math.abs(n - (i - o)) > (r[0] === 'SV%' ? 0.0011 : 0.11)) fail(`trade impact at ${width}px: ${r[0]} net ${n} != ${i} - ${o}`);
+        }
+        const get = (cat) => proj.find((r) => r[0] === cat);
+        if (label === 'skater') {
+          // A = season assists / GP x games (row: GP G A ...)
+          const exp = (x, g) => (x.row[2] / x.row[0]) * g;
+          if (Math.abs(num(get('A')[1]) - exp(out, gOut)) > 0.06 || Math.abs(num(get('A')[2]) - exp(inc, gIn)) > 0.06) fail(`trade impact at ${width}px: projected assists ${get('A')} do not follow season A/GP x games (${exp(out, gOut).toFixed(2)}, ${exp(inc, gIn).toFixed(2)})`);
+        } else {
+          // SV% = SV / SA and GAA = GA x 3600 / TOI from the season components (row: GP GS W SV SA GA TOI SO L OTL), whatever the games (a ratio, never rate x games).
+          const svp = (x) => x.row[3] / x.row[4], gaa = (x) => (x.row[5] * 3600) / x.row[6];
+          if (Math.abs(num(get('SV%')[1]) - svp(out)) > 0.0011 || Math.abs(num(get('SV%')[2]) - svp(inc)) > 0.0011) fail(`trade impact at ${width}px: projected SV% ${get('SV%')} is not SV / SA (${svp(out).toFixed(3)}, ${svp(inc).toFixed(3)})`);
+          if (Math.abs(num(get('GAA')[1]) - gaa(out)) > 0.011 || Math.abs(num(get('GAA')[2]) - gaa(inc)) > 0.011) fail(`trade impact at ${width}px: projected GAA ${get('GAA')} is not GA x 60 / minutes`);
+        }
+        // Per game: Season, Last 20, Last 10, Last 5, with the season difference equal to the published season rates; recent columns fill in once the game logs load.
+        await pg.waitForFunction(() => ![...document.querySelectorAll('.impact-pg tbody td')].some((c) => c.innerText.trim() === '…'), null, { timeout: 20_000 });
+        const heads = await pg.locator('.impact-pg thead th').allInnerTexts();
+        if (heads.join(',') !== 'Category,Season,Last 20,Last 10,Last 5') fail(`trade impact at ${width}px: per-game headings ${heads}`);
+        const pgRows = await pg.locator('.impact-pg tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.innerText)));
+        const seasonDelta = (x, y, cat) => (cat === 'A' ? y.row[2] / y.row[0] - x.row[2] / x.row[0] : cat === 'SV%' ? y.row[3] / y.row[4] - x.row[3] / x.row[4] : NaN);
+        const cat = label === 'skater' ? 'A' : 'SV%';
+        const a = pgRows.find((r) => r[0] === cat);
+        if (!a || Math.abs(num(a[1]) - seasonDelta(out, inc, cat)) > (cat === 'SV%' ? 0.0011 : 0.011)) fail(`trade impact at ${width}px (${label}): season per-game ${cat} difference ${a?.[1]} is not the season rates' (${seasonDelta(out, inc, cat).toFixed(3)})`);
+        if (pgRows.some((r) => r.slice(1).some((c) => !/^[+−]?[.\d:]+\*?(\n|$)|^0|n\/a/.test(c.trim())))) fail(`trade impact at ${width}px (${label}): odd per-game cell ${JSON.stringify(pgRows.flat().slice(0, 12))}`);
+        // Favorable green / unfavorable red: GAA falling is green.
+        if (label === 'goalie') {
+          const cls = await pg.locator('.impact-proj tbody tr', { hasText: 'GAA' }).locator('td').last().locator('span').first().getAttribute('class');
+          const n = num(get('GAA')[3]);
+          if ((n < 0 && cls !== 'delta-pos') || (n > 0 && cls !== 'delta-neg')) fail(`trade impact: GAA net ${n} is classed ${cls} (a lower GAA is favorable)`);
+        }
+        // Reset for the next trade.
+        await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').uncheck();
+        await pg.getByRole('button', { name: `Remove ${nameOf(inc)}` }).click();
+      }
+      const ov = await pg.evaluate(() => ({ page: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+      if (ov.page > 0) fail(`trade impact at ${width}px scrolls the page sideways`);
+      await pg.locator('.check-row', { hasText: nameOf(sk[0]) }).first().locator('input[type=checkbox]').check();
+      await pg.getByPlaceholder('Find a player to add…').fill(nameOf(sk[1]));
+      await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
+      await pg.locator('.impact-pg').waitFor({ timeout: 20_000 });
+      const wraps = await pg.locator('.impact .table-wrap').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
+      if (wraps.some((w) => w > 1)) fail(`trade impact tables scroll sideways at ${width}px: ${wraps}`);
+      if ((await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey)) !== 2) fail('testing a trade changed the saved roster');
+      await ctx.close();
+    }
+    console.log('trade impact OK: Category Impact empty state; a skater and a goalie trade list the League Settings categories with projected totals (season rate x scheduled games; SV% and GAA from components, ATOI per game only), net = in - out, goalie GAA falling is favorable; per-game Season / Last 20 / Last 10 / Last 5 with the season difference equal to the published season rates; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
+  }
+
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));

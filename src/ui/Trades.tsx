@@ -7,6 +7,7 @@ import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { useApp } from './context.ts';
 import { Delta, InfoTip, PlayerSearch, PosBadges } from './common.tsx';
+import { TradeImpact } from './TradeImpact.tsx';
 
 /**
  * Before/after comparison of games that fit optimal lineups. Both sides use the
@@ -197,6 +198,13 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           </div>
         </section>
       </div>
+
+      <TradeImpact
+        incoming={scenario.adds}
+        outgoing={scenario.drops}
+        scheduled={(id, side) => perPlayer(id, side === 'in' ? 'after' : 'before')?.scheduled ?? 0}
+        periodName={selected.name}
+      />
     </div>
   );
 }
