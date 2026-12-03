@@ -15,10 +15,9 @@ import type { PlayerRaterFile, SkaterStatsFile } from './format.ts';
 export const SNAPSHOT_IDS_REQUIRED = true;
 
 /**
- * Whether goalie-stats.json must exist (2026-12-03). False only until the first refresh that publishes it (the file is created by the refresh itself, so a commit that
- * adds the code cannot contain it yet); that commit flips this to true, after which a missing or mismatched goalie file fails the publish job, CI, the deploy gate and the smoke test.
+ * Whether goalie-stats.json must exist (2026-12-03). True since the first coordinated publication of it (snapshot 20261203T011253Z-92bb5e2d, run after f059fc4): a missing or mismatched goalie file fails the publish job, CI and the deploy gate. Do not turn it off.
  */
-export const GOALIE_STATS_REQUIRED = false;
+export const GOALIE_STATS_REQUIRED = true;
 
 /** `<UTC time of the fetch, compact>-<8 random hex>`, e.g. 20261201T061112Z-a3f9c2e1. */
 export const SNAPSHOT_ID_PATTERN = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
