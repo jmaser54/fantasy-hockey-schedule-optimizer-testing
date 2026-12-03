@@ -2372,6 +2372,63 @@ try {
     console.log(`swipes OK: ${total} swipes starting over headers, pinned rows, pinned columns, names, buttons and plain cells scrolled My Players, Player Rankings (All and D), Grid, Lineup and Team Schedules on a 390px phone with no accidental tap; Team Schedules keeps # and Team pinned (left ${a.rk}/${a.team}px before and after scrolling 400px) and a tap still expands a row`);
   }
 
+  // Clear Roster (2026-12-03): an in-app confirmation instead of the native confirm() (some desktop browsers suppress it, leaving the button dead). Desktop and phones: no native
+  // dialog opens, Cancel / Escape / the backdrop leave the roster untouched (focus returns to the button), Remove all clears it, shows the toast and the clear survives a reload.
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    for (const [w, h, touch] of [[1280, 900, false], [390, 844, true], [360, 800, true]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, saved]);
+      const pg = await ctx.newPage();
+      let native = 0;
+      pg.on('dialog', (d) => { native++; d.dismiss(); });
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      const stored = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey);
+      const n = await stored();
+      const clearBtn = pg.locator('.roster-head').getByRole('button', { name: 'Clear Roster' });
+      const dlg = pg.getByRole('alertdialog');
+      const open = async () => { await clearBtn.click(); await dlg.waitFor({ timeout: 5_000 }); };
+      await open();
+      const info = await pg.evaluate(() => {
+        const d = document.querySelector('[role=alertdialog]').getBoundingClientRect();
+        const bs = [...document.querySelectorAll('[role=alertdialog] button')].map((b) => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height }));
+        return { text: document.querySelector('[role=alertdialog]').innerText, focus: document.activeElement?.textContent?.trim(), left: d.left, right: d.right, bottom: d.bottom, bs, over: document.documentElement.scrollWidth - innerWidth, vw: innerWidth, vh: innerHeight };
+      });
+      if (!info.text.includes(`Remove all ${n} players from your roster? This can’t be undone. Your league settings are kept.`)) fail(`${w}px Clear Roster dialog wording is wrong: ${info.text}`);
+      if (info.bs.map((b) => b.t).join('|') !== 'Cancel|Remove all' || info.bs.some((b) => b.h < 38)) fail(`${w}px Clear Roster dialog buttons are wrong: ${JSON.stringify(info.bs)}`);
+      if (info.focus !== 'Cancel') fail(`${w}px Clear Roster dialog does not start on Cancel (focus: ${info.focus})`);
+      if (info.left < 0 || info.right > info.vw || info.bottom > info.vh || info.over > 0) fail(`${w}px Clear Roster dialog does not fit the viewport: ${JSON.stringify(info)}`);
+      await pg.keyboard.press('Tab');
+      if ((await pg.evaluate(() => document.activeElement.textContent.trim())) !== 'Remove all') fail(`${w}px Tab does not move to Remove all`);
+      await pg.keyboard.press('Tab');
+      if ((await pg.evaluate(() => document.activeElement.textContent.trim())) !== 'Cancel') fail(`${w}px Tab leaves the Clear Roster dialog`);
+      await pg.keyboard.press('Escape');
+      await dlg.waitFor({ state: 'detached', timeout: 5_000 });
+      if ((await stored()) !== n) fail(`${w}px Escape changed the roster`);
+      if (!(await clearBtn.evaluate((b) => document.activeElement === b))) fail(`${w}px focus does not return to Clear Roster after Escape`);
+      await open();
+      await dlg.getByRole('button', { name: 'Cancel' }).click();
+      await dlg.waitFor({ state: 'detached', timeout: 5_000 });
+      if ((await stored()) !== n) fail(`${w}px Cancel changed the roster`);
+      await open();
+      await pg.mouse.click(3, h - 3);
+      await dlg.waitFor({ state: 'detached', timeout: 5_000 });
+      if ((await stored()) !== n || (await pg.locator('.roster-table tbody tr').count()) === 0) fail(`${w}px a backdrop click changed the roster`);
+      await open();
+      await dlg.getByRole('button', { name: 'Remove all' }).click();
+      await dlg.waitFor({ state: 'detached', timeout: 5_000 });
+      await pg.getByText('Roster cleared').first().waitFor({ timeout: 5_000 });
+      await pg.waitForFunction(([k]) => JSON.parse(localStorage.getItem(k)).roster.length === 0, [siteKey]);
+      if ((await pg.locator('.roster-table tbody tr').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
+      if ((await stored()) !== 0) fail(`${w}px the cleared roster came back after a reload`);
+      if (native !== 0) fail(`${w}px Clear Roster opened a native browser dialog (${native})`);
+      await ctx.close();
+    }
+    console.log('clear roster OK: Clear Roster opens an in-app confirmation (no native dialog) at 1280, 390 and 360px; the wording is unchanged, Cancel has the focus, Tab stays inside, Escape / Cancel / the backdrop leave the roster untouched and return focus to the button, Remove all clears the roster with the "Roster cleared" toast and it stays cleared after a reload');
+  }
   // My Roster header and the seven-day Lineup grid on phones (2026-12-01): My Roster's title row, Add Players, Clear Roster and View Lineup share one row (one row less above
   // the players); the Team Schedule grid shows all seven days of a week at iPhone widths with no sideways scrolling, nothing clipped, the player column and day headers intact.
   {

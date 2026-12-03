@@ -649,6 +649,12 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 /* Modal */
 .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 40px 12px; overflow-y: auto; }
 .modal { width: min(720px, 100%); }
+.confirm-modal { width: min(400px, 100%); margin-top: 12vh; }
+.confirm-title { margin: 0 0 8px; font-size: 17px; }
+.confirm-msg { margin: 0; font-size: 14px; line-height: 1.45; }
+.confirm-actions .btn { min-height: 40px; }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger:hover { filter: brightness(1.08); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .field { display: grid; gap: 4px; }
 .field label { font-size: 12px; font-weight: 600; color: var(--muted); }

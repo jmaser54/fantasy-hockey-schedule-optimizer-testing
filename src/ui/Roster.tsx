@@ -628,20 +628,77 @@ function RosterTable() {
  */
 function ClearRosterButton() {
   const { state, dispatch, toast } = useApp();
+  const [asking, setAsking] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   if (state.roster.length === 0) return null;
   return (
-    <button
-      type="button"
-      className="clear-roster-btn"
-      onClick={() => {
-        if (confirm(`Remove all ${state.roster.length} players from your roster? This can’t be undone. Your league settings are kept.`)) {
-          dispatch({ type: 'clearRoster' });
-          toast('Roster cleared');
-        }
-      }}
-    >
-      Clear Roster
-    </button>
+    <>
+      <button type="button" className="clear-roster-btn" ref={btn} onClick={() => setAsking(true)}>
+        Clear Roster
+      </button>
+      {asking && (
+        <ConfirmClearDialog
+          count={state.roster.length}
+          onCancel={() => {
+            setAsking(false);
+            btn.current?.focus({ preventScroll: true });
+          }}
+          onConfirm={() => {
+            setAsking(false);
+            dispatch({ type: 'clearRoster' });
+            toast('Roster cleared');
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** The confirmation wording of Clear Roster (unchanged from the former native confirm()). */
+export const clearRosterMessage = (count: number) => `Remove all ${count} players from your roster? This can’t be undone. Your league settings are kept.`;
+
+/**
+ * In-app confirmation for Clear Roster (replaces the native confirm(), which some desktop browsers suppress or auto-cancel, leaving the button doing nothing).
+ * An alertdialog: Cancel has the initial focus, Escape / Cancel / the backdrop cancel, Tab stays inside the two buttons.
+ */
+export function ConfirmClearDialog({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
+  const cancelBtn = useRef<HTMLButtonElement>(null);
+  const confirmBtn = useRef<HTMLButtonElement>(null);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel; // a re-render of the parent must not re-run the effect (it would move the focus back to Cancel)
+  useEffect(() => {
+    cancelBtn.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel.current();
+      } else if (e.key === 'Tab') {
+        const a = cancelBtn.current, b = confirmBtn.current;
+        if (!a || !b) return;
+        const next = e.shiftKey ? (document.activeElement === a ? b : a) : document.activeElement === b ? a : b;
+        e.preventDefault();
+        next.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  return (
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="panel modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="clear-roster-title" aria-describedby="clear-roster-msg">
+        <h2 id="clear-roster-title" className="confirm-title">Clear Roster</h2>
+        <p id="clear-roster-msg" className="confirm-msg">{clearRosterMessage(count)}</p>
+        <div className="modal-actions confirm-actions">
+          <button type="button" className="btn ghost" ref={cancelBtn} onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="btn danger" ref={confirmBtn} onClick={onConfirm}>
+            Remove all
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
