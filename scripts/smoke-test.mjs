@@ -390,7 +390,12 @@ async function checkBrand() {
   const logoSvg = await fetch(new URL('logo.svg', base).href, { cache: 'no-store' });
   if (!logoSvg.ok || !(await logoSvg.text()).includes('viewBox')) fail('logo.svg is not served');
   const share = await page.evaluate(() => ({ canonical: document.querySelector('link[rel="canonical"]')?.href, site: document.querySelector('meta[property="og:site_name"]')?.content, title: document.querySelector('meta[property="og:title"]')?.content, twTitle: document.querySelector('meta[name="twitter:title"]')?.content, twDesc: document.querySelector('meta[name="twitter:description"]')?.content, desc: document.querySelector('meta[property="og:description"]')?.content, alt: document.querySelector('meta[property="og:image:alt"]')?.content }));
-  if (new URL(share.canonical ?? '', base).href !== new URL(base).href || share.site !== 'Playoff Planner' || share.twTitle !== share.title || share.twDesc !== share.desc || !share.alt) fail(`share metadata is incomplete or inconsistent: ${JSON.stringify(share)}`);
+  if (new URL(share.canonical ?? '', base).href !== new URL(base).href || share.site !== 'Playoff Planner' || share.title !== 'Your fantasy hockey companion' || share.twTitle !== share.title || share.twDesc !== share.desc || !share.alt) fail(`share metadata is incomplete or inconsistent: ${JSON.stringify(share)}`);
+  // The served favicons are this build's CalendarStick files, byte for byte (a size check cannot tell an old icon from a new one of the same size), and the page links them.
+  const sameBytes = async (file) => { const served = Buffer.from(await (await fetch(new URL(file, base).href, { cache: 'no-store' })).arrayBuffer()); return served.equals(await readFile(new URL(`../public/${file}`, import.meta.url))); };
+  for (const file of ['favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png', 'favicon-48x48.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'og-image.png']) if (!(await sameBytes(file))) fail(`${file} served by the site is not this repository's file`);
+  const iconHrefs = await page.evaluate(() => [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')].map((l) => l.getAttribute('href')));
+  if (iconHrefs.length !== 5 || iconHrefs.some((h) => !/\?v=2$/.test(h))) fail(`icon links are not the five versioned ones: ${iconHrefs}`);
   for (const icon of [['favicon-16x16.png', '16,16'], ['favicon-32x32.png', '32,32'], ['favicon-48x48.png', '48,48'], ['apple-touch-icon.png', '180,180']]) {
     const size = await pngSize(new URL(icon[0], base).href);
     if (String(size) !== icon[1]) fail(`${icon[0]} is ${size}, expected ${icon[1]}`);
