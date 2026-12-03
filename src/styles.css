@@ -567,13 +567,17 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .check-row:last-child { border-bottom: 0; }
 .check-row.dropped .name { text-decoration: line-through; color: var(--muted); }
 .check-row .name { flex: 1; }
+/* Trade Lab's period selector (2026-12-03): a white bordered container like the cards, accent-tinted selected state; the other Games Optimizer tabs keep the gray one. */
+.periodbar:has(+ .trade-lab) { margin-bottom: 12px; }
+.periodbar:has(+ .trade-lab) .segmented { background: var(--surface); border: 1px solid var(--border); }
+.periodbar:has(+ .trade-lab) .segmented button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
 /* Trade Lab redesign (2026-12-03): a builder (Drop from your roster, Add from search) and a results view (summary, Games in Your Lineup, Projected Production). */
 .tl-top { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; display: grid; gap: 10px; }
 .tl-top-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tl-top-head h2 { margin: 0 auto 0 0; font-size: 20px; letter-spacing: -0.01em; }
 .tl-top-actions { display: flex; gap: 8px; }
 @media (max-width: 480px) { .tl-top-head h2 { font-size: 18px; } .tl-top-actions { gap: 6px; margin-left: auto; } .tl-top-actions .btn.small { padding: 5px 9px; white-space: nowrap; } }
-.tl-lead { margin: 0; color: var(--muted); font-size: 14px; max-width: 62ch; }
+.tl-lead { margin: 0; color: var(--muted); font-size: 14px; }
 .tl-build-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 760px) { .tl-build-grid { grid-template-columns: 1fr; gap: 10px; } }
 .tl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px 12px; display: grid; gap: 6px; min-width: 0; }

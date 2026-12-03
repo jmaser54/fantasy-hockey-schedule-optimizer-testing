@@ -146,7 +146,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           <h2>Trade Lab</h2>
           {updateButton}
         </div>
-        <p className="tl-lead">Simulate a trade or pickup to see how it changes your lineup and projected production, category by category.</p>
+        <p className="tl-lead">See how a trade or pickup changes your lineup and projected production by category.</p>
       </section>
 
       <div className="tl-build-grid">
@@ -157,7 +157,6 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           </div>
           <div className="tl-add-body">
             <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
-            {nAdd === 0 && <div className="small muted">No players added yet.</div>}
             <div className="tl-roster">
               {scenario.adds.map((id) => {
                 const p = resolve(id);
@@ -208,7 +207,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
               <b>Dropping {nSel}</b> · <b>Adding {nAdd}</b>
             </>
           ) : (
-            <span className="muted">Add at least one player and drop at least one player to simulate a trade.</span>
+            <span className="muted">Add and drop at least one player to simulate a trade.</span>
           )}
         </div>
         <button className="btn primary tl-simulate" disabled={!ready} onClick={() => setView('results')}>
