@@ -392,4 +392,9 @@ export interface GameLogManifest {
   generatedAt: string;
   /** NHL ids that have a file. */
   players: number;
+  /**
+   * Season totals the pipeline knows differ from the game sums and is still repairing (an NHL scoring correction not yet in every report, 2026-12-04).
+   * Absent or empty when every additive statistic reconciles.
+   */
+  pending?: { nhlId: number; name: string; stat: string; total: number; logSum: number; firstSeenDayEt: string }[];
 }

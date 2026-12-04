@@ -9,7 +9,7 @@
  * Logs only counts and dates: no game lines, no player values. Never blocks the main refresh: on any
  * failure the previous files stay as they were.
  */
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { GoalieStatsFile, InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
@@ -19,6 +19,7 @@ import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdate
 import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
 import { validateGameLogs, validateGoalieStats } from '../src/data/validate.ts';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
+import { assess, findMismatches, planRepair, toDeclared, updatePending } from '../src/data/pipeline/totalsReconcile.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -134,34 +135,40 @@ async function main() {
 
   const written: string[] = [];
   let changed = false;
-  for (const [from, to] of contiguousRanges(plan.fetch, nights)) {
-    const inRange = plan.fetch.filter((d) => d >= from && d <= to);
-    try {
-      const rows = {} as Record<GameReport, Record<string, unknown>[]>;
-      for (const r of Object.keys(GAME_REPORTS) as GameReport[]) {
-        if (r === 'faceoff') {
-          // Optional: without it the games are stored with faceoffs missing (shown as such in the rater).
-          try {
-            rows[r] = await fetchRange(getJson, r, from, to);
-          } catch (err) {
-            rows[r] = [];
-            warn(`faceoff report ${from}..${to} failed; faceoffs missing for those nights: ${(err as Error).message}`);
-          }
-        } else rows[r] = await fetchRange(getJson, r, from, to);
+  // Fetch these nights again from the NHL and store them (one date-range query per run of consecutive nights). Used for the planned nights and for the reconciliation repair.
+  const fetchNights = async (list: readonly string[], label = ''): Promise<boolean> => {
+    let any = false;
+    for (const [from, to] of contiguousRanges(list, nights)) {
+      const inRange = list.filter((d) => d >= from && d <= to);
+      try {
+        const rows = {} as Record<GameReport, Record<string, unknown>[]>;
+        for (const r of Object.keys(GAME_REPORTS) as GameReport[]) {
+          if (r === 'faceoff') {
+            // Optional: without it the games are stored with faceoffs missing (shown as such in the rater).
+            try {
+              rows[r] = await fetchRange(getJson, r, from, to);
+            } catch (err) {
+              rows[r] = [];
+              warn(`faceoff report ${from}..${to} failed; faceoffs missing for those nights: ${(err as Error).message}`);
+            }
+          } else rows[r] = await fetchRange(getJson, r, from, to);
+        }
+        const { games, rejected } = assembleGames(rows);
+        // A failed faceoff report must not wipe faceoffs already stored for these games (re-fetches, corrections).
+        const restored = keepStoredFaceoffs(state, games);
+        if (restored) log(`Insights: kept stored faceoffs for ${restored} lines (faceoff report missing)`);
+        const res = applyFetched(state, games, inRange, nights, plan.target, nowIso, todayEt);
+        written.push(...inRange);
+        any = true;
+        log(`Insights: ${label}${from}..${to}: ${games.size} valid games, ${rejected.length} rejected, ${res.stored} stored, ${res.corrected} corrected; incomplete nights ${res.incompleteNights.length ? res.incompleteNights.join(',') : 'none'}`);
+        for (const r of rejected.slice(0, 5)) log(`  rejected ${r.gameId}: ${r.reason}`);
+      } catch (err) {
+        warn(`fetch ${from}..${to} failed; window unchanged for those nights: ${(err as Error).message}`);
       }
-      const { games, rejected } = assembleGames(rows);
-      // A failed faceoff report must not wipe faceoffs already stored for these games (re-fetches, corrections).
-      const restored = keepStoredFaceoffs(state, games);
-      if (restored) log(`Insights: kept stored faceoffs for ${restored} lines (faceoff report missing)`);
-      const res = applyFetched(state, games, inRange, nights, plan.target, nowIso, todayEt);
-      written.push(...inRange);
-      changed = true;
-      log(`Insights: ${from}..${to}: ${games.size} valid games, ${rejected.length} rejected, ${res.stored} stored, ${res.corrected} corrected; incomplete nights ${res.incompleteNights.length ? res.incompleteNights.join(',') : 'none'}`);
-      for (const r of rejected.slice(0, 5)) log(`  rejected ${r.gameId}: ${r.reason}`);
-    } catch (err) {
-      warn(`fetch ${from}..${to} failed; window unchanged for those nights: ${(err as Error).message}`);
     }
-  }
+    return any;
+  };
+  if (await fetchNights(plan.fetch)) changed = true;
   // Season hat tricks (2026-11-29): a per-night tally that outlives the window (no season report has them).
   if (updateHatTricks(state)) changed = true;
   // Drop nights that left the window even when nothing was fetched.
@@ -224,7 +231,44 @@ async function main() {
   const gv = validateGoalieStats(goalieStats, { season: SEASON });
   if (gv.errors.length) throw new Error(`goalie-stats.json failed its checks: ${gv.errors.slice(0, 5).join('; ')}`);
   if (skaterStats?.season !== SEASON) throw new Error('skater-stats.json is missing or for another season: the Player Rater cannot be built');
-  const rater = buildPlayerRater({ state, skaterStats, goalieStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
+  const buildRater = () => buildPlayerRater({ state, skaterStats, goalieStats, players, target: plan.target, nowIso, seasonNights: [...nights.keys()] });
+  let rater = buildRater();
+  const buildLogs = () => buildGameLogs({ state, schedule, players, season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, gamesThrough: rater.gamesThrough });
+  let built = buildLogs();
+
+  // Season totals against the stored games (2026-12-04, src/data/pipeline/totalsReconcile.ts). The NHL revises official scoring 12 to 30 hours after a game and we read
+  // each game's rows once, so a stored game can be stale while the season total is already corrected. Every run compares every additive statistic, fetches the nights
+  // of the players that differ again (whatever the hour), and tracks what is still different across runs: a pending difference is published and declared in the
+  // manifest, a persistent or growing one fails the run loudly after publishing, a large or widespread one publishes nothing.
+  let found = findMismatches(skaterStats.skaters, built.files);
+  if (found.length) {
+    const repair = planRepair(found, state.meta.reconcile ?? {}, state.meta, plan.target, new Set(written), nowIso);
+    log(`Reconcile: ${found.length} season totals of ${new Set(found.map((m) => m.nhlId)).size} players differ from their stored games; ${repair.length ? `fetching again ${repair.join(', ')}` : 'no night is due for another fetch'}`);
+    if (repair.length && (await fetchNights(repair, 'reconcile '))) {
+      changed = true;
+      rater = buildRater();
+      built = buildLogs();
+      found = findMismatches(skaterStats.skaters, built.files);
+      log(`Reconcile: ${found.length} differences remain after the repair`);
+    }
+  }
+  const pending = updatePending(state.meta.reconcile, found, nowIso, todayEt);
+  if (JSON.stringify(pending) !== JSON.stringify(state.meta.reconcile ?? {})) changed = true;
+  if (Object.keys(pending).length) state.meta.reconcile = pending;
+  else delete state.meta.reconcile;
+  const verdict = assess(pending, skaterStats.skaters.length, todayEt);
+  log(`Reconcile: ${verdict.level}${verdict.lines.length ? '' : ' (every additive statistic equals its stored games)'}`);
+  for (const l of verdict.lines) log(`  ${l}`);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `reconcile_level=${verdict.level}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY && verdict.level !== 'ok') {
+    const rows = Object.values(pending).map((e) => `| ${e.name} | ${e.stat} | ${e.total} | ${e.logSum} | ${e.firstSeenDayEt} | ${e.nights.slice(0, 6).join(', ')} |`);
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### NHL statistics: ${verdict.level}\n\n${verdict.lines.slice(0, 1).join('')}\n\n| Player | Statistic | Season total | Game sum | First seen | Games |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
+  }
+  if (verdict.level === 'pending') console.log(`::warning title=NHL correction pending::${Object.keys(pending).length} season totals differ from the stored games by an NHL correction not yet in every report; retried on every refresh`);
+  if (verdict.level === 'escalate') console.log(`::error title=NHL statistics not reconciled::${verdict.lines[0]!.slice(0, 250)}`);
+  if (verdict.level === 'block') throw new Error(`season totals and game records disagree beyond an NHL correction; nothing is published: ${verdict.lines.slice(0, 3).join(' | ')}`);
+  if (found.length) built.manifest.pending = toDeclared(pending);
+
   // The pair gate, before anything is written: the rater must prove it belongs to this stats snapshot (ids first, then every skater's season GP).
   const raterProblems = [...playerRaterProblems(rater), ...pairProblems(skaterStats, rater, { requireIds: SNAPSHOT_IDS_REQUIRED }), ...sharedStatProblems(skaterStats, goalieStats, rater, { requireGoalies: true })];
   if (raterProblems.length) throw new Error(`player-rater.json failed its checks: ${raterProblems.join('; ')}`);
@@ -236,7 +280,6 @@ async function main() {
   // Player Cards (2026-12-02): the derived per-player game logs, built from the same state and stats snapshot, validated as one set (the manifest and every file
   // carry the stats snapshot id) before anything is replaced. Required like the rater: a failure ends the run and nothing is published.
   {
-    const built = buildGameLogs({ state, schedule, players, season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, gamesThrough: rater.gamesThrough });
     const seasonGp = new Map(skaterStats.skaters.map((s) => [s.nhlId, s.gamesPlayed] as const));
     const v = validateGameLogs(built.manifest, built.files, { season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, seasonGp });
     if (v.errors.length) throw new Error(`game logs failed their checks: ${v.errors.slice(0, 8).join('; ')}`);

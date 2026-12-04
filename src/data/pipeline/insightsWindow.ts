@@ -44,6 +44,8 @@ export interface WindowMeta {
   nights: Record<string, NightStatus>;
   /** Player Rater (2026-11-29): night → players with 3+ goals that night. Kept after the night leaves the window. */
   hatTricks?: Record<string, string[]>;
+  /** Season totals that differ from the stored games, tracked across refreshes until resolved (2026-12-04; see reconcile.ts). */
+  reconcile?: Record<string, import('./totalsReconcile.ts').PendingEntry>;
 }
 export interface WindowState {
   meta: WindowMeta;

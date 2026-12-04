@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogManifest, PlayerRaterFile, SkaterStatsFile } from './format.ts';
+import { assess, findMismatches } from './pipeline/totalsReconcile.ts';
 
 // The published Player Card game logs against the published season totals (2026-12-02): a full-season log adds up to the stats file. Tolerant of the small, temporary
 // differences a late stat correction or a night in progress can cause, strict about the structure.
@@ -23,22 +24,20 @@ describe('published game logs', () => {
     const bad = stats.skaters.filter((s) => (byId.get(s.nhlId)?.games.filter((g) => g[4] === 'p').length ?? -1) !== s.gamesPlayed);
     expect(bad.length / stats.skaters.length).toBeLessThan(0.01);
   });
-  it('a log adds up to the season totals (G A PPP PPG SHG SHP SOG HIT BLK PIM +/- GWG FOW FOL)', () => {
+  it('every additive statistic adds up to its season total, except differences the pipeline has declared as pending NHL corrections', () => {
+    // Exact for all 14 statistics (2026-12-04; it was a 99% share of players per statistic). The NHL revises official scoring 12 to 30 hours after a game, so the
+    // refresh tracks a difference until the revision reaches the per-game rows (src/data/pipeline/totalsReconcile.ts) and declares it in the manifest while it
+    // does: every difference found here must be declared with exactly these numbers, and nothing declared may have stopped differing.
     const byId = new Map(files.map((f) => [f.nhlId, f]));
-    const fields: [number, keyof SkaterStatsFile['skaters'][number]][] = [[0, 'goals'], [1, 'assists'], [2, 'ppPoints'], [3, 'ppGoals'], [4, 'shGoals'], [5, 'shPoints'], [6, 'shots'], [7, 'hits'], [8, 'blockedShots'], [9, 'penaltyMinutes'], [10, 'plusMinus'], [11, 'gameWinningGoals'], [12, 'faceoffWins'], [13, 'faceoffLosses']];
-    for (const [i, key] of fields) {
-      let compared = 0;
-      let equal = 0;
-      for (const s of stats.skaters) {
-        const f = byId.get(s.nhlId);
-        const total = s[key];
-        if (!f || typeof total !== 'number') continue;
-        compared++;
-        if (f.games.filter((g) => g[4] === 'p').reduce((a, g) => a + (g[5 + i] as number), 0) === total) equal++;
-      }
-      expect(compared, String(key)).toBeGreaterThan(500);
-      expect(equal / compared, String(key)).toBeGreaterThan(0.99);
-    }
+    const found = findMismatches(stats.skaters, byId);
+    const declared = manifest.pending ?? [];
+    const key = (x: { nhlId: number; stat: string; total: number; logSum: number }) => `${x.nhlId}:${x.stat}:${x.total}:${x.logSum}`;
+    expect(found.map(key).sort(), 'differences the manifest does not declare (or declares with other numbers)').toEqual(declared.map(key).sort());
+    expect(stats.skaters.filter((s) => byId.has(s.nhlId)).length).toBeGreaterThan(500);
+    // A declared difference is within the rules: at most a few days old, not widespread, no larger than a scorer's correction.
+    const day = manifest.generatedAt.slice(0, 10);
+    const pending = Object.fromEntries(declared.map((d) => [`${d.nhlId}:${d.stat}`, { ...d, firstSeenAt: d.firstSeenDayEt, firstAbsDiff: Math.abs(d.total - d.logSum), maxAbsDiff: Math.abs(d.total - d.logSum), nights: [] }])) as never;
+    expect(assess(pending, stats.skaters.length, day).level, 'declared differences').not.toBe('block');
   });
   it('goalie shutouts and losses add up to the season report', () => {
     let compared = 0;

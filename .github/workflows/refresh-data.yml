@@ -76,7 +76,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # Code tests only. The published-data reconciliation test (gamelogsCoverage) describes the snapshot already on main, which is exactly what this run may be here to
+      # repair, so it must not block the fetch (2026-12-04: a stale game made it fail and every refresh with it). It runs in the publish job on the NEW snapshot, before the commit.
+      - run: npm test -- --exclude src/data/gamelogsCoverage.test.ts
       - name: Simulated fetch failure
         if: inputs.simulate == 'fetch_failure'
         run: |
@@ -116,6 +118,7 @@ jobs:
       actions: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
+      reconcile: ${{ steps.insights.outputs.reconcile_level }}
     env:
       DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
       SIMULATE: ${{ inputs.dry_run == true && inputs.simulate || 'none' }}
@@ -168,6 +171,7 @@ jobs:
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: .insights-state
       - name: Build the Player Rater from this snapshot (a required step; insights-inputs.json is not)
+        id: insights
         if: steps.guards.outputs.verdict == 'proceed'
         env:
           INSIGHTS_STATE_DIR: .insights-state/testing
@@ -188,6 +192,11 @@ jobs:
       - name: Validate the data and the stats / Player Rater pair (hard gate)
         if: steps.guards.outputs.verdict == 'proceed'
         run: node --experimental-strip-types --no-warnings scripts/check-data.ts
+      # Season totals against game records, on the candidate snapshot, before anything is committed (2026-12-04). Every additive statistic must equal its stored games,
+      # except differences the refresh has declared in the manifest as pending NHL corrections (and those only within the rules in totalsReconcile.ts).
+      - name: Reconciliation gate (season totals against game records)
+        if: steps.guards.outputs.verdict == 'proceed'
+        run: npx vitest run src/data/gamelogsCoverage.test.ts
       - name: Save game-night history to the private repository
         if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN != 'true'
         working-directory: .insights-state
@@ -261,6 +270,17 @@ jobs:
             node --experimental-strip-types --no-warnings scripts/check-data.ts
           done
           echo "::error::could not push the snapshot after 3 attempts; nothing was published"
+          exit 1
+
+  # A difference between a season total and its game records that has outlasted the NHL's correction period (or grown) was published with a loud failure here, so it is
+  # never silent: this run turns red with the player, statistic, totals and games until the refresh has repaired it. It is a separate job so the deploy above still runs.
+  escalate:
+    needs: publish
+    if: needs.publish.outputs.reconcile == 'escalate'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error title=NHL statistics not reconciled::A season total still differs from its game records after the NHL's correction period. See the publish job's log and summary (player, statistic, totals, games). The refresh keeps retrying every run."
           exit 1
 
   # Pushes made with GITHUB_TOKEN don't trigger other workflows, so redeploy the site here whenever a snapshot was published.
