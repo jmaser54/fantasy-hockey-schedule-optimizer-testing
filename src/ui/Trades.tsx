@@ -146,6 +146,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const nSel = scenario.drops.length, nAdd = scenario.adds.length;
   return (
     <div className="stack trade-lab tl-build">
+      {savedNotice}
       <section className="tl-top">
         <div className="tl-top-head">
           <h2>Trade Lab</h2>
@@ -153,8 +154,6 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         </div>
         <p className="tl-lead">See how a trade or pickup changes your lineup and projected production by category.</p>
       </section>
-
-      {savedNotice}
 
       <div className="tl-build-grid">
         <section className="tl-card tl-add">

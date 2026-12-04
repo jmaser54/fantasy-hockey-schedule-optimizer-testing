@@ -2984,14 +2984,14 @@ try {
     await p.locator('.roster-mismatch').getByRole('button', { name: 'League Settings' }).click();
     await p.waitForTimeout(500);
     if (!/#league-settings$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s League Settings button did not open League Settings');
-    // Trade Lab: under the intro, above the Add / Drop grid; a trade that changes the roster adds only its own lines; results keep the warning
+    // Trade Lab: above the whole page intro (heading, Update Roster and the description); a trade that changes the roster adds only its own lines; results keep the warning
     await p.goto(`${base}#trades`, { waitUntil: 'load' });
     await p.waitForTimeout(1500);
     const order = await p.evaluate(() => {
       const n = document.querySelector('.roster-mismatch')?.getBoundingClientRect();
-      return n && { afterIntro: n.top >= document.querySelector('.tl-lead').getBoundingClientRect().bottom - 1, beforeGrid: n.bottom <= document.querySelector('.tl-build-grid').getBoundingClientRect().top + 1 };
+      return n && { aboveIntro: n.bottom <= document.querySelector('.tl-top').getBoundingClientRect().top + 1, aboveGrid: n.bottom <= document.querySelector('.tl-build-grid').getBoundingClientRect().top + 1 };
     });
-    if (!order || !order.afterIntro || !order.beforeGrid) fail(`Trade Lab warning is missing or misplaced: ${JSON.stringify(order)}`);
+    if (!order || !order.aboveIntro || !order.aboveGrid) fail(`Trade Lab warning is missing or misplaced: ${JSON.stringify(order)}`);
     await p.getByPlaceholder('Find a player to add…').fill('Draisaitl');
     await p.waitForTimeout(500);
     await p.locator('.search li, [role=option]').first().click();
@@ -3019,7 +3019,7 @@ try {
     await p.waitForTimeout(1200);
     if ((await p.locator('.notice').count()) !== 0) fail('Trade Lab warns although the roster fits');
     await ctx.close();
-    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (under the intro; results too) show the saved-roster warning with My Roster and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
+    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Roster and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
   }
 
   // Report GA4 page views for the initial load plus tab switches.
