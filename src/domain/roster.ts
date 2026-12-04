@@ -50,6 +50,34 @@ export function describeIssue(issue: RosterIssue): string {
   }
 }
 
+/**
+ * The issues of a proposed roster (a tested trade) that the saved roster doesn't already have (2026-12-04): a per-player issue (unknown player, no positions) is
+ * repeated when the same player has it in the saved roster; a count issue (over roster, over IR) when it has the same count. Anything else is new or changed by the
+ * trade and is kept: a different count for the same issue, even a smaller one, is a change the trade makes.
+ */
+export function newOrWorseIssues(saved: readonly RosterIssue[], proposed: readonly RosterIssue[]): RosterIssue[] {
+  return proposed.filter((p) =>
+    !saved.some((s) => {
+      if (s.kind !== p.kind) return false;
+      if (s.kind === 'over-roster' || s.kind === 'over-ir') return p.kind === s.kind && p.count === s.count;
+      if (s.kind === 'unknown-player') return p.kind === 'unknown-player' && p.playerId === s.playerId;
+      return p.kind === 'no-positions' && p.playerId === s.playerId;
+    }),
+  );
+}
+
+/** One line of the Trade Lab's "This trade changes your roster issues" notice: the roster as it would be with the trade (count issues), else the usual wording. */
+export function describeTradeIssue(issue: RosterIssue): string {
+  switch (issue.kind) {
+    case 'over-roster':
+      return `With this trade your roster would have ${issue.count} players (limit ${issue.limit}).`;
+    case 'over-ir':
+      return `With this trade ${issue.count} players would be on IR (limit ${issue.limit}).`;
+    default:
+      return describeIssue(issue);
+  }
+}
+
 /** Convert roster entries into optimizer input. Unknown players are skipped (and reported by validateRoster). */
 export function toLineupPlayers(entries: readonly RosterEntry[], players: ReadonlyMap<string, Player>): LineupPlayer[] {
   const out: LineupPlayer[] = [];

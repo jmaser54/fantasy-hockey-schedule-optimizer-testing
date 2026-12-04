@@ -23,7 +23,8 @@ import { opponent } from '../domain/schedule.ts';
 import type { Game, ISODate } from '../domain/types.ts';
 import { lineupGroupTotals } from '../domain/capacity.ts';
 import { useApp, type Window } from './context.ts';
-import { PosBadges, PreferredToggle } from './common.tsx';
+import { PosBadges, PreferredToggle, RosterMismatchNotice } from './common.tsx';
+import { validateRoster } from '../domain/roster.ts';
 import { ScheduleGrid } from './Schedule.tsx';
 
 /**
@@ -56,7 +57,7 @@ function useSeats() {
 }
 
 export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
-  const { state, selected, windows, lineupPlayers, openSettings } = useApp();
+  const { state, selected, windows, lineupPlayers, openSettings, resolve } = useApp();
   const [view, setView] = useState<PlanView>('schedule');
   const [date, setDate] = useState<ISODate | undefined>(() => firstUpcoming(selected.dates));
   // The open player sheet: a player on a date (the Lineup view's selected day, or a Schedule cell's date).
@@ -125,8 +126,11 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
 
   // Shown once at the top of both views: the period cards and the period summary, which holds the switcher
   // (2026-11-28 redesign: one compact strip so the schedule starts near the top of the screen).
+  // The saved roster vs the league settings, above the period cards (2026-12-04; My Roster shows the same issues).
+  const savedIssues = validateRoster(state.roster, new Map(state.roster.flatMap((e) => { const p = resolve(e.playerId); return p ? [[e.playerId, p] as const] : []; })), state.league);
   const shared = (
     <>
+      <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />
       {windows.length > 1 && <SummaryCards />}
       <PeriodOverview window={selected} date={date} onDate={setDate} part="summary" switcher={switcher} />
     </>

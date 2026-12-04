@@ -154,6 +154,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .notice { padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
 .notice.error { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
 .notice ul { margin: 4px 0 0; padding-left: 18px; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .empty { text-align: center; padding: 32px 16px; color: var(--muted); }
 .empty strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
 

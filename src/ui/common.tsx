@@ -1,5 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { buildPlayerIndex, searchPlayers } from '../domain/rosterImport.ts';
+import { describeIssue, type RosterIssue } from '../domain/roster.ts';
 import { POSITIONS, POSITION_LABELS, type Player, type Position } from '../domain/types.ts';
 import { useApp } from './context.ts';
 
@@ -131,3 +132,29 @@ export const sortHeadKeys = {
     e.currentTarget.click();
   },
 };
+
+/**
+ * The saved roster doesn't fit the league settings (2026-12-04): the same notice as My Roster's (`validateRoster` / `describeIssue`, `.notice`), with buttons to the two places that
+ * fix it, shown on Lineup and Trade Lab (the pages that work from the saved roster). No live-region role: it is on the page when the user arrives, not the result of an edit.
+ */
+export function RosterMismatchNotice({ issues, onRoster, onSettings }: { issues: readonly RosterIssue[]; onRoster: () => void; onSettings: () => void }) {
+  if (issues.length === 0) return null;
+  return (
+    <div className="notice roster-mismatch">
+      <b>Roster doesn’t fit your league settings</b>
+      <ul>
+        {issues.map((i, k) => (
+          <li key={k}>{describeIssue(i)}</li>
+        ))}
+      </ul>
+      <div className="notice-actions">
+        <button type="button" className="btn small" onClick={onRoster}>
+          My Roster
+        </button>
+        <button type="button" className="btn small" onClick={onSettings}>
+          League Settings
+        </button>
+      </div>
+    </div>
+  );
+}

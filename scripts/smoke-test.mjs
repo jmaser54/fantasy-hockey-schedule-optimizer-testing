@@ -2944,6 +2944,84 @@ try {
   }
   console.log(`sortable tables OK: at 1280 and 390px no sort widens a table or grows its scrollable width, columns keep their widths across sorts (My Players, Player Rankings, Team Schedules, Grid), no number is clipped, sort arrows never overflow, headers sort from the keyboard (Enter, Space) with a focus ring and scroll into view, the hidden header copy is not focusable, and the rows shown survive sorting and Sort by (${Math.round((Date.now() - sortStart) / 1000)}s)`);
 
+  // Saved-roster mismatch warnings (2026-12-04): Lineup and Trade Lab (build and results) show the saved roster's league-settings issues with My Roster / League Settings buttons; no other page does.
+  {
+    const mStart = Date.now();
+    const saved = await context.storageState();
+    const open = async (tooBig, hash) => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: saved });
+      // Too big: 22 placeholder entries on top of the saved roster, so it has more active players than the league's roster size (22) and unknown players.
+      await ctx.addInitScript(([key, big]) => {
+        const raw = localStorage.getItem(key);
+        if (!raw || !big) return;
+        const st = JSON.parse(raw);
+        for (let i = 1; i <= 22; i++) st.roster.push({ playerId: `ghost-${i}`, onIr: false });
+        localStorage.setItem(key, JSON.stringify(st));
+      }, [siteKey, tooBig]);
+      const p = await ctx.newPage();
+      await p.goto(`${base}${hash}`, { waitUntil: 'load' });
+      await p.waitForTimeout(1500);
+      return { ctx, p };
+    };
+    const count = (p) => p.locator('.roster-mismatch').count();
+    // Lineup, roster too big for the league
+    let { ctx, p } = await open(true, '#lineup');
+    if ((await count(p)) !== 1) {
+      const st = await p.evaluate((k) => { const x = JSON.parse(localStorage.getItem(k) ?? 'null'); return x && { roster: x.roster.length, onIr: x.roster.filter((e) => e.onIr).length, rosterSize: x.league.rosterSize, irSlots: x.league.irSlots, hash: location.hash, notices: [...document.querySelectorAll('.notice, .empty')].map((n) => n.textContent.slice(0, 80)) }; }, siteKey);
+      fail(`Lineup did not show the saved-roster mismatch warning: ${JSON.stringify(st)}`);
+    }
+    const lu = await p.evaluate(() => {
+      const n = document.querySelector('.roster-mismatch').getBoundingClientRect();
+      const periods = document.querySelector('.plan-views, .sg-panel, .lu')?.getBoundingClientRect();
+      return { above: !periods || n.bottom <= periods.top + 1, buttons: [...document.querySelectorAll('.roster-mismatch button')].map((b) => b.textContent), role: document.querySelector('.roster-mismatch').getAttribute('role') };
+    });
+    if (!lu.above || lu.buttons.join() !== 'My Roster,League Settings' || lu.role) fail(`Lineup warning is misplaced or lacks its buttons: ${JSON.stringify(lu)}`);
+    await p.locator('.roster-mismatch').getByRole('button', { name: 'My Roster' }).click();
+    await p.waitForTimeout(500);
+    if (!/#roster$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s My Roster button did not open My Roster');
+    await p.goto(`${base}#lineup`, { waitUntil: 'load' });
+    await p.waitForTimeout(1000);
+    await p.locator('.roster-mismatch').getByRole('button', { name: 'League Settings' }).click();
+    await p.waitForTimeout(500);
+    if (!/#league-settings$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s League Settings button did not open League Settings');
+    // Trade Lab: under the intro, above the Add / Drop grid; a trade that changes the roster adds only its own lines; results keep the warning
+    await p.goto(`${base}#trades`, { waitUntil: 'load' });
+    await p.waitForTimeout(1500);
+    const order = await p.evaluate(() => {
+      const n = document.querySelector('.roster-mismatch')?.getBoundingClientRect();
+      return n && { afterIntro: n.top >= document.querySelector('.tl-lead').getBoundingClientRect().bottom - 1, beforeGrid: n.bottom <= document.querySelector('.tl-build-grid').getBoundingClientRect().top + 1 };
+    });
+    if (!order || !order.afterIntro || !order.beforeGrid) fail(`Trade Lab warning is missing or misplaced: ${JSON.stringify(order)}`);
+    await p.getByPlaceholder('Find a player to add…').fill('Draisaitl');
+    await p.waitForTimeout(500);
+    await p.locator('.search li, [role=option]').first().click();
+    await p.waitForTimeout(500);
+    const notes = await p.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => ({ t: n.querySelector('b')?.textContent, li: [...n.querySelectorAll('li')].map((x) => x.textContent) })));
+    if (notes.length !== 2 || notes[1].t !== 'This trade changes your roster issues' || !/^With this trade your roster would have \d+ players \(limit \d+\)\.$/.test(notes[1].li[0] ?? '') || notes[1].li.length !== 1) fail(`Trade Lab did not show saved and trade-change warnings: ${JSON.stringify(notes)}`);
+    await p.locator('.tl-drop input[type=checkbox]').first().check();
+    await p.waitForTimeout(400);
+    const same = await p.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => n.querySelector('b')?.textContent));
+    if (same.length !== 1 || same[0] !== 'Roster doesn’t fit your league settings') fail(`an equal-size trade repeated the saved issue: ${JSON.stringify(same)}`);
+    await p.getByRole('button', { name: 'Simulate Trade' }).click();
+    await p.waitForTimeout(2000);
+    if ((await count(p)) !== 1 || !(await p.locator('.tl-results').count())) fail('Trade Lab results lost the saved-roster warning');
+    await ctx.close();
+    // Not on the other pages
+    for (const hash of ['#rankings', '#grid', '#evaluator', '#player-rankings']) {
+      ({ ctx, p } = await open(true, hash));
+      if ((await count(p)) !== 0) fail(`${hash} shows the saved-roster warning`);
+      await ctx.close();
+    }
+    // A roster that fits: no warning (the proposed-roster wording for a clean saved roster is unchanged code)
+    ({ ctx, p } = await open(false, '#lineup'));
+    if ((await count(p)) !== 0) fail('Lineup warns although the roster fits');
+    await p.goto(`${base}#trades`, { waitUntil: 'load' });
+    await p.waitForTimeout(1200);
+    if ((await p.locator('.notice').count()) !== 0) fail('Trade Lab warns although the roster fits');
+    await ctx.close();
+    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (under the intro; results too) show the saved-roster warning with My Roster and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
+  }
+
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
   await page.goto(`${base}#rankings`, { waitUntil: 'load' });

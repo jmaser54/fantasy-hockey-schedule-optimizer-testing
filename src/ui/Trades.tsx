@@ -2,12 +2,12 @@ import { PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { optimizeDates } from '../domain/optimizer.ts';
-import { describeIssue, toLineupPlayers, validateRoster } from '../domain/roster.ts';
+import { describeIssue, describeTradeIssue, newOrWorseIssues, toLineupPlayers, validateRoster } from '../domain/roster.ts';
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { useApp } from './context.ts';
 import type { RaterPeriodKey } from '../data/format.ts';
-import { Delta, PlayerSearch, PosBadges } from './common.tsx';
+import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
 import { ProjectedProduction, TradeSummary, useTradeEntries } from './TradeImpact.tsx';
 
 /**
@@ -75,6 +75,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     after: summarizeWindow(w, afterDays, afterPlayers),
   }));
   const proposedIssues = validateRoster(proposed, mapFor(proposed), state.league);
+  // The saved roster's own issues are shown first (2026-12-04); the proposed-roster notice then lists only what the trade adds or changes.
+  const savedIssues = validateRoster(state.roster, mapFor(state.roster), state.league);
+  const tradeIssues = savedIssues.length > 0 ? newOrWorseIssues(savedIssues, proposedIssues) : proposedIssues;
+  const savedNotice = <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
   const onRoster = new Set(state.roster.map((e) => e.playerId));
   const exclude = new Set([...onRoster, ...scenario.adds]);
   const set = (next: typeof scenario) => dispatch({ type: 'scenario', scenario: next });
@@ -107,12 +111,12 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
       Update Roster
     </button>
   );
-  const issues = proposedIssues.length > 0 && (
+  const issues = tradeIssues.length > 0 && (
     <div className="notice">
-      <b>The proposed roster doesn’t fit your league settings</b>
+      <b>{savedIssues.length > 0 ? 'This trade changes your roster issues' : 'The proposed roster doesn’t fit your league settings'}</b>
       <ul>
-        {proposedIssues.map((i, k) => (
-          <li key={k}>{describeIssue(i)}</li>
+        {tradeIssues.map((i, k) => (
+          <li key={k}>{savedIssues.length > 0 ? describeTradeIssue(i) : describeIssue(i)}</li>
         ))}
       </ul>
     </div>
@@ -131,6 +135,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
               {updateButton}
             </div>
           </div>
+          {savedNotice}
           <ResultsBody scenario={scenario} gameDates={gameDates} win={win} setWin={setWin} selected={selected} rows={rows} />
         </section>
         {issues}
@@ -148,6 +153,8 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         </div>
         <p className="tl-lead">See how a trade or pickup changes your lineup and projected production by category.</p>
       </section>
+
+      {savedNotice}
 
       <div className="tl-build-grid">
         <section className="tl-card tl-add">
