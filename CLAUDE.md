@@ -14,6 +14,13 @@ Vite + React + TypeScript single-page app, deployed to GitHub Pages. The canonic
 - "Text-only" or "UI-only" changes must not alter handlers, conditions, data or calculations. Confirm this in the diff.
 - If a change needs a functional or data-model change the user didn't ask for, stop and ask.
 
+## Bash permission requests
+- Before requesting permission to run any Bash command, explain in plain English:
+  1. What the command does.
+  2. Why it is needed.
+  3. Its potential risks or impact, including whether it can modify files, install dependencies, push commits, deploy, access secrets, or affect Live.
+- Do not treat silence as approval. Continue to request explicit approval for destructive actions, dependency installation, Git pushes or deployments, secrets or credentials, and anything that could affect the Live project.
+
 ## Verify and report honestly
 - Run what's relevant: `npm run typecheck`, `npm test`, `npm run build` and the data check (`node --experimental-strip-types --no-warnings scripts/check-data.ts`). For UI work, also check in a browser (`npm run build && npx vite preview`) at desktop and phone widths (390px and 360px).
 - Fix any regression you introduce. Report what you verified and what you couldn't. Never claim live-site or email delivery checks you didn't perform.
