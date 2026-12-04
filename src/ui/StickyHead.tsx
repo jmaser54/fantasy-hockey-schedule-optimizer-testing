@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { forwardSwipe } from './swipeForward.ts';
 
 /**
@@ -46,6 +46,18 @@ export function StickyHeadTable(props: {
    * row hidden under it.
    */
   passThrough?: boolean;
+  /**
+   * Sort stability (2026-12-04, auto-layout tables): while this key is unchanged, sorting never re-flows the columns or changes the table's width. The first sort
+   * freezes the widths the user is looking at (the key is the layout configuration: anything that changes the columns or the rows' text changes it, as does the
+   * window width). On a phone the frozen widths are first redistributed (see `capacity`). A readability guard gives the freeze up for that configuration
+   * (columns re-flow as before, never clipped) if any number would not fit its column.
+   */
+  freezeKey?: string;
+  /**
+   * Phones only: the rows holding each column's widest values (the extremes of every sortable column), rendered in a hidden copy of the table. They fix each
+   * column's content width for every sort, so the existing total width can be shared out among the columns (padding shrinks equally) without ever widening the table.
+   */
+  capacity?: ReactNode;
 }) {
   const hasPinned = !!props.pinned && props.pinned.length > 0;
   const name = `--sh-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -54,6 +66,74 @@ export function StickyHeadTable(props: {
   const table = useRef<HTMLTableElement>(null);
   const strip = useRef<HTMLTableElement>(null);
   const headWrap = useRef<HTMLDivElement>(null);
+  const cap = useRef<HTMLTableElement>(null);
+  const frozen = useRef<string | null>(null);
+  const blocked = useRef<string | null>(null);
+
+  const keyNow = () => `${props.freezeKey}|${window.innerWidth}|${[...(table.current?.tHead?.rows[0]?.cells ?? [])].map((c) => (c.textContent ?? '').replace(/[↓↑\s]/g, '')).join(',')}`;
+  const release = () => {
+    const t = table.current;
+    if (!t?.tHead?.rows[0]) return;
+    for (const el of [t, strip.current]) el?.classList.remove('frz', 'frz-pad');
+    t.style.tableLayout = '';
+    t.style.width = '';
+    t.style.removeProperty('--frz-pad');
+    strip.current?.style.removeProperty('--frz-pad');
+    for (const c of t.tHead.rows[0].cells) c.style.width = '';
+    frozen.current = null;
+  };
+  // The widest text in an element (its text nodes only, so the zero-width sort arrow and padding don't count).
+  const textWidth = (el: Element | undefined) => {
+    let m = 0;
+    if (!el) return m;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!(n.textContent ?? '').replace(/[↓↑\s]/g, '')) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      m = Math.max(m, r.getBoundingClientRect().width);
+    }
+    return m;
+  };
+  // Freeze the layout the user is looking at when they start sorting, so sorting never re-flows the columns or changes the total width.
+  const freezeNow = () => {
+    const t = table.current;
+    if (!props.freezeKey || props.fixedLayout || !t?.tHead?.rows[0] || frozen.current || blocked.current === keyNow()) return;
+    const cells = [...t.tHead.rows[0].cells];
+    const widths = cells.map((c) => c.getBoundingClientRect().width);
+    const total = t.getBoundingClientRect().width;
+    let pad: number | undefined;
+    const ch = cap.current?.tHead?.rows[0]?.cells;
+    if (cap.current && ch && ch.length === cells.length) {
+      // Every numeric column gets its widest content (over every sort) plus the same padding, within the existing total width; the pinned # and Player columns keep their widths.
+      // Only when the current widths can't hold some column's widest content at its natural padding; otherwise the layout the user sees stays exactly as it is.
+      const fixed = (c: HTMLElement) => !c.classList.contains('n') || c.classList.contains('rk');
+      const rows = [...cap.current.tBodies].flatMap((b) => [...b.rows]);
+      const content = cells.map((c, i) => (fixed(c) ? 0 : Math.max(textWidth(ch[i]), ...rows.map((r) => textWidth(r.cells[i])))));
+      const nat = (c: HTMLElement) => parseFloat(getComputedStyle(c).paddingLeft) + parseFloat(getComputedStyle(c).paddingRight);
+      const short = cells.some((c, i) => !fixed(c) && widths[i]! < content[i]! + nat(c) - 0.5);
+      const nNum = cells.filter((c) => !fixed(c)).length;
+      const avail = total - cells.reduce((a, c, i) => a + (fixed(c) ? widths[i]! : 0), 0);
+      const p = (avail - content.reduce((a, x) => a + x, 0)) / nNum;
+      if (short && p >= 3) {
+        pad = p;
+        cells.forEach((c, i) => {
+          if (!fixed(c)) widths[i] = content[i]! + p;
+        });
+      }
+    }
+    for (const el of [t, strip.current]) {
+      el?.classList.add('frz');
+      if (pad !== undefined) {
+        el?.classList.add('frz-pad');
+        el?.style.setProperty('--frz-pad', `${pad / 2}px`);
+      }
+    }
+    t.style.tableLayout = 'fixed';
+    t.style.width = `${total}px`;
+    cells.forEach((c, i) => (c.style.width = `${widths[i]}px`));
+    frozen.current = keyNow();
+  };
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -67,6 +147,17 @@ export function StickyHeadTable(props: {
       r.style.setProperty('--sh-max', `${Math.max(0, s.scrollWidth - s.clientWidth)}px`);
       // The strip's real height: it then leaves the screen together with the table's last row.
       r.style.setProperty('--sh-h', `${Math.round(h.getBoundingClientRect().height)}px`);
+      if (props.freezeKey && !props.fixedLayout) {
+        if (frozen.current && frozen.current !== keyNow()) {
+          release();
+          blocked.current = null;
+        }
+        // Readability guard: if any number no longer fits its frozen column, go back to natural widths for this layout.
+        if (frozen.current && [...t.tBodies].some((b) => [...b.rows].some((r) => [...r.cells].some((c) => c.classList.contains('n') && c.scrollWidth > c.clientWidth + 1)))) {
+          release();
+          blocked.current = keyNow();
+        }
+      }
       if (!props.fixedLayout) {
         // Copy the table's real column widths onto the header copy (auto-width tables).
         const src = t.tHead?.rows[0]?.cells;
@@ -105,9 +196,27 @@ export function StickyHeadTable(props: {
     }
   };
 
+  // Keyboard focus on a header in the strip brings it into view: the strip is clipped (it can't scroll), so the table scrolls to it, clear of the pinned columns.
+  const focusHeader = (e: FocusEvent<HTMLElement>) => {
+    const th = (e.target as HTMLElement).closest('th');
+    const sc = scroller.current;
+    const row = strip.current?.tHead?.rows[0];
+    if (!th || !sc || !row || th.classList.contains('rk') || th.classList.contains('sticky') || th.classList.contains('sg-name')) return;
+    const pinned = [...row.cells].filter((c) => c.classList.contains('rk') || c.classList.contains('sticky') || c.classList.contains('sg-name')).reduce((a, c) => a + c.getBoundingClientRect().width, 0);
+    const r = th.getBoundingClientRect();
+    const sr = sc.getBoundingClientRect();
+    if (r.left < sr.left + pinned) sc.scrollLeft -= sr.left + pinned - r.left;
+    else if (r.right > sr.right) sc.scrollLeft += r.right - sr.right;
+  };
+
   return (
-    <div className={`sh ${props.passThrough ? 'sh-pass' : ''}`} ref={root} style={{ timelineScope: name, '--sh-tl': name } as CSSProperties}>
-      <div className="sh-head" ref={headWrap}>
+    <div
+      className={`sh ${props.passThrough ? 'sh-pass' : ''}`}
+      ref={root}
+      onClickCapture={props.freezeKey ? (e) => (e.target as Element).closest('th.sortable') && freezeNow() : undefined}
+      style={{ timelineScope: name, '--sh-tl': name } as CSSProperties}
+    >
+      <div className="sh-head" ref={headWrap} onFocus={focusHeader}>
         <div className="sh-clip">
           <table ref={strip} className={`${props.tableClass} sh-strip`}>
             {props.colgroup}
@@ -124,6 +233,12 @@ export function StickyHeadTable(props: {
           {props.children}
         </table>
       </div>
+      {props.freezeKey && props.capacity && (
+        <table ref={cap} className={`${props.tableClass} sh-cap`} aria-hidden="true">
+          <thead>{props.head}</thead>
+          <tbody>{props.capacity}</tbody>
+        </table>
+      )}
     </div>
   );
 }

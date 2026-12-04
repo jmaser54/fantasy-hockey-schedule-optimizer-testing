@@ -1905,17 +1905,17 @@ try {
     await pg.waitForTimeout(400);
     let rows = await bodyKeys('.rank-table', undefined, 0); // All positions: the overall Player Rater order, skaters and goalies in one list
     if (rows.filter((r) => r.key !== null).length < 10) fail(`POS RK sorted rows were not read: ${JSON.stringify(rows.slice(0, 4))}`);
-    if (!/↑/.test(await header.innerText())) fail('the first click on POS RK did not sort ascending');
+    if ((await header.getAttribute('aria-sort')) !== 'ascending') fail('the first click on POS RK did not sort ascending');
     if (!monotone(rows, 'asc')) fail(`POS RK ascending (overall Player Rater order) is not in order: ${JSON.stringify(rows.slice(0, 12))}`);
     await header.evaluate((e) => e.click());
     await pg.waitForTimeout(400);
     rows = await bodyKeys('.rank-table', undefined, 0);
-    if (!/↓/.test(await header.innerText()) || !monotone(rows, 'desc')) fail(`POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 12))}`);
+    if ((await header.getAttribute('aria-sort')) !== 'descending' || !monotone(rows, 'desc')) fail(`POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 12))}`);
     await check('Player Rankings (sorted by POS RK)', '.rank-table');
     // A position filter sorts by the rank at that position, even when it is not the first one listed.
     await pg.getByRole('button', { name: 'LW', exact: true }).first().click();
     await pg.waitForTimeout(500);
-    await header.evaluate((e) => { if (!/POS RK ↑/.test(e.textContent)) e.click(); });
+    await header.evaluate((e) => { if (e.getAttribute('aria-sort') !== 'ascending') e.click(); });
     await pg.locator('.rank-table tbody:not(.pinned-rows) tr [data-rk]').first().waitFor({ timeout: 15_000 });
     await pg.waitForTimeout(600);
     rows = await bodyKeys('.rank-table', 'LW', 0);
@@ -1947,11 +1947,11 @@ try {
     await mh.evaluate((e) => e.click());
     await pg.waitForTimeout(400);
     rows = await bodyKeys('.eval-table', undefined, 0);
-    if (!/↑/.test(await mh.innerText()) || !monotone(rows, 'asc')) fail(`My Players POS RK ascending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
+    if ((await mh.getAttribute('aria-sort')) !== 'ascending' || !monotone(rows, 'asc')) fail(`My Players POS RK ascending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
     await mh.evaluate((e) => e.click());
     await pg.waitForTimeout(400);
     rows = await bodyKeys('.eval-table', undefined, 0);
-    if (!/↓/.test(await mh.innerText()) || !monotone(rows, 'desc')) fail(`My Players POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
+    if ((await mh.getAttribute('aria-sort')) !== 'descending' || !monotone(rows, 'desc')) fail(`My Players POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
     await check('My Players (sorted by POS RK)', '.eval-table');
     // My Roster has no POS RK, and keeps PR7 > PR15 > PR30 > PR > %ROST.
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
@@ -2268,10 +2268,10 @@ try {
           const th = g.locator('.eval-table thead th.sortable', { hasText: new RegExp(`^${head}\\s*[↓↑]?$`) }).first();
           if (!(await th.count())) { console.log(`  (${page_}: no ${head} column)`); break; }
           // First click on a column sorts descending, the next ascending.
-          if (dir === 'desc') { await th.evaluate((e) => e.click()); if (!/↓/.test(await th.innerText())) { await th.evaluate((e) => e.click()); } }
+          if (dir === 'desc') { await th.evaluate((e) => e.click()); if ((await th.getAttribute('aria-sort')) !== 'descending') { await th.evaluate((e) => e.click()); } }
           else await th.evaluate((e) => e.click());
-          const arrow = await th.innerText();
-          if (dir === 'asc' && !/↑/.test(arrow)) { await th.evaluate((e) => e.click()); }
+          const arrow = await th.getAttribute('aria-sort');
+          if (dir === 'asc' && arrow !== 'ascending') { await th.evaluate((e) => e.click()); }
           const pinnedVals = (await column(head, 'tbody.pinned-rows')).map(num);
           const bodyRows = (await column(head, 'tbody:not(.pinned-rows)')).map(num).slice(0, 40);
           const pinnedAfter = await pinnedNames();
@@ -2300,7 +2300,7 @@ try {
       const colG = (sel) => g.evaluate((s) => { const t = document.querySelector('.rank-table'); const heads = [...t.querySelectorAll('thead tr th')].map((x) => x.textContent.trim().replace(/\s*[↓↑]$/, '')); const i = heads.indexOf('PR'); return [...t.querySelectorAll(`${s} tr`)].map((r) => r.children[i]?.innerText.trim() ?? ''); }, sel);
       for (let k = 0; k < 2; k++) {
         await pr.evaluate((e) => e.click());
-        const dir = /↓/.test(await pr.innerText()) ? 'desc' : 'asc';
+        const dir = (await pr.getAttribute('aria-sort')) === 'descending' ? 'desc' : 'asc';
         const pv = (await colG('tbody.pinned-rows')).map(num);
         const bv = (await colG('tbody:not(.pinned-rows)')).map(num).slice(0, 30);
         if (pinnedG.length > 1 && !ordered(pv, dir)) fail(`G view ${route}: pinned goalies are not sorted by PR ${dir}: ${pv}`);
@@ -2854,6 +2854,93 @@ try {
     }
     console.log(`slot rows OK: six Daily Lineup Slots rows are one line inside the settings panel with no sideways scrolling at 402, 390 and 360px, toggles at tap size; ${measured.join('; ')}`);
   }
+
+  // Sortable tables (2026-12-04): sorting never widens a table or moves its columns, headers work from the keyboard, and "Show more" survives sorting.
+  for (const [w, touch] of [[1280, false], [390, true], [360, true]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: touch ? 780 : 800 }, hasTouch: touch, isMobile: touch, storageState: await context.storageState() }); // the saved roster, so My Players has rows
+    const sp = await ctx.newPage();
+    for (const route of ['player-rankings', 'evaluator', 'rankings', 'grid']) {
+      await sp.goto(`${base}#${route}`, { waitUntil: 'load' });
+      await sp.reload({ waitUntil: 'load' });
+      await sp.waitForSelector('.sh-scroll tbody tr', { timeout: 30_000 });
+      await sp.waitForTimeout(2500);
+      const snap = () => sp.evaluate(() => {
+        const sc = document.querySelector('.sh-scroll');
+        const t = sc.querySelector('table');
+        let over = 0;
+        for (const b of t.tBodies) for (const r of b.rows) for (const c of r.cells) if (c.classList.contains('n') && c.scrollWidth > c.clientWidth + 1) over++;
+        return { total: t.getBoundingClientRect().width, w: [...t.tHead.rows[0].cells].map((c) => c.getBoundingClientRect().width), sw: sc.scrollWidth, over };
+      });
+      const n = await sp.locator('.sh-strip th.sortable').count();
+      if (n < 3) fail(`${route} at ${w}px: no sortable headers found`);
+      const first = await snap();
+      let widest = first.total, maxSw = first.sw, over = 0;
+      const after = [];
+      for (let i = 0; i < n; i++) {
+        await sp.locator('.sh-strip th.sortable').nth(i).evaluate((e) => e.click());
+        await sp.waitForTimeout(120);
+        const z = await snap();
+        widest = Math.max(widest, z.total);
+        maxSw = Math.max(maxSw, z.sw);
+        over += z.over;
+        after.push(z);
+      }
+      // The first sort may share the width out once (Player Rankings); every sort after that keeps each column within 1px of the others.
+      const settled = after.slice(1);
+      const moved = Math.max(0, ...settled[0].w.map((_, i) => Math.max(...settled.map((z) => z.w[i])) - Math.min(...settled.map((z) => z.w[i]))));
+      if (widest > first.total + 1) fail(`${route} at ${w}px: sorting widened the table (${first.total.toFixed(1)} -> ${widest.toFixed(1)})`);
+      if (maxSw > first.sw + 1) fail(`${route} at ${w}px: sorting grew the scrollable width (${first.sw} -> ${maxSw}), the sort arrow overflows`);
+      if (moved > 1) fail(`${route} at ${w}px: a column changed width by ${moved.toFixed(1)}px across sorts`);
+      if (over > 0) fail(`${route} at ${w}px: ${over} numbers no longer fit their columns after sorting`);
+    }
+    // Keyboard: the visible headers are Tab stops, Enter and Space sort, focus brings an off-screen header into view; the hidden copy is never focusable.
+    await sp.goto(`${base}#player-rankings`, { waitUntil: 'load' });
+    await sp.reload({ waitUntil: 'load' });
+    await sp.waitForSelector('.sh-scroll tbody tr', { timeout: 30_000 });
+    await sp.waitForTimeout(2000);
+    const kb = await sp.evaluate(async () => {
+      const sc = document.querySelector('.sh-scroll');
+      const strip = [...document.querySelectorAll('.sh-strip th.sortable')];
+      const hiddenFocusable = [...document.querySelectorAll('.sh-scroll thead th.sortable')].some((u) => getComputedStyle(u).visibility !== 'hidden');
+      sc.scrollLeft = 0;
+      await new Promise((r) => setTimeout(r, 100));
+      const last = strip[strip.length - 1];
+      last.focus();
+      await new Promise((r) => setTimeout(r, 200));
+      const r = last.getBoundingClientRect();
+      const s = sc.getBoundingClientRect();
+      return { hiddenFocusable, visible: r.left >= s.left - 1 && r.right <= s.right + 1, ring: getComputedStyle(last).outlineStyle !== 'none', tab: last.tabIndex };
+    });
+    if (kb.hiddenFocusable) fail(`Player Rankings at ${w}px: the hidden header copy is focusable`);
+    if (!kb.visible) fail(`Player Rankings at ${w}px: keyboard focus did not scroll the last header into view`);
+    if (!kb.ring || kb.tab !== 0) fail(`Player Rankings at ${w}px: sortable headers lack a Tab stop or a focus indicator`);
+    await sp.keyboard.press('Enter');
+    await sp.waitForTimeout(300);
+    if ((await sp.evaluate(() => document.activeElement?.getAttribute('aria-sort'))) !== 'descending') fail(`Player Rankings at ${w}px: Enter did not sort the focused header descending`);
+    await sp.keyboard.press('Space');
+    await sp.waitForTimeout(300);
+    if ((await sp.evaluate(() => document.activeElement?.getAttribute('aria-sort'))) !== 'ascending') fail(`Player Rankings at ${w}px: Space did not reverse the sort`);
+    // "Show more" survives sorting and the Sort by menu; a new Position starts over.
+    const rowCount = () => sp.evaluate(() => document.querySelectorAll('.sh-scroll tbody:not(.pinned-rows) tr').length);
+    const more = sp.getByRole('button', { name: /^Show \d+ more/ });
+    if (await more.count()) {
+      await more.click();
+      await sp.waitForTimeout(200);
+      const shown = await rowCount();
+      await sp.locator('.sh-strip th.sortable').nth(3).evaluate((e) => e.click());
+      await sp.waitForTimeout(300);
+      if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: sorting reset the rows shown (${shown} -> ${await rowCount()})`);
+      await sp.getByRole('button', { name: /Sort columns by/ }).click();
+      await sp.getByRole('menuitemradio').filter({ hasText: /Normalized/ }).first().click();
+      await sp.waitForTimeout(400);
+      if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: the Sort by menu reset the rows shown`);
+      await sp.getByRole('button', { name: 'D', exact: true }).first().click();
+      await sp.waitForTimeout(500);
+      if ((await rowCount()) > 50) fail(`Player Rankings at ${w}px: a new Position did not start over at one page`);
+    }
+    await ctx.close();
+  }
+  console.log('sortable tables OK: at 1280, 390 and 360px no sort widens a table or grows its scrollable width, columns keep their widths across sorts (My Players, Player Rankings, Team Schedules, Grid), no number is clipped, sort arrows never overflow, headers sort from the keyboard (Enter, Space) with a focus ring and scroll into view, the hidden header copy is not focusable, and the rows shown survive sorting and Sort by');
 
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.

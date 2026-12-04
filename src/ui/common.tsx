@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { buildPlayerIndex, searchPlayers } from '../domain/rosterImport.ts';
 import { POSITIONS, POSITION_LABELS, type Player, type Position } from '../domain/types.ts';
 import { useApp } from './context.ts';
@@ -121,3 +121,13 @@ export function PreferredToggle({ id, name, preferred }: { id: string; name: str
     </button>
   );
 }
+
+/** Keyboard access for a sortable `<th>` (2026-12-04): Tab reaches it, Enter or Space sorts, exactly like a click. (The hidden copy of the header is never focusable.) */
+export const sortHeadKeys = {
+  tabIndex: 0,
+  onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    e.currentTarget.click();
+  },
+};

@@ -6,6 +6,7 @@ import { gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortT
 import type { ISODate, TeamId } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
+import { sortHeadKeys } from './common.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 
 /** Schedules tab: Games per Night and the NHL Team Schedules table, governed by the selected date range. */
@@ -99,10 +100,9 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
         className={`sortable ${key === 'team' ? '' : 'n'} ${extra} ${isActive ? 'active' : ''}`}
         title={`${title}. Click to sort${isActive ? '; click again to reverse' : ''}.`}
         aria-sort={isActive ? (activeSort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}
-        onClick={() => setSort(nextSort(activeSort, key))}
+        onClick={() => setSort(nextSort(activeSort, key))} {...sortHeadKeys}
       >
         {label}
-        {isActive ? (activeSort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
       </th>
     );
   };
@@ -386,10 +386,9 @@ function ScheduleGrid() {
     <th
       className={`sortable ${cls} ${sort.key === key ? 'active' : ''}`}
       aria-sort={sort.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}
-      onClick={() => setSort(nextSort(sort, key))}
+      onClick={() => setSort(nextSort(sort, key))} {...sortHeadKeys}
     >
       {label}
-      {sort.key === key ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : ''}
     </th>
   );
 
