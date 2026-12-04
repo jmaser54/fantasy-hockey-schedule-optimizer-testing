@@ -1,0 +1,27 @@
+name: Diagnose NHL shots sources
+
+# Read-only diagnostic (2026-12-04). Manual only: compares the NHL's season aggregate, per-game rows, player game log and official boxscore
+# for skaters whose season totals differ from their game logs. Writes nothing to the repository or the site.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/diagnose-shots.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnose-shots
+          path: data-raw/diagnose-shots/
+          if-no-files-found: ignore
+          retention-days: 3
