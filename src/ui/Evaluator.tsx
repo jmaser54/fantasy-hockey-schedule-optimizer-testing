@@ -501,6 +501,12 @@ function ResearchHeaders({ sort, onSort, divider, historical }: { historical?: b
 /** The direction a column sorts in on its first click: best first, which is lowest first for GAA and for POS RK (rank 1 is best). */
 const firstDir = (key: string): 'asc' | 'desc' => (key === 'gaa' || key === 'posrk' ? 'asc' : 'desc');
 
+/** The text lines of one POS RK cell: one rank per position shown, three positions over two lines (a, b, / c). Shared by the cell and the sort-stable width capacity. */
+function posRankLines(r: PositionRank | undefined, shown: readonly Position[]): string[] {
+  const ranks = ranksInOrder(r, shown).map((x) => (x === null ? '—' : String(x)));
+  return ranks.length > 2 ? [`${ranks.slice(0, 2).join(', ')},`, ranks.slice(2).join(', ')] : [ranks.join(', ')];
+}
+
 /** The position a POS RK cell is shown at: the one a position filter is on, else the player's own. */
 const rankPositionOf = (f: PositionFilter): Position | undefined => (f === 'all' ? undefined : f === 'G' ? 'G' : FILTER_POSITION[f]);
 
@@ -556,10 +562,7 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
         const reg = rater.posRank(nhlId);
         const norm = !totals ? rater.posRank(nhlId, 'norm') : undefined;
         const shown = rankPos && positions.includes(rankPos) ? [rankPos] : positions;
-        const fmt = (r: PositionRank | undefined) => {
-          const ranks = ranksInOrder(r, shown).map((x) => (x === null ? '—' : String(x)));
-          return ranks.length > 2 ? [`${ranks.slice(0, 2).join(', ')},`, ranks.slice(2).join(', ')] : [ranks.join(', ')];
-        };
+        const fmt = (r: PositionRank | undefined) => posRankLines(r, shown);
         const regLines = fmt(reg);
         const title = reg ? describePosRank(reg, norm) : undefined;
         if (!reg) return <td className="n rk-c">—</td>;
@@ -1408,6 +1411,17 @@ function RankingsPanel(props: {
     for (const k of keys)
       for (const basis of props.totals ? (['actual'] as const) : (['actual', 'normalized'] as const))
         for (const dir of ['desc', 'asc'] as const) for (const r of rankPool(pool, goalies, props.minGamesPlayed, undefined, { key: k, direction: dir, basis }).slice(0, 2)) picked.set(r.nhlId, r);
+    // POS RK is the one column whose widest cell is not at either end of a sort: a player with two or three positions and long ranks (51 / 41, 134, 14594, 101). Add the widest few.
+    if (research && props.rater) {
+      const rater = props.rater;
+      const rankPos = rankPositionOf(position);
+      const widest = (r: RankedRow) => {
+        const positions = r.line ? props.positionsOf(r.nhlId, r.line.position) : (['G'] as Position[]);
+        const shown = rankPos && positions.includes(rankPos) ? [rankPos] : positions;
+        return Math.max(0, ...[rater.posRank(r.nhlId), props.totals ? undefined : rater.posRank(r.nhlId, 'norm')].flatMap((x) => (x ? posRankLines(x, shown) : [])).map((t) => t.length));
+      };
+      rankPool(pool, goalies, props.minGamesPlayed, undefined).map((r) => [r, widest(r)] as const).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([r]) => picked.set(r.nhlId, r));
+    }
     return [...picked.values()];
   }, [probe, canRank, mixed, goalies, props.skaters, props.minGamesPlayed, position, props.totals, props.statDisplay, props.rater, bm, group, research, props.rosterNhlIds, props.positionsOf]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.

@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { forwardSwipe } from './swipeForward.ts';
 
+/** The most (px, in total) a frozen table may grow to give every numeric column its 3px minimum padding; a bound so a surprise can never widen the table much. */
+const MAX_GROW = 8;
+
 /**
  * A table with a persistent header and natural scrolling (2026-11-24), shared by the Schedule grid,
  * Roster Evaluation and Player Rankings.
@@ -103,6 +106,7 @@ export function StickyHeadTable(props: {
     const widths = cells.map((c) => c.getBoundingClientRect().width);
     const total = t.getBoundingClientRect().width;
     let pad: number | undefined;
+    let growBy = 0;
     const ch = cap.current?.tHead?.rows[0]?.cells;
     if (cap.current && ch && ch.length === cells.length) {
       // Every numeric column gets its widest content (over every sort) plus the same padding, within the existing total width; the pinned # and Player columns keep their widths.
@@ -115,10 +119,14 @@ export function StickyHeadTable(props: {
       const nNum = cells.filter((c) => !fixed(c)).length;
       const avail = total - cells.reduce((a, c, i) => a + (fixed(c) ? widths[i]! : 0), 0);
       const p = (avail - content.reduce((a, x) => a + x, 0)) / nNum;
-      if (short && p >= 3) {
-        pad = p;
+      // Where the width can't give every column the 3px minimum padding (phones, where the table already scrolls sideways), grow the table by just that shortfall (never more than MAX_GROW);
+      // beyond that, keep the natural widths and let the readability guard decide.
+      const grow = p < 3 ? (3 - p) * nNum : 0;
+      if (short && grow <= MAX_GROW) {
+        pad = Math.max(p, 3);
+        growBy = grow;
         cells.forEach((c, i) => {
-          if (!fixed(c)) widths[i] = content[i]! + p;
+          if (!fixed(c)) widths[i] = content[i]! + pad!;
         });
       }
     }
@@ -130,7 +138,7 @@ export function StickyHeadTable(props: {
       }
     }
     t.style.tableLayout = 'fixed';
-    t.style.width = `${total}px`;
+    t.style.width = `${total + growBy}px`;
     cells.forEach((c, i) => (c.style.width = `${widths[i]}px`));
     frozen.current = keyNow();
   };
