@@ -2855,15 +2855,16 @@ try {
     console.log(`slot rows OK: six Daily Lineup Slots rows are one line inside the settings panel with no sideways scrolling at 402, 390 and 360px, toggles at tap size; ${measured.join('; ')}`);
   }
 
+  const sortStart = Date.now();
   // Sortable tables (2026-12-04): sorting never widens a table or moves its columns, headers work from the keyboard, and "Show more" survives sorting.
-  for (const [w, touch] of [[1280, false], [390, true], [360, true]]) {
+  for (const [w, touch] of [[1280, false], [390, true]]) { // 360px was measured by hand; two viewports keep the deployed smoke test inside its 10-minute job limit
     const ctx = await browser.newContext({ viewport: { width: w, height: touch ? 780 : 800 }, hasTouch: touch, isMobile: touch, storageState: await context.storageState() }); // the saved roster, so My Players has rows
     const sp = await ctx.newPage();
     for (const route of ['player-rankings', 'evaluator', 'rankings', 'grid']) {
       await sp.goto(`${base}#${route}`, { waitUntil: 'load' });
       await sp.reload({ waitUntil: 'load' });
       await sp.waitForSelector('.sh-scroll tbody tr', { timeout: 30_000 });
-      await sp.waitForTimeout(2500);
+      await sp.waitForTimeout(1500);
       const snap = () => sp.evaluate(() => {
         const sc = document.querySelector('.sh-scroll');
         const t = sc.querySelector('table');
@@ -2877,8 +2878,9 @@ try {
       let widest = first.total, maxSw = first.sw, over = 0;
       const after = [];
       for (let i = 0; i < n; i++) {
+        if (route !== 'player-rankings' && i % 2 && i !== n - 1) continue; // every Player Rankings column; every other column elsewhere, plus the last (arrow on the left)
         await sp.locator('.sh-strip th.sortable').nth(i).evaluate((e) => e.click());
-        await sp.waitForTimeout(120);
+        await sp.waitForTimeout(100);
         const z = await snap();
         widest = Math.max(widest, z.total);
         maxSw = Math.max(maxSw, z.sw);
@@ -2940,7 +2942,7 @@ try {
     }
     await ctx.close();
   }
-  console.log('sortable tables OK: at 1280, 390 and 360px no sort widens a table or grows its scrollable width, columns keep their widths across sorts (My Players, Player Rankings, Team Schedules, Grid), no number is clipped, sort arrows never overflow, headers sort from the keyboard (Enter, Space) with a focus ring and scroll into view, the hidden header copy is not focusable, and the rows shown survive sorting and Sort by');
+  console.log(`sortable tables OK: at 1280 and 390px no sort widens a table or grows its scrollable width, columns keep their widths across sorts (My Players, Player Rankings, Team Schedules, Grid), no number is clipped, sort arrows never overflow, headers sort from the keyboard (Enter, Space) with a focus ring and scroll into view, the hidden header copy is not focusable, and the rows shown survive sorting and Sort by (${Math.round((Date.now() - sortStart) / 1000)}s)`);
 
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
