@@ -1,6 +1,7 @@
 import { DEFAULT_PERIOD_MODE, PERIOD_MODES, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
+import { pageTitle } from './pageTitle.ts';
 import { takeContactReturn } from '../contact.ts';
 import { applyEligibility } from '../domain/eligibility.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
@@ -111,6 +112,11 @@ export function App() {
     trackTabView(ALL_TABS.find((t) => t.id === tab)!.label);
   }, [tab]);
 
+  // The browser-tab title follows the current destination (About included).
+  useEffect(() => {
+    document.title = pageTitle(about ? 'About' : ALL_TABS.find((t) => t.id === tab)!.label);
+  }, [about, tab]);
+
   // League Settings registers a check here while it has unsaved edits; leaving asks first.
   const leaveGuard = useRef<(() => boolean) | null>(null);
   const tabNow = useRef(tab);
@@ -201,6 +207,8 @@ export function App() {
                 <button
                   key={t.id}
                   role="tab"
+                  id={`tab-${t.id}`}
+                  aria-controls={!about && tab === t.id ? 'tabpanel' : undefined}
                   className="tab"
                   aria-selected={!about && tab === t.id}
                   title={mark ? (t.id === 'roster' ? rosterText : leagueText) : undefined}
@@ -217,7 +225,13 @@ export function App() {
         </div>}
       </div>
       <main>
+        {!about && <h1 className="sr-only">{AREAS.find((a) => a.id === area)!.label}</h1>}
         {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>Changes can’t be saved in this browser (storage is blocked or full).</div>}
+        {/* The panel for the selected tab (only where a tab row exists). display:contents keeps layout unchanged. */}
+        <div
+          className="tabpanel"
+          {...(!about && AREA_TABS[area].length > 1 ? { role: 'tabpanel', id: 'tabpanel', 'aria-labelledby': `tab-${tab}` } : {})}
+        >
         {about && status.state !== 'ready' && <AboutView />}
         {!about && status.state === 'loading' && <div className="empty">Loading NHL schedule…</div>}
         {!about && status.state === 'error' && (
@@ -245,6 +259,7 @@ export function App() {
             {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
           </Ready>
         )}
+        </div>
       </main>
       <DataFooter status={status} onContact={() => setContactOpen(true)} />
       {contactOpen && <ContactModal onClose={() => setContactOpen(false)} />}

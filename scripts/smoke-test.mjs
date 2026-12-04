@@ -3022,6 +3022,31 @@ try {
     console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Roster and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
   }
 
+  // Document structure: one hidden H1 per destination, destination-first title, tab/tabpanel relations.
+  {
+    const docs = [['rankings', 'Games Optimizer', 'Schedules', true], ['lineup', 'Games Optimizer', 'Lineup', true], ['evaluator', 'Stats Normalizer', 'My Players', true], ['player-rankings', 'Stats Normalizer', 'Player Rankings', true], ['roster', 'My Team', 'My Roster', true], ['trades', 'Trade Lab', 'Trade Lab', false]];
+    for (const [hash, h1, label, tabbed] of docs) {
+      await page.goto(`${base}#${hash}`, { waitUntil: 'load' });
+      await page.waitForTimeout(800);
+      const d = await page.evaluate(() => {
+        const sel = document.querySelector('[role=tab][aria-selected=true]');
+        const panel = sel && document.getElementById(sel.getAttribute('aria-controls') ?? '');
+        const h = [...document.querySelectorAll('h1')];
+        const r = h[0]?.getBoundingClientRect();
+        return { title: document.title, h1: h.map((x) => x.textContent), size: r && [r.width, r.height], panel: panel && [panel.getAttribute('role'), panel.getAttribute('aria-labelledby') === sel.id, !!panel.textContent.trim()], tabs: document.querySelectorAll('[role=tab]').length, withoutId: [...document.querySelectorAll('[role=tab]')].filter((t) => !t.id).length, scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth };
+      });
+      if (d.title !== `${label} · Playoff Planner`) fail(`title for #${hash} is "${d.title}"`);
+      if (d.h1.length !== 1 || d.h1[0] !== h1 || d.size[0] > 1 || d.size[1] > 1) fail(`#${hash} H1 wrong: ${JSON.stringify(d)}`);
+      if (tabbed && (!d.panel || d.panel[0] !== 'tabpanel' || !d.panel[1] || !d.panel[2] || d.withoutId)) fail(`#${hash} tab/tabpanel relation wrong: ${JSON.stringify(d)}`);
+      if (!tabbed && (d.tabs !== 0)) fail(`#${hash} should have no tab row or panel`);
+      if (d.scrollW > d.innerW) fail(`#${hash} scrolls sideways`);
+    }
+    await page.goto(`${base}#about`, { waitUntil: 'load' });
+    await page.waitForTimeout(500);
+    if ((await page.title()) !== 'About · Playoff Planner') fail('About title wrong');
+    console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, My Team, Trade Lab), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
+  }
+
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
   await page.goto(`${base}#rankings`, { waitUntil: 'load' });
