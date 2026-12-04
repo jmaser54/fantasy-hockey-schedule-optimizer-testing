@@ -394,7 +394,7 @@ export interface GameLogManifest {
   players: number;
   /**
    * Season totals the pipeline knows differ from the game sums and is still repairing (an NHL scoring correction not yet in every report, 2026-12-04).
-   * Absent or empty when every additive statistic reconciles.
+   * Absent or empty when every additive statistic reconciles. `kind: 'G'` marks a goalie (statistics and games played, 2026-12-04); absent means a skater.
    */
-  pending?: { nhlId: number; name: string; stat: string; total: number; logSum: number; firstSeenDayEt: string }[];
+  pending?: { nhlId: number; name: string; stat: string; kind?: 'G'; total: number; logSum: number; firstSeenDayEt: string }[];
 }

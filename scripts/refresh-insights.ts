@@ -19,7 +19,7 @@ import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdate
 import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
 import { validateGameLogs, validateGoalieStats } from '../src/data/validate.ts';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
-import { assess, findMismatches, planRepair, toDeclared, updatePending } from '../src/data/pipeline/totalsReconcile.ts';
+import { assess, findGoalieMismatches, findMismatches, planRepair, toDeclared, updatePending } from '../src/data/pipeline/totalsReconcile.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -240,15 +240,16 @@ async function main() {
   // each game's rows once, so a stored game can be stale while the season total is already corrected. Every run compares every additive statistic, fetches the nights
   // of the players that differ again (whatever the hour), and tracks what is still different across runs: a pending difference is published and declared in the
   // manifest, a persistent or growing one fails the run loudly after publishing, a large or widespread one publishes nothing.
-  let found = findMismatches(skaterStats.skaters, built.files);
+  const findAll = () => [...findMismatches(skaterStats.skaters, built.files), ...findGoalieMismatches(goalieStats.goalies, built.files)];
+  let found = findAll();
   if (found.length) {
     const repair = planRepair(found, state.meta.reconcile ?? {}, state.meta, plan.target, new Set(written), nowIso);
-    log(`Reconcile: ${found.length} season totals of ${new Set(found.map((m) => m.nhlId)).size} players differ from their stored games; ${repair.length ? `fetching again ${repair.join(', ')}` : 'no night is due for another fetch'}`);
+    log(`Reconcile: ${found.length} season totals of ${new Set(found.map((m) => m.nhlId)).size} players (${found.filter((m) => m.kind === 'G').length} goalie totals) differ from their stored games; ${repair.length ? `fetching again ${repair.join(', ')}` : 'no night is due for another fetch'}`);
     if (repair.length && (await fetchNights(repair, 'reconcile '))) {
       changed = true;
       rater = buildRater();
       built = buildLogs();
-      found = findMismatches(skaterStats.skaters, built.files);
+      found = findAll();
       log(`Reconcile: ${found.length} differences remain after the repair`);
     }
   }
@@ -261,8 +262,8 @@ async function main() {
   for (const l of verdict.lines) log(`  ${l}`);
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `reconcile_level=${verdict.level}\n`);
   if (process.env.GITHUB_STEP_SUMMARY && verdict.level !== 'ok') {
-    const rows = Object.values(pending).map((e) => `| ${e.name} | ${e.stat} | ${e.total} | ${e.logSum} | ${e.firstSeenDayEt} | ${e.nights.slice(0, 6).join(', ')} |`);
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### NHL statistics: ${verdict.level}\n\n${verdict.lines.slice(0, 1).join('')}\n\n| Player | Statistic | Season total | Game sum | First seen | Games |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
+    const rows = Object.values(pending).map((e) => `| ${e.kind === 'G' ? 'Goalie' : 'Skater'} | ${e.name} | ${e.stat} | ${e.total} | ${e.logSum} | ${e.firstSeenDayEt} | ${e.nights.slice(0, 6).join(', ')} |`);
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### NHL statistics: ${verdict.level}\n\n${verdict.lines.slice(0, 1).join('')}\n\n| Type | Player | Statistic | Season total | Game sum | First seen | Games |\n|---|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
   }
   if (verdict.level === 'pending') console.log(`::warning title=NHL correction pending::${Object.keys(pending).length} season totals differ from the stored games by an NHL correction not yet in every report; retried on every refresh`);
   if (verdict.level === 'escalate') console.log(`::error title=NHL statistics not reconciled::${verdict.lines[0]!.slice(0, 250)}`);

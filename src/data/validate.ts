@@ -449,7 +449,7 @@ export function validateGameLogs(
   if (opts.statsFetchedAt !== undefined && manifest.statsFetchedAt !== opts.statsFetchedAt) errors.push(`Game logs were built from stats fetched ${String(manifest.statsFetchedAt)}; the stats file was fetched ${opts.statsFetchedAt}.`);
   if (manifest.gamesThrough !== null && (typeof manifest.gamesThrough !== 'string' || !ISO_DAY.test(manifest.gamesThrough))) errors.push('Game log gamesThrough is not a date.');
   if (manifest.players !== files.size) errors.push(`Game log manifest lists ${String(manifest.players)} players; ${files.size} files exist.`);
-  if (manifest.pending !== undefined && (!Array.isArray(manifest.pending) || manifest.pending.some((x) => !isObj(x) || typeof x.nhlId !== 'number' || typeof x.stat !== 'string' || typeof x.total !== 'number' || typeof x.logSum !== 'number' || typeof x.firstSeenDayEt !== 'string'))) errors.push('Game log manifest has a malformed pending list.');
+  if (manifest.pending !== undefined && (!Array.isArray(manifest.pending) || manifest.pending.some((x) => !isObj(x) || typeof x.nhlId !== 'number' || typeof x.stat !== 'string' || (x.kind !== undefined && x.kind !== 'G') || typeof x.total !== 'number' || typeof x.logSum !== 'number' || typeof x.firstSeenDayEt !== 'string'))) errors.push('Game log manifest has a malformed pending list.');
   for (const [id, raw] of files) {
     const tag = `Game log ${id}`;
     if (!isObj(raw)) { errors.push(`${tag} is not an object.`); continue; }

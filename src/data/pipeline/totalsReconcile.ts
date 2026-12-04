@@ -9,7 +9,7 @@
  *
  * Pure functions only; the refresh script (scripts/refresh-insights.ts) does the fetching.
  */
-import type { GameLogFile, SkaterStatsFile } from '../format.ts';
+import type { GameLogFile, GoalieStatsFile, SkaterStatsFile } from '../format.ts';
 import type { WindowMeta } from './insightsWindow.ts';
 
 /** Every additive skater statistic: the game log column (after the 5 leading fields: date, opponent, home, team, played) and the season-stats field. */
@@ -17,12 +17,24 @@ export const RECONCILED_STATS = [
   [0, 'goals'], [1, 'assists'], [2, 'ppPoints'], [3, 'ppGoals'], [4, 'shGoals'], [5, 'shPoints'], [6, 'shots'],
   [7, 'hits'], [8, 'blockedShots'], [9, 'penaltyMinutes'], [10, 'plusMinus'], [11, 'gameWinningGoals'], [12, 'faceoffWins'], [13, 'faceoffLosses'],
 ] as const;
-export type ReconciledStat = (typeof RECONCILED_STATS)[number][1];
+/**
+ * Goalies (2026-12-04, same system): the game log column (after the same 5 leading fields; GAMELOG_GOALIE_VALUES order) and the goalie-stats field, plus the
+ * season games played against the number of played games (compared separately, see findGoalieMismatches). Exact, like the skaters.
+ */
+export const RECONCILED_GOALIE_STATS = [
+  [0, 'gamesStarted'], [1, 'wins'], [2, 'losses'], [3, 'otLosses'], [4, 'saves'], [5, 'shotsAgainst'], [6, 'goalsAgainst'], [7, 'timeOnIce'], [8, 'shutouts'],
+] as const;
+export type SkaterReconciledStat = (typeof RECONCILED_STATS)[number][1];
+export type GoalieReconciledStat = (typeof RECONCILED_GOALIE_STATS)[number][1] | 'gamesPlayed';
+export type ReconciledStat = SkaterReconciledStat | GoalieReconciledStat;
+/** Absent means a skater (so every record written before goalies were reconciled keeps its meaning); 'G' marks a goalie in the pending state, the manifest and the run summaries. */
+export type ReconcileKind = 'G';
 
 export interface Mismatch {
   nhlId: number;
   name: string;
   stat: ReconciledStat;
+  kind?: ReconcileKind;
   /** The season total (NHL season report). */
   total: number;
   /** The sum of the stored games the player played. */
@@ -36,6 +48,7 @@ export interface PendingEntry {
   nhlId: number;
   name: string;
   stat: ReconciledStat;
+  kind?: ReconcileKind;
   total: number;
   logSum: number;
   /** When it was first seen (ISO time and Eastern day). */
@@ -54,6 +67,7 @@ export interface DeclaredMismatch {
   nhlId: number;
   name: string;
   stat: ReconciledStat;
+  kind?: ReconcileKind;
   total: number;
   logSum: number;
   firstSeenDayEt: string;
@@ -90,6 +104,34 @@ export function findMismatches(skaters: SkaterStatsFile['skaters'], files: Reado
         else sum += v;
       }
       if (complete && sum !== total) out.push({ nhlId: s.nhlId, name: s.name, stat, total, logSum: sum, nights });
+    }
+  }
+  return out;
+}
+
+/**
+ * The same comparison for goalies: the nine statistics and the season games played (against the number of played games), exact. A goalie that played has a log;
+ * one without a log, and a statistic a played game lacks (null, older stored lines), are not compared.
+ */
+export function findGoalieMismatches(goalies: GoalieStatsFile['goalies'], files: ReadonlyMap<number, FileLike>): Mismatch[] {
+  const out: Mismatch[] = [];
+  for (const g of goalies) {
+    const f = files.get(g.nhlId);
+    if (!f) continue;
+    const played = f.games.filter((x) => x[4] === 'p');
+    const nights = [...new Set(played.map((x) => x[0] as string))].sort().reverse();
+    if (typeof g.gamesPlayed === 'number' && played.length !== g.gamesPlayed) out.push({ nhlId: g.nhlId, name: g.name, stat: 'gamesPlayed', kind: 'G', total: g.gamesPlayed, logSum: played.length, nights });
+    for (const [i, stat] of RECONCILED_GOALIE_STATS) {
+      const total = (g as unknown as Record<string, unknown>)[stat];
+      if (typeof total !== 'number') continue;
+      let sum = 0;
+      let complete = true;
+      for (const x of played) {
+        const v = x[5 + i];
+        if (typeof v !== 'number') complete = false;
+        else sum += v;
+      }
+      if (complete && sum !== total) out.push({ nhlId: g.nhlId, name: g.name, stat, kind: 'G', total, logSum: sum, nights });
     }
   }
   return out;
@@ -143,7 +185,7 @@ export function updatePending(prev: PendingMap | undefined, mismatches: readonly
     const old = prev?.[key];
     const abs = Math.abs(m.total - m.logSum);
     next[key] = {
-      nhlId: m.nhlId, name: m.name, stat: m.stat, total: m.total, logSum: m.logSum,
+      nhlId: m.nhlId, name: m.name, stat: m.stat, ...(m.kind ? { kind: m.kind } : {}), total: m.total, logSum: m.logSum,
       firstSeenAt: old?.firstSeenAt ?? nowIso,
       firstSeenDayEt: old?.firstSeenDayEt ?? todayEt,
       firstAbsDiff: old?.firstAbsDiff ?? abs,
@@ -162,10 +204,11 @@ export interface Assessment {
   lines: string[];
 }
 
+/** skaterCount sets the widespread limit for skaters and goalies together (goalies are not added to it: the limit does not loosen). */
 export function assess(pending: PendingMap, skaterCount: number, todayEt: string, rules: typeof RECONCILE_RULES = RECONCILE_RULES): Assessment {
   const entries = Object.values(pending);
   if (entries.length === 0) return { level: 'ok', lines: [] };
-  const describe = (e: PendingEntry) => `${e.name} (${e.nhlId}) ${e.stat}: season total ${e.total}, game sum ${e.logSum} (${e.total - e.logSum > 0 ? '+' : ''}${e.total - e.logSum}); first seen ${e.firstSeenDayEt}; games on ${e.nights.slice(0, 6).join(', ')}`;
+  const describe = (e: PendingEntry) => `${e.kind === 'G' ? 'goalie ' : ''}${e.name} (${e.nhlId}) ${e.stat}: season total ${e.total}, game sum ${e.logSum} (${e.total - e.logSum > 0 ? '+' : ''}${e.total - e.logSum}); first seen ${e.firstSeenDayEt}; games on ${e.nights.slice(0, 6).join(', ')}`;
   const players = new Set(entries.map((e) => e.nhlId)).size;
   const limit = Math.max(rules.blockMinPlayers, Math.ceil(skaterCount * rules.blockShare));
   const big = entries.filter((e) => Math.abs(e.total - e.logSum) >= rules.blockAbsDiff);
@@ -173,7 +216,7 @@ export function assess(pending: PendingMap, skaterCount: number, todayEt: string
     return {
       level: 'block',
       lines: [
-        ...(players > limit ? [`${players} skaters differ at once (limit ${limit}): not an NHL scoring correction, nothing is published`] : []),
+        ...(players > limit ? [`${players} players (skaters and goalies) differ at once (limit ${limit}): not an NHL scoring correction, nothing is published`] : []),
         ...big.map((e) => `difference of ${Math.abs(e.total - e.logSum)} or more: ${describe(e)}`),
       ],
     };
@@ -186,4 +229,4 @@ export function assess(pending: PendingMap, skaterCount: number, todayEt: string
 }
 
 export const toDeclared = (pending: PendingMap): DeclaredMismatch[] =>
-  Object.values(pending).map((e) => ({ nhlId: e.nhlId, name: e.name, stat: e.stat, total: e.total, logSum: e.logSum, firstSeenDayEt: e.firstSeenDayEt }));
+  Object.values(pending).map((e) => ({ nhlId: e.nhlId, name: e.name, stat: e.stat, ...(e.kind ? { kind: e.kind } : {}), total: e.total, logSum: e.logSum, firstSeenDayEt: e.firstSeenDayEt }));
