@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +27,7 @@ beforeEach(() => {
   rmSync(join(work, 'snapshot'), { recursive: true, force: true });
   cpSync(join(ROOT, 'public/data'), join(work, 'public/data'), { recursive: true });
   if (existsSync(join(ROOT, 'data/derived'))) cpSync(join(ROOT, 'data/derived'), join(work, 'data/derived'), { recursive: true });
+  if (existsSync(join(ROOT, 'data/release.json'))) cpSync(join(ROOT, 'data/release.json'), join(work, 'data/release.json'));
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
@@ -35,6 +36,20 @@ describe('check-data: the gate before commit, deploy and CI', () => {
     const r = run('check-data.ts');
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/Player Rater season rows equal the skater and goalie stats files/);
+  });
+  it('a missing release manifest stops it, except in the publish job before the release is built', () => {
+    rmSync(join(work, 'data/release.json'));
+    const r = run('check-data.ts');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/data\/release\.json must exist/);
+    expect(run('check-data.ts', { RELEASE_PENDING: '1' }).status).toBe(0);
+  });
+  it('a published file that is not the one the release describes stops it (here a game log)', () => {
+    const f = join(work, 'public/data/gamelogs', readdirSync(join(work, 'public/data/gamelogs')).find((n) => /^\d+\.json$/.test(n))!);
+    writeFileSync(f, `${readFileSync(f, 'utf8')} `);
+    const r = run('check-data.ts');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/does not match the published files[\s\S]*do not match their hash/);
   });
   it('a missing goalie-stats.json stops it', () => {
     rmSync(path('goalie-stats.json'));
