@@ -17,5 +17,5 @@
     "noEmit": true,
     "types": ["node", "vitest/globals", "vite/client"]
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "scripts", "workers", "vite.config.ts"]
 }

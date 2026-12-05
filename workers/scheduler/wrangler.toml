@@ -1,0 +1,21 @@
+# Independent scheduler for the Testing data refresh (see README.md). Deploy with: npx wrangler deploy --config workers/scheduler/wrangler.toml
+name = "playoff-planner-scheduler"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+# Scheduled only: no public URL, nothing to call.
+workers_dev = false
+
+# UTC. Keep in step with DISPATCH_CRON / VERIFY_CRON in src/index.ts (a test checks).
+[triggers]
+crons = ["17 2,8,14,20 * * *", "47 2,8,14,20 * * *"]
+
+[observability]
+enabled = true
+
+# Not secret. The token is the secret GITHUB_TOKEN: set it with `npx wrangler secret put GITHUB_TOKEN`, never here.
+[vars]
+GITHUB_OWNER = "jmaser54"
+GITHUB_REPO = "fantasy-hockey-schedule-optimizer-testing"
+WORKFLOW_FILE = "refresh-data.yml"
+GIT_REF = "main"

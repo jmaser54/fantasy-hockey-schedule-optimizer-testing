@@ -1,0 +1,31 @@
+name: Notify Live
+
+# After "Refresh NHL data" finishes, ask Live to run its snapshot sync (which is still a dry run) right away instead of waiting for
+# Live's own schedule. Non-fatal and separate from the refresh: it cannot affect what was published. Does nothing until the
+# LIVE_DISPATCH_TOKEN secret exists. A separate workflow, so the refresh pipeline (and its pipeline revision) is unchanged.
+on:
+  workflow_run:
+    workflows: ['Refresh NHL data']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ask Live to sync
+        env:
+          LIVE_DISPATCH_TOKEN: ${{ secrets.LIVE_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: node --experimental-strip-types --no-warnings scripts/notify-live.ts
