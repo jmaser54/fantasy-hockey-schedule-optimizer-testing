@@ -1,4 +1,7 @@
 /**
+ * SUPERSEDED (2026-12-05): the release manifest (data/release.json, docs §K "Release manifest and Live consumption") carries the complete snapshot for Live. Kept, unused,
+ * until the cleanup phase, then removed. Do not add it to any workflow.
+ *
  * Copies the Player Rater data that the Testing repository publishes (player-rater.json, ownership.json) into
  * this checkout's public/data, after validating it. For the Live repository once the Player Rater is promoted
  * there (docs/PROJECT_SOURCE_OF_TRUTH.md §K); Testing generates these files itself and never runs this.

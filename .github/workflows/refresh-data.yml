@@ -189,14 +189,30 @@ jobs:
             fs.writeFileSync(f, JSON.stringify(r));
             console.log('Simulated: raised ' + id + ' season GP by one in player-rater.json');
           "
+      # The previous snapshot's release manifest describes the previous snapshot: it is removed now and the new one is built below, after every gate.
+      - name: Remove the previous release manifest
+        if: steps.guards.outputs.verdict == 'proceed'
+        run: rm -f data/release.json
       - name: Validate the data and the stats / Player Rater pair (hard gate)
         if: steps.guards.outputs.verdict == 'proceed'
+        env:
+          RELEASE_PENDING: '1'
         run: node --experimental-strip-types --no-warnings scripts/check-data.ts
       # Season totals against game records, on the candidate snapshot, before anything is committed (2026-12-04). Every additive statistic must equal its stored games,
       # except differences the refresh has declared in the manifest as pending NHL corrections (and those only within the rules in totalsReconcile.ts).
       - name: Reconciliation gate (season totals against game records)
         if: steps.guards.outputs.verdict == 'proceed'
         run: npx vitest run src/data/gamelogsCoverage.test.ts
+      # Release manifest (2026-12-05, docs §K): built from the finished snapshot and verified against it (hashes, one snapshot id in every file, pair, honest reconciliation
+      # state, the pipeline code that produced it) before anything is saved or committed. A failure here publishes nothing and saves no history.
+      - name: Build the release manifest
+        if: steps.guards.outputs.verdict == 'proceed'
+        env:
+          RECONCILE_LEVEL: ${{ steps.insights.outputs.reconcile_level }}
+        run: node --experimental-strip-types --no-warnings scripts/snapshot-release.ts build
+      - name: Verify the release manifest against the snapshot
+        if: steps.guards.outputs.verdict == 'proceed'
+        run: node --experimental-strip-types --no-warnings scripts/snapshot-release.ts verify
       - name: Save game-night history to the private repository
         if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN != 'true'
         working-directory: .insights-state
@@ -225,6 +241,7 @@ jobs:
           mkdir -p dry-run
           cp public/data/skater-stats.json public/data/player-rater.json dry-run/
           cp public/data/gamelogs/manifest.json dry-run/gamelogs-manifest.json
+          cp data/release.json dry-run/
       - name: Upload the would-be files (dry run)
         if: steps.guards.outputs.verdict == 'proceed' && env.DRY_RUN == 'true'
         uses: actions/upload-artifact@v4
@@ -243,6 +260,7 @@ jobs:
           echo "changed=false" >> "$GITHUB_OUTPUT"
           git add public/data
           git add data/derived/insights-inputs.json 2>/dev/null || true
+          git add data/release.json
           if git diff --cached --quiet; then
             echo "Nothing to commit."
             exit 0

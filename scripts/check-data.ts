@@ -1,10 +1,12 @@
 /** Validate the committed dataset (public/data) the same way the app does at load time. */
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { buildDataset } from '../src/data/load.ts';
 import { HISTORICAL_SEASONS, historicalRaterPath, skaterStatsPath } from '../src/data/format.ts';
 import { GOALIE_STATS_REQUIRED, pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { historicalRaterProblems } from '../src/data/pipeline/historicalRater.ts';
+import { RELEASE_FIXED_FILES, RELEASE_PATH, RELEASE_REQUIRED, verifyRelease } from '../src/data/pipeline/releaseManifest.ts';
 import { validateGoalieStats, validateGameLogs, validateInsightsInputs, validateOwnership, validatePlayerRater, validateSkaterStats } from '../src/data/validate.ts';
 
 const schedule = JSON.parse(await readFile('public/data/schedule.json', 'utf8'));
@@ -209,4 +211,24 @@ if (gameLogManifest !== undefined && statsRaw !== undefined) {
     process.exit(1);
   }
   console.log(`OK: game logs for ${files.size} players, through ${(gameLogManifest as { gamesThrough: string | null }).gamesThrough ?? '-'}; one snapshot with the stats (${st.snapshotId ?? 'no id yet'}); played games match season GP for ${v.playedMatchesSeasonGp} skaters, differ for ${v.playedDiffersFromSeasonGp}`);
+}
+
+// Release manifest (2026-12-05): data/release.json describes the complete snapshot set (hashes, one snapshot id, honest reconciliation state). Its integrity and coherence
+// are checked here against the files; the pipeline revision is not (it describes the code that produced the data, which a later code-only commit legitimately changes).
+// The publish job's first run of this check sets RELEASE_PENDING=1: the release is built after it, then checked again before the commit and after any rebase.
+if (existsSync(RELEASE_PATH)) {
+  const files: Record<string, string> = {};
+  for (const p of RELEASE_FIXED_FILES) if (existsSync(`public/data/${p}`)) files[p] = await readFile(`public/data/${p}`, 'utf8');
+  for (const f of await readdir('public/data/gamelogs')) if (f !== 'manifest.json') files[`gamelogs/${f}`] = await readFile(`public/data/gamelogs/${f}`, 'utf8');
+  const problems = verifyRelease(JSON.parse(await readFile(RELEASE_PATH, 'utf8')), files);
+  if (problems.length) {
+    console.error(`${RELEASE_PATH} does not match the published files:\n${problems.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`OK: ${RELEASE_PATH} describes ${Object.keys(files).length} files, one snapshot`);
+} else if (RELEASE_REQUIRED && process.env.RELEASE_PENDING !== '1') {
+  console.error(`${RELEASE_PATH} must exist: every snapshot is published with its release manifest.`);
+  process.exit(1);
+} else {
+  console.log(`warning: ${RELEASE_PATH} not present${process.env.RELEASE_PENDING === '1' ? ' (the publish job builds it next)' : ' yet'}`);
 }
