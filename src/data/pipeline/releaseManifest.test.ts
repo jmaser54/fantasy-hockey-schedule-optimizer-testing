@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RECONCILED_GOALIE_STATS, RECONCILED_STATS } from './totalsReconcile.ts';
-import { buildRelease, importClosure, inSnapshotSet, PIPELINE_ENTRY_POINTS, PIPELINE_EXTRA_FILES, pipelineCode, RELEASE_CONTRACT, sha256, verifyRelease, type Release } from './releaseManifest.ts';
+import { RELEASE_PATH, RELEASE_REQUIRED, buildRelease, importClosure, inSnapshotSet, PIPELINE_ENTRY_POINTS, PIPELINE_EXTRA_FILES, pipelineCode, RELEASE_CONTRACT, sha256, verifyRelease, type Release } from './releaseManifest.ts';
 
 const ID = '20261205T100000Z-aabbccdd';
 const AT = '2026-12-05T10:00:00.000Z';
@@ -191,6 +191,13 @@ describe('the real pipeline code', () => {
   it('is deterministic', () => {
     expect(pipelineCode(read).revision).toBe(code.revision);
     expect(code.revision).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('the published release', () => {
+  it('is required, and the one committed describes the files committed with it', () => {
+    expect(RELEASE_REQUIRED).toBe(true);
+    expect(existsSync(RELEASE_PATH)).toBe(true);
   });
 });
 

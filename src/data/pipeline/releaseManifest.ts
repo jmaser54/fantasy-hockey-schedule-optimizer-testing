@@ -21,10 +21,10 @@ import { assess, findGoalieMismatches, findMismatches, pendingKey, type PendingM
 export const RELEASE_CONTRACT = 1;
 export const RELEASE_PATH = 'data/release.json';
 /**
- * Whether data/release.json must exist (CI, the deploy build and the publish job's retry check). Set true after the first coordinated publication of a
- * release (like SNAPSHOT_IDS_REQUIRED); the publish job's own first check-data runs with RELEASE_PENDING=1, because the release is built after it.
+ * Whether data/release.json must exist (CI, the deploy build and the publish job's retry check). True since the first coordinated publication of a
+ * release (snapshot 20261205T151623Z-58aa19d0, like SNAPSHOT_IDS_REQUIRED; do not turn it off); the publish job's own first check-data runs with RELEASE_PENDING=1, because the release is built after it.
  */
-export const RELEASE_REQUIRED = false;
+export const RELEASE_REQUIRED = true;
 
 /** The snapshot set: these files, under public/data, plus gamelogs/manifest.json and gamelogs/<nhlId>.json. Paths are relative to public/data. */
 export const RELEASE_FIXED_FILES = ['schedule.json', 'players.json', 'skater-stats.json', 'goalie-stats.json', 'ownership.json', 'player-rater.json', 'gamelogs/manifest.json'] as const;
