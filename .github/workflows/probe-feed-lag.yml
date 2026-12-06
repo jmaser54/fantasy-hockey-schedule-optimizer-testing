@@ -1,0 +1,55 @@
+name: Probe NHL feed lag
+
+# Read-only diagnostic (2026-12-06). Polls the NHL endpoints the refresh pipeline uses (per-game reports, season-total reports, api-web game
+# states) for one ET game date and records when a finished game first appears in each, whether an in-progress game leaks into either, and
+# whether the two agree. It publishes nothing: no commit, no push, no snapshot, no secrets, no environment, no Pages, no Live. Output is the job
+# summary and the `feed-lag-probe` artifact (public NHL numbers only). Manual only: it never runs on a push or a schedule.
+#
+# Start it about 22:00 ET on a night with late (10 PM / 10:30 PM ET) games; the default 330 minutes ends about 03:30 ET, within GitHub's 6 h job limit.
+on:
+  workflow_dispatch:
+    inputs:
+      game_date:
+        description: 'ET game date to watch (YYYY-MM-DD). Empty = today in Eastern Time at the start of the run.'
+        default: ''
+      interval_seconds:
+        description: 'Seconds between polls (minimum 60).'
+        default: '300'
+      duration_minutes:
+        description: 'Longest run in minutes (capped at 345).'
+        default: '330'
+      settle_minutes:
+        description: 'Stop early once every game has been final and unchanged this long (0 = never).'
+        default: '45'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-feed-lag
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Poll the NHL endpoints
+        env:
+          GAME_DATE: ${{ inputs.game_date }}
+          INTERVAL_SECONDS: ${{ inputs.interval_seconds }}
+          DURATION_MINUTES: ${{ inputs.duration_minutes }}
+          SETTLE_MINUTES: ${{ inputs.settle_minutes }}
+        run: node --experimental-strip-types --no-warnings scripts/probe-feed-lag.ts
+      - name: Upload the poll log and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feed-lag-probe
+          path: data-raw/feed-lag-probe/
+          retention-days: 14
+          if-no-files-found: ignore
