@@ -650,7 +650,7 @@ try {
   await page.getByRole('button', { name: 'G', exact: true }).click();
   await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
   if ((await page.locator('.rank-table tbody tr').count()) < 20) fail('Player Rankings G lists too few goalies');
-  await page.getByRole('button', { name: 'All', exact: true }).first().click();
+  await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
   // Sort by (2026-12-01 fix): in the All table (skaters + goalies) clicking PR7 / PR15 / PR30 / PR sorts by the regular rating under
   // Regular Stats and by the normalized rating under Normalized Stats. Stat Display is set to match so the shown column is the sort value.
   const pickMenu = async (menu, item) => {
@@ -687,12 +687,50 @@ try {
     return page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 15).map((tr) => { const td = tr.querySelectorAll('td')[i]; return parseFloat((td.querySelector('span') ?? td.querySelector('b') ?? td).textContent); }), at);
   };
   for (const pos of ['C', 'LW', 'RW', 'D', 'G', 'All']) {
-    await page.getByRole('button', { name: pos, exact: true }).first().click();
+    await page.locator('[aria-label="Position"]').getByRole('button', { name: pos, exact: true }).click();
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     const v = await prOrder();
     if (v.length < 5 || !v.every((x, i) => Number.isFinite(x) && (i === 0 || v[i - 1] >= x))) fail(`the default order of ${pos} is not the regular Player Rater, highest first: ${v}`);
     const marked = (await page.locator('.rank-table .sh-under th[aria-sort]').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).join();
     if (marked !== 'PR') fail(`${pos}: the column marked as sorted by default is ${marked || 'none'}, not PR`);
+  }
+  // Goalie statistics belong to Stats = All only, at the far right; GP sorts both ways (owner decisions 2026-12-06).
+  {
+    const heads = async () => (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).filter(Boolean);
+    const pos = (name) => page.locator('[aria-label="Position"]').getByRole('button', { name, exact: true });
+    const grp = (name) => page.locator('[aria-label="Stat group"]').getByRole('button', { name, exact: true });
+    const GOALIE = ['GS', 'W', 'L', 'OTL', 'SO', 'SV', 'GA', 'GAA', 'SV%'];
+    for (const p of ['All', 'C', 'G']) {
+      await pos(p).click();
+      await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      for (const g of ['All', 'Scoring', 'Peripherals', 'Research']) {
+        if (!(await grp(g).count())) continue;
+        await grp(g).click();
+        const h = await heads();
+        const goalie = h.filter((x) => GOALIE.includes(x));
+        const wantGoalie = g === 'All' && (p === 'All' || p === 'G');
+        if (wantGoalie !== (goalie.length > 0)) fail(`Position ${p}, Stats ${g}: goalie statistics ${goalie.length ? 'show (' + goalie + ')' : 'are missing'}`);
+        if (wantGoalie && h.indexOf(goalie[0]) < h.indexOf('%ROST')) fail(`Position ${p}: goalie statistics are not after the Research columns (${h})`);
+        if (!h.includes('GP')) fail(`Position ${p}, Stats ${g}: no GP column`);
+      }
+      await grp('All').click();
+      const gpAt = (await heads()).indexOf('GP') - 1;
+      const gp = async () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 20).map((tr) => parseInt(tr.querySelectorAll('td')[i].textContent, 10)), gpAt);
+      const clickGp = () => page.evaluate(() => [...document.querySelectorAll('.sh-head th')].find((e) => /^GP(\s|$)/.test(e.textContent))?.click());
+      const seen = new Set();
+      for (let i = 0; i < 3 && seen.size < 2; i++) {
+        await clickGp();
+        await page.waitForTimeout(300);
+        const v = await gp();
+        const dir = await page.locator('.rank-table .sh-under th[aria-sort]').first().getAttribute('aria-sort');
+        const ok = v.every((x, j) => j === 0 || (dir === 'descending' ? v[j - 1] >= x : v[j - 1] <= x));
+        if (!ok) fail(`Position ${p}: GP is not sorted ${dir}: ${v}`);
+        seen.add(dir);
+      }
+      if (seen.size < 2) fail(`Position ${p}: GP did not sort both ways`);
+    }
+    await pos('All').click();
+    console.log('goalie statistics OK: only under Stats = All, after Research, in All and G; GP sorts ascending and descending in All, C and G');
   }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();
@@ -738,13 +776,13 @@ try {
   await page.getByRole('button', { name: 'D', exact: true }).click();
   await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
   await checkSorts(['PR7', 'PR30', 'PR'], 'D:');
-  await page.getByRole('button', { name: 'All', exact: true }).first().click();
+  await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
   console.log('player rater sorting OK: PR7, PR15, PR30 and PR header sorts follow Sort by (Regular / Normalized), both directions');
   // Back to the defaults, and the All table's default order (choosing a position resets the sort), for the steps that follow.
   await pickMenu('Sort columns by', 'Regular Stats');
   await pickMenu('Stat display', 'Regular + Normalized Stats');
   await page.getByRole('button', { name: 'G', exact: true }).click();
-  await page.getByRole('button', { name: 'All', exact: true }).first().click();
+  await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
   console.log(`player rater OK: ${researchHead.join(', ')}; McDavid ${mcCells.slice(2).join(' / ').replace(/\s+/g, ' ')}; goalies listed`);
   // Persistent table header (2026-11-24): scrolled down and sideways, the header stays under the tab bar
   // and lines up with its columns (scroll-driven; browsers without it show the normal header row).
@@ -1027,7 +1065,7 @@ try {
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await gViewReady(page);
     const goalie = (await page.locator('.rank-table tbody:not(.pinned-rows) tr:not(.roster-row) th .ev-name span').first().innerText()).trim();
-    await page.getByRole('button', { name: 'All', exact: true }).first().click();
+    await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
     const search = page.getByLabel('Add a comparison player');
     await search.fill(goalie);
     const hit = page.locator('.suggest li', { hasText: goalie }).first();
@@ -1047,7 +1085,7 @@ try {
     await page.getByRole('button', { name: 'G', exact: true }).click();
     await pinnedGoalie().locator('button.ev-pin').first().click();
     if (await page.locator('.rank-table tbody.pinned-rows tr', { hasText: goalie }).count()) fail('the pin control did not unpin the goalie');
-    await page.getByRole('button', { name: 'All', exact: true }).first().click();
+    await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
     await search.fill(goalie);
     await page.locator('.suggest li', { hasText: goalie }).first().waitFor({ timeout: 10_000 });
     await search.fill('');
@@ -1073,7 +1111,7 @@ try {
       await gViewReady(g);
       const names = (await g.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name span').allInnerTexts()).map((n) => n.trim()).filter((n) => !/not in player data/.test(n));
       if (names.length < 20) fail(`${label}: only ${names.length} named goalies in the G view`);
-      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      await press(g.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }));
       const search = g.getByLabel('Add a comparison player');
       for (const n of names) { // every named goalie is searchable
         await search.fill(n);
@@ -1097,7 +1135,7 @@ try {
       // Pin from the goalie's own row in G, then in All.
       await press(g.locator('.rank-table tbody:not(.pinned-rows) tr', { hasText: goalie }).locator('button.ev-pin').first());
       await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
-      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      await press(g.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }));
       await pinnedRow(goalie).first().waitFor({ timeout: 10_000 });
       await press(pinnedRow(goalie).locator('button.ev-pin').first());
       if ((await pinnedIds()).includes(id)) fail(`${label}: unpinning from the All view did not remove the pin`);
@@ -1107,7 +1145,7 @@ try {
         await press(g.getByRole('button', { name: pos, exact: true }));
         await pinnedRow(goalie).first().waitFor({ timeout: 10_000 }).catch(() => fail(`${label}: the pinned goalie is not shown in the ${pos} view`));
       }
-      await press(g.getByRole('button', { name: 'All', exact: true }).first());
+      await press(g.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }));
       await press(pinnedRow(goalie).locator('button.ev-pin').first());
       // Skater pinning from the same search still works, and My Players never lists a pinned goalie.
       await search.fill(goalie);
@@ -2248,7 +2286,7 @@ try {
         await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
       }
       // Four pins in a known order: skater, goalie, skater, goalie (goalies with the most games, so they have Player Rater values).
-      if (page_ === 'Player Rankings') await g.getByRole('button', { name: 'All', exact: true }).first().click();
+      if (page_ === 'Player Rankings') await g.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
       const search = g.getByLabel('Add a comparison player');
       const pick = async (name) => { await search.fill(name); await g.locator('.suggest li', { hasText: name }).first().click(); await g.waitForTimeout(150); };
       const pinOrder = ['Connor McDavid', topGoalies[1], 'Leon Draisaitl', topGoalies[5]];
