@@ -56,8 +56,9 @@ export async function nightReadiness(getJson: GetJson, season: string, night: Ni
   for (const [path, fields, label, gameRows, gp] of [
     ['skater/summary', SKATER_CHECK_FIELDS, 'skater totals', rows.summary, true],
     ['skater/realtime', REALTIME_CHECK_FIELDS, 'skater hits and blocks totals', rows.scoring, true],
-    // The faceoff report is optional per game; when the night has no faceoff rows at all the totals are not compared (the games are stored without faceoffs, as in the window).
-    ...(rows.faceoff.length ? ([['skater/faceoffwins', FACEOFF_CHECK_FIELDS, 'skater faceoff totals', rows.faceoff, false]] as const) : []),
+    // The per-game faceoff report is optional (a night is stored without faceoffs if it fails), but the season faceoff totals are published: when the night has no faceoff rows
+    // the season totals must not have moved either, or the per-game report is lagging and the night waits.
+    ['skater/faceoffwins', FACEOFF_CHECK_FIELDS, 'skater faceoff totals', rows.faceoff, false],
     ['goalie/summary', GOALIE_CHECK_FIELDS, 'goalie totals', rows.goalie, true],
   ] as const) {
     try {

@@ -93,7 +93,10 @@ export function evaluateFreshness(input: FreshnessInput): FreshnessReport {
   }
   const worst = (a: Severity, b: Severity): Severity => (a === 'alert' || b === 'alert' ? 'alert' : a === 'warn' || b === 'warn' ? 'warn' : 'ok');
   // No completed night in the schedule window (a break in the schedule, or the season start): nothing is due.
-  if (!latest) return done('waiting', siteSeverity, ['the NHL schedule shows no completed night in the last days: nothing is due', ...siteLines]);
+  if (!latest) {
+    const failing = input.lastRun && input.lastRun.status === 'completed' && input.lastRun.conclusion && !['success', 'skipped'].includes(input.lastRun.conclusion);
+    return done('waiting', worst(siteSeverity, failing ? 'warn' : 'ok'), ['the NHL schedule shows no completed night in the last days: nothing is due', ...(failing ? [`but the latest refresh run ${input.lastRun!.conclusion} (${input.lastRun!.url})`] : []), ...siteLines]);
+  }
   // Only until the cutoff is rolled out: the validators refuse a file without one after a snapshot that had one.
   if (!input.publishedThrough) return done('inconsistent', 'warn', ['the published snapshot has no cutoff (dataThrough): it is from before the completed-night cutoff, so its freshness cannot be checked', ...siteLines]);
   if (input.publishedThrough > latest.date) return done('inconsistent', 'alert', [`the published snapshot ends at ${input.publishedThrough}, after the newest completed night ${latest.date}: a game of that night is not final in the NHL schedule`, ...siteLines]);

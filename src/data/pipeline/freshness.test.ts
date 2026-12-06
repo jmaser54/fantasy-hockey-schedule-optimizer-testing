@@ -68,6 +68,10 @@ describe('freshness', () => {
     expect(evaluateFreshness({ games: [], todayEt: '2026-12-06', nowMs: at('2026-12-06T09:00:00Z'), publishedThrough: '2026-12-02' })).toMatchObject({ state: 'waiting', severity: 'ok' });
     expect(evaluateFreshness({ games: [g(1, '2026-12-06', 'FUT', '2026-12-06T23:00:00Z')], todayEt: '2026-12-06', nowMs: at('2026-12-06T09:00:00Z'), publishedThrough: undefined })).toMatchObject({ state: 'waiting', severity: 'ok' });
   });
+  it('no completed night but the latest refresh run failed: warns instead of staying silent', () => {
+    const r = evaluateFreshness({ games: [], todayEt: '2026-12-06', nowMs: at('2026-12-06T09:00:00Z'), publishedThrough: '2026-12-02', lastRun: { status: 'completed', conclusion: 'failure', createdAt: '2026-12-06T08:20:00Z', url: 'u' } });
+    expect(r).toMatchObject({ state: 'waiting', severity: 'warn' });
+  });
   it('the latest refresh run ignores manual dry runs', () => {
     const run = (title: string, conclusion: string) => ({ title, conclusion, status: 'completed', createdAt: 'x', url: title });
     expect(pickLastRun([run('Refresh NHL data (dry run)', 'failure'), run('Refresh NHL data', 'success'), run('Refresh NHL data', 'failure')])!.url).toBe('Refresh NHL data');

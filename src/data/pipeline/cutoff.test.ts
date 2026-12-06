@@ -377,6 +377,21 @@ describe('regression: the 16h and 22h ET reconciliation failures', () => {
     expect(cut.dataThrough).toBe('2026-12-04');
     expect(cut.trail[0]).toMatchObject({ date: '2026-12-05', status: 'feeds-incomplete' });
   });
+  it('a lagging per-game faceoff report is not hidden by the report being optional: the night waits', async () => {
+    const g = season({ finalToday: 4, liveToday: 0 });
+    const night = g.filter((x) => x.date === '2026-12-05');
+    const { getJson } = fakeNhl(g);
+    // The per-game faceoff report returns nothing for the night while the season faceoff totals already include it.
+    const lagging = (async (url: string) => {
+      const u = new URL(url);
+      const gameDate = u.searchParams.get('cayenneExp') ?? '';
+      return u.pathname.includes('skater/faceoffwins') && u.searchParams.get('isGame') === 'true' && gameDate.includes('2026-12-05') ? { data: [], total: 0 } : getJson(url);
+    }) as typeof getJson;
+    const cut = await chooseCutoff({ games: asGames(g), states: statesOf(g), todayEt: '2026-12-05', ready: (n) => nightReadiness(lagging, SEASON, n) });
+    expect(night.length).toBeGreaterThan(0);
+    expect(cut.dataThrough).toBe('2026-12-04');
+    expect(cut.trail[0]).toMatchObject({ date: '2026-12-05', status: 'feeds-incomplete' });
+  });
   it('rows the NHL stamps with the end date of an after-midnight game never agree with the schedule: fail closed and fall back', async () => {
     const g = season({ finalToday: 4, liveToday: 0 });
     g.find((x) => x.date === '2026-12-05')!.stamped = '2026-12-06';
