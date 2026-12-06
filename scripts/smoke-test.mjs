@@ -694,7 +694,7 @@ try {
     const marked = (await page.locator('.rank-table .sh-under th[aria-sort]').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).join();
     if (marked !== 'PR') fail(`${pos}: the column marked as sorted by default is ${marked || 'none'}, not PR`);
   }
-  // Goalie statistics belong to Stats = All only, at the far right; GP sorts both ways (owner decisions 2026-12-06).
+  // Goalie statistics belong to Stats = All only, after the skater statistics and before Research; GP sorts both ways (owner decisions 2026-12-06).
   {
     const heads = async () => (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).filter(Boolean);
     const pos = (name) => page.locator('[aria-label="Position"]').getByRole('button', { name, exact: true });
@@ -710,7 +710,14 @@ try {
         const goalie = h.filter((x) => GOALIE.includes(x));
         const wantGoalie = g === 'All' && (p === 'All' || p === 'G');
         if (wantGoalie !== (goalie.length > 0)) fail(`Position ${p}, Stats ${g}: goalie statistics ${goalie.length ? 'show (' + goalie + ')' : 'are missing'}`);
-        if (wantGoalie && h.indexOf(goalie[0]) < h.indexOf('%ROST')) fail(`Position ${p}: goalie statistics are not after the Research columns (${h})`);
+        if (wantGoalie) {
+          // Column order: GP, skater statistics, goalie statistics, Research (PR7 ... %ROST).
+          const first = h.indexOf(goalie[0]);
+          const last = h.indexOf(goalie[goalie.length - 1]);
+          const research = ['PR7', 'PR15', 'PR30', 'PR', 'POSRK', '%ROST'].map((x) => h.indexOf(x)).filter((i) => i >= 0);
+          if (research.some((i) => i < last) || goalie.length !== last - first + 1) fail(`Position ${p}: goalie statistics are not one block before the Research columns (${h})`);
+          if (p === 'All' && !['G', 'A', 'PPP'].every((x) => h.indexOf(x) > 0 && h.indexOf(x) < first)) fail(`Position All: goalie statistics do not come after the skater statistics (${h})`);
+        }
         if (!h.includes('GP')) fail(`Position ${p}, Stats ${g}: no GP column`);
       }
       await grp('All').click();
@@ -730,7 +737,7 @@ try {
       if (seen.size < 2) fail(`Position ${p}: GP did not sort both ways`);
     }
     await pos('All').click();
-    console.log('goalie statistics OK: only under Stats = All, after Research, in All and G; GP sorts ascending and descending in All, C and G');
+    console.log('goalie statistics OK: only under Stats = All, between the skater statistics and Research, in All and G; GP sorts ascending and descending in All, C and G');
   }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();

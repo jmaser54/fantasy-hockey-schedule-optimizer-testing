@@ -278,7 +278,7 @@ export const posRankBasis = (totals: boolean, sortBasis: 'normalized' | 'actual'
 /**
  * The goalie-specific statistic columns (the selected goalie scoring categories, never GP) for a Position and Stats group (owner decision 2026-12-06).
  * Only Position = All or Goalies with Stats = All; Scoring, Peripherals, Rates and Research never carry them, and the skater positions never do.
- * They sit at the far right, after the shared columns (GP, Player Rater).
+ * They sit after the skater statistics and before the Research columns (GP stays first).
  */
 export const goalieStatCols = (position: string, group: StatGroupId, selected: readonly GoalieCategory[]) =>
   (position === 'all' || position === 'G') && group === 'all' ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: Exclude<GoalieCol, 'gp'>; cat: GoalieCategory } => !!c.cat && selected.includes(c.cat)) : [];
