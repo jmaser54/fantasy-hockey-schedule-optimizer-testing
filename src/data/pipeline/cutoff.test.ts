@@ -16,7 +16,8 @@ type Json = Record<string, unknown>;
 // A scripted NHL: games with a state, a per-game feed that may lag the final horn, and a season-total feed that may lag too. Both feeds are served the way the
 // real endpoints behave (verified against the live API 2026-12-06): season totals can be bounded with gameDate<="D 23:59:59", per-game rows by a date range.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
-interface FakeGame { id: string; date: string; away: string; home: string; state: string; rows: boolean; totals: boolean }
+interface FakeGame { id: string; date: string; away: string; home: string; state: string; rows: boolean; totals: boolean; /** season reports (paths) that do not carry this game yet */ lag?: string[]; /** the date the NHL stamps on the rows and totals, when it is not the start date */ stamped?: string }
+const effective = (g: FakeGame) => g.stamped ?? g.date;
 const TEAMS = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH'];
 const SEASON = '20262027';
 const skaterId = (team: string, n: number) => (TEAMS.indexOf(team) + 1) * 100 + n;
@@ -30,6 +31,7 @@ function lines(g: FakeGame) {
   for (const [team, hr] of [[g.home, 'H'], [g.away, 'R']] as const) {
     let goals = 0;
     for (let n = 0; n < 18; n++) {
+      if (n === 17 && g.date < '2026-12-05') continue; // the 18th skater of every team makes his NHL debut on Dec 5
       const sc = n === 0 ? k % 3 : n === 1 ? (k + 1) % 2 : 0;
       goals += sc;
       skaters.push({ playerId: skaterId(team, n), team, hr, goals: sc, assists: n === 2 ? 1 + (k % 2) : 0, shots: 2 + ((n + k) % 3), hits: n % 4, blocks: (n + k) % 2, pim: n === 5 ? 2 : 0, pm: n % 3 === 0 ? 1 : 0, gwg: n === 0 && k % 3 > 0 ? 1 : 0, fow: n < 4 ? 5 + n : 0, fol: n < 4 ? 4 : 0 });
@@ -56,9 +58,9 @@ function fakeNhl(games: FakeGame[]) {
     const from = /gameDate>="(\d{4}-\d{2}-\d{2})"/.exec(cay)?.[1];
     if (isGame) {
       const rows: Json[] = [];
-      for (const g of games.filter((x) => x.rows && (!upTo || x.date <= upTo) && (!from || x.date >= from)).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      for (const g of games.filter((x) => x.rows && (!upTo || effective(x) <= upTo) && (!from || effective(x) >= from)).sort((a, b) => (a.id < b.id ? -1 : 1))) {
         const l = lines(g);
-        const base = { gameId: Number(g.id), gameDate: g.date };
+        const base = { gameId: Number(g.id), gameDate: effective(g) };
         if (path === 'team/powerplay') for (const [t, hr] of [[g.home, 'H'], [g.away, 'R']] as const) rows.push({ ...base, teamId: TEAMS.indexOf(t) + 1, homeRoad: hr, ppOpportunities: 2, powerPlayGoalsFor: 0, ppTimeOnIcePerGame: 120 });
         else if (path === 'team/summary') for (const [t, hr] of [[g.home, 'H'], [g.away, 'R']] as const) rows.push({ ...base, teamId: TEAMS.indexOf(t) + 1, homeRoad: hr, goalsFor: l.gf[t], shotsForPerGame: 30 });
         else if (path === 'goalie/summary') for (const x of l.goalies) rows.push({ ...base, playerId: x.playerId, teamAbbrev: x.team, gamesPlayed: 1, gamesStarted: 1, saves: x.sa - x.ga, shotsAgainst: x.sa, goalsAgainst: x.ga, timeOnIce: 3600, wins: 1, losses: 0, otLosses: 0, shutouts: x.ga === 0 ? 1 : 0 });
@@ -74,7 +76,7 @@ function fakeNhl(games: FakeGame[]) {
       return serve(rows, u);
     }
     // Season totals: every game whose totals have been published, through the bound.
-    const counted = games.filter((g) => g.totals && (!upTo || g.date <= upTo));
+    const counted = games.filter((g) => g.totals && !(g.lag ?? []).includes(path) && (!upTo || effective(g) <= upTo));
     const acc = new Map<number, Json>();
     const add = (id: number, init: Json, inc: Json) => {
       const row = acc.get(id) ?? { seasonId: Number(SEASON), playerId: id, gamesPlayed: 0, ...init };
@@ -183,7 +185,7 @@ describe('totalsCaughtUp', () => {
     expect(totalsCaughtUp({ at: [row(1, 4, 5)], before: [row(1, 4, 5)], rows, fields: F, label: 'x' }).join()).toContain('gained 0 games, the night has 1');
     expect(totalsCaughtUp({ at: [row(1, 5, 7), row(2, 4, 1)], before: [row(1, 4, 5), row(2, 3, 1)], rows, fields: F, label: 'x' }).join()).toContain('player 2: totals gained 1 games, the night has 0');
     expect(totalsCaughtUp({ at: [row(1, 5, 8)], before: [row(1, 4, 5)], rows, fields: F, label: 'x' }).join()).toContain('gained 3 goals, the night has 2');
-    expect(totalsCaughtUp({ at: [], before: [], rows, fields: F, label: 'x' }).join()).toContain('is not in the totals');
+    expect(totalsCaughtUp({ at: [], before: [], rows, fields: F, label: 'x' }).join()).toContain('not in the totals at the night');
   });
 });
 
@@ -357,11 +359,30 @@ describe('regression: the 16h and 22h ET reconciliation failures', () => {
   it('a player making his NHL debut on the cutoff night is in both datasets from that night, and in neither before it', async () => {
     const g = season({ finalToday: 4, liveToday: 0 });
     const { getJson } = fakeNhl(g);
-    // Skater 799 of AAA exists only in the Dec 5 game (n = 17 plays every game, so the debut is modelled by removing the earlier games from the totals feed: the ids are fixed per team).
     const debut = skaterId('AAA', 17);
-    const before = (await totalsAt(getJson, '2026-12-04')).skaters.find((s) => s.nhlId === debut)!;
-    const at = (await totalsAt(getJson, '2026-12-05')).skaters.find((s) => s.nhlId === debut)!;
-    expect(at.gamesPlayed).toBe((before.gamesPlayed as number) + 1);
-    expect(totalsCaughtUp({ at: [{ playerId: debut, gamesPlayed: 1, goals: 0 }], before: [], rows: [{ playerId: debut, goals: 0 }], fields: { goals: 'goals' }, label: 'debut' })).toEqual([]);
+    expect((await totalsAt(getJson, '2026-12-04')).skaters.find((s) => s.nhlId === debut)).toBeUndefined();
+    expect((await totalsAt(getJson, '2026-12-05')).skaters.find((s) => s.nhlId === debut)?.gamesPlayed).toBe(1);
+    // The cutoff night is ready although the debutant is in no earlier totals, and the debutant reconciles.
+    const schedule = asGames(g);
+    const cut = await chooseCutoff({ games: schedule, states: statesOf(g), todayEt: '2026-12-05', ready: (n) => nightReadiness(getJson, SEASON, n) });
+    expect(cut.dataThrough).toBe('2026-12-05');
+    const win = await windowFor(getJson, schedule, pastNights(schedule, '2026-12-06'));
+    expect(verdictOf(await totalsAt(getJson, cut.dataThrough), win.state, schedule, cut.dataThrough, '2026-12-05').found).toEqual([]);
+  });
+  it.each(['skater/realtime', 'skater/faceoffwins', 'goalie/summary', 'skater/summary'])('a night whose %s totals lag the others is not eligible; the cutoff falls back for every dataset', async (lagging) => {
+    const g = season({ finalToday: 4, liveToday: 0 });
+    g.filter((x) => x.date === '2026-12-05').forEach((x) => { x.lag = [lagging]; });
+    const { getJson } = fakeNhl(g);
+    const cut = await chooseCutoff({ games: asGames(g), states: statesOf(g), todayEt: '2026-12-05', ready: (n) => nightReadiness(getJson, SEASON, n) });
+    expect(cut.dataThrough).toBe('2026-12-04');
+    expect(cut.trail[0]).toMatchObject({ date: '2026-12-05', status: 'feeds-incomplete' });
+  });
+  it('rows the NHL stamps with the end date of an after-midnight game never agree with the schedule: fail closed and fall back', async () => {
+    const g = season({ finalToday: 4, liveToday: 0 });
+    g.find((x) => x.date === '2026-12-05')!.stamped = '2026-12-06';
+    const { getJson } = fakeNhl(g);
+    const cut = await chooseCutoff({ games: asGames(g), states: statesOf(g), todayEt: '2026-12-06', ready: (n) => nightReadiness(getJson, SEASON, n) });
+    expect(cut.dataThrough).toBe('2026-12-04');
+    expect(cut.trail[0]!.detail).toContain('not in the per-game reports yet');
   });
 });

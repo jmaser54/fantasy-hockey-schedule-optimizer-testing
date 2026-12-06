@@ -106,8 +106,11 @@ export function totalsCaughtUp(input: {
   rows: readonly Json[];
   fields: Readonly<Record<string, string>>;
   label: string;
+  /** Compare games played with the number of rows (default). Off for a report that lists only the players who have something to report (faceoffs). */
+  gamesPlayed?: boolean;
 }): string[] {
   const { at, before, rows, fields, label } = input;
+  const checkGp = input.gamesPlayed ?? true;
   const byId = (list: readonly Json[]) => new Map(list.map((r) => [String(r.playerId), r]));
   const a = byId(at);
   const b = byId(before);
@@ -123,11 +126,11 @@ export function totalsCaughtUp(input: {
     const was = b.get(id);
     const games = perPlayer.get(id) ?? [];
     if (!now) {
-      note(`player ${id} played that night but is not in the totals`);
+      note(`player ${id} is in the earlier totals or the night's rows but not in the totals at the night`);
       continue;
     }
     const diffGp = n(now.gamesPlayed) - n(was?.gamesPlayed);
-    if (diffGp !== games.length) note(`player ${id}: totals gained ${diffGp} games, the night has ${games.length}`);
+    if (checkGp && diffGp !== games.length) note(`player ${id}: totals gained ${diffGp} games, the night has ${games.length}`);
     for (const [field, rowField] of Object.entries(fields)) {
       const diff = n(now[field]) - n(was?.[field]);
       const sum = games.reduce((s, g) => s + n(g[rowField]), 0);

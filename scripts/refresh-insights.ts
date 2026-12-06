@@ -121,10 +121,11 @@ async function main() {
   if (!schedule || !players || schedule.season !== SEASON) throw new Error('schedule.json / players.json missing or for another season');
   let { state, season } = await loadState();
   // The completed-night cutoff (src/data/pipeline/cutoff.ts): the stats snapshot carries the date every dataset ends at, decided once by the fetch job. Every night after it is left out
-  // of the window, the Player Rater and the game logs, so they cover exactly the games the season totals do. A snapshot from before the cutoff has none (nights before today).
+  // of the window, the Player Rater and the game logs, so they cover exactly the games the season totals do. Required since 2026-12-06.
   const dataThrough = skaterStats?.dataThrough;
+  if (skaterStats && !dataThrough) throw new Error('skater-stats.json has no dataThrough (the completed-night cutoff): the fetch job must decide it; nothing is published');
   const nights = pastNights(schedule.games, dataThrough ? addDays(dataThrough, 1) : todayEt);
-  if (dataThrough) log(`Insights: cutoff ${dataThrough} (from the stats snapshot ${skaterStats?.snapshotId ?? "-"}); nights after it are not used`);
+  if (dataThrough) log(`Insights: cutoff ${dataThrough} (from the stats snapshot ${skaterStats?.snapshotId ?? '-'}); nights after it are not used`);
   const plan = planNights(state, nights, todayEt, hourEt, CFG);
   // Player Rater (2026-11-29): recent nights stored before game lines had game-winning goals and faceoffs
   // are fetched again, within the per-run cap, so PR7/PR15/PR30 can use them. Not a window rebuild.

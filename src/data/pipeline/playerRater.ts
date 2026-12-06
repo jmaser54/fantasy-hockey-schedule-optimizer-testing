@@ -113,7 +113,8 @@ export function buildPlayerRater(input: {
   const tally = state.meta.hatTricks ?? {};
   const covered = gamesThrough !== null && seasonNights.filter((d) => d <= gamesThrough).every((d) => d in tally);
   const seasonHat = covered ? new Map<string, number>() : undefined;
-  if (seasonHat) for (const ids of Object.values(tally)) for (const id of ids) seasonHat.set(id, (seasonHat.get(id) ?? 0) + 1);
+  // Only nights up to the cutoff: a night after it (stored by an earlier run, then left out by a fallback) is not in the season totals either.
+  if (seasonHat) for (const [date, ids] of Object.entries(tally)) if (gamesThrough !== null && date <= gamesThrough) for (const id of ids) seasonHat.set(id, (seasonHat.get(id) ?? 0) + 1);
 
   const out: PlayerRaterFile = {
     version: PLAYER_RATER_VERSION,

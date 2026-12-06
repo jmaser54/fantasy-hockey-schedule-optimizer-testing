@@ -1,5 +1,8 @@
 name: Refresh NHL data
 
+# A manual dry run is named so the freshness monitor can tell it from a real refresh (scripts/check-freshness.ts).
+run-name: Refresh NHL data${{ inputs.dry_run == true && ' (dry run)' || '' }}
+
 # One refresh, one snapshot, one commit (2026-12-01; docs/PROJECT_SOURCE_OF_TRUTH.md §K "Data refresh consistency").
 #
 #   fetch   (no secrets, contents: read)  pins the commit it runs on, fetches the NHL / ESPN data, gives the refresh one
@@ -29,10 +32,6 @@ on:
     inputs:
       dry_run:
         description: 'Dry run: do everything except commit, push and save the private history (the would-be files are uploaded as an artifact).'
-        type: boolean
-        default: false
-      completed_night_cutoff:
-        description: 'End every dataset at the newest completed night (src/data/pipeline/cutoff.ts, docs §J). Off = the season to date, as before. Being proven on real data (2026-12-06); scheduled and push runs use the value in the fetch step below.'
         type: boolean
         default: false
       simulate:
@@ -89,8 +88,6 @@ jobs:
           echo "::error::simulated fetch failure"
           exit 1
       - name: Fetch, reconcile and validate (stats are required, so any failure ends the run)
-        env:
-          COMPLETED_NIGHT_CUTOFF: ${{ inputs.completed_night_cutoff == true && '1' || '' }}
         run: npm run data:refresh
       - name: Upload raw responses and report
         if: always()

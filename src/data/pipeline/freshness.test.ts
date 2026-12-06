@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateFreshness, FRESHNESS_RULES, parseScheduleWeek, type ScheduleGame } from './freshness.ts';
+import { evaluateFreshness, FRESHNESS_RULES, parseScheduleWeek, pickLastRun, type ScheduleGame } from './freshness.ts';
 
 const g = (id: number, date: string, state: string, startUtc: string): ScheduleGame => ({ id: String(id), date, home: 'AAA', away: 'BBB', state, startUtc });
 // Night Dec 5: last start 03:00Z Dec 6 (10 PM ET). Latest plausible end 06:30Z.
@@ -63,6 +63,15 @@ describe('freshness', () => {
     ] }] };
     expect(parseScheduleWeek(body)).toEqual([{ id: '1', date: '2026-12-05', home: 'AAA', away: 'BBB', state: 'OFF', startUtc: 'z' }]);
     expect(() => parseScheduleWeek({})).toThrow(/gameWeek/);
+  });
+  it('a stretch of the schedule with no completed night (a break, the season start) is quiet, not an alert', () => {
+    expect(evaluateFreshness({ games: [], todayEt: '2026-12-06', nowMs: at('2026-12-06T09:00:00Z'), publishedThrough: '2026-12-02' })).toMatchObject({ state: 'waiting', severity: 'ok' });
+    expect(evaluateFreshness({ games: [g(1, '2026-12-06', 'FUT', '2026-12-06T23:00:00Z')], todayEt: '2026-12-06', nowMs: at('2026-12-06T09:00:00Z'), publishedThrough: undefined })).toMatchObject({ state: 'waiting', severity: 'ok' });
+  });
+  it('the latest refresh run ignores manual dry runs', () => {
+    const run = (title: string, conclusion: string) => ({ title, conclusion, status: 'completed', createdAt: 'x', url: title });
+    expect(pickLastRun([run('Refresh NHL data (dry run)', 'failure'), run('Refresh NHL data', 'success'), run('Refresh NHL data', 'failure')])!.url).toBe('Refresh NHL data');
+    expect(pickLastRun([run('Refresh NHL data (dry run)', 'success')])).toBeUndefined();
   });
   it('rules: alerts come after warnings', () => {
     expect(FRESHNESS_RULES.feedsAlertMs).toBeGreaterThan(FRESHNESS_RULES.feedsWarnMs);

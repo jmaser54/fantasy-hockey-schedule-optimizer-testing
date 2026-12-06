@@ -8,7 +8,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/domain/dates.ts';
 import { nightReadiness, pacedGetJson } from '../src/data/pipeline/cutoffFetch.ts';
 import { evaluateNights } from '../src/data/pipeline/cutoff.ts';
-import { evaluateFreshness, parseScheduleWeek, type FreshnessInput } from '../src/data/pipeline/freshness.ts';
+import { evaluateFreshness, parseScheduleWeek, pickLastRun, type FreshnessInput } from '../src/data/pipeline/freshness.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
 const REPO = process.env.GITHUB_REPOSITORY ?? 'jmaser54/fantasy-hockey-schedule-optimizer-testing';
@@ -43,9 +43,9 @@ async function main() {
     input.readiness = await nightReadiness(pacedGetJson(getJson), SEASON, latest);
   }
   try {
-    const runs = (await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/refresh-data.yml/runs?per_page=1`, process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {})) as { workflow_runs?: { conclusion: string | null; status: string; created_at: string; html_url: string }[] };
-    const r = runs.workflow_runs?.[0];
-    if (r) input.lastRun = { conclusion: r.conclusion, status: r.status, createdAt: r.created_at, url: r.html_url };
+    const runs = (await getJson(`https://api.github.com/repos/${REPO}/actions/workflows/refresh-data.yml/runs?per_page=10`, process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {})) as { workflow_runs?: { conclusion: string | null; status: string; created_at: string; html_url: string; display_title?: string }[] };
+    const r = pickLastRun((runs.workflow_runs ?? []).map((x) => ({ conclusion: x.conclusion, status: x.status, createdAt: x.created_at, url: x.html_url, title: x.display_title ?? '' })));
+    if (r) input.lastRun = { conclusion: r.conclusion, status: r.status, createdAt: r.createdAt, url: r.url };
   } catch (e) {
     console.log(`warning: could not read the latest refresh run: ${(e as Error).message}`);
   }

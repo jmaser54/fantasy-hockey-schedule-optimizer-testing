@@ -107,6 +107,13 @@ describe('buildPlayerRater', () => {
     expect(s3.meta.hatTricks).toEqual({ '2026-10-07': ['1'], '2026-11-25': ['7'] });
     expect(updateHatTricks(s3)).toBe(false);
   });
+  it('season hat tricks count only nights up to the cutoff, even when the tally holds a later night (a fallback left it out of the totals)', () => {
+    const s4 = windowWith({ '2026-11-14': [game('2026-11-14', { '1': sl({ g: 3 }) })], '2026-11-25': [game('2026-11-25', { '1': sl({ g: 1 }) })] });
+    s4.meta.hatTricks = { '2026-11-14': ['1'], '2026-11-25': [], '2026-11-26': ['1'] }; // Nov 26 was stored by an earlier run; this run's cutoff is Nov 25
+    const f = buildPlayerRater({ state: s4, goalieStats, skaterStats: stats(), players, target: ['2026-11-14', '2026-11-25'], nowIso: '2026-11-29T00:00:00Z', seasonNights: ['2026-11-14', '2026-11-25'] });
+    expect(f.gamesThrough).toBe('2026-11-25');
+    expect(f.skaters['nhl-1']!.s![17]).toBe(1);
+  });
   it('validates, checks coverage, flags missing shutouts and compares content without the build time', () => {
     expect(validatePlayerRater(file, { season: '20262027' }).errors).toEqual([]);
     expect(playerRaterProblems(file)).toHaveLength(2); // a toy file is far below the coverage floors

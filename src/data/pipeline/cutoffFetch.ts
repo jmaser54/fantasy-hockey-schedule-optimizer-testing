@@ -17,6 +17,10 @@ type Json = Record<string, unknown>;
 export const SKATER_CHECK_FIELDS: Readonly<Record<string, string>> = {
   goals: 'goals', assists: 'assists', points: 'points', shots: 'shots', penaltyMinutes: 'penaltyMinutes', plusMinus: 'plusMinus', ppPoints: 'ppPoints', gameWinningGoals: 'gameWinningGoals',
 };
+/** skater/realtime season totals against the scoring per-game report (hits, blocks): both feed the published skater-stats.json. */
+export const REALTIME_CHECK_FIELDS: Readonly<Record<string, string>> = { hits: 'hits', blockedShots: 'blockedShots' };
+/** skater/faceoffwins season totals against the faceoff per-game report (which lists only players with faceoffs). */
+export const FACEOFF_CHECK_FIELDS: Readonly<Record<string, string>> = { totalFaceoffWins: 'totalFaceoffWins', totalFaceoffLosses: 'totalFaceoffLosses' };
 export const GOALIE_CHECK_FIELDS: Readonly<Record<string, string>> = {
   gamesStarted: 'gamesStarted', wins: 'wins', losses: 'losses', otLosses: 'otLosses', saves: 'saves', shotsAgainst: 'shotsAgainst', goalsAgainst: 'goalsAgainst', shutouts: 'shutouts',
 };
@@ -49,14 +53,17 @@ export async function nightReadiness(getJson: GetJson, season: string, night: Ni
   }
   const before = addDays(date, -1);
   const problems: string[] = [];
-  for (const [path, fields, label, gameRows] of [
-    ['skater/summary', SKATER_CHECK_FIELDS, 'skater totals', rows.summary],
-    ['goalie/summary', GOALIE_CHECK_FIELDS, 'goalie totals', rows.goalie],
+  for (const [path, fields, label, gameRows, gp] of [
+    ['skater/summary', SKATER_CHECK_FIELDS, 'skater totals', rows.summary, true],
+    ['skater/realtime', REALTIME_CHECK_FIELDS, 'skater hits and blocks totals', rows.scoring, true],
+    // The faceoff report is optional per game; when the night has no faceoff rows at all the totals are not compared (the games are stored without faceoffs, as in the window).
+    ...(rows.faceoff.length ? ([['skater/faceoffwins', FACEOFF_CHECK_FIELDS, 'skater faceoff totals', rows.faceoff, false]] as const) : []),
+    ['goalie/summary', GOALIE_CHECK_FIELDS, 'goalie totals', rows.goalie, true],
   ] as const) {
     try {
       const at = await fetchSeasonReport(getJson, path, season, 'playerId', date);
       const prev = await fetchSeasonReport(getJson, path, season, 'playerId', before);
-      problems.push(...totalsCaughtUp({ at, before: prev, rows: gameRows, fields, label }));
+      problems.push(...totalsCaughtUp({ at, before: prev, rows: gameRows, fields, label, gamesPlayed: gp }));
     } catch (e) {
       return { ok: false, reason: `${label} unavailable: ${(e as Error).message}`.slice(0, 300) };
     }

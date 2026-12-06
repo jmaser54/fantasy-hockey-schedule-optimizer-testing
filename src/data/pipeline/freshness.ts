@@ -92,7 +92,8 @@ export function evaluateFreshness(input: FreshnessInput): FreshnessReport {
     siteSeverity = 'warn';
   }
   const worst = (a: Severity, b: Severity): Severity => (a === 'alert' || b === 'alert' ? 'alert' : a === 'warn' || b === 'warn' ? 'warn' : 'ok');
-  if (!latest) return done('inconsistent', 'alert', ['the NHL schedule has no completed night to compare with', ...siteLines]);
+  // No completed night in the schedule window (a break in the schedule, or the season start): nothing is due.
+  if (!latest) return done('waiting', siteSeverity, ['the NHL schedule shows no completed night in the last days: nothing is due', ...siteLines]);
   // Only until the cutoff is rolled out: the validators refuse a file without one after a snapshot that had one.
   if (!input.publishedThrough) return done('inconsistent', 'warn', ['the published snapshot has no cutoff (dataThrough): it is from before the completed-night cutoff, so its freshness cannot be checked', ...siteLines]);
   if (input.publishedThrough > latest.date) return done('inconsistent', 'alert', [`the published snapshot ends at ${input.publishedThrough}, after the newest completed night ${latest.date}: a game of that night is not final in the NHL schedule`, ...siteLines]);
@@ -115,4 +116,16 @@ export function evaluateFreshness(input: FreshnessInput): FreshnessReport {
   const sev: Severity = lateMs >= rules.publishAlertMs ? 'alert' : lateMs >= rules.publishWarnMs ? 'warn' : 'ok';
   const lastOk = r ? `latest refresh run: ${r.status}${r.conclusion ? ` / ${r.conclusion}` : ''} at ${r.createdAt}` : 'no refresh run found';
   return done('not-published', worst(sev, siteSeverity), [`${head}; its statistics are ready and no snapshot has it yet (${lastOk})`, `${hm(lateMs)} after the night can last have ended`, ...siteLines], lateMs);
+}
+
+export interface RunSummary {
+  conclusion: string | null;
+  status: string;
+  createdAt: string;
+  url: string;
+  title: string;
+}
+/** The newest refresh run that is not a dry run: a manual dry run (the workflow names it "(dry run)") neither fails the monitor nor hides a failing scheduled run. */
+export function pickLastRun(runs: readonly RunSummary[]): RunSummary | undefined {
+  return runs.find((r) => !/\(dry run\)/i.test(r.title));
 }
