@@ -69,6 +69,6 @@ export async function nightReadiness(getJson: GetJson, season: string, night: Ni
       return { ok: false, reason: `${label} unavailable: ${(e as Error).message}`.slice(0, 300) };
     }
   }
-  if (problems.length) return { ok: false, reason: `season totals have not caught up with the night's game rows (${problems.slice(0, 3).join('; ')})`.slice(0, 500) };
+  if (problems.length) return { ok: false, kind: 'totals', reason: `season totals have not caught up with the night's game rows (${problems.slice(0, 3).join('; ')})`.slice(0, 500) };
   return { ok: true };
 }

@@ -392,6 +392,78 @@ describe('regression: the 16h and 22h ET reconciliation failures', () => {
     expect(cut.dataThrough).toBe('2026-12-04');
     expect(cut.trail[0]).toMatchObject({ date: '2026-12-05', status: 'feeds-incomplete' });
   });
+  // S1 (QA of b120972c): the night already published must not be dropped for a correction in flight (the cutoff can never move back), and the reconcile decides on it.
+  describe('a correction reaches the season totals before the stored game rows, after the night was published', () => {
+    /** Season totals at or after the night carry `delta` extra shots for the first `count` skaters of AAA; the per-game rows do not (the NHL corrected the totals first). */
+    const corrected = (getJson: (u: string) => Promise<unknown>, count: number, delta: number) => async (url: string) => {
+      const body = (await getJson(url)) as { data: Json[]; total: number };
+      const u = new URL(url);
+      const upTo = /gameDate<="(\d{4}-\d{2}-\d{2})/.exec(u.searchParams.get('cayenneExp') ?? '')?.[1];
+      if (u.searchParams.get('isGame') === 'false' && u.pathname.endsWith('skater/summary') && (!upTo || upTo >= '2026-12-05')) {
+        const ids = new Set(Array.from({ length: count }, (_, i) => skaterId('AAA', i)));
+        return { ...body, data: body.data.map((r) => (ids.has(r.playerId as number) ? { ...r, shots: (r.shots as number) + delta } : r)) };
+      }
+      return body;
+    };
+    const pick = (getJson: (u: string) => Promise<unknown>, schedule: Game[], g: FakeGame[], published?: string) =>
+      chooseCutoff({ games: schedule, states: statesOf(g), todayEt: '2026-12-06', published, ready: (n) => nightReadiness(getJson as never, SEASON, n) });
+    const reconcile = async (getJson: (u: string) => Promise<unknown>, schedule: Game[], cutoff: string) => {
+      const win = await windowFor(getJson, schedule, pastNights(schedule, addDays(cutoff, 1)));
+      return verdictOf(await totalsAt(getJson, cutoff), win.state, schedule, cutoff, '2026-12-06');
+    };
+
+    it('1. the night is eligible and published; 2-4. next refresh the correction is ahead of the rows: the cutoff is kept and reconcile calls it pending', async () => {
+      const g = season({ finalToday: 4, liveToday: 0 });
+      const schedule = asGames(g);
+      const { getJson } = fakeNhl(g);
+      // First refresh (todayEt Dec 6, the Dec 6 games not final / not played): Dec 5 is eligible and consistent; this is the published snapshot.
+      const first = await pick(getJson, schedule, g);
+      expect(first.dataThrough).toBe('2026-12-05');
+      expect((await reconcile(getJson, schedule, first.dataThrough)).level).toBe('ok');
+      // Next refresh: one player's season total already carries a one-shot correction, his game row does not.
+      const ahead = corrected(getJson, 1, 1);
+      expect((await nightReadiness(ahead as never, SEASON, evaluateNights(schedule, statesOf(g), '2026-12-06').find((n) => n.date === '2026-12-05')!)).ok).toBe(false);
+      // Without the published cutoff the night falls back to Dec 4 (the validator would then refuse the move back); with it, the cutoff is kept.
+      expect((await pick(ahead, schedule, g)).dataThrough).toBe('2026-12-04');
+      const second = await pick(ahead, schedule, g, first.dataThrough);
+      expect(second.dataThrough).toBe('2026-12-05');
+      expect(second.trail[0]).toMatchObject({ date: '2026-12-05', status: 'retained' });
+      // Every dataset is cut at Dec 5, and the reconcile sees the one-shot difference as a pending correction: not ok, not a block, not escalated.
+      const v = await reconcile(ahead, schedule, second.dataThrough);
+      expect(v.found).toHaveLength(1);
+      expect(v.level).toBe('pending');
+      // Once the rows catch up the difference is gone and the night is selected normally.
+      const caught = await pick(getJson, schedule, g, first.dataThrough);
+      expect(caught.trail[0]).toMatchObject({ status: 'selected' });
+    });
+    it('the reconcile thresholds still decide: a widespread or large difference on the kept night blocks the publication', async () => {
+      const g = season({ finalToday: 4, liveToday: 0 });
+      const schedule = asGames(g);
+      const { getJson } = fakeNhl(g);
+      for (const [count, delta] of [[1, 3], [8, 1]] as const) {
+        const ahead = corrected(getJson, count, delta);
+        const cut = await pick(ahead, schedule, g, '2026-12-05');
+        expect(cut.dataThrough).toBe('2026-12-05');
+        const v = await reconcile(ahead, schedule, cut.dataThrough);
+        expect(v.found.length).toBeGreaterThan(0);
+        // 3+ shots on one player is a block by size; the 8-player case stays under the 25-player limit (pending), the size case must block.
+        if (delta >= 3) expect(v.level).toBe('block');
+        else expect(v.level).toBe('pending');
+      }
+    });
+    it('only a published night is kept, and only for a totals disagreement: another night, or missing rows, still fall back', async () => {
+      const g = season({ finalToday: 4, liveToday: 0 });
+      const schedule = asGames(g);
+      const { getJson } = fakeNhl(g);
+      const ahead = corrected(getJson, 1, 1);
+      // Published Dec 4 (older): the Dec 5 totals disagreement is not retained; Dec 4 is selected, unchanged.
+      expect((await pick(ahead, schedule, g, '2026-12-04')).dataThrough).toBe('2026-12-04');
+      // The published night's rows are missing (not a correction): not kept, the cutoff falls back.
+      g.filter((x) => x.date === '2026-12-05').forEach((x) => { x.rows = false; });
+      const w = fakeNhl(g);
+      expect((await pick(w.getJson, schedule, g, '2026-12-05')).dataThrough).toBe('2026-12-04');
+    });
+  });
   it('rows the NHL stamps with the end date of an after-midnight game never agree with the schedule: fail closed and fall back', async () => {
     const g = season({ finalToday: 4, liveToday: 0 });
     g.find((x) => x.date === '2026-12-05')!.stamped = '2026-12-06';

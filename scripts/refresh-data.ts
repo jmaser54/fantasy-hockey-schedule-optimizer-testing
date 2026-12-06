@@ -181,7 +181,10 @@ async function main() {
     const states = Object.fromEntries([...stateListings].map(([id, l]) => [id, combineStates(l)]));
     if (!schedule.games.some((g) => states[g.id])) throw new Error('The NHL schedule lists no game states: the completed-night cutoff cannot be determined, so nothing is published');
     const paced = pacedGetJson(getJson);
-    const decision = await chooseCutoff({ games: schedule.games, states, todayEt: easternToday(), ready: (night) => nightReadiness(paced, SEASON, night) });
+    // The cutoff of the snapshot on the branch now (absent before the cutoff existed): a night already published is kept when only a correction separates its totals from its rows.
+    const prior = (await readPrevious<{ dataThrough?: unknown }>(`${OUT_DIR}/skater-stats.json`))?.dataThrough;
+    const published = typeof prior === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(prior) ? prior : undefined;
+    const decision = await chooseCutoff({ games: schedule.games, states, todayEt: easternToday(), published, ready: (night) => nightReadiness(paced, SEASON, night) });
     dataThrough = decision.dataThrough;
     for (const t of decision.trail) log(`Cutoff: ${t.date} ${t.status}: ${t.detail}`);
     log(`Cutoff: every dataset of this snapshot ends at ${dataThrough}`);

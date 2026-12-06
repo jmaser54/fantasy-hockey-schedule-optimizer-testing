@@ -46,7 +46,7 @@ export function evaluateNights(games: readonly Game[], states: Readonly<Record<s
     });
 }
 
-export type NightStatus = 'selected' | 'in-progress' | 'feeds-incomplete';
+export type NightStatus = 'selected' | 'retained' | 'in-progress' | 'feeds-incomplete';
 export interface NightVerdict {
   date: string;
   status: NightStatus;
@@ -58,7 +58,8 @@ export interface CutoffDecision {
   /** Every night examined, newest first, up to and including the selected one. */
   trail: NightVerdict[];
 }
-export type Readiness = { ok: true } | { ok: false; reason: string };
+/** `kind: 'totals'` marks the one failure that is a disagreement between the season totals and the night's game rows (a correction in flight), as opposed to missing or unavailable data. */
+export type Readiness = { ok: true } | { ok: false; reason: string; kind?: 'totals' };
 
 /** How many nights, newest first, may be skipped before the refresh fails instead of publishing something old. */
 export const MAX_SKIPPED_NIGHTS = 4;
@@ -67,12 +68,19 @@ export const MAX_SKIPPED_NIGHTS = 4;
  * The cutoff: walk the nights newest first; a night with a game not final is skipped ('in-progress'), a final night whose statistics are not all there and
  * consistent (`ready`) is skipped ('feeds-incomplete'), the first night that passes both is the cutoff. Throws (publishing nothing) if none of the newest
  * MAX_SKIPPED_NIGHTS + 1 nights qualifies, or when there is no night at all.
+ *
+ * `published` is the cutoff of the snapshot already published. When that night is final but only its totals and rows disagree (an NHL scoring correction reached
+ * one before the other; `kind: 'totals'`), it stays the cutoff ('retained') and the existing reconcile grace / pending / block rules decide what happens to the
+ * difference. Falling back to an older night instead would be refused anyway (the cutoff never moves back) and would stall publication without a reason the
+ * reconcile can state. Missing or unavailable data on that night is not retained, and nothing relaxes the reconcile thresholds.
  */
 export async function chooseCutoff(input: {
   games: readonly Game[];
   states: Readonly<Record<string, string>>;
   todayEt: string;
   ready: (night: NightEvaluation) => Promise<Readiness>;
+  /** The cutoff (`dataThrough`) of the snapshot published before this refresh, when there is one. */
+  published?: string;
 }): Promise<CutoffDecision> {
   const nights = evaluateNights(input.games, input.states, input.todayEt);
   const trail: NightVerdict[] = [];
@@ -84,6 +92,10 @@ export async function chooseCutoff(input: {
     const r = await input.ready(n);
     if (r.ok) {
       trail.push({ date: n.date, status: 'selected', detail: `${n.games} games final; statistics complete and consistent` });
+      return { dataThrough: n.date, trail };
+    }
+    if (r.kind === 'totals' && n.date === input.published) {
+      trail.push({ date: n.date, status: 'retained', detail: `already published; ${r.reason}; kept as the cutoff, reconciliation decides` });
       return { dataThrough: n.date, trail };
     }
     trail.push({ date: n.date, status: 'feeds-incomplete', detail: r.reason });
