@@ -1,5 +1,8 @@
 name: Diag date bound (TEMPORARY)
 on:
+  push:
+    branches: [diag/date-bound-test]
+    paths: [scripts/diag-date-bound.ts, .github/workflows/diag-date-bound.yml]
   workflow_dispatch:
     inputs:
       day:
@@ -15,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --experimental-strip-types --no-warnings scripts/diag-date-bound.ts "${{ inputs.day }}"
+      - run: node --experimental-strip-types --no-warnings scripts/diag-date-bound.ts "${{ inputs.day || '2026-12-05' }}"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
