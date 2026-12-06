@@ -81,6 +81,24 @@ export function adjustedValue(actual: number, gamesPlayed: number | undefined, b
   return (actual / gamesPlayed) * benchmarkGp;
 }
 
+/**
+ * Per 60 benchmark (2026-12-06): actual ÷ total ice time in minutes × 60. Total ice time is GP × the season's average time on ice per game (`toiPerGame`, seconds; the data
+ * carries no season TOI total), so the result is actual × 3600 ÷ (GP × toiPerGame). Unrounded. Null (never a guess) when games played or ice time is missing, zero or not a
+ * positive number. Applies to the scaled counting stats only (isScaledStat); GP, TOI, +/- and the percentages are never converted.
+ */
+export function per60Value(actual: number, gamesPlayed: number | undefined, toiPerGameSeconds: number | undefined): number | null {
+  if (!gamesPlayed || !(gamesPlayed > 0) || !toiPerGameSeconds || !(toiPerGameSeconds > 0) || !Number.isFinite(actual)) return null;
+  return (actual * 3600) / (gamesPlayed * toiPerGameSeconds);
+}
+
+/** One scaled stat of one skater under a benchmark: Per 60 from ice time, Full season as reported, otherwise scaled to the benchmark's GP. Null when it can't be worked out. */
+export function benchmarkValue(actual: number, line: Pick<SkaterStatLine, 'gamesPlayed' | 'toiPerGame'>, benchmark: Benchmark): number | null {
+  if (!benchmark.available) return null;
+  if (benchmark.basis === 'full-season') return actual;
+  if (benchmark.basis === 'per-60') return per60Value(actual, line.gamesPlayed, line.toiPerGame);
+  return adjustedValue(actual, line.gamesPlayed, benchmark.gamesPlayed);
+}
+
 export type StatsIndex = ReadonlyMap<number, SkaterStatLine>;
 export const buildStatsIndex = (skaters: readonly SkaterStatLine[]): StatsIndex => new Map(skaters.map((s) => [s.nhlId, s]));
 
@@ -190,6 +208,8 @@ export type BenchmarkChoice =
   | { kind: 'league-max' }
   | { kind: 'roster-max' }
   | { kind: 'per-game' }
+  /** Per 60 (2026-12-06, current season, Player Rankings): each counting stat per 60 minutes of ice time. */
+  | { kind: 'per-60' }
   /** Completed seasons: actual season totals, not normalized. */
   | { kind: 'full-season' }
   /** No benchmark (2026-11-29): the period's raw totals, shown as one bold number; resolves like full-season. */
@@ -205,7 +225,7 @@ export const DEFAULT_BENCHMARK: BenchmarkChoice = { kind: 'league-max' };
  * and the fallback for roster-max when no rostered skater has stats), the roster's highest GP, a
  * chosen player, or a custom value.
  */
-export type BenchmarkBasis = 'roster-max' | 'league-max' | 'per-game' | 'full-season' | 'player' | 'custom';
+export type BenchmarkBasis = 'roster-max' | 'league-max' | 'per-game' | 'per-60' | 'full-season' | 'player' | 'custom';
 
 export type Benchmark =
   | { available: true; gamesPlayed: number; choice: BenchmarkChoice; basis: BenchmarkBasis; /** Who set it (roster-max / player). */ nhlId?: number; name?: string }
@@ -233,6 +253,12 @@ export function resolveBenchmark(choice: BenchmarkChoice, rosterSkaters: readonl
     let leagueMax = 0;
     for (const line of stats.values()) leagueMax = Math.max(leagueMax, line.gamesPlayed);
     return leagueMax > 0 ? { available: true, gamesPlayed: leagueMax, choice, basis: 'full-season' } : { available: false, choice, reason: 'no-stats' };
+  }
+  // Per 60: scales by each player's own ice time (benchmarkValue); gamesPlayed is the league max for labels only and is never used to scale.
+  if (choice.kind === 'per-60') {
+    let leagueMax = 0;
+    for (const line of stats.values()) leagueMax = Math.max(leagueMax, line.gamesPlayed);
+    return leagueMax > 0 ? { available: true, gamesPlayed: leagueMax, choice, basis: 'per-60' } : { available: false, choice, reason: 'no-stats' };
   }
   if (choice.kind === 'custom') {
     const gp = choice.gamesPlayed;
@@ -274,6 +300,11 @@ export function evaluateSubject(subject: Subject, benchmark: Benchmark): Evaluat
   for (const key of [...SCALED_STATS, ...CATEGORY_STATS]) {
     const v = statValue(s, key);
     if (v === null) continue; // not available (e.g. a completed season): no normalized value
+    if (benchmark.basis === 'per-60') {
+      const p = per60Value(v, s.gamesPlayed, s.toiPerGame);
+      if (p !== null) adjusted[key] = p; // no ice time: no Per 60 value, never a guess
+      continue;
+    }
     adjusted[key] = benchmark.basis === 'full-season' ? v : adjustedValue(v, s.gamesPlayed, benchmark.gamesPlayed)!;
   }
   return { ...subject, adjusted };
@@ -335,6 +366,8 @@ export interface RankingOptions {
   stat: StatKey;
   /** Benchmark GP for scaled stats, or 'own' (full season: each player's own GP, i.e. actual totals). Required for scaled stats. */
   benchmarkGp?: number | 'own';
+  /** Per 60 benchmark: scaled stats are per 60 minutes of each player's own ice time (no benchmarkGp needed). */
+  per60?: boolean;
   /** NHL ids to flag as on the user's roster (blue-dot indicator in the UI). */
   rosterNhlIds?: ReadonlySet<number>;
   /** Leave out skaters below this many games (default DEFAULT_RANKING_MIN_GP, 0: everyone with stats). */
@@ -376,7 +409,7 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
   const scaled = !opts.custom && isScaledStat(opts.stat);
   const own = opts.benchmarkGp === 'own';
   const benchmarkGp = own ? undefined : (opts.benchmarkGp as number | undefined);
-  if (scaled && !own && !(benchmarkGp !== undefined && benchmarkGp > 0)) throw new Error(`rankPlayers: ${opts.stat} needs a positive benchmarkGp`);
+  if (scaled && !own && !opts.per60 && !(benchmarkGp !== undefined && benchmarkGp > 0)) throw new Error(`rankPlayers: ${opts.stat} needs a positive benchmarkGp`);
   const minGp = opts.minGamesPlayed ?? DEFAULT_RANKING_MIN_GP;
   const positions = opts.positions ? new Set(opts.positions) : undefined;
   const sign = opts.direction === 'asc' ? 1 : -1;
@@ -396,7 +429,7 @@ export function rankPlayers(skaters: readonly SkaterStatLine[], opts: RankingOpt
         teams: s.teams,
         gamesPlayed: s.gamesPlayed,
         actual,
-        value: actual === null ? null : scaled && !own ? adjustedValue(actual, s.gamesPlayed, benchmarkGp) : actual,
+        value: actual === null ? null : scaled && opts.per60 ? per60Value(actual, s.gamesPlayed, s.toiPerGame) : scaled && !own ? adjustedValue(actual, s.gamesPlayed, benchmarkGp) : actual,
         onRoster: opts.rosterNhlIds?.has(s.nhlId) ?? false,
       };
     });

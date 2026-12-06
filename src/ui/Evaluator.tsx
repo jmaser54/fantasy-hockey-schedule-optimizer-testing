@@ -5,7 +5,8 @@ import { STALE_AFTER_MS } from '../data/load.ts';
 import { formatShort } from '../domain/dates.ts';
 import {
   buildStatsIndex,
-  adjustedValue,
+  benchmarkValue,
+  DEFAULT_BENCHMARK,
   evaluateSubject,
   filterSubjects,
   isScaledStat,
@@ -161,7 +162,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     return historical || !f ? undefined : (id) => { const row = f.skaters[`nhl-${id}`]?.s; return row ? (row[17] ?? null) : null; };
   }, [rater?.file, historical]);
   const statsFile = useMemo(() => (shown ? { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) } : null), [shown, hatTricks]);
-  const choice = historical ? histChoice : prefs.benchmark;
+  // Per 60 belongs to Player Rankings (2026-12-06): My Players, which shares the saved benchmark, evaluates a saved Per 60 as the default (League max) until another is picked.
+  const choice = historical ? histChoice : prefs.benchmark.kind === 'per-60' && page === 'roster' ? DEFAULT_BENCHMARK : prefs.benchmark;
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);
   const result = useMemo(() => {
     if (!statsFile) return null;
@@ -272,6 +274,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
         historical={!!historical}
         onSeason={setSeason}
+        offerPer60={page === 'rankings'}
       />
 
       {!result ? (
@@ -357,6 +360,8 @@ function BenchmarkBar(props: {
   seasons: string[];
   historical: boolean;
   onSeason: (season: string) => void;
+  /** Per 60 is a Player Rankings benchmark (current season only). */
+  offerPer60?: boolean;
 }) {
   const { choice, onChange, historical } = props;
   const benchmark: Benchmark = props.benchmark ?? { available: false, choice, reason: 'no-stats' };
@@ -371,7 +376,7 @@ function BenchmarkBar(props: {
   const draftValid = /^\d+$/.test(draft) && draftNum >= 1 && draftNum <= SEASON_GAMES;
 
   const select = (v: string) => {
-    if (v === 'league-max' || v === 'roster-max' || v === 'per-game' || v === 'full-season' || v === 'none') onChange({ kind: v });
+    if (v === 'league-max' || v === 'roster-max' || v === 'per-game' || v === 'per-60' || v === 'full-season' || v === 'none') onChange({ kind: v });
     else if (v === 'custom') onChange({ kind: 'custom', gamesPlayed: benchmark.available ? benchmark.gamesPlayed : SEASON_GAMES });
     else onChange({ kind: 'player', nhlId: Number(v.slice(2)) });
   };
@@ -386,6 +391,10 @@ function BenchmarkBar(props: {
             // Per game said "Normalized to 1 GP", which reads as a data error (2026-11-26).
             <>
               Stats <b>per game played</b>
+            </>
+          ) : benchmark.available && benchmark.basis === 'per-60' ? (
+            <>
+              Stats <b>per 60 minutes</b>
             </>
           ) : benchmark.available ? (
             <>
@@ -417,6 +426,7 @@ function BenchmarkBar(props: {
             <option value="league-max">League max</option>
             <option value="roster-max">Roster max</option>
             <option value="per-game">Per game</option>
+            {props.offerPer60 && <option value="per-60">Per 60</option>}
             <option value="none">Actuals</option>
             {players.map((p) => (
               <option key={p.nhlId} value={`p:${p.nhlId}`}>
@@ -1010,7 +1020,7 @@ function MissingNote({ keys, seasonText }: { keys: StatKey[]; seasonText: string
   );
 }
 
-function StatCell({ subject, stat, decimals, totals, raw, display = 'both' }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean; raw?: boolean; display?: StatDisplay }) {
+export function StatCell({ subject, stat, decimals, totals, raw, display = 'both', per60 }: { subject: EvaluatedSubject; stat: StatKey; decimals: number; totals: boolean; raw?: boolean; display?: StatDisplay; per60?: boolean }) {
   const s = subject.stats!;
   // None benchmark: the reported value as one bold black number, with no actual total beneath.
   if (raw) return <td className="n ev-raw"><b>{formatStat(stat, s[stat])}</b></td>;
@@ -1020,7 +1030,7 @@ function StatCell({ subject, stat, decimals, totals, raw, display = 'both' }: { 
   // Regular Only (2026-11-30): the actual total as one bold number, like the None benchmark. Display only: sorting is unchanged.
   if (display === 'actual') return <td className="n ev-raw"><b>{formatStat(stat, s[stat])}</b></td>;
   return (
-    <td className="n ev-cell" title={adj !== undefined ? `${LABEL.get(stat)}: ${s[stat]} in ${s.gamesPlayed} GP → ${adj.toFixed(3)}` : undefined}>
+    <td className="n ev-cell" title={adj !== undefined ? `${LABEL.get(stat)}: ${s[stat]} in ${s.gamesPlayed} GP → ${adj.toFixed(3)}${per60 ? ' per 60 min' : ''}` : per60 ? 'No ice time recorded' : undefined}>
       <b>{adj !== undefined ? formatAdjusted(adj, decimals) : '—'}</b>
       {display === 'both' && <span className="ev-actual">{s[stat]}</span>}
     </td>
@@ -1392,7 +1402,7 @@ function RankingsPanel(props: {
         if (r.goalie) return gs ? r.goalie[k as GoalieStatKey] : null;
         if (gs) return null;
         const actual = statValue(r.line!, k as StatKey);
-        return actual !== null && sc && normalized ? adjustedValue(actual, r.line!.gamesPlayed, bm.available ? bm.gamesPlayed : undefined) : actual;
+        return actual !== null && sc && normalized ? benchmarkValue(actual, r.line!, bm) : actual;
       };
       return rankMixed(items, value, dir);
     }
@@ -1403,6 +1413,7 @@ function RankingsPanel(props: {
           ? (s) => ({ actual: researchValue(props.rater!, s.nhlId, k as ResearchKey, false, props.positionsOf(s.nhlId, s.position), rankPositionOf(position), rankBasis), value: researchValue(props.rater!, s.nhlId, k as ResearchKey, true, props.positionsOf(s.nhlId, s.position), rankPositionOf(position), rankBasis) })
           : undefined,
       benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
+      per60: !props.totals && bm.available && bm.basis === 'per-60',
       rosterNhlIds: props.rosterNhlIds,
       minGamesPlayed: minGp,
       positions,
@@ -1483,7 +1494,7 @@ function RankingsPanel(props: {
                         <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin(r.nhlId)} />
                       </th>
                       <td className="n">{r.gamesPlayed}</td>
-                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} /> : <td key={k} className="n">—</td>))}
+                      {stats.map((k) => (subject ? <StatCell key={k} subject={subject} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} per60={props.benchmark.available && props.benchmark.basis === 'per-60'} /> : <td key={k} className="n">—</td>))}
                       {goalieCols.map((c, i) => (
                         <td key={c.key} className={`n${i === 0 ? ' grp-start' : ''}`}>
                           {r.goalie ? fmtGoalie(c.key, r.goalie) : '—'}

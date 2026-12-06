@@ -739,6 +739,28 @@ try {
     await pos('All').click();
     console.log('goalie statistics OK: only under Stats = All, between the skater statistics and Research, in All and G; GP sorts ascending and descending in All, C and G');
   }
+  // Per 60 benchmark (2026-12-06): offered on Player Rankings; the primary value is actual / (GP x average TOI) x 60 and the smaller number is the actual season total.
+  {
+    const bench = page.locator('#bench-select');
+    if (!(await bench.locator('option[value="per-60"]').count())) fail('Player Rankings does not offer the Per 60 benchmark');
+    await bench.selectOption('per-60');
+    await page.waitForTimeout(500);
+    if (!/per 60 minutes/.test(await page.locator('.bench-value').innerText())) fail('the Per 60 benchmark does not say "per 60 minutes"');
+    await page.locator('[aria-label="Position"]').getByRole('button', { name: 'C', exact: true }).click();
+    await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    const hs = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+    const gAt = hs.indexOf('G') - 1;
+    const gpAt = hs.indexOf('GP') - 1;
+    const cells = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, [g, gp]) => trs.slice(0, 10).map((tr) => { const td = tr.querySelectorAll('td'); return { primary: parseFloat(td[g].querySelector('b')?.textContent ?? 'NaN'), actual: parseFloat(td[g].querySelector('.ev-actual')?.textContent ?? 'NaN'), gp: parseFloat(td[gp].textContent) }; }), [gAt, gpAt]);
+    // Per 60 = actual x 3600 / (GP x TOI per game seconds): primary >= 0 and the actual a whole number of goals; for a player with goals, primary * ice minutes / 60 == actual.
+    if (cells.length < 5 || cells.some((c) => !Number.isFinite(c.primary) || !Number.isInteger(c.actual))) fail('Per 60: the primary value or the actual total is not shown for every row');
+    const withGoals = cells.filter((c) => c.actual > 0);
+    if (!withGoals.length || withGoals.some((c) => c.primary <= 0)) fail('Per 60: a player with goals shows no Per 60 value');
+    await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
+    await bench.selectOption('league-max');
+    await page.waitForTimeout(300);
+    console.log('per 60 OK: offered on Player Rankings, banner "per 60 minutes", primary Per 60 value with the actual season total beneath');
+  }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
