@@ -268,18 +268,33 @@ export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows:
   });
 }
 
+/**
+ * Which rank the POS RK column sorts by (2026-12-06 fix): the normalized position rank when Sort by is Normalized Stats, the regular one otherwise. It follows Sort by like every
+ * other column; it used to follow Stat Display instead (only "Normalized Stats Only"), so with both stat sets displayed a normalized sort still ordered POS RK by the regular rank.
+ * Completed-season totals have no normalized rank.
+ */
+export const posRankBasis = (totals: boolean, sortBasis: 'normalized' | 'actual'): 'regular' | 'normalized' => (!totals && sortBasis === 'normalized' ? 'normalized' : 'regular');
+
+/**
+ * The goalie-specific statistic columns (the selected goalie scoring categories, never GP) for a Position and Stats group (owner decision 2026-12-06).
+ * Only Position = All or Goalies with Stats = All; Scoring, Peripherals, Rates and Research never carry them, and the skater positions never do.
+ * They sit at the far right, after the shared columns (GP, Player Rater).
+ */
+export const goalieStatCols = (position: string, group: StatGroupId, selected: readonly GoalieCategory[]) =>
+  (position === 'all' || position === 'G') && group === 'all' ? GOALIE_COLS.filter((c): c is (typeof GOALIE_COLS)[number] & { key: Exclude<GoalieCol, 'gp'>; cat: GoalieCategory } => !!c.cat && selected.includes(c.cat)) : [];
+
 export type GoalieCol = 'gp' | 'gs' | 'w' | 'l' | 'otl' | 'so' | 'sv' | 'ga' | 'gaa' | 'svpct';
-/** `cat`: the goalie scoring category behind the column (League Settings); `group`: the stat group it belongs to in the mixed table. */
-export const GOALIE_COLS: { key: GoalieCol; short: string; title: string; cat?: GoalieCategory; group?: StatGroupId }[] = [
+/** `cat`: the goalie scoring category behind the column (League Settings). Goalie statistics are not members of Scoring, Peripherals or Rates: they are their own set, shown only under Stats = All (`goalieStatCols`). */
+export const GOALIE_COLS: { key: GoalieCol; short: string; title: string; cat?: GoalieCategory }[] = [
   { key: 'gp', short: 'GP', title: 'Games played' },
-  // Every goalie scoring category has a column (2026-12-01; GS, L, OTL, SO and GA had none), in the group it belongs to.
-  { key: 'gs', short: 'GS', title: 'Games started', cat: 'gs', group: 'scoring' },
-  { key: 'w', short: 'W', title: 'Wins', cat: 'w', group: 'scoring' },
-  { key: 'l', short: 'L', title: 'Losses', cat: 'l', group: 'scoring' },
-  { key: 'otl', short: 'OTL', title: 'Overtime losses', cat: 'otl', group: 'scoring' },
-  { key: 'so', short: 'SO', title: 'Shutouts', cat: 'so', group: 'scoring' },
-  { key: 'sv', short: 'SV', title: 'Saves', cat: 'sv', group: 'peripherals' },
-  { key: 'ga', short: 'GA', title: 'Goals against', cat: 'ga', group: 'peripherals' },
-  { key: 'gaa', short: 'GAA', title: 'Goals-against average', cat: 'gaa', group: 'rates' },
-  { key: 'svpct', short: 'SV%', title: 'Save percentage', cat: 'svpct', group: 'rates' },
+  // Every goalie scoring category has a column (2026-12-01; GS, L, OTL, SO and GA had none).
+  { key: 'gs', short: 'GS', title: 'Games started', cat: 'gs' },
+  { key: 'w', short: 'W', title: 'Wins', cat: 'w' },
+  { key: 'l', short: 'L', title: 'Losses', cat: 'l' },
+  { key: 'otl', short: 'OTL', title: 'Overtime losses', cat: 'otl' },
+  { key: 'so', short: 'SO', title: 'Shutouts', cat: 'so' },
+  { key: 'sv', short: 'SV', title: 'Saves', cat: 'sv' },
+  { key: 'ga', short: 'GA', title: 'Goals against', cat: 'ga' },
+  { key: 'gaa', short: 'GAA', title: 'Goals-against average', cat: 'gaa' },
+  { key: 'svpct', short: 'SV%', title: 'Save percentage', cat: 'svpct' },
 ];

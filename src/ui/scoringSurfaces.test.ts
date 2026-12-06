@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from '../domain/categoryStats.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from '../domain/scoring.ts';
-import { availableGroups, defaultRankKey, GOALIE_COLS, STAT_CATEGORY, STAT_GROUPS, STAT_SHORT, unavailableStats, visibleStats } from './evaluatorFormat.ts';
+import { availableGroups, defaultRankKey, goalieStatCols, STAT_CATEGORY, STAT_GROUPS, STAT_SHORT, unavailableStats, visibleStats } from './evaluatorFormat.ts';
 
 const allSkater = SKATER_CATEGORIES.map((c) => c.id);
 const allGoalie = GOALIE_CATEGORIES.map((c) => c.id);
 /** The skater categories that show a column: what the tables present for a league's selection (group All). */
 const shownCats = (selected: readonly ScoringSkaterCategory[]) => visibleStats(STAT_GROUPS.find((g) => g.id === 'all')!.stats, selected).map((k) => STAT_CATEGORY[k]);
-const goalieShown = (selected: readonly GoalieCategory[], group?: string) => GOALIE_COLS.filter((c) => !!c.cat && selected.includes(c.cat) && (!group || c.group === group)).map((c) => c.cat);
+const goalieShown = (selected: readonly GoalieCategory[]) => goalieStatCols('all', 'all', selected).map((c) => c.cat);
 
 describe('League Settings categories reach every player-stat table', () => {
   it('every skater category has exactly one column in the All group (nothing is silently omitted)', () => {
@@ -20,7 +20,6 @@ describe('League Settings categories reach every player-stat table', () => {
   it('every goalie category has a column, and the default new-user goalie categories (W, SV%, GAA, SO) all show', () => {
     expect(goalieShown(allGoalie).sort()).toEqual([...allGoalie].sort());
     expect(goalieShown(['w', 'svpct', 'gaa', 'so']).sort()).toEqual(['gaa', 'so', 'svpct', 'w']);
-    for (const c of GOALIE_COLS) if (c.cat) expect(c.group).toBeTruthy();
   });
   it('a league WITH D points shows DEF; one without it does not (and shows no unselected category)', () => {
     const withDef: ScoringSkaterCategory[] = ['g', 'a', 'def', 'sog'];
@@ -40,7 +39,7 @@ describe('League Settings categories reach every player-stat table', () => {
     ];
     for (const sel of configs) expect([...shownCats(sel)].sort()).toEqual([...sel].sort());
     expect(goalieShown(['gs', 'l', 'otl', 'ga']).sort()).toEqual(['ga', 'gs', 'l', 'otl']);
-    expect(goalieShown(['w', 'so', 'sv'], 'scoring').sort()).toEqual(['so', 'w']);
+    expect(goalieShown(['w', 'so', 'sv']).sort()).toEqual(['so', 'sv', 'w']);
   });
   it('stat groups are offered only when they keep a column', () => {
     expect(availableGroups(['def'], false).map((g) => g.id)).toEqual(['scoring', 'all']);
