@@ -268,6 +268,13 @@ export function rankMixed<T extends { name: string; gamesPlayed: number }>(rows:
   });
 }
 
+/**
+ * Which rank the POS RK column sorts by (2026-12-06 fix): the normalized position rank when Sort by is Normalized Stats, the regular one otherwise. It follows Sort by like every
+ * other column; it used to follow Stat Display instead (only "Normalized Stats Only"), so with both stat sets displayed a normalized sort still ordered POS RK by the regular rank.
+ * Completed-season totals have no normalized rank.
+ */
+export const posRankBasis = (totals: boolean, sortBasis: 'normalized' | 'actual'): 'regular' | 'normalized' => (!totals && sortBasis === 'normalized' ? 'normalized' : 'regular');
+
 export type GoalieCol = 'gp' | 'gs' | 'w' | 'l' | 'otl' | 'so' | 'sv' | 'ga' | 'gaa' | 'svpct';
 /** `cat`: the goalie scoring category behind the column (League Settings); `group`: the stat group it belongs to in the mixed table. */
 export const GOALIE_COLS: { key: GoalieCol; short: string; title: string; cat?: GoalieCategory; group?: StatGroupId }[] = [
