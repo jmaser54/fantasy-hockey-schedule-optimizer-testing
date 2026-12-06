@@ -228,6 +228,8 @@ async function checkHistoricalRater(h, basis) {
   for (const bad of ['PR7', 'PR15', 'PR30', '%ROST']) if (heads.includes(bad)) fail(`${h.season} ${basis}: historical table shows ${bad}`);
   for (const need of ['PR', 'POS RK']) if (!heads.includes(need)) fail(`${h.season} ${basis}: historical table lacks ${need} (${heads.join(', ')})`);
   const first = page.locator('.rank-table tbody tr').first();
+  // The Player Rater file loads after the stats table renders (a race seen once in CI, 2026-12-06): give it up to 20 s before judging the first row.
+  await page.waitForFunction(() => /-?\d+\.\d{2}/.test(document.querySelector('.rank-table tbody tr')?.textContent ?? ''), null, { timeout: 20_000 }).catch(() => {});
   const rowText = await first.innerText();
   if (!/-?\d+\.\d{2}/.test(rowText)) fail(`${h.season} ${basis}: first row shows no Player Rater value: ${rowText.replace(/\s+/g, ' ')}`);
   if (Object.keys(rater.goalies).length === 0) fail(`${h.season}: rater has no goalies`);
