@@ -756,10 +756,24 @@ try {
     if (cells.length < 5 || cells.some((c) => !Number.isFinite(c.primary) || !Number.isInteger(c.actual))) fail('Per 60: the primary value or the actual total is not shown for every row');
     const withGoals = cells.filter((c) => c.actual > 0);
     if (!withGoals.length || withGoals.some((c) => c.primary <= 0)) fail('Per 60: a player with goals shows no Per 60 value');
+    // My Players offers the same option and keeps the selection when switching views (2026-12-06): Per 60 primary, actual total beneath.
+    await page.getByRole('tab', { name: 'My Players' }).click();
+    const mcd = page.locator('.eval-table tbody tr', { hasText: 'Connor McDavid' });
+    await mcd.waitFor({ timeout: 30_000 });
+    if ((await bench.inputValue()) !== 'per-60') fail(`My Players shows benchmark ${await bench.inputValue()}, not the Per 60 chosen on Player Rankings`);
+    if (!/per 60 minutes/.test(await page.locator('.bench-value').innerText())) fail('My Players: the Per 60 banner is missing');
+    const mh = (await page.locator('.eval-table thead th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).filter(Boolean);
+    const mg = mh.indexOf('G') - 1;
+    const goalsCell = mcd.locator('td').nth(mg);
+    const primary = parseFloat(await goalsCell.locator('b').innerText());
+    const actual = parseFloat(await goalsCell.locator('.ev-actual').innerText());
+    if (!(actual > 0 && Number.isInteger(actual) && primary > 0 && primary !== actual)) fail(`My Players Per 60: McDavid goals show ${primary} over ${actual}`);
+    await page.getByRole('tab', { name: 'Player Rankings' }).click();
+    if ((await bench.inputValue()) !== 'per-60') fail('Player Rankings lost the Per 60 benchmark after visiting My Players');
     await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
     await bench.selectOption('league-max');
     await page.waitForTimeout(300);
-    console.log('per 60 OK: offered on Player Rankings, banner "per 60 minutes", primary Per 60 value with the actual season total beneath');
+    console.log('per 60 OK: offered on Player Rankings and My Players (kept when switching), banner "per 60 minutes", primary Per 60 value with the actual season total beneath');
   }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();

@@ -6,7 +6,6 @@ import { formatShort } from '../domain/dates.ts';
 import {
   buildStatsIndex,
   benchmarkValue,
-  DEFAULT_BENCHMARK,
   evaluateSubject,
   filterSubjects,
   isScaledStat,
@@ -162,8 +161,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     return historical || !f ? undefined : (id) => { const row = f.skaters[`nhl-${id}`]?.s; return row ? (row[17] ?? null) : null; };
   }, [rater?.file, historical]);
   const statsFile = useMemo(() => (shown ? { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) } : null), [shown, hatTricks]);
-  // Per 60 belongs to Player Rankings (2026-12-06): My Players, which shares the saved benchmark, evaluates a saved Per 60 as the default (League max) until another is picked.
-  const choice = historical ? histChoice : prefs.benchmark.kind === 'per-60' && page === 'roster' ? DEFAULT_BENCHMARK : prefs.benchmark;
+  const choice = historical ? histChoice : prefs.benchmark;
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);
   const result = useMemo(() => {
     if (!statsFile) return null;
@@ -274,7 +272,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
         historical={!!historical}
         onSeason={setSeason}
-        offerPer60={page === 'rankings'}
       />
 
       {!result ? (
@@ -360,8 +357,6 @@ function BenchmarkBar(props: {
   seasons: string[];
   historical: boolean;
   onSeason: (season: string) => void;
-  /** Per 60 is a Player Rankings benchmark (current season only). */
-  offerPer60?: boolean;
 }) {
   const { choice, onChange, historical } = props;
   const benchmark: Benchmark = props.benchmark ?? { available: false, choice, reason: 'no-stats' };
@@ -426,7 +421,7 @@ function BenchmarkBar(props: {
             <option value="league-max">League max</option>
             <option value="roster-max">Roster max</option>
             <option value="per-game">Per game</option>
-            {props.offerPer60 && <option value="per-60">Per 60</option>}
+            <option value="per-60">Per 60</option>
             <option value="none">Actuals</option>
             {players.map((p) => (
               <option key={p.nhlId} value={`p:${p.nhlId}`}>
@@ -938,7 +933,7 @@ function RosterPanel(props: {
           <>
             <td className="n">{s.stats.gamesPlayed}</td>
             {stats.map((k) => (
-              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} />
+              <StatCell key={k} subject={s} stat={k} decimals={decimals} totals={props.totals} raw={props.raw} display={props.statDisplay} per60={props.benchmark.available && props.benchmark.basis === 'per-60'} />
             ))}
             {goalieCells(undefined)}
             {research && <ResearchCells rater={props.rater!} nhlId={s.nhlId} totals={props.totals} divider={stats.length > 0 || goalieCols.length > 0} display={props.statDisplay} rankPos={rankPositionOf(position)} positions={props.positionsOf(s.nhlId, s.stats.position)} />}

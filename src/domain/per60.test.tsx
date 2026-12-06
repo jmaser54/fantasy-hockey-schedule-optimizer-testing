@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SkaterStatLine } from '../data/format.ts';
-import { parseEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
-import { adjustedDecimals, formatAdjusted } from '../ui/evaluatorFormat.ts';
+import { clearPinned, defaultEvaluatorPrefs, parseEvaluatorPrefs, pinPlayer, serializeEvaluatorPrefs, togglePin } from '../state/evaluatorPrefs.ts';
+import { adjustedDecimals, formatAdjusted, sortRows } from '../ui/evaluatorFormat.ts';
 import { StatCell } from '../ui/Evaluator.tsx';
 import { benchmarkValue, buildStatsIndex, evaluateSubject, isScaledStat, per60Value, rankPlayers, resolveBenchmark, STAT_DEFINITIONS, type Subject } from './evaluator.ts';
 
@@ -142,5 +142,53 @@ describe('Per 60 is a saved benchmark choice', () => {
   it('survives a reload', () => {
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 4, benchmark: { kind: 'per-60' } })).benchmark).toEqual({ kind: 'per-60' });
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 4, benchmark: { kind: 'per-game' } })).benchmark).toEqual({ kind: 'per-game' });
+  });
+});
+
+describe('Per 60 in My Players (same calculation, same cell, same sort path)', () => {
+  // My Players sorts evaluated rows with sortRows: scaled (the normalized value) under Sort by = Normalized Stats, the reported total under Regular Stats.
+  const skaters = [line(1, 20, 3600, { goals: 20 }), line(2, 20, 1800, { goals: 20 }), line(3, 40, 3600, { goals: 30 }), line(4, 20, 0, { goals: 50 })];
+  const stats = buildStatsIndex(skaters);
+  const bm = resolveBenchmark(per60, [], stats);
+  const rows = skaters.map((s) => evaluateSubject(subject(s), bm));
+  const order = (dir: 'desc' | 'asc', normalized: boolean) => sortRows(rows, 'goals', dir, normalized && isScaledStat('goals')).map((r) => r.nhlId);
+
+  it('Normalized Stats sorts by the Per 60 value; no ice time sorts last either way', () => {
+    expect(order('desc', true)).toEqual([2, 1, 3, 4]); // 2.00, 1.00, 0.75, none
+    expect(order('asc', true)).toEqual([3, 1, 2, 4]);
+  });
+  it('Regular Stats sorts by the actual totals while Per 60 is displayed', () => {
+    expect(order('desc', false)).toEqual([4, 3, 1, 2]); // 50, 30, 20, 20 goals (the tie keeps the given order)
+    expect(order('asc', false)).toEqual([1, 2, 3, 4]); // 20, 20, 30, 50
+  });
+  it('the row cells show Per 60 over the actual total; an unavailable value is a dash over the actual', () => {
+    const cell = (r: (typeof rows)[number]) => renderToStaticMarkup(createElement('table', null, createElement('tbody', null, createElement('tr', null, createElement(StatCell, { subject: r, stat: 'goals', decimals: 2, totals: false, per60: true })))));
+    expect(cell(rows[0]!)).toContain('<b>1</b>');
+    expect(cell(rows[0]!)).toContain('<span class="ev-actual">20</span>');
+    expect(cell(rows[3]!)).toContain('<b>—</b>');
+    expect(cell(rows[3]!)).toContain('<span class="ev-actual">50</span>');
+  });
+  it('excluded columns are plain reported values under Per 60 in this table too', () => {
+    const r = rows[0]!;
+    const plain = (stat: 'gamesPlayed' | 'plusMinus') => renderToStaticMarkup(createElement('table', null, createElement('tbody', null, createElement('tr', null, createElement(StatCell, { subject: r, stat, decimals: 2, totals: false, per60: true })))));
+    expect(plain('gamesPlayed')).not.toContain('ev-actual');
+    expect(plain('plusMinus')).not.toContain('ev-actual');
+  });
+});
+
+describe('Per 60 stays selected when switching between Player Rankings and My Players', () => {
+  it('there is one saved benchmark for both views: it round-trips and no view rewrites it', () => {
+    const saved = serializeEvaluatorPrefs({ ...defaultEvaluatorPrefs(), benchmark: per60 });
+    const prefs = parseEvaluatorPrefs(saved);
+    expect(prefs.benchmark).toEqual(per60);
+    // pin / unpin / clear (My Players and Player Rankings controls) keep it; only a pinned-player benchmark is reset
+    expect(togglePin(prefs, 8478402).benchmark).toEqual(per60);
+    expect(clearPinned(togglePin(prefs, 8478402)).benchmark).toEqual(per60);
+    expect(pinPlayer(prefs, 8478402).benchmark).toEqual(per60);
+  });
+  it('other benchmarks are unaffected', () => {
+    for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }, { kind: 'per-game' as const }, { kind: 'none' as const }, { kind: 'custom' as const, gamesPlayed: 60 }]) {
+      expect(parseEvaluatorPrefs(JSON.stringify({ ...defaultEvaluatorPrefs(), benchmark })).benchmark).toEqual(benchmark);
+    }
   });
 });
