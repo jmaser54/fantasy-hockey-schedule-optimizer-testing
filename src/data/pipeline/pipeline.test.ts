@@ -47,6 +47,10 @@ describe('NHL parsers', () => {
     ]);
     expect(r.skipped).toEqual([{ id: '3', reason: 'schedule state PPD' }]);
   });
+  it('reports each kept game\'s NHL gameState ("" when absent) for the completed-night cutoff', () => {
+    const r = parseClubSchedule({ games: [game(2, '2026-10-01', 'TOR', 'MTL', { gameState: 'OFF' }), game(4, '2026-10-05', 'BOS', 'TOR', { gameState: 'LIVE' }), game(5, '2026-10-06', 'BOS', 'TOR')] }, '20262027');
+    expect(r.states).toEqual({ '2': 'OFF', '4': 'LIVE', '5': '' });
+  });
 
   it('rejects unexpected shapes', () => {
     expect(() => parseClubSchedule({ gameWeek: [] }, '20262027')).toThrow(/games/);

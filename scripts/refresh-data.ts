@@ -22,6 +22,8 @@ import { DATA_VERSION, type GoalieStatsFile, type OwnershipFile, type PlayersFil
 import { ESPN_FILTER, espnPlayersUrl, parseEspnPlayers, type EspnPlayer } from '../src/data/pipeline/espn.ts';
 import { mergeClubSchedules, NHL_BASE, parseClubSchedule, parseRoster, parseStandingsTeams, type NhlRosterPlayer } from '../src/data/pipeline/nhl.ts';
 import { newSnapshotId } from '../src/data/snapshot.ts';
+import { chooseCutoff, combineStates } from '../src/data/pipeline/cutoff.ts';
+import { nightReadiness, pacedGetJson } from '../src/data/pipeline/cutoffFetch.ts';
 import { buildOwnership, ownershipUpdateProblems } from '../src/data/pipeline/ownership.ts';
 import { reconcilePlayers } from '../src/data/pipeline/reconcile.ts';
 import { linkStatsToDirectory } from '../src/data/pipeline/linkStats.ts';
@@ -36,6 +38,11 @@ const GAMES_PER_TEAM = Number(process.env.GAMES_PER_TEAM ?? 84);
 const OUT_DIR = 'public/data';
 const RAW_DIR = 'data-raw';
 const SKIP_ESPN = process.env.SKIP_ESPN === '1';
+/**
+ * The completed-night cutoff (src/data/pipeline/cutoff.ts, §J). Off (the season to date, as before) unless COMPLETED_NIGHT_CUTOFF=1; the refresh workflow sets it from its
+ * `completed_night_cutoff` input while the cutoff is being proven on real data (shadow run, then one real publication), after which it is always on.
+ */
+const CUTOFF = process.env.COMPLETED_NIGHT_CUTOFF === '1';
 
 const report: string[] = [];
 const log = (line: string) => {
@@ -94,11 +101,13 @@ async function main() {
 
   // Schedules: every team's season; each game must appear in both teams' lists.
   const byTeam = new Map<string, Game[]>();
+  const stateListings = new Map<string, string[]>();
   for (const t of teams) {
     const body = await getJson(`${NHL_BASE}/club-schedule-season/${t.id}/${SEASON}`);
     if (t.id === teams[0]!.id) await saveRaw(`club-schedule-${t.id}.json`, body);
     const parsed = parseClubSchedule(body, SEASON);
     byTeam.set(t.id, parsed.games);
+    for (const [id, st] of Object.entries(parsed.states)) stateListings.set(id, [...(stateListings.get(id) ?? []), st]);
     for (const s of parsed.skipped) log(`  skipped ${t.id} game ${s.id}: ${s.reason}`);
   }
   const merged = mergeClubSchedules(byTeam);
@@ -171,10 +180,25 @@ async function main() {
 
   await refreshOwnership(players, espn, espnFetchedAt);
 
+  // The completed-night cutoff, decided once here and carried by the stats files (every later dataset ends at the same date). Throws, publishing nothing, if no night qualifies.
+  let dataThrough: string | undefined;
+  if (CUTOFF) {
+    const states = Object.fromEntries([...stateListings].map(([id, l]) => [id, combineStates(l)]));
+    if (!schedule.games.some((g) => states[g.id])) throw new Error('The NHL schedule lists no game states: the completed-night cutoff cannot be determined, so nothing is published');
+    const paced = pacedGetJson(getJson);
+    const decision = await chooseCutoff({ games: schedule.games, states, todayEt: easternToday(), ready: (night) => nightReadiness(paced, SEASON, night) });
+    dataThrough = decision.dataThrough;
+    for (const t of decision.trail) log(`Cutoff: ${t.date} ${t.status}: ${t.detail}`);
+    log(`Cutoff: every dataset of this snapshot ends at ${dataThrough}`);
+    await saveRaw('cutoff.json', { fetchedAt, todayEt: easternToday(), dataThrough, trail: decision.trail });
+  } else {
+    log('Cutoff: off (COMPLETED_NIGHT_CUTOFF is not set); the season to date, as before');
+  }
+
   // Required (2026-12-01): a refresh without fresh stats must not publish anything, so any failure here ends the run (main() below exits 1).
-  const statLines = await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId);
+  const statLines = await refreshSkaterStats(new Set(teams.map((t) => t.id)), fetchedAt, snapshotId, dataThrough);
   // The goalie season totals of the same snapshot (2026-12-03): same id, same fetch time, same all-or-nothing rule.
-  await refreshGoalieStats(fetchedAt, snapshotId);
+  await refreshGoalieStats(fetchedAt, snapshotId, dataThrough);
   // ESPN-only directory entries the NHL stats know by id (exact name + team) get that id, so their ESPN eligibility follows them; ambiguous or missing ones are only reported.
   const linked = linkStatsToDirectory(players.players, statLines);
   linked.linked.forEach((l) => log(`  linked ${l.name} (${l.team}) ${l.id} -> NHL ${l.nhlId}`));
@@ -216,10 +240,10 @@ async function refreshOwnership(players: PlayersFile, espn: EspnPlayer[] | undef
 }
 
 /** Player Evaluator stats: fetch 3 reports, join, validate, then write. Throws on any problem (nothing written); the refresh then fails as a whole. */
-async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: string, snapshotId: string) {
+async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: string, snapshotId: string, dataThrough: string | undefined) {
   const reports = {} as Record<StatsReport, Record<string, unknown>[]>;
   for (const report of STATS_REPORTS) {
-    const { rows, firstPage } = await fetchStatsReport(getJson, report, SEASON);
+    const { rows, firstPage } = await fetchStatsReport(getJson, report, SEASON, dataThrough);
     await saveRaw(`stats-${report}-page1.json`, firstPage);
     reports[report] = rows;
   }
@@ -229,6 +253,7 @@ async function refreshSkaterStats(teamIds: ReadonlySet<string>, fetchedAt: strin
     gameType: 2,
     fetchedAt,
     snapshotId,
+    ...(dataThrough ? { dataThrough } : {}),
     source: `${STATS_BASE}/skater/{${STATS_REPORTS.join(',')}}`,
     skaters: joinSkaterStats(reports, SEASON),
   };
@@ -249,8 +274,8 @@ main().catch(async (err) => {
 });
 
 /** Goalie season totals (public/data/goalie-stats.json): the NHL goalie season report, required like the skater stats. Throws on any problem (nothing written). */
-async function refreshGoalieStats(fetchedAt: string, snapshotId: string) {
-  const { file, rows } = await fetchGoalieStats(getJson, { season: SEASON, fetchedAt, snapshotId });
+async function refreshGoalieStats(fetchedAt: string, snapshotId: string, dataThrough: string | undefined) {
+  const { file, rows } = await fetchGoalieStats(getJson, { season: SEASON, fetchedAt, snapshotId, ...(dataThrough ? { dataThrough } : {}) });
   await saveRaw('stats-goalie-summary-sample.json', rows.slice(0, 5));
   const previous = await readPrevious<GoalieStatsFile>(`${OUT_DIR}/goalie-stats.json`);
   const v = validateGoalieStats(file, { season: SEASON, previous });

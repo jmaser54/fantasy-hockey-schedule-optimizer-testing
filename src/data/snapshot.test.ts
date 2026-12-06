@@ -83,3 +83,21 @@ describe('validators accept the new fields and reject malformed ones', () => {
     expect(validateSkaterStats(stats({ snapshotId: 'nope' }), {}).errors.join()).toMatch(/malformed snapshotId/);
   });
 });
+
+describe('the completed-night cutoff (dataThrough), 2026-12-06', () => {
+  it('the stats and the Player Rater must end at the same date; a file from before the cutoff is not compared', () => {
+    expect(pairProblems(stats({ dataThrough: '2026-11-30' }), rater(), { requireIds: true })).toEqual([]);
+    expect(pairProblems(stats({ dataThrough: '2026-12-01' }), rater(), { requireIds: true }).join()).toMatch(/cutoff mismatch/);
+    expect(pairProblems(stats({ dataThrough: '2026-11-30' }), rater({ gamesThrough: null }), { requireIds: true }).join()).toMatch(/no date/);
+    expect(pairProblems(stats(), rater({ gamesThrough: '2026-11-29' }), { requireIds: true })).toEqual([]);
+  });
+  it('validators: a malformed date, a cutoff that moves back, and a file that drops the cutoff are errors', () => {
+    const file = (o: Record<string, unknown>) => ({ ...stats(), skaters: [], ...o });
+    expect(validateSkaterStats(file({ dataThrough: 'yesterday' })).errors.join()).toMatch(/malformed dataThrough/);
+    expect(validateSkaterStats(file({ dataThrough: '2026-12-04' }), { previous: file({ dataThrough: '2026-12-05' }) as never }).errors.join()).toMatch(/moved back from 2026-12-05 to 2026-12-04/);
+    expect(validateSkaterStats(file({}), { previous: file({ dataThrough: '2026-12-05' }) as never }).errors.join()).toMatch(/none/);
+    expect(validateSkaterStats(file({ dataThrough: '2026-12-05' }), { previous: file({ dataThrough: '2026-12-05' }) as never }).errors.join()).not.toMatch(/cutoff/);
+    expect(validateSkaterStats(file({ dataThrough: '2026-12-06' }), { previous: file({ dataThrough: '2026-12-05' }) as never }).errors.join()).not.toMatch(/cutoff/);
+    expect(validateSkaterStats(file({}), { previous: file({}) as never }).errors.join()).not.toMatch(/cutoff/);
+  });
+});

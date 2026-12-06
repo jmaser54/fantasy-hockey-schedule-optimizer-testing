@@ -119,6 +119,7 @@ export function validateGoalieStats(data: unknown, opts: { season?: string; prev
   if (data.gameType !== 2) errors.push(`Goalie stats are for game type ${String(data.gameType)}; expected 2 (regular season).`);
   if (typeof data.fetchedAt !== 'string' || Number.isNaN(Date.parse(data.fetchedAt))) errors.push('Goalie stats file has no valid fetchedAt.');
   if (data.snapshotId !== undefined && (typeof data.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(data.snapshotId))) errors.push('Goalie stats file has a malformed snapshotId.');
+  if (data.dataThrough !== undefined && (typeof data.dataThrough !== 'string' || !ISO_DAY.test(data.dataThrough))) errors.push('Goalie stats file has a malformed dataThrough date.');
   if (!Array.isArray(data.goalies)) return { errors: [...errors, 'Goalie stats file has no goalies.'], warnings };
   const file = data as unknown as GoalieStatsFile;
   const ids = new Set<number>();
@@ -180,6 +181,7 @@ export function validateSkaterStats(
   if (data.gameType !== 2) errors.push(`Skater stats are for game type ${String(data.gameType)}; expected 2 (regular season).`);
   if (typeof data.fetchedAt !== 'string' || Number.isNaN(Date.parse(data.fetchedAt))) errors.push('Skater stats file has no valid fetchedAt.');
   if (data.snapshotId !== undefined && (typeof data.snapshotId !== 'string' || !SNAPSHOT_ID_PATTERN.test(data.snapshotId))) errors.push('Skater stats file has a malformed snapshotId.');
+  if (data.dataThrough !== undefined && (typeof data.dataThrough !== 'string' || !ISO_DAY.test(data.dataThrough))) errors.push('Skater stats file has a malformed dataThrough date.');
   if (!Array.isArray(data.skaters)) return { errors: [...errors, 'Skater stats file has no skaters.'], warnings };
   const file = data as unknown as SkaterStatsFile;
   const ids = new Set<number>();
@@ -219,6 +221,9 @@ export function validateSkaterStats(
     if (maxGp < opts.completeSeasonGames) errors.push(`Season looks incomplete: the most games played is ${maxGp}; expected at least ${opts.completeSeasonGames}.`);
   }
   const prev = opts.previous;
+  // The completed-night cutoff never moves back: older statistics must not replace newer published ones.
+  if (prev && prev.season === file.season && prev.dataThrough !== undefined && file.dataThrough !== undefined && file.dataThrough < prev.dataThrough) errors.push(`The cutoff moved back from ${prev.dataThrough} to ${file.dataThrough}.`);
+  if (prev && prev.season === file.season && prev.dataThrough !== undefined && file.dataThrough === undefined) errors.push(`The previous snapshot ended at the cutoff ${prev.dataThrough}; this file has none.`);
   if (prev && prev.season === file.season && Array.isArray(prev.skaters)) {
     if (file.skaters.length < prev.skaters.length * 0.9) {
       errors.push(`Only ${file.skaters.length} skaters; the previous snapshot had ${prev.skaters.length}.`);
@@ -433,7 +438,7 @@ const TEAM_CODE = /^[A-Z]{3}$/;
 export function validateGameLogs(
   manifest: unknown,
   files: ReadonlyMap<number, unknown>,
-  opts: { season?: string; snapshotId?: string; statsFetchedAt?: string; seasonGp?: ReadonlyMap<number, number> } = {},
+  opts: { season?: string; snapshotId?: string; statsFetchedAt?: string; seasonGp?: ReadonlyMap<number, number>; dataThrough?: string } = {},
 ): ValidationResult & { playedMatchesSeasonGp: number; playedDiffersFromSeasonGp: number } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -448,6 +453,7 @@ export function validateGameLogs(
   if (opts.snapshotId !== undefined && manifest.snapshotId !== opts.snapshotId) errors.push(`Game logs are snapshot ${String(manifest.snapshotId)}; the stats are ${opts.snapshotId}.`);
   if (opts.statsFetchedAt !== undefined && manifest.statsFetchedAt !== opts.statsFetchedAt) errors.push(`Game logs were built from stats fetched ${String(manifest.statsFetchedAt)}; the stats file was fetched ${opts.statsFetchedAt}.`);
   if (manifest.gamesThrough !== null && (typeof manifest.gamesThrough !== 'string' || !ISO_DAY.test(manifest.gamesThrough))) errors.push('Game log gamesThrough is not a date.');
+  if (opts.dataThrough !== undefined && manifest.gamesThrough !== opts.dataThrough) errors.push(`Game logs end at ${String(manifest.gamesThrough)}; the stats end at the cutoff ${opts.dataThrough}.`);
   if (manifest.players !== files.size) errors.push(`Game log manifest lists ${String(manifest.players)} players; ${files.size} files exist.`);
   if (manifest.pending !== undefined && (!Array.isArray(manifest.pending) || manifest.pending.some((x) => !isObj(x) || typeof x.nhlId !== 'number' || typeof x.stat !== 'string' || (x.kind !== undefined && x.kind !== 'G') || typeof x.total !== 'number' || typeof x.logSum !== 'number' || typeof x.firstSeenDayEt !== 'string'))) errors.push('Game log manifest has a malformed pending list.');
   for (const [id, raw] of files) {

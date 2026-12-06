@@ -9,8 +9,8 @@ import { skaterSeasonRow } from './playerRater.ts';
  * written), `check-data.ts` (CI, the publish job, the deploy build) and the tests. The hat-trick value is the one rater-only field and is not compared.
  */
 export function sharedStatProblems(
-  stats: Pick<SkaterStatsFile, 'skaters'>,
-  goalieStats: Pick<GoalieStatsFile, 'goalies' | 'season' | 'fetchedAt'> & { snapshotId?: string } | undefined,
+  stats: Pick<SkaterStatsFile, 'skaters'> & { dataThrough?: string },
+  goalieStats: Pick<GoalieStatsFile, 'goalies' | 'season' | 'fetchedAt'> & { snapshotId?: string; dataThrough?: string } | undefined,
   rater: PlayerRaterFile,
   opts: { requireGoalies?: boolean } = {},
 ): string[] {
@@ -33,6 +33,7 @@ export function sharedStatProblems(
     if (opts.requireGoalies) out.push('goalie-stats.json is missing.');
     return out;
   }
+  if (goalieStats.dataThrough !== stats.dataThrough) out.push(`cutoff mismatch: goalie-stats.json ends at ${String(goalieStats.dataThrough ?? 'no date')}, skater-stats.json at ${String(stats.dataThrough ?? 'no date')}.`);
   if (goalieStats.season !== rater.season) out.push(`season mismatch: goalie-stats.json is ${goalieStats.season}, player-rater.json is ${rater.season}.`);
   if (goalieStats.snapshotId !== undefined && rater.snapshotId !== undefined && goalieStats.snapshotId !== rater.snapshotId) out.push(`snapshot mismatch: goalie-stats.json is ${goalieStats.snapshotId}, player-rater.json is ${rater.snapshotId}.`);
   if ((goalieStats.snapshotId === undefined) !== (rater.snapshotId === undefined)) out.push('goalie-stats.json and player-rater.json do not both carry a snapshotId.');

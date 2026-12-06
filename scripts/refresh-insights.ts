@@ -19,6 +19,7 @@ import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdate
 import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
 import { validateGameLogs, validateGoalieStats } from '../src/data/validate.ts';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
+import { addDays } from '../src/domain/dates.ts';
 import { assess, findGoalieMismatches, findMismatches, planRepair, toDeclared, updatePending } from '../src/data/pipeline/totalsReconcile.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights, WINDOW_VERSION, type InsightsConfig, type WindowState } from '../src/data/pipeline/insightsWindow.ts';
 
@@ -119,7 +120,11 @@ async function main() {
   const skaterStats = await readJson<SkaterStatsFile>('public/data/skater-stats.json');
   if (!schedule || !players || schedule.season !== SEASON) throw new Error('schedule.json / players.json missing or for another season');
   let { state, season } = await loadState();
-  const nights = pastNights(schedule.games, todayEt);
+  // The completed-night cutoff (src/data/pipeline/cutoff.ts): the stats snapshot carries the date every dataset ends at, decided once by the fetch job. Every night after it is left out
+  // of the window, the Player Rater and the game logs, so they cover exactly the games the season totals do. A snapshot from before the cutoff has none (nights before today).
+  const dataThrough = skaterStats?.dataThrough;
+  const nights = pastNights(schedule.games, dataThrough ? addDays(dataThrough, 1) : todayEt);
+  if (dataThrough) log(`Insights: cutoff ${dataThrough} (from the stats snapshot ${skaterStats?.snapshotId ?? "-"}); nights after it are not used`);
   const plan = planNights(state, nights, todayEt, hourEt, CFG);
   // Player Rater (2026-11-29): recent nights stored before game lines had game-winning goals and faceoffs
   // are fetched again, within the per-run cap, so PR7/PR15/PR30 can use them. Not a window rebuild.
@@ -175,19 +180,32 @@ async function main() {
   const before = Object.keys(state.meta.nights).length;
   applyFetched(state, new Map(), [], nights, plan.target, state.meta.updatedAt || nowIso, todayEt);
   if (Object.keys(state.meta.nights).length !== before) changed = true;
+  // The cutoff night must be complete in the game records before anything is built: the fetch job saw its statistics complete, so a gap here is a feed race or a failed fetch,
+  // and the run publishes nothing (the next refresh decides the cutoff again, falling back to the previous night if the feed still lags).
+  if (dataThrough) {
+    const st = state.meta.nights[dataThrough];
+    if (!st || st.status !== 'complete') throw new Error(`the cutoff night ${dataThrough} is not complete in the game records (${st ? `${st.stored}/${st.expected} games` : 'not in the window'}); nothing is published`);
+  }
 
   // Also refetch when the stored season data predates a field the build needs (goalie shutouts, 2026-11-29).
   // goalieNames (2026-12-02) is always written by a fetch (empty when the report has no names), so a missing list means stored data from before it and is fetched once.
   const seasonOutdated = !!season && (Object.values(season.goalies).some((g) => g.so === undefined) || season.goalieNames === undefined);
-  if (state.meta.seasonFetchedOnEt !== todayEt || !season || seasonOutdated) {
+  const seasonOffCutoff = !!dataThrough && season?.dataThrough !== dataThrough;
+  if (state.meta.seasonFetchedOnEt !== todayEt || !season || seasonOutdated || seasonOffCutoff) {
     try {
-      season = await fetchSeasonData(getJson, SEASON, nowIso);
+      season = await fetchSeasonData(getJson, SEASON, nowIso, dataThrough);
       state.meta.seasonFetchedOnEt = todayEt;
       changed = true;
       log(`Insights: season reports: ${Object.keys(season.skaters).length} skaters, ${Object.keys(season.teams).length} teams, ${Object.keys(season.goalies).length} goalies`);
     } catch (err) {
       warn(`season reports failed; kept the previous season data: ${(err as Error).message}`);
     }
+  }
+
+  // Never mix cutoffs: season reports that do not end at the cutoff are not used (the insights inputs keep their previous file this run).
+  if (dataThrough && season && season.dataThrough !== dataThrough) {
+    warn(`season reports end at ${season.dataThrough ?? 'no date'}, not at the cutoff ${dataThrough}; the insights inputs are not updated this run`);
+    season = undefined;
   }
 
   // The previous season (the Talent baseline): fetched once and kept in the private repository.
@@ -282,7 +300,7 @@ async function main() {
   // carry the stats snapshot id) before anything is replaced. Required like the rater: a failure ends the run and nothing is published.
   {
     const seasonGp = new Map(skaterStats.skaters.map((s) => [s.nhlId, s.gamesPlayed] as const));
-    const v = validateGameLogs(built.manifest, built.files, { season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, seasonGp });
+    const v = validateGameLogs(built.manifest, built.files, { season: SEASON, snapshotId: skaterStats.snapshotId, statsFetchedAt: skaterStats.fetchedAt, seasonGp, ...(dataThrough ? { dataThrough } : {}) });
     if (v.errors.length) throw new Error(`game logs failed their checks: ${v.errors.slice(0, 8).join('; ')}`);
     for (const w of v.warnings) warn(w);
     await rm(GAMELOG_OUT, { recursive: true, force: true });

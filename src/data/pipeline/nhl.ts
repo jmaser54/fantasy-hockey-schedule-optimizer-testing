@@ -41,6 +41,8 @@ const NOT_PLAYED_STATES = new Set(['PPD', 'CNCL', 'SUSP']);
 export interface ParsedClubSchedule {
   games: Game[];
   skipped: { id: string; reason: string }[];
+  /** Each kept game's NHL `gameState` (FUT, PRE, LIVE, CRIT, FINAL, OFF); '' when the game has none. The completed-night cutoff (cutoff.ts) reads it. */
+  states: Record<string, string>;
 }
 
 /** /club-schedule-season/{TEAM}/{season} → that team's regular-season games. */
@@ -48,6 +50,7 @@ export function parseClubSchedule(body: unknown, season: string): ParsedClubSche
   if (!isObj(body) || !Array.isArray(body.games)) throw new Error('NHL API: club schedule response has no "games" array');
   const games: Game[] = [];
   const skipped: { id: string; reason: string }[] = [];
+  const states: Record<string, string> = {};
   for (const [i, g] of body.games.entries()) {
     if (!isObj(g)) throw new Error(`NHL API: games[${i}] is not an object`);
     const id = String(req(g.id as number | undefined, `games[${i}].id`));
@@ -69,8 +72,9 @@ export function parseClubSchedule(body: unknown, season: string): ParsedClubSche
     const home = isObj(g.homeTeam) ? localized(g.homeTeam.abbrev) : undefined;
     const away = isObj(g.awayTeam) ? localized(g.awayTeam.abbrev) : undefined;
     games.push({ id, date, home: req(home, `game ${id} homeTeam.abbrev`), away: req(away, `game ${id} awayTeam.abbrev`) });
+    states[id] = typeof g.gameState === 'string' ? g.gameState : '';
   }
-  return { games, skipped };
+  return { games, skipped, states };
 }
 
 /**

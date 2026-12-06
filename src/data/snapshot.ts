@@ -28,8 +28,8 @@ export function newSnapshotId(now: Date = new Date(), random: string = globalThi
   return `${t}-${random.toLowerCase()}`;
 }
 
-type StatsLike = Pick<SkaterStatsFile, 'season' | 'fetchedAt' | 'skaters'> & { snapshotId?: string };
-type RaterLike = Pick<PlayerRaterFile, 'season' | 'skaters'> & { snapshotId?: string; statsFetchedAt?: string };
+type StatsLike = Pick<SkaterStatsFile, 'season' | 'fetchedAt' | 'skaters'> & { snapshotId?: string; dataThrough?: string };
+type RaterLike = Pick<PlayerRaterFile, 'season' | 'skaters'> & { snapshotId?: string; statsFetchedAt?: string; gamesThrough?: string | null };
 
 /**
  * Why a stats file and a Player Rater file are not one snapshot (empty = consistent). Checks, in order of authority:
@@ -51,6 +51,8 @@ export function pairProblems(stats: StatsLike, rater: RaterLike, opts: { require
   if (requireIds && rater.statsFetchedAt === undefined) out.push('player-rater.json has no statsFetchedAt.');
   if (rater.statsFetchedAt !== undefined && rater.statsFetchedAt !== stats.fetchedAt) out.push(`player-rater.json was built from stats fetched ${rater.statsFetchedAt}, but skater-stats.json is from ${stats.fetchedAt}.`);
   if (stats.season !== rater.season) out.push(`season mismatch: skater-stats.json is ${stats.season}, player-rater.json is ${rater.season}.`);
+  // The completed-night cutoff (cutoff.ts): the season totals and the Player Rater end at one date.
+  if (stats.dataThrough !== undefined && rater.gamesThrough !== stats.dataThrough) out.push(`cutoff mismatch: skater-stats.json ends at ${stats.dataThrough}, player-rater.json at ${String(rater.gamesThrough ?? 'no date')}.`);
 
   const statsGp = new Map<string, number>();
   for (const s of stats.skaters) if (s.gamesPlayed >= 1) statsGp.set(`nhl-${s.nhlId}`, s.gamesPlayed);

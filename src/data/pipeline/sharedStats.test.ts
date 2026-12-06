@@ -55,6 +55,14 @@ describe('shared player-season statistics (2026-12-03)', () => {
     expect(sharedStatProblems(s, g, r, { requireGoalies: true })).toEqual([]);
     expect(pairProblems(s, r, { requireIds: true })).toEqual([]);
   });
+  it('the skater and goalie files must end at the same cutoff date (2026-12-06)', () => {
+    const s = { ...skaters(), dataThrough: '2026-12-05' };
+    const g = { ...goalies(), dataThrough: '2026-12-05' };
+    const r = raterFrom(s, g);
+    expect(sharedStatProblems(s, g, r, { requireGoalies: true })).toEqual([]);
+    expect(sharedStatProblems(s, { ...g, dataThrough: '2026-12-04' }, r, { requireGoalies: true }).join()).toMatch(/cutoff mismatch: goalie-stats.json ends at 2026-12-04, skater-stats.json at 2026-12-05/);
+    expect(sharedStatProblems(s, { ...g, dataThrough: undefined }, r, { requireGoalies: true }).join()).toMatch(/cutoff mismatch/);
+  });
   it('catches a skater whose rated value differs from skater-stats.json, even when GP agrees', () => {
     const s = skaters();
     const g = goalies();

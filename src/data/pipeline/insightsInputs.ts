@@ -10,7 +10,7 @@ import { goalieStartFacts, posGroup, positionRates, skaterFeatures, type SeasonT
 import { buildSequence, fitParticipation, playerParticipation } from './participation.ts';
 import { teamOnDate } from '../../domain/schedule.ts';
 import type { InsightsConfig, WindowState } from './insightsWindow.ts';
-import { STATS_BASE } from './stats.ts';
+import { seasonFilter, STATS_BASE } from './stats.ts';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -19,6 +19,8 @@ const int = (v: unknown): number | null => (typeof v === 'number' && Number.isIn
 
 export interface SeasonData {
   fetchedAt: string;
+  /** The completed-night cutoff these reports end at (2026-12-06); absent for completed seasons and for data stored before. */
+  dataThrough?: string;
   skaters: Record<string, { gp: number; g: number | null; a: number | null; a1: number | null; a2: number | null; pts: number | null; sog: number | null; hit: number | null; blk: number | null; pim: number | null; toi: number | null; evToi: number | null; ppToi: number | null; shToi: number | null; ppSharePg: number | null; evG?: number | null; ppG?: number | null; shG?: number | null; evPts?: number | null; ppPts?: number | null; shPts?: number | null; pm?: number | null }>;
   /** Keyed by NHL teamId (team reports carry no abbreviation). */
   teams: Record<string, { gp: number; gfPg: number | null; sfPg: number | null; ppPct: number | null; pkPct: number | null; ppOpp: number; ppOppPg: number | null; ppGoals: number; ppToiPg: number | null }>;
@@ -28,21 +30,22 @@ export interface SeasonData {
   goalieNames?: Record<string, [string, string]>;
 }
 
-const seasonUrl = (path: string, season: string, start: number, sort: string) =>
+const seasonUrl = (path: string, season: string, start: number, sort: string, upTo?: string) =>
   `${STATS_BASE}/${path}?${new URLSearchParams({
     isAggregate: 'false',
     isGame: 'false',
     start: String(start),
     limit: '100',
     sort: JSON.stringify([{ property: sort, direction: 'ASC' }]),
-    cayenneExp: `gameTypeId=2 and seasonId<=${season} and seasonId>=${season}`,
+    cayenneExp: seasonFilter(season, upTo),
   })}`;
 
-export async function fetchSeasonReport(getJson: GetJson, path: string, season: string, sort: string): Promise<Json[]> {
+/** `upTo`: only games dated on or before it (the completed-night cutoff; verified for every report used here, 2026-12-06). Omit for a completed season. */
+export async function fetchSeasonReport(getJson: GetJson, path: string, season: string, sort: string, upTo?: string): Promise<Json[]> {
   const rows: Json[] = [];
   let total: number | undefined;
   for (let page = 0; page < 100; page++) {
-    const body = await getJson(seasonUrl(path, season, page * 100, sort));
+    const body = await getJson(seasonUrl(path, season, page * 100, sort, upTo));
     if (!isObj(body) || !Array.isArray(body.data) || !Number.isInteger(body.total)) throw new Error(`${path}: response has no data array or integer total`);
     if (total === undefined) total = body.total as number;
     else if (body.total !== total) throw new Error(`${path}: total changed during paging`);
@@ -70,18 +73,19 @@ export const goalieSeasonTotals = (r: Json): SeasonData['goalies'][string] => ({
 });
 
 /** Fetch the season reports (about 27 requests) and join them. Throws on any structural problem. */
-export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: string): Promise<SeasonData> {
-  const scoring = await fetchSeasonReport(getJson, 'skater/scoringpergame', season, 'playerId');
-  const toi = new Map((await fetchSeasonReport(getJson, 'skater/timeonice', season, 'playerId')).map((r) => [String(r.playerId), r]));
-  const pp = new Map((await fetchSeasonReport(getJson, 'skater/powerplay', season, 'playerId')).map((r) => [String(r.playerId), r]));
-  const teamSum = await fetchSeasonReport(getJson, 'team/summary', season, 'teamId');
-  const teamPp = new Map((await fetchSeasonReport(getJson, 'team/powerplay', season, 'teamId')).map((r) => [String(r.teamId), r]));
-  const goalies = await fetchSeasonReport(getJson, 'goalie/summary', season, 'playerId');
+/** `upTo`: the completed-night cutoff for the current season (recorded in the result as `dataThrough`); omit for a completed season. */
+export async function fetchSeasonData(getJson: GetJson, season: string, nowIso: string, upTo?: string): Promise<SeasonData> {
+  const scoring = await fetchSeasonReport(getJson, 'skater/scoringpergame', season, 'playerId', upTo);
+  const toi = new Map((await fetchSeasonReport(getJson, 'skater/timeonice', season, 'playerId', upTo)).map((r) => [String(r.playerId), r]));
+  const pp = new Map((await fetchSeasonReport(getJson, 'skater/powerplay', season, 'playerId', upTo)).map((r) => [String(r.playerId), r]));
+  const teamSum = await fetchSeasonReport(getJson, 'team/summary', season, 'teamId', upTo);
+  const teamPp = new Map((await fetchSeasonReport(getJson, 'team/powerplay', season, 'teamId', upTo)).map((r) => [String(r.teamId), r]));
+  const goalies = await fetchSeasonReport(getJson, 'goalie/summary', season, 'playerId', upTo);
   // Situational goals and points (version 2). Joined leniently: a player missing here keeps nulls.
-  const summary = new Map((await fetchSeasonReport(getJson, 'skater/summary', season, 'playerId')).map((r) => [String(r.playerId), r]));
+  const summary = new Map((await fetchSeasonReport(getJson, 'skater/summary', season, 'playerId', upTo)).map((r) => [String(r.playerId), r]));
   if (toi.size !== scoring.length || pp.size !== scoring.length) throw new Error(`season skater reports cover different players (${scoring.length}/${toi.size}/${pp.size})`);
   if (teamSum.length !== teamPp.size) throw new Error('season team reports cover different teams');
-  const out: SeasonData = { fetchedAt: nowIso, skaters: {}, teams: {}, goalies: {}, goalieNames: {} };
+  const out: SeasonData = { fetchedAt: nowIso, ...(upTo ? { dataThrough: upTo } : {}), skaters: {}, teams: {}, goalies: {}, goalieNames: {} };
   for (const r of scoring) {
     const id = String(r.playerId);
     const t = toi.get(id);

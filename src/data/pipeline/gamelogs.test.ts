@@ -124,6 +124,11 @@ describe('validateGameLogs', () => {
     const { m, f } = ok();
     expect(validateGameLogs(m, f, opts).errors).toEqual([]);
   });
+  it('rejects game logs that do not end at the stats\' cutoff (2026-12-06)', () => {
+    const { m, f } = ok();
+    expect(validateGameLogs(m, f, { ...opts, dataThrough: '2026-11-05' }).errors).toEqual([]);
+    expect(validateGameLogs(m, f, { ...opts, dataThrough: '2026-11-06' }).errors.join()).toMatch(/cutoff 2026-11-06/);
+  });
   it('rejects logs of another snapshot than the stats, and a file that is not the manifest\'s', () => {
     const { m, f } = ok();
     expect(validateGameLogs(m, f, { ...opts, snapshotId: '20261202T000000Z-00000000' }).errors.join()).toMatch(/snapshot/);

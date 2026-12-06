@@ -298,6 +298,11 @@ export interface SkaterStatsFile {
    * snapshot. Optional until `SNAPSHOT_IDS_REQUIRED`; completed seasons' files never have one.
    */
   snapshotId?: string;
+  /**
+   * The completed-night cutoff (2026-12-06; src/data/pipeline/cutoff.ts): the ET game date these season totals end at. The goalie totals, the game logs, the Player Rater
+   * (`gamesThrough`) and the Insights data of the same snapshot end at the same date. Absent in files from before the cutoff (which ended at the day of the fetch).
+   */
+  dataThrough?: string;
   source: string;
   skaters: SkaterStatLine[];
 }
@@ -330,6 +335,8 @@ export interface GoalieStatsFile {
   gameType: 2;
   fetchedAt: string;
   snapshotId?: string;
+  /** The completed-night cutoff, equal to skater-stats.json's `dataThrough` (see there). */
+  dataThrough?: string;
   source: string;
   goalies: GoalieStatLine[];
 }

@@ -20,14 +20,22 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const POSITION_CODES: readonly SkaterPositionCode[] = ['C', 'L', 'R', 'D'];
 
-export function statsPageUrl(report: StatsReport, season: string, start: number): string {
+/**
+ * The season filter, optionally bounded to games dated on or before `upTo` (an ET game date): the completed-night cutoff (cutoff.ts). The NHL's aggregate
+ * endpoints honor the bound exactly (verified 2026-12-06 against the live API: for every skater and goalie the change from `upTo` to the day after equals that
+ * day's game rows). Without `upTo` the query is the season to date, as before.
+ */
+export const seasonFilter = (season: string, upTo?: string): string =>
+  `gameTypeId=${STATS_GAME_TYPE} and seasonId<=${season} and seasonId>=${season}${upTo ? ` and gameDate<="${upTo} 23:59:59"` : ''}`;
+
+export function statsPageUrl(report: StatsReport, season: string, start: number, upTo?: string): string {
   const p = new URLSearchParams({
     isAggregate: 'false',
     isGame: 'false',
     start: String(start),
     limit: String(STATS_PAGE_SIZE),
     sort: JSON.stringify([{ property: 'playerId', direction: 'ASC' }]),
-    cayenneExp: `gameTypeId=${STATS_GAME_TYPE} and seasonId<=${season} and seasonId>=${season}`,
+    cayenneExp: seasonFilter(season, upTo),
   });
   return `${STATS_BASE}/skater/${report}?${p}`;
 }
@@ -52,12 +60,13 @@ export async function fetchStatsReport(
   getJson: (url: string) => Promise<unknown>,
   report: StatsReport,
   season: string,
+  upTo?: string,
 ): Promise<{ rows: Json[]; firstPage: unknown }> {
   const rows: Json[] = [];
   let total: number | undefined;
   let firstPage: unknown;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const body = await getJson(statsPageUrl(report, season, page * STATS_PAGE_SIZE));
+    const body = await getJson(statsPageUrl(report, season, page * STATS_PAGE_SIZE, upTo));
     if (page === 0) firstPage = body;
     const parsed = parseStatsPage(body, report);
     if (total === undefined) total = parsed.total;

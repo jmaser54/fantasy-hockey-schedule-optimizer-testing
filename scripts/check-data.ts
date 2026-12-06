@@ -94,6 +94,9 @@ if (insightsRaw !== undefined) {
     process.exit(1);
   }
   console.log(`OK: insights inputs for ${Object.keys(ins.players).length} skaters, ${Object.keys(ins.goalies).length} goalies; nights ${ins.windowNights}/${ins.windowTarget}${ins.complete ? '' : ' (incomplete)'}; games through ${ins.gamesThrough ?? '-'}`);
+  // Not a gate (the insights inputs are derived, unpublished and non-blocking), but a run that left them on an older night must say so.
+  const cut = statsRaw === undefined ? undefined : (JSON.parse(statsRaw) as { dataThrough?: string }).dataThrough;
+  if (cut !== undefined && ins.gamesThrough !== cut) console.log(`warning (insights): the insights inputs end at ${String(ins.gamesThrough)}, not at the cutoff ${cut}`);
 }
 // Player Rater inputs: validated when present (created by the insights refresh, 2026-11-29).
 let raterRaw: string | undefined;
@@ -204,7 +207,7 @@ if (gameLogManifest !== undefined && statsRaw !== undefined) {
     files.set(Number(f.replace('.json', '')), JSON.parse(await readFile(`public/data/gamelogs/${f}`, 'utf8')));
   }
   const seasonGp = new Map<number, number>((st.skaters as { nhlId: number; gamesPlayed: number }[]).map((s) => [s.nhlId, s.gamesPlayed]));
-  const v = validateGameLogs(gameLogManifest, files, { season: data.season, snapshotId: st.snapshotId, statsFetchedAt: st.fetchedAt, seasonGp });
+  const v = validateGameLogs(gameLogManifest, files, { season: data.season, snapshotId: st.snapshotId, statsFetchedAt: st.fetchedAt, seasonGp, ...(typeof st.dataThrough === 'string' ? { dataThrough: st.dataThrough } : {}) });
   for (const w of v.warnings.slice(0, 5)) console.log(`warning (game logs): ${w}`);
   if (v.errors.length) {
     console.error(`Game logs failed validation:\n${v.errors.slice(0, 20).join('\n')}`);
