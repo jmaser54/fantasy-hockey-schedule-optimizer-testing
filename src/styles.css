@@ -647,6 +647,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tl-lineup-note { margin-top: -2px; }
 .trade-lineup-table th:first-child, .trade-lineup-table td:first-child { white-space: normal; }
 .trade-lineup-table td.n, .trade-lineup-table th.n { text-align: right; }
+@media (max-width: 400px) { table.team-table th, table.team-table td { padding-left: 6px; padding-right: 6px; } } /* the Schedules table keeps its columns, with whole-word headings, on a 360px phone (CI fonts are wider than local ones) */
 @media (max-width: 400px) { .trade-lineup-table th, .trade-lineup-table td { padding-left: 6px; padding-right: 6px; } }
 .impact-basis { margin-top: -4px; }
 .impact-window { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
