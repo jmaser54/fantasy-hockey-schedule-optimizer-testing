@@ -2842,6 +2842,10 @@ try {
             const expected = width <= 600 ? want : 1;
             if (r.lines !== expected || r.breaks) fail(`${label} at ${width}px (${mode}): "${text}" is on ${r.lines} line(s) (broken inside a word: ${r.breaks}), expected ${expected}`);
           }
+          // Headings are centered on phones (2026-12-07), the data cells keep their alignment, and desktop headings keep theirs.
+          const al = await pg.evaluate(() => ({ head: [...document.querySelectorAll('table.team-table:not(.sh-strip) thead th')].map((h) => getComputedStyle(h).textAlign), data: [...new Set([...document.querySelectorAll('table.team-table:not(.sh-strip) tbody tr:first-child td')].map((h) => getComputedStyle(h).textAlign))].join() }));
+          if (width <= 600 ? al.head.some((a) => a !== 'center') : al.head[0] !== 'right' || al.head[1] !== 'left' || al.head.slice(2).some((a) => a !== 'right')) fail(`${label} at ${width}px (${mode}): heading alignment ${al.head}`);
+          if (al.data !== 'right,left') fail(`${label} at ${width}px (${mode}): data cell alignment changed (${al.data})`);
           const ov = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           if (ov > 0) {
             const off = await pg.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).slice(0, 8).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`));

@@ -726,6 +726,7 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .team-cell .muted { display: none; }
   table.team-table th.sortable .hw { display: inline-block; max-width: min-content; white-space: normal; } /* Light-Night Games and the round headings: two lines on phones in every period (2026-12-07); breaks only at spaces */
   table.team-table th.sortable .hw-w { white-space: nowrap; }
+  table.team-table thead th, table.team-table thead th.sticky { text-align: center; } /* Schedules column headings centered on phones so a two-line heading is balanced (2026-12-07); the data cells keep their alignment */
   table.team-table.next-week th.sortable { white-space: normal; } /* Next Week's team schedule headers wrap so the table fits a phone (also in the persistent header copy) */
   .lgrid .sticky { min-width: 128px; max-width: 150px; white-space: normal; }
   th, td { padding: 6px 8px; }
