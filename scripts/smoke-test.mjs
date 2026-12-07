@@ -457,7 +457,9 @@ try {
     // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06), with the period toggle exactly as before; This Week and the others still work by hand.
     const modes = page.locator('.periodbar .mode-toggle button');
     if ((await modes.allTextContents()).join('|') !== 'This Week|Next Week|Playoffs|Custom') fail('the period toggle options or their order changed');
+    await page.waitForFunction(() => [...document.querySelectorAll('.periodbar .mode-toggle button[aria-pressed="true"]')].map((b) => b.textContent).join() === 'Playoffs', null, { timeout: 5_000 }).catch(() => {});
     if ((await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join() !== 'Playoffs') fail('Trade Lab does not open on Playoffs');
+    await page.waitForFunction(() => [...document.querySelectorAll('.periodbar [aria-label="Date range"] button[aria-pressed="true"]')].map((b) => b.textContent).join() === 'Full Playoffs', null, { timeout: 5_000 }).catch(() => {});
     if ((await page.locator('.periodbar [aria-label="Date range"] button[aria-pressed="true"]').allTextContents()).join() !== 'Full Playoffs') fail('Trade Lab does not open on Full Playoffs');
     const pressed = async () => (await page.waitForTimeout(300), await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join();
     // Leaving Trade Lab untouched gives Games Optimizer its own period back, and Trade Lab opens on Full Playoffs again.
