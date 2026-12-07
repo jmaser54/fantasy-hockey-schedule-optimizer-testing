@@ -1899,6 +1899,8 @@ try {
       if ((await pg.locator('.impact-window[aria-label="Production basis"] button[aria-pressed="true"]').allTextContents()).join() !== 'Season') fail('trade lab: Season is not the default production basis');
       if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom day box shows although Custom is not selected');
       const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
+      const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-custom')?.getBoundingClientRect(), card = document.querySelector('.tl-production'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
+      const geoSeason = await geo();
       await basisBtns.filter({ hasText: /^Last Season$/ }).click();
       await pg.waitForFunction(() => /Last Season rate \(2025–26\)/.test(document.querySelector('.impact-basis')?.textContent ?? ''), null, { timeout: 10_000 });
       await pg.waitForTimeout(500);
@@ -1907,6 +1909,12 @@ try {
       await basisBtns.filter({ hasText: /^Custom$/ }).click();
       const days = pg.getByLabel('Custom production days');
       await days.waitFor({ timeout: 10_000 });
+      // Layout (2026-12-07): the toggle stays one row of one-line, constant-size buttons and the day count sits to its right inside the card, whichever basis is chosen; nothing moves.
+      await pg.waitForTimeout(500);
+      const geoCustom = await geo();
+      if (!/^3\d\/3\d\/3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || (width < 600 && geoCustom.tLeft !== geoSeason.tLeft)) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 || (width >= 390 && geoCustom.customRight > geoCustom.inner)) fail(`trade lab at ${width}px: the day count is not on the toggle's row, to its right, inside the card ${JSON.stringify(geoCustom)}`);
       if ((await days.inputValue()) !== '30') fail(`trade lab: the Custom box starts at ${await days.inputValue()}, not 30`);
       if (!/^Last\s+Days$/.test((await pg.locator('.impact-custom').innerText()).replace(/\s+/g, ' ').trim())) fail(`trade lab: the Custom box reads ${JSON.stringify(await pg.locator('.impact-custom').innerText())}, not Last [30] Days`);
       await days.fill('15');

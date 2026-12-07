@@ -229,7 +229,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
         <div className="impact-controls">
         <div className="impact-window" role="group" aria-label="Production basis">
           {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
-            <button key={b.id} type="button" className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
+            <button key={b.id} type="button" data-label={b.label} className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
               {b.label}
             </button>
           ))}

@@ -652,22 +652,22 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .impact-basis { margin-top: -4px; }
 /* Toggle on the left, the Custom day count to its right on the same row ("Last" above the input, "Days" beside it). The row reserves the stacked control's height, so choosing Custom never moves the page. */
 .impact-controls { display: flex; align-items: flex-end; gap: 8px; min-height: 50px; }
-.impact-custom { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 5px; align-items: center; color: var(--muted); }
-.impact-custom-last { grid-column: 1; grid-row: 1; text-align: center; line-height: 1.1; }
-.impact-custom input { grid-column: 1; grid-row: 2; }
-.impact-custom-days { grid-column: 2; grid-row: 2; }
-.impact-custom input { width: 3.2em; min-height: 32px; padding: 2px 6px; text-align: center; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
-.impact-custom input[aria-invalid='true'] { border-color: var(--bad); }
-.impact-window { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.impact-window button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 4px 11px; cursor: pointer; min-height: 32px; }
+/* The toggle never wraps or resizes: nowrap labels, and each button is as wide as its bold (selected) label so picking a basis does not change its width; the day-count control is the part that gives way. */
+.impact-window { flex: none; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.impact-window button { display: inline-flex; flex-direction: column; align-items: center; white-space: nowrap; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 4px 11px; cursor: pointer; min-height: 32px; justify-content: center; }
+.impact-window button::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
 .impact-window button + button { border-left: 1px solid var(--border); }
 .impact-window button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.impact-custom { flex: 0 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(34px, 3.2em) auto; grid-template-rows: auto auto; column-gap: 5px; align-items: center; color: var(--muted); white-space: nowrap; }
+.impact-custom-last { grid-column: 1; grid-row: 1; text-align: center; line-height: 1.1; }
+.impact-custom input { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; padding: 2px 4px; text-align: center; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.impact-custom input[aria-invalid='true'] { border-color: var(--bad); }
+.impact-custom-days { grid-column: 2; grid-row: 2; }
 @media (max-width: 400px) {
   .impact-controls { gap: 6px; }
-  .impact-window button { padding: 4px 6px; font-size: 12px; white-space: nowrap; }
+  .impact-window button { padding: 4px 6px; font-size: 12px; }
   .impact-basis { min-height: 54px; } /* Custom's longer basis line wraps to a third line on a phone: reserve it so switching bases never moves the page */
   .impact-custom { column-gap: 4px; }
-  .impact-custom input { width: 2.9em; padding: 2px 3px; }
 }
 .pp-rows { display: grid; }
 .pp-row { padding: 8px 0; border-top: 1px solid var(--border); display: grid; gap: 6px; }
