@@ -226,6 +226,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
     <section className="tl-card tl-production">
       <div className="tl-card-head">
         <h3>Projected Production</h3>
+        <div className="impact-controls">
         <div className="impact-window" role="group" aria-label="Production basis">
           {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
             <button key={b.id} type="button" className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
@@ -233,10 +234,9 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
             </button>
           ))}
         </div>
-      </div>
       {rate.basis === 'custom' && (
         <label className="impact-custom small">
-          Last
+          <span className="impact-custom-last">Last</span>
           <input
             type="text"
             inputMode="numeric"
@@ -252,9 +252,11 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
             }}
             onBlur={() => setDraft(String(rate.customDays))}
           />
-          Days
+          <span className="impact-custom-days">Days</span>
         </label>
       )}
+        </div>
+      </div>
       <div className="small muted impact-basis">
         <b>{baseLabel}</b> rate ({detail}) × games remaining in {periodName}
       </div>
