@@ -5,8 +5,9 @@ import { DEFAULT_PERIODS } from '../domain/league.ts';
 import { historicalBenchmark, savedFromHistorical, type BenchmarkChoice } from '../domain/evaluator.ts';
 import { defaultEvaluatorPrefs, parseEvaluatorPrefs, serializeEvaluatorPrefs, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { readScroll, restoreScroll, useKept } from './Evaluator.tsx';
+import { AREAS } from './App.tsx';
 import { sortKeyForSeason } from './evaluatorFormat.ts';
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, tradeLabSelection } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen } from './periodModes.ts';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -114,31 +115,44 @@ describe('scroll position survives the season change', () => {
   });
 });
 
-describe('Trade Lab opens on Playoffs → Full Playoffs (2026-12-06)', () => {
+describe('Playoffs open on Full Playoffs; a round chosen this session is kept (2026-12-07)', () => {
   const first = DEFAULT_PERIODS[0]!.id;
-  it('applies on opening Trade Lab while nothing was chosen this visit, and only once it is in place', () => {
-    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: false, applied: false })).toBe(true);
-    expect(shouldApplyTradeLabDefault({ onTradeLab: false, deliberate: false, applied: false })).toBe(false); // other destinations keep This Week
-    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: true, applied: false })).toBe(false); // a deliberate choice is kept
-    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: false, applied: true })).toBe(false); // already in place
+  it('an untouched Playoffs period is Full Playoffs, whatever round an older visit saved (including the old default Round 1)', () => {
+    expect(periodSelection('playoffs', null, first)).toBe(FULL_PLAYOFFS_ID);
+    expect(periodSelection('playoffs', null, FULL_PLAYOFFS_ID)).toBe(FULL_PLAYOFFS_ID);
+    for (const saved of DEFAULT_PERIODS.slice(1).map((p) => p.id)) expect(periodSelection('playoffs', null, saved)).toBe(FULL_PLAYOFFS_ID);
   });
-  it('leaving Trade Lab untouched gives the other destinations their period back; a deliberate choice is never undone', () => {
-    expect(shouldRestoreAfterTradeLab({ onTradeLab: false, applied: true })).toBe(true);
-    expect(shouldRestoreAfterTradeLab({ onTradeLab: true, applied: true })).toBe(false); // still on Trade Lab
-    expect(shouldRestoreAfterTradeLab({ onTradeLab: false, applied: false })).toBe(false); // nothing automatic to undo (a choice clears `applied`)
+  it('a deliberately chosen round, Round 1 included, is kept for the session and when Playoffs is entered again', () => {
+    const chosen = roundChosen('playoffs', null, first);
+    expect(chosen).toBe(first);
+    expect(periodSelection('playoffs', chosen, first)).toBe(first);
+    // leaving Playoffs and coming back: the choice is not touched by choices made in other modes
+    const after = roundChosen('custom', chosen, 'custom-1');
+    expect(after).toBe(first);
+    expect(periodSelection('playoffs', after, 'custom-1')).toBe(first);
+    // a later round replaces it
+    const second = DEFAULT_PERIODS[1]!.id;
+    expect(periodSelection('playoffs', roundChosen('playoffs', after, second), first)).toBe(second);
+    // choosing Full Playoffs by hand is a choice too
+    expect(periodSelection('playoffs', roundChosen('playoffs', after, FULL_PLAYOFFS_ID), first)).toBe(FULL_PLAYOFFS_ID);
   });
-  it('shows the untouched default round as Full Playoffs, and keeps any other saved selection', () => {
-    expect(tradeLabSelection(first, first, true)).toBe(FULL_PLAYOFFS_ID);
-    expect(tradeLabSelection(FULL_PLAYOFFS_ID, first, true)).toBe(FULL_PLAYOFFS_ID);
-    for (const saved of DEFAULT_PERIODS.slice(1).map((p) => p.id)) expect(tradeLabSelection(saved, first, true)).toBe(saved);
-    // after any deliberate choice the saved selection is used as it is
-    expect(tradeLabSelection(first, first, false)).toBe(first);
+  it('other modes use the saved selection exactly as before', () => {
+    for (const m of ['thisWeek', 'week', 'custom'] as const) expect(periodSelection(m, first, 'custom-1')).toBe('custom-1');
+    expect(roundChosen('week', null, 'week')).toBeNull();
   });
   it('the Full Playoffs window id is the one the period bar builds', () => {
     expect(FULL_PLAYOFFS_ID).toBe('all');
   });
-  it('no toggle changed: same options, order and labels, and every other destination still starts on This Week', () => {
-    expect(DEFAULT_PERIOD_MODE).toBe('thisWeek');
+  it('a visit starts on Next Week and the toggle is unchanged: same options, order and labels', () => {
+    expect(DEFAULT_PERIOD_MODE).toBe('week');
     expect(PERIOD_MODES.map((m) => [m.id, m.label])).toEqual([['thisWeek', 'This Week'], ['week', 'Next Week'], ['playoffs', 'Playoffs'], ['custom', 'Custom']]);
+  });
+});
+
+describe('main navigation (2026-12-07)', () => {
+  it('Games Optimizer, Stats Normalizer, Trade Lab, then Settings (the former My Team) on the far right', () => {
+    expect(AREAS.map((a) => a.label)).toEqual(['Games Optimizer', 'Stats Normalizer', 'Trade Lab', 'Settings']);
+    expect(AREAS[0]!.id).toBe('planner'); // Games Optimizer stays the landing area
+    expect(AREAS.at(-1)).toMatchObject({ id: 'team', first: 'roster' }); // same destination, roster and League Settings
   });
 });

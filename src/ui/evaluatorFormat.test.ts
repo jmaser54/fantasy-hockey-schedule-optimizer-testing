@@ -107,8 +107,8 @@ describe('League Settings categories in the tables', () => {
     const all = STAT_GROUPS.find((g) => g.id === 'all')!.stats;
     expect(visibleStats(all, ['g', 'hit', 'pm'])).toEqual(['goals', 'hits', 'plusMinus']);
     expect(visibleStats(all, ['g', 'a', 'pts', 'ppp', 'shp', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'atoi'])).not.toContain('shootingPct');
-    expect(availableGroups(['g'], true).map((g) => g.id)).toEqual(['scoring', 'research', 'all']);
-    expect(availableGroups(['g'], false).map((g) => g.id)).toEqual(['scoring', 'all']);
+    expect(availableGroups(['g'], true).map((g) => g.id)).toEqual(['all', 'scoring', 'research']);
+    expect(availableGroups(['g'], false).map((g) => g.id)).toEqual(['all', 'scoring']);
   });
 });
 
@@ -236,5 +236,11 @@ describe('researchValue: POS RK', () => {
   });
   it('has no value without a rank (sorted last)', () => {
     expect(researchValue(rater, 2, 'posrk', true, ['C'], 'C', 'normalized')).toBeNull();
+  });
+});
+
+describe('stat group order (2026-12-07)', () => {
+  it('All is first, like the position selector, and the other groups keep their order', () => {
+    expect(availableGroups(['g', 'hit', 'pm'], true).map((g) => [g.id, g.label])).toEqual([['all', 'All'], ['scoring', 'Scoring'], ['peripherals', 'Peripherals'], ['rates', 'Rates'], ['research', 'Research']]);
   });
 });

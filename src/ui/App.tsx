@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, PERIOD_MODES, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, tradeLabSelection, type PeriodMode } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, PERIOD_MODES, periodSelection, roundChosen, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -7,11 +7,11 @@ import { applyEligibility } from '../domain/eligibility.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
 import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
-import { DEFAULT_PERIODS, isLeagueComplete } from '../domain/league.ts';
+import { isLeagueComplete } from '../domain/league.ts';
 import { describeGaps } from '../domain/setupGaps.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import type { ISODate, Player } from '../domain/types.ts';
-import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
+import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
 import brandMark from '../assets/calendarstick-mark.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
@@ -50,11 +50,11 @@ const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
 type AreaId = 'planner' | 'evaluator' | 'team' | 'trades';
-const AREAS: { id: AreaId; label: string; first: TabId }[] = [
+export const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
   { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
-  { id: 'team', label: 'My Team', first: 'roster' },
   { id: 'trades', label: 'Trade Lab', first: 'trades' },
+  { id: 'team', label: 'Settings', first: 'roster' },
 ];
 const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, team: TEAM_TABS, trades: TRADE_TABS };
 const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : isTradeTab(t) ? 'trades' : 'planner');
@@ -246,7 +246,6 @@ export function App() {
             data={status.data}
             toast={toast}
             periodBar={!about && (area === 'planner' || area === 'trades')}
-            onTradeLab={!about && tab === 'trades'}
             onOpenSettings={() => go('league-settings')}
           >
             {about && <AboutView />}
@@ -345,12 +344,10 @@ function Ready(props: {
   toast: AppCtx['toast'];
   /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
-  /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */
-  onTradeLab?: boolean;
   onOpenSettings: () => void;
   children: React.ReactNode;
 }) {
-  const { state, dispatch, toast } = props;
+  const { state, dispatch: baseDispatch, toast } = props;
   // The user's league eligibility overrides (League Settings) are applied once, here, to the whole directory: every table, search, filter, lineup, schedule, trade and card below reads the same positions.
   const data = useMemo(() => ({ ...props.data, players: applyEligibility(props.data.players, state.eligibility) as typeof props.data.players }), [props.data, state.eligibility]);
 
@@ -360,44 +357,22 @@ function Ready(props: {
   useEffect(() => {
     for (const e of state.roster) {
       const p = lookup.resolve(e.playerId);
-      if (p && p.id !== e.playerId) dispatch({ type: 'replacePlayer', from: e.playerId, to: p.id });
+      if (p && p.id !== e.playerId) baseDispatch({ type: 'replacePlayer', from: e.playerId, to: p.id });
     }
-  }, [lookup, state.roster, dispatch]);
+  }, [lookup, state.roster, baseDispatch]);
 
   const teams = useMemo(() => new Map(data.teams.map((t) => [t.id, t])), [data.teams]);
 
-  const [mode, setModeState] = useState<Mode>(DEFAULT_PERIOD_MODE);
-  // Trade Lab's default (2026-12-06): Playoffs → Full Playoffs whenever it opens, until the user chooses a period (then their choice stands everywhere). Not saved; a saved non-default round is kept; leaving Trade Lab untouched puts the other destinations back on their period.
-  const deliberate = useRef(false);
-  const [fullDefault, setFullDefault] = useState(false);
-  const chosePeriod = () => {
-    deliberate.current = true;
-    setFullDefault(false);
-  };
-  const setMode = (m: Mode) => {
-    chosePeriod();
-    setModeState(m);
-  };
-  // Any later change of the saved selection (the round buttons, the Lineup period cards) is a deliberate choice too.
-  const lastSelection = useRef(state.selection);
-  useEffect(() => {
-    if (lastSelection.current !== state.selection) {
-      lastSelection.current = state.selection;
-      chosePeriod();
-    }
-  }, [state.selection]); // eslint-disable-line react-hooks/exhaustive-deps
-  const modeBeforeTradeLab = useRef<Mode>(DEFAULT_PERIOD_MODE);
-  useEffect(() => {
-    if (shouldApplyTradeLabDefault({ onTradeLab: !!props.onTradeLab, deliberate: deliberate.current, applied: fullDefault })) {
-      modeBeforeTradeLab.current = mode;
-      setModeState('playoffs');
-      setFullDefault(true);
-    } else if (shouldRestoreAfterTradeLab({ onTradeLab: !!props.onTradeLab, applied: fullDefault })) {
-      // Leaving Trade Lab with its automatic default still in place: the other destinations go back to the period they had (This Week on a new visit).
-      setModeState(modeBeforeTradeLab.current);
-      setFullDefault(false);
-    }
-  }, [props.onTradeLab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [mode, setMode] = useState<Mode>(DEFAULT_PERIOD_MODE);
+  // The Playoffs round the user chose this session (2026-12-07). Not saved: an untouched Playoffs period shows Full Playoffs, whatever round an older save holds.
+  const [chosenRound, setChosenRound] = useState<string | null>(null);
+  const dispatch = useCallback(
+    (a: Action) => {
+      if (a.type === 'select') setChosenRound((cur) => roundChosen(mode, cur, a.selection));
+      baseDispatch(a);
+    },
+    [mode, baseDispatch],
+  );
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 
@@ -431,8 +406,8 @@ function Ready(props: {
   }, [customPeriods, customTotal]);
 
   const windows = mode === 'thisWeek' ? [thisWeekWindow] : mode === 'week' ? [weekWindow] : mode === 'playoffs' ? playoffWindows : customWindows;
-  // Playoffs default to the first round; Custom to its first period. Neither has a window until one exists.
-  const selection = tradeLabSelection(state.selection, DEFAULT_PERIODS[0]?.id, fullDefault && mode === 'playoffs');
+  // Playoffs default to Full Playoffs (until a round is chosen this session); Custom to its first period. Neither has a window until one exists.
+  const selection = periodSelection(mode, chosenRound, state.selection);
   const selected: Window | undefined = windows.find((w) => w.id === selection) ?? windows[0];
 
   const playersMap = useMemo(() => {

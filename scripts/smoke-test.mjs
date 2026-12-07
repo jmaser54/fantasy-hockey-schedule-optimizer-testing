@@ -431,9 +431,9 @@ try {
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (order.join('|') !== 'Schedules|Grid|Lineup') fail(`Games Optimizer tab order: ${order.join(', ')}`);
-  // Four product areas (2026-12-03: Trade Lab is its own top-level destination, after My Team, with no second row): My Team holds My Roster and League Settings.
+  // Four product areas (2026-12-03: Trade Lab is its own top-level destination, with no second row; 2026-12-07: My Team is Settings, last): Settings holds My Roster and League Settings.
   const areaNames = (await page.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|My Team|Trade Lab') fail(`product areas: ${areaNames.join(', ')}`);
+  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Trade Lab|Settings') fail(`product areas: ${areaNames.join(', ')}`);
   if (await page.locator('.settings-btn').count()) fail('the top-bar League Settings button is still shown');
   await page.getByRole('tab', { name: 'Grid', exact: true }).click();
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
@@ -454,28 +454,44 @@ try {
     if (!page.url().endsWith('#trades') || (await cur()) !== 'Trade Lab') fail(`Trade Lab did not open as its own area (${page.url()}, current "${await cur()}")`);
     if (await page.locator('.tabbar-row').count()) fail('Trade Lab shows a second tab row');
     if (!(await page.locator('.periodbar .segmented').first().isVisible())) fail('Trade Lab lost its period bar');
-    // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06), with the period toggle exactly as before; This Week and the others still work by hand.
+    // One shared period bar (2026-12-07): a visit starts on Next Week everywhere, Trade Lab included, and the toggle is exactly as before.
     const modes = page.locator('.periodbar .mode-toggle button');
     if ((await modes.allTextContents()).join('|') !== 'This Week|Next Week|Playoffs|Custom') fail('the period toggle options or their order changed');
-    await page.waitForFunction(() => [...document.querySelectorAll('.periodbar .mode-toggle button[aria-pressed="true"]')].map((b) => b.textContent).join() === 'Playoffs', null, { timeout: 5_000 }).catch(() => {});
-    if ((await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join() !== 'Playoffs') fail('Trade Lab does not open on Playoffs');
-    await page.waitForFunction(() => [...document.querySelectorAll('.periodbar [aria-label="Date range"] button[aria-pressed="true"]')].map((b) => b.textContent).join() === 'Full Playoffs', null, { timeout: 5_000 }).catch(() => {});
-    if ((await page.locator('.periodbar [aria-label="Date range"] button[aria-pressed="true"]').allTextContents()).join() !== 'Full Playoffs') fail('Trade Lab does not open on Full Playoffs');
     const pressed = async () => (await page.waitForTimeout(300), await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join();
-    // Leaving Trade Lab untouched gives Games Optimizer its own period back, and Trade Lab opens on Full Playoffs again.
-    await areaBtn('Games Optimizer').click();
-    if ((await pressed()) !== 'This Week') fail(`Games Optimizer after an untouched Trade Lab is on ${await pressed()}, not This Week`);
-    await areaBtn('Trade Lab').click();
-    if ((await pressed()) !== 'Playoffs') fail('Trade Lab does not open on Playoffs the second time');
-    // By hand: every option still works; a deliberate choice stands, here and in the other destinations.
-    await modes.filter({ hasText: 'Next Week' }).click();
-    if ((await pressed()) !== 'Next Week') fail('Next Week could not be chosen in Trade Lab');
-    await areaBtn('Games Optimizer').click();
-    if ((await pressed()) !== 'Next Week') fail('a deliberate Trade Lab choice was undone when leaving');
-    await areaBtn('Trade Lab').click();
-    if ((await pressed()) !== 'Next Week') fail('a deliberate choice was overridden when reopening Trade Lab');
+    const round = async () => (await page.waitForTimeout(300), await page.locator('.periodbar [aria-label="Date range"] button[aria-pressed="true"]').allTextContents()).join();
+    if ((await pressed()) !== 'Next Week') fail(`Trade Lab opens on ${await pressed()}, not Next Week`);
+    // An untouched Trade Lab visit changes nothing in the other destinations.
+    for (const area of ['Games Optimizer', 'Trade Lab', 'Games Optimizer']) {
+      await areaBtn(area).click();
+      if ((await pressed()) !== 'Next Week') fail(`${area} shows ${await pressed()}, not Next Week, after an untouched Trade Lab visit`);
+    }
+    for (const tab of ['Lineup', 'Grid', 'Schedules']) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      if ((await pressed()) !== 'Next Week') fail(`the ${tab} tab shows ${await pressed()}, not Next Week`);
+    }
+    // By hand: This Week still works and is kept across the destinations and Trade Lab.
     await modes.filter({ hasText: 'This Week' }).click();
-    if ((await pressed()) !== 'This Week') fail('This Week could not be chosen in Trade Lab');
+    for (const area of ['Trade Lab', 'Games Optimizer']) {
+      await areaBtn(area).click();
+      if ((await pressed()) !== 'This Week') fail(`a deliberate This Week was lost in ${area} (${await pressed()})`);
+    }
+    // Entering Playoffs untouched shows Full Playoffs, in every destination that has the bar; a round chosen by hand is kept, including Round 1.
+    await modes.filter({ hasText: 'Playoffs' }).click();
+    if ((await round()) !== 'Full Playoffs') fail(`Playoffs opens on ${await round()}, not Full Playoffs`);
+    await areaBtn('Trade Lab').click();
+    if ((await pressed()) !== 'Playoffs' || (await round()) !== 'Full Playoffs') fail(`Trade Lab shows ${await pressed()} / ${await round()}, not Playoffs / Full Playoffs`);
+    await page.locator('.periodbar [aria-label="Date range"] button', { hasText: 'Round 1' }).click();
+    if ((await round()) !== 'Round 1') fail('Round 1 could not be chosen in Trade Lab');
+    await areaBtn('Games Optimizer').click();
+    if ((await round()) !== 'Round 1') fail(`a deliberately chosen Round 1 was not kept in Games Optimizer (${await round()})`);
+    await modes.filter({ hasText: 'Next Week' }).click();
+    await modes.filter({ hasText: 'Playoffs' }).click();
+    if ((await round()) !== 'Round 1') fail(`re-entering Playoffs lost the deliberate Round 1 (${await round()})`);
+    await areaBtn('Trade Lab').click();
+    if ((await round()) !== 'Round 1') fail(`Trade Lab lost the deliberate Round 1 (${await round()})`);
+    await page.locator('.periodbar [aria-label="Date range"] button', { hasText: 'Full Playoffs' }).click();
+    await modes.filter({ hasText: 'Next Week' }).click();
+    await areaBtn('Games Optimizer').click();
     await areaBtn('Stats Normalizer').click();
     if (!page.url().endsWith('#evaluator') || (await cur()) !== 'Stats Normalizer') fail(`Stats Normalizer did not open (${page.url()})`);
     await page.getByRole('tab', { name: 'Player Rankings', exact: true }).click();
@@ -484,13 +500,13 @@ try {
     if (!page.url().endsWith('#player-rankings')) fail(`Stats Normalizer did not reopen on its last tab (${page.url()})`);
     await areaBtn('Games Optimizer').click();
     if ((await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.trim()).join('|') !== 'Schedules|Grid|Lineup') fail('Games Optimizer tabs changed');
-    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | My Team | Trade Lab, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
+    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | Trade Lab | Settings, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
   }
-  const myTeam = () => page.getByRole('button', { name: 'My Team', exact: true }).click();
+  const myTeam = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
   await myTeam();
   const teamTabs = (await page.locator('.team-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
-  if (teamTabs.join('|') !== 'My Roster|League Settings') fail(`My Team tabs: ${teamTabs.join(', ')}`);
-  if (!(await page.getByRole('tab', { name: /^My Roster/ }).getAttribute('aria-selected')) || !page.url().endsWith('#roster')) fail('My Team did not open on My Roster (#roster)');
+  if (teamTabs.join('|') !== 'My Roster|League Settings') fail(`Settings tabs: ${teamTabs.join(', ')}`);
+  if (!(await page.getByRole('tab', { name: /^My Roster/ }).getAttribute('aria-selected')) || !page.url().endsWith('#roster')) fail('Settings did not open on My Roster (#roster)');
   if (!(await page.getByLabel('Paste player names').isVisible())) fail('paste mode is not the default on the roster page');
   // Upload Image: the panel opens and the self-hosted OCR engine files are served (OCR itself isn't run here).
   await page.getByRole('tab', { name: 'Upload Image' }).click();
@@ -533,9 +549,9 @@ try {
   const mark = (sel) => page.locator(`${sel} .needs-mark`).count();
   const rosterTab = '.team-tabs .tab:has-text("My Roster")';
   const settingsTab = '.team-tabs .tab:has-text("League Settings")';
-  const teamArea = '.areas .area:has-text("My Team")';
+  const teamArea = '.areas .area:has-text("Settings")';
   if ((await mark(rosterTab)) !== 0) fail('My Roster mark still shown with a player on the roster');
-  if ((await mark(settingsTab)) !== 1 || (await mark(teamArea)) !== 1) fail('League Settings / My Team mark missing while league settings are blank');
+  if ((await mark(settingsTab)) !== 1 || (await mark(teamArea)) !== 1) fail('League Settings / Settings mark missing while league settings are blank');
   await page.getByRole('tab', { name: /^League Settings/ }).click();
   if (!page.url().endsWith('#league-settings')) fail(`League Settings is not at #league-settings: ${page.url()}`);
   // 2026-12-01: the "!" says what is incomplete and where: tooltips name the blank fields, League Settings outlines them and lists them in a note,
@@ -543,7 +559,7 @@ try {
   const settingsHint = (await page.locator(settingsTab).getAttribute('title')) ?? '';
   if (!/League Settings is incomplete: .*Roster Size.*IR Slots.*slot counts.*Scoring Categories/.test(settingsHint)) fail(`League Settings tooltip does not name the incomplete fields: ${settingsHint}`);
   if (/My Roster/.test(settingsHint) || (await page.locator(rosterTab).getAttribute('title'))) fail('the League Settings / My Roster tooltips are mixed up');
-  if (!/League Settings is incomplete/.test((await page.locator(teamArea).getAttribute('title')) ?? '')) fail('the My Team tooltip does not mention League Settings');
+  if (!/League Settings is incomplete/.test((await page.locator(teamArea).getAttribute('title')) ?? '')) fail('the Settings tooltip does not mention League Settings');
   const stillNeeded = (await page.locator('.needs-note > span').last().innerText()).trim();
   if (stillNeeded !== 'Still needed: Roster Size, IR Slots, Daily Lineup Slots, Scoring Categories. Press save to confirm.') fail(`League Settings note wording: ${stillNeeded}`);
   // One Save, in reach without scrolling (pinned to the bottom of the viewport), named for what it saves; the default playoff dates ask for a review (not an error).
@@ -571,7 +587,7 @@ try {
   // Save keeps the user on the page and clears the marks.
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
-  if ((await mark(settingsTab)) !== 0 || (await mark(teamArea)) !== 0) fail('League Settings / My Team mark still shown after completing league settings');
+  if ((await mark(settingsTab)) !== 0 || (await mark(teamArea)) !== 0) fail('League Settings / Settings mark still shown after completing league settings');
   if (await page.locator('.review-note, .review-badge').count()) fail('the playoff review prompt stays after Save confirmed the settings');
   if ((await page.locator('.needs-note').count()) || (await outlined()) || (await page.locator(settingsTab).getAttribute('title')) || (await page.locator(teamArea).getAttribute('title'))) fail('League Settings still shows an incomplete note, outline or tooltip once complete');
   // Confirming the prompt discards the edits and navigates.
@@ -800,8 +816,16 @@ try {
     const primary = parseFloat(await goalsCell.locator('b').innerText());
     const actual = parseFloat(await goalsCell.locator('.ev-actual').innerText());
     if (!(actual > 0 && Number.isInteger(actual) && primary > 0 && primary !== actual)) fail(`My Players Per 60: McDavid goals show ${primary} over ${actual}`);
+    const groupOrder = async (where) => {
+      const names = (await page.locator('[aria-label="Stat group"] button').allTextContents()).map((t) => t.trim());
+      const want = ['All', 'Scoring', 'Peripherals', 'Rates', 'Research'];
+      if (names[0] !== 'All' || names.join() !== want.filter((n) => names.includes(n)).join()) fail(`${where}: the Stats group order is ${names.join(' | ')}, not All first then Scoring | Peripherals | Rates | Research`);
+    };
+    await groupOrder('My Players');
     await page.getByRole('tab', { name: 'Player Rankings' }).click();
     if ((await bench.inputValue()) !== 'per-60') fail('Player Rankings lost the Per 60 benchmark after visiting My Players');
+    await groupOrder('Player Rankings');
+    console.log('stat group order OK: All | Scoring | Peripherals | Rates | Research on Player Rankings and My Players');
     await page.locator('[aria-label="Position"]').getByRole('button', { name: 'All', exact: true }).click();
     await bench.selectOption('league-max');
     await page.waitForTimeout(300);
@@ -1820,8 +1844,9 @@ try {
       await pg.getByRole('button', { name: 'Season', exact: true }).click();
       // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
       if (width === 1280) {
-        // Trade Lab opened on Playoffs -> Full Playoffs by default (2026-12-06): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
-        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs'), null, { timeout: 10_000 }).catch(() => fail('trade lab: the results are not for Full Playoffs by default'));
+        // Entering Playoffs shows Full Playoffs (2026-12-07; Trade Lab starts on Next Week like every destination): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
+        await pg.getByRole('button', { name: 'Playoffs', exact: true }).click();
+        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs'), null, { timeout: 10_000 }).catch(() => fail('trade lab: the results are not for Full Playoffs after entering Playoffs'));
         const full = { start: '2027-02-22', end: '2027-04-04' }; // the Full Playoffs preset (League Settings default rounds)
         for (const x of [out, inc]) {
           const n = teamGames(x, full).length;
@@ -1829,7 +1854,7 @@ try {
           if (n === 0 || !text.includes(`${n} ${n === 1 ? 'game' : 'games'}`)) fail(`trade lab (Full Playoffs): ${nameOf(x)} should read "${n} games", got ${JSON.stringify(text)}`);
         }
         await checkA('Full Playoffs', out, 'out', 0, 's'); await checkA('Full Playoffs', inc, 'in', 0, 's');
-        console.log('trade lab default OK: Playoffs / Full Playoffs on open, games and projected totals match the schedule');
+        console.log('trade lab Playoffs OK: Full Playoffs on entering Playoffs, games and projected totals match the schedule');
         for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
           await pg.getByRole('button', { name: mode, exact: true }).click();
           await pg.waitForFunction((m) => document.querySelector('.impact-basis')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });
@@ -2701,7 +2726,7 @@ try {
   // adds DEF and GS / L / OTL / GA columns to Player Rankings and My Players; unselecting removes them, and nothing unselected is shown.
   {
     const setCats = async (labels, on) => {
-      await page.getByRole('button', { name: 'My Team', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('tab', { name: /^League Settings/ }).click();
       for (const l of labels) await page.getByRole('checkbox', { name: new RegExp(`^${l}`) }).setChecked(on);
       await page.getByRole('button', { name: 'Save' }).click();
@@ -3152,7 +3177,7 @@ try {
 
   // Document structure: one hidden H1 per destination, destination-first title, tab/tabpanel relations.
   {
-    const docs = [['rankings', 'Games Optimizer', 'Schedules', true], ['lineup', 'Games Optimizer', 'Lineup', true], ['evaluator', 'Stats Normalizer', 'My Players', true], ['player-rankings', 'Stats Normalizer', 'Player Rankings', true], ['roster', 'My Team', 'My Roster', true], ['trades', 'Trade Lab', 'Trade Lab', false]];
+    const docs = [['rankings', 'Games Optimizer', 'Schedules', true], ['lineup', 'Games Optimizer', 'Lineup', true], ['evaluator', 'Stats Normalizer', 'My Players', true], ['player-rankings', 'Stats Normalizer', 'Player Rankings', true], ['roster', 'Settings', 'My Roster', true], ['trades', 'Trade Lab', 'Trade Lab', false]];
     for (const [hash, h1, label, tabbed] of docs) {
       await page.goto(`${base}#${hash}`, { waitUntil: 'load' });
       await page.waitForTimeout(800);
@@ -3172,7 +3197,7 @@ try {
     await page.goto(`${base}#about`, { waitUntil: 'load' });
     await page.waitForTimeout(500);
     if ((await page.title()) !== 'About · Playoff Planner') fail('About title wrong');
-    console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, My Team, Trade Lab), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
+    console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, Trade Lab, Settings), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
   }
 
   // Report GA4 page views for the initial load plus tab switches.
@@ -3185,7 +3210,7 @@ try {
     await (tab === 'Trade Lab' ? page.getByRole('button', { name: 'Trade Lab', exact: true }) : page.getByRole('tab', { name: tab })).click();
     await page.waitForTimeout(1500);
   }
-  await page.getByRole('button', { name: 'My Team', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.waitForTimeout(1500);
   await page.waitForTimeout(3000);
   const views = gaHits.filter((h) => h.en === 'page_view');

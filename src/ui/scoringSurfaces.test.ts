@@ -42,9 +42,9 @@ describe('League Settings categories reach every player-stat table', () => {
     expect(goalieShown(['w', 'so', 'sv']).sort()).toEqual(['so', 'sv', 'w']);
   });
   it('stat groups are offered only when they keep a column', () => {
-    expect(availableGroups(['def'], false).map((g) => g.id)).toEqual(['scoring', 'all']);
-    expect(availableGroups(['hit'], false).map((g) => g.id)).toEqual(['peripherals', 'all']);
-    expect(availableGroups(['pm'], true).map((g) => g.id)).toEqual(['rates', 'research', 'all']);
+    expect(availableGroups(['def'], false).map((g) => g.id)).toEqual(['all', 'scoring']);
+    expect(availableGroups(['hit'], false).map((g) => g.id)).toEqual(['all', 'peripherals']);
+    expect(availableGroups(['pm'], true).map((g) => g.id)).toEqual(['all', 'rates', 'research']);
   });
   it('a selected category the season\'s data lacks is reported, not silently dashed', () => {
     const cur = [withCategoryStat({ nhlId: 1, name: 'A', teams: ['X'], position: 'C', gamesPlayed: 5, goals: 1, assists: 1, points: 2, plusMinus: 0, penaltyMinutes: 0, ppPoints: 1, shPoints: 0, shots: 1, hits: 0, blockedShots: 0, faceoffWins: 0, shootingPct: 0, faceoffWinPct: null, toiPerGame: 1, ppGoals: 1, shGoals: 0, gameWinningGoals: 0, faceoffLosses: 0 } as SkaterStatLine, () => 0)];

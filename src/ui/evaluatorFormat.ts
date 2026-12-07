@@ -247,9 +247,11 @@ export function unavailableStats(shown: readonly StatKey[], lines: readonly Skat
   return lines.length === 0 ? [] : shown.filter((k) => cat.has(k) && lines.every((l) => statValue(l, k) === null));
 }
 
-/** Stat groups to offer: Research when available, All always, the others only if they keep a column. */
-export const availableGroups = (selected: readonly string[], research: boolean) =>
-  STAT_GROUPS.filter((g) => (g.id === 'research' ? research : g.id === 'all' || visibleStats(g.stats, selected).length > 0));
+/** Stat groups to offer, All first (as in the position selector; 2026-12-07) then Scoring, Peripherals, Rates, Research: Research when available, All always, the others only if they keep a column. */
+export const availableGroups = (selected: readonly string[], research: boolean) => {
+  const offered = STAT_GROUPS.filter((g) => (g.id === 'research' ? research : g.id === 'all' || visibleStats(g.stats, selected).length > 0));
+  return [...offered.filter((g) => g.id === 'all'), ...offered.filter((g) => g.id !== 'all')];
+};
 
 /**
  * Rank rows on one value, highest first ('desc') or lowest first ('asc'); ties share a rank and list by GP (desc) then name;
