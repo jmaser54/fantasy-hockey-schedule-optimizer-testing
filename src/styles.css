@@ -669,6 +669,8 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
   .impact-basis { min-height: 54px; } /* Custom's longer basis line wraps to a third line on a phone: reserve it so switching bases never moves the page */
   .impact-custom { column-gap: 4px; }
 }
+.pp-body { display: grid; gap: 6px; }
+.pp-stale { opacity: 0.5; pointer-events: none; }
 .pp-rows { display: grid; }
 .pp-row { padding: 8px 0; border-top: 1px solid var(--border); display: grid; gap: 6px; }
 .pp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }

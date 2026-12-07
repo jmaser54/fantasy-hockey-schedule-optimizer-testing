@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import {
   availableBases, customWindow, effectiveBasis, parseCustomDays, rateSampleFor, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
@@ -170,7 +170,12 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
     : `last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}, ${win ? `${shortDate(win.from)}–${shortDate(win.to)}` : 'no games yet'}; this season’s games only`;
   const noRateWhere = rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}`;
 
-  let body;
+  // The results last shown for this trade. While another basis' statistics load they stay on screen (dimmed) instead of collapsing to a one-line message: that collapse shrank the
+  // page and made the browser clamp the scroll position, so tapping Last Season or Custom jumped the screen (2026-12-07).
+  const shown = useRef<{ key: string; node: ReactNode }>();
+  const shownKey = `${[...inP, ...outP].map((x) => x.id).join('|')}#${scoring.skater.join(',')}#${periodName}`;
+
+  let body: ReactNode;
   if (inP.length === 0 && outP.length === 0) {
     body = <div className="small muted pp-note">Goalies aren’t projected in Trade Lab. Add or drop a skater to see projected production.</div>;
   } else if (!isScoringComplete(scoring)) {
@@ -185,7 +190,14 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
       </div>
     );
   } else if (!rater.ready || !rate.ready) {
-    body = <div className="small muted pp-note">Loading player statistics…</div>;
+    body =
+      shown.current?.key === shownKey ? (
+        <div className="pp-body pp-stale" aria-busy="true">
+          {shown.current.node}
+        </div>
+      ) : (
+        <div className="small muted pp-note">Loading player statistics…</div>
+      );
   } else if (!rater.file) {
     body = <div className="small muted pp-note">Player statistics are not available right now.</div>;
   } else if (periodOver) {
@@ -193,7 +205,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
   } else if (projected.rows.length === 0) {
     body = <div className="small muted pp-note">No skater scoring categories apply.</div>;
   } else {
-    body = (
+    const results = (
       <>
         <div className="pp-rows">
           {projected.rows.map((r) => {
@@ -220,6 +232,8 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
         <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
       </>
     );
+    body = <div className="pp-body">{results}</div>;
+    shown.current = { key: shownKey, node: results };
   }
 
   return (

@@ -1901,10 +1901,17 @@ try {
       const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
       const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-custom')?.getBoundingClientRect(), card = document.querySelector('.tl-production'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
       const geoSeason = await geo();
+      // Stationary (2026-12-07): with the toggle mid-screen, choosing a basis whose statistics still have to load must not move the viewport (the results used to collapse to a one-line message and the browser clamped the scroll).
+      await pg.evaluate(() => scrollBy(0, document.querySelector('.impact-window').getBoundingClientRect().top - 300));
+      await pg.waitForTimeout(300);
+      const stillPos = () => pg.evaluate(() => [Math.round(scrollY), Math.round(document.querySelector('.impact-window').getBoundingClientRect().top)]);
+      const posBefore = await stillPos();
+      await pg.evaluate(() => { window.__moved = false; const base = [Math.round(scrollY), Math.round(document.querySelector('.impact-window').getBoundingClientRect().top)]; const f = () => { const g = document.querySelector('.impact-window'); if (g && (Math.round(scrollY) !== base[0] || Math.round(g.getBoundingClientRect().top) !== base[1])) window.__moved = true; requestAnimationFrame(f); }; f(); });
       await basisBtns.filter({ hasText: /^Last Season$/ }).click();
       await pg.waitForFunction(() => /Last Season rate \(2025–26\)/.test(document.querySelector('.impact-basis')?.textContent ?? ''), null, { timeout: 10_000 });
       await pg.waitForTimeout(500);
       if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: changing the production basis changed the remaining games');
+      if (await pg.evaluate(() => window.__moved) || JSON.stringify(await stillPos()) !== JSON.stringify(posBefore)) fail(`trade lab at ${width}px: choosing Last Season moved the viewport ${JSON.stringify([posBefore, await stillPos()])}`);
       await checkA('Last Season', out, 'out', 0, { last: true }); await checkA('Last Season', inc, 'in', 0, { last: true });
       await basisBtns.filter({ hasText: /^Custom$/ }).click();
       const days = pg.getByLabel('Custom production days');
@@ -1912,6 +1919,7 @@ try {
       // Layout (2026-12-07): the toggle stays one row of one-line, constant-size buttons and the day count sits to its right inside the card, whichever basis is chosen; nothing moves.
       await pg.waitForTimeout(500);
       const geoCustom = await geo();
+      if (await pg.evaluate(() => window.__moved)) fail(`trade lab at ${width}px: choosing Custom moved the viewport`);
       if (!/^3\d\/3\d\/3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || (width < 600 && geoCustom.tLeft !== geoSeason.tLeft)) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
       if (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
       if (geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 || (width >= 390 && geoCustom.customRight > geoCustom.inner)) fail(`trade lab at ${width}px: the day count is not on the toggle's row, to its right, inside the card ${JSON.stringify(geoCustom)}`);
