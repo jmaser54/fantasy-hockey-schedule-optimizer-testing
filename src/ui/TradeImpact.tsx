@@ -1,15 +1,19 @@
-import { useMemo } from 'react';
-import type { RaterPeriodKey } from '../data/format.ts';
+import { useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
+import {
+  availableBases, customWindow, effectiveBasis, parseCustomDays, rateSampleFor, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
+  type RateBasis,
+} from '../domain/productionRate.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import {
-  formatDelta, formatValue, projectedImpact, rateSample, RATE_WINDOWS, remainingFrom, remainingGameDates,
+  formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
   type ImpactPlayer, type PlayerLine, type ProjectedRow,
 } from '../domain/tradeImpact.ts';
 import type { Player } from '../domain/types.ts';
 import { PosBadges } from './common.tsx';
 import { useApp } from './context.ts';
 import { usePlayerRater } from './usePlayerRater.ts';
+import { useRateSources } from './useRateSources.ts';
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const toneClass = (t: 'good' | 'bad' | 'even') => (t === 'good' ? 'delta-pos' : t === 'bad' ? 'delta-neg' : 'impact-even');
@@ -23,14 +27,44 @@ export interface TradeEntry {
   impact?: ImpactPlayer;
 }
 
+/** The user's production-basis choice: `basis` null until they pick one (the default then depends on the season), and the Custom day count, kept while they switch bases. */
+export interface RateChoice {
+  basis: RateBasis | null;
+  customDays: number;
+}
+/** The basis in use and what the selector needs to show it. */
+export interface RateInfo {
+  basis: RateBasis;
+  bases: RateBasis[];
+  customDays: number;
+  /** Current-season data exists (Season and Custom are offered). */
+  seasonData: boolean;
+  /** The completed season Last Season reads (e.g. "20252026"), if there is one. */
+  lastSeason: string | undefined;
+  /** The rates' files have loaded. */
+  ready: boolean;
+  /** The latest complete game night in the snapshot: where a Custom window ends. */
+  anchor: string | null | undefined;
+}
+
 /**
  * The players of the tested trade with their remaining scheduled games in the selected period (NHL schedule only: the user's lineup capacity plays no part) and their
- * production rate in the selected window. Games already played never count (`remainingFrom`).
+ * production rate under the selected production basis (productionRate.ts; the same read for every player of both sides). Games already played never count (`remainingFrom`),
+ * so the games that built a rate are never projected again.
  */
-export function useTradeEntries(incoming: string[], outgoing: string[], gameDates: (id: string, side: 'in' | 'out') => string[], window: RaterPeriodKey, periodEnd: string) {
+export function useTradeEntries(incoming: string[], outgoing: string[], gameDates: (id: string, side: 'in' | 'out') => string[], choice: RateChoice, periodEnd: string) {
   const { resolve, state } = useApp();
   const rater = usePlayerRater();
   const from = remainingFrom(easternToday(), rater.file?.gamesThrough);
+  // Until the current season's file has loaded the default is the season's own (nothing else is fetched meanwhile).
+  const seasonData = rater.ready ? seasonAvailable(rater.file) : true;
+  const basis = effectiveBasis(choice.basis, seasonData);
+  const nhlIds = [...incoming, ...outgoing].flatMap((id) => {
+    const p = resolve(id);
+    return p && !p.positions.includes('G') && p.nhlId !== undefined ? [p.nhlId] : [];
+  });
+  const { ready, sources, lastSeason } = useRateSources({ basis, customDays: choice.customDays }, rater.file, nhlIds);
+  const sel = { basis, customDays: choice.customDays };
   const entries = (ids: string[], side: 'in' | 'out'): TradeEntry[] =>
     ids.flatMap((id) => {
       const p = resolve(id);
@@ -39,10 +73,11 @@ export function useTradeEntries(incoming: string[], outgoing: string[], gameDate
       if (p.positions.includes('G')) return [{ id, name: p.name, positions: p.positions, onIr }];
       const all = gameDates(id, side);
       const defenseman = p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D';
-      return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSample(rater.file, p.nhlId, window) } }];
+      return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSampleFor(sel, sources, p.nhlId) } }];
     });
   const ins = entries(incoming, 'in'), outs = entries(outgoing, 'out');
-  return { ins, outs, rater, periodOver: from > periodEnd };
+  const rate: RateInfo = { basis, bases: availableBases(seasonData), customDays: choice.customDays, seasonData, lastSeason, ready, anchor: rater.file?.gamesThrough };
+  return { ins, outs, rater, rate, periodOver: from > periodEnd };
 }
 
 /** "2 of 3 games left"; a goalie has no text at all, his name is the end of his row. */
@@ -110,20 +145,30 @@ function Side({ label, total, row, lines }: { label: string; total: number | nul
   );
 }
 
+const seasonLabel = (s: string | undefined) => (s && s.length === 8 ? `${s.slice(0, 4)}–${s.slice(6)}` : '');
+
 /**
- * Projected production: each skater's rate in the selected rolling window times his own remaining games, summed per side, with every player's calculation shown under the
+ * Projected production: each skater's rate under the selected production basis times his own remaining games, summed per side, with every player's calculation shown under the
  * total. Goalies are not part of it.
  */
-export function ProjectedProduction({ ins, outs, rater, window, onWindow, periodName, periodOver }: {
-  ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; window: RaterPeriodKey; onWindow: (w: RaterPeriodKey) => void; periodName: string; periodOver: boolean;
+export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomDays, periodName, periodOver }: {
+  ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; periodName: string; periodOver: boolean;
 }) {
-  const { state, openSettings } = useApp();
+  const { state, openSettings, data } = useApp();
   const scoring = state.scoring;
   const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
   const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
   const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
-  const winDef = RATE_WINDOWS.find((w) => w.id === window)!;
-  const range = window === 's' ? undefined : rater.file?.periods[window];
+  // What was typed in the Custom box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Custom returns.
+  const [draft, setDraft] = useState(String(rate.customDays));
+  const draftValid = parseCustomDays(draft) !== null;
+  const baseLabel = RATE_BASES.find((b) => b.id === rate.basis)!.label;
+  const win = rate.basis === 'custom' && rate.anchor ? customWindow(rate.anchor, rate.customDays) : undefined;
+  const detail =
+    rate.basis === 'season' ? seasonLabel(data.season)
+    : rate.basis === 'last-season' ? seasonLabel(rate.lastSeason) || 'not available'
+    : `last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}, ${win ? `${shortDate(win.from)}–${shortDate(win.to)}` : 'no games yet'}; this season’s games only`;
+  const noRateWhere = rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}`;
 
   let body;
   if (inP.length === 0 && outP.length === 0) {
@@ -139,7 +184,7 @@ export function ProjectedProduction({ ins, outs, rater, window, onWindow, period
         </div>
       </div>
     );
-  } else if (!rater.ready) {
+  } else if (!rater.ready || !rate.ready) {
     body = <div className="small muted pp-note">Loading player statistics…</div>;
   } else if (!rater.file) {
     body = <div className="small muted pp-note">Player statistics are not available right now.</div>;
@@ -169,7 +214,7 @@ export function ProjectedProduction({ ins, outs, rater, window, onWindow, period
         </div>
         {projected.noRate.length > 0 && (
           <div className="small muted pp-note">
-            {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in the {winDef.label} window, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable. Try a longer window.
+            {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in {noRateWhere}, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable.
           </div>
         )}
         <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
@@ -181,16 +226,37 @@ export function ProjectedProduction({ ins, outs, rater, window, onWindow, period
     <section className="tl-card tl-production">
       <div className="tl-card-head">
         <h3>Projected Production</h3>
-        <div className="impact-window" role="group" aria-label="Rate window">
-          {RATE_WINDOWS.map((w) => (
-            <button key={w.id} type="button" className={window === w.id ? 'on' : ''} aria-pressed={window === w.id} onClick={() => onWindow(w.id)}>
-              {w.label}
+        <div className="impact-window" role="group" aria-label="Production basis">
+          {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
+            <button key={b.id} type="button" className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
+              {b.label}
             </button>
           ))}
         </div>
       </div>
+      {rate.basis === 'custom' && (
+        <label className="impact-custom small">
+          Last
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Custom production days"
+            aria-invalid={!draftValid}
+            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
+            value={draft}
+            maxLength={3}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const n = parseCustomDays(e.target.value);
+              if (n !== null) onCustomDays(n);
+            }}
+            onBlur={() => setDraft(String(rate.customDays))}
+          />
+          Days
+        </label>
+      )}
       <div className="small muted impact-basis">
-        <b>{winDef.label}</b> rate ({range ? `${shortDate(range.from)}–${shortDate(range.to)}` : 'full season'}) × games remaining in {periodName}
+        <b>{baseLabel}</b> rate ({detail}) × games remaining in {periodName}
       </div>
       {body}
     </section>

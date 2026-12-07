@@ -4,9 +4,9 @@
  *
  * Goalies are deliberately excluded (owner decision 2026-12-03): no goalie games, appearances, rates or categories are calculated here.
  *
- * Rates come from the Player Rater file (the published totals every other surface uses), for one calendar-day window the user picks: Season (`s`), or the last 30 / 15 / 7
- * CALENDAR DAYS ending at the latest complete game night (`d30`, `d15`, `d7`, the windows behind PR30, PR15 and PR7), never the last N games. A rate is the window's total
- * divided by the games the player played in it. A player with no game in the window has no rate there: unavailable (null), never zero and never another window's.
+ * Rates come from the production basis the user picks (productionRate.ts, 2026-12-07): Season, Last Season (both from a Player Rater file's `s` row) or Custom (the last N
+ * CALENDAR DAYS ending at the latest complete game night, from the game log), never the last N games. A rate is the basis's total divided by the games the player played in
+ * it. A player with no game in the basis has no rate there: unavailable (null), never zero and never another basis's.
  *
  * Projection, per player and per category, independently of every other player:
  *   value = the player's own per-game rate x the player's own REMAINING scheduled games in the period.
@@ -34,14 +34,8 @@ export interface Sample {
   games: number;
   c: Comps;
 }
-/** The production-rate window: the whole season, or the last 30 / 15 / 7 calendar days (PR30 / PR15 / PR7). */
+/** The Player Rater file's rolling windows a sample can be read from (`rateSample`); Trade Lab's production basis (Season / Last Season / Custom) is chosen in productionRate.ts. */
 export type RateWindow = RaterPeriodKey;
-export const RATE_WINDOWS: { id: RateWindow; label: string; days?: number }[] = [
-  { id: 'd7', label: '7D', days: 7 },
-  { id: 'd15', label: '15D', days: 15 },
-  { id: 'd30', label: '30D', days: 30 },
-  { id: 's', label: 'Season' },
-];
 
 export interface ImpactPlayer {
   id: string;

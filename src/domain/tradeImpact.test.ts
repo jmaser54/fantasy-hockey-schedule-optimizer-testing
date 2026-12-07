@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
-import { formatDelta, formatValue, perGameValue, projectedImpact, rateSample, RATE_WINDOWS, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 
@@ -139,7 +139,6 @@ describe('rate window', () => {
     expect(rateSample(file, 2, 's')).toBeUndefined(); // a goalie has no Trade Lab rate
     expect(rateSample(undefined, 1, 's')).toBeUndefined();
     expect(rateSample(file, undefined, 's')).toBeUndefined();
-    expect(RATE_WINDOWS.map((w) => w.label)).toEqual(['7D', '15D', '30D', 'Season']);
   });
   it('the window changes the production but never the games it is multiplied by', () => {
     const l = row(projectedImpact([win(sample(5, { a: 10 }))], [], ['a']), 'a').inLines[0]!; // 2 A/G over the window

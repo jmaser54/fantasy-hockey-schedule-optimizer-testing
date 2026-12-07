@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
-import { easternToday, eachDate, nextWeek, thisWeek } from '../src/domain/dates.ts';
+import { addDays, easternToday, eachDate, nextWeek, thisWeek } from '../src/domain/dates.ts';
 import { rateLeague } from '../src/domain/playerRater.ts';
 import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
 import { remainingFrom } from '../src/domain/tradeImpact.ts';
@@ -1120,6 +1120,7 @@ try {
       // A suggestion is picked on mouse down; the list can re-render (or the typed text be reset) while the Player Rater loads, which made a single fill-and-click flaky (seen locally and once in CI, 2026-12-07): type again and retry.
       for (let attempt = 1; ; attempt++) {
         try {
+          await page.getByLabel('Add a comparison player').fill('');
           await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
           const li = page.locator('.suggest li', { hasText: name }).first();
           await li.waitFor({ timeout: 8_000 });
@@ -1805,8 +1806,8 @@ try {
   }
 
   // Trade Lab redesign (2026-12-03): a builder and a results view. Checks the builder (no inner scroll area, Simulate Trade enabled only with an add and a drop), the results
-  // (Games in Your Lineup, Projected Production with each player's own calculation, goalies named but never projected), the 7D / 15D / 30D / Season window, the
-  // remaining-games rule, Edit Trade keeping the selection and the window, multi-player sums from the published statistics, and no sideways scrolling on phones.
+  // (Games in Your Lineup, Projected Production with each player's own calculation, goalies named but never projected), the Season / Last Season / Custom production basis (2026-12-07), the
+  // remaining-games rule, Edit Trade keeping the selection and the basis, multi-player sums from the published statistics, and no sideways scrolling on phones.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
@@ -1862,35 +1863,73 @@ try {
       if (big.length !== 3 || (sel.length && (String(big[0]) !== sel[1].trim() || String(big[1]) !== sel[2].trim())) || Number(big[1]) - Number(big[0]) !== Number(big[2].replace('−', '-'))) fail(`trade lab at ${width}px: lineup comparison ${big} does not match the table ${sel}`);
       const out = sk[0], inc = sk[2];
       // Projected production: rate x the player's own remaining games from the published statistics, and the player's own calculation line.
+      const lastRater = JSON.parse(await (await fetch(`${base}data/player-rater-20252026.json`)).text());
+      const customRow = async (x, days) => {
+        const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${x.id}.json`)).text());
+        const to = rater.gamesThrough, from = addDays(to, -(days - 1));
+        const played = f.games.filter((r) => r[4] === 'p' && r[0] >= from && r[0] <= to);
+        return played.length ? [played.length, played.reduce((t, r) => t + r[5], 0), played.reduce((t, r) => t + r[6], 0)] : null;
+      };
       const checkA = async (label, x, side, idx, win) => {
         const r = (await rows(pg)).find((q) => q.cat === 'A');
         const g = await gamesOf(pg, x);
-        const w = win === 's' ? x.row : rater.skaters[x.key][win];
+        // Production rows are [GP, G, A, ...]: the season row, last season's season row, or a Custom window summed from the player's game log up to the snapshot's latest night.
+        const w = win === 's' ? x.row : win && win.last ? lastRater.skaters[x.key]?.s : win && win.days ? await customRow(x, win.days) : rater.skaters[x.key][win];
         const lines = side === 'out' ? r.outLines : r.inLines;
         if (w && w[0] >= 1) {
           const want = (w[2] / w[0]) * g;
           if (Math.abs(num(side === 'out' ? r.out : r.inn) - want) > 0.06) fail(`trade lab at ${width}px (${label}): ${nameOf(x)} A ${side === 'out' ? r.out : r.inn} != ${want.toFixed(2)} (${(w[2] / w[0]).toFixed(2)} x ${g})`);
           if (!lines[idx].includes(nameOf(x)) || !lines[idx].includes(`× ${g} =`)) fail(`trade lab: calculation line ${JSON.stringify(lines[idx])} for ${nameOf(x)}`);
-        } else if (!/n\/a/.test(lines[idx])) fail(`trade lab (${label}): ${nameOf(x)} has no games in ${win} but his line reads ${JSON.stringify(lines[idx])}`);
+        } else if (!/n\/a/.test(lines[idx])) fail(`trade lab (${label}): ${nameOf(x)} has no games in ${JSON.stringify(win)} but his line reads ${JSON.stringify(lines[idx])}`);
       };
       await checkA('season', out, 'out', 0, 's'); await checkA('season', inc, 'in', 0, 's');
       const proj = await rows(pg);
       if (proj.map((r) => r.cat).join(',') !== 'G,A,PTS,SOG,HIT,ATOI') fail(`trade lab: rows ${proj.map((r) => r.cat)}`);
       for (const r of proj.filter((q) => q.cat !== 'ATOI')) if (Math.abs(num(r.net) - (num(r.inn) - num(r.out))) > 0.11) fail(`trade lab: ${r.cat} net ${r.net} != ${r.inn} - ${r.out}`);
       if (await pg.getByText('Production per Game').count() || await pg.locator('.info-btn, .infotip').count()) fail('trade lab: a removed element is back');
-      if (!/Season rate \(full season\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
-      // The 15D window changes the production, never the games; Edit Trade keeps the selection and the window.
+      if (!/Season rate \(\d{4}–\d{2}\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
+      // The production basis (2026-12-07): Season, Last Season and Custom, in that order; Season is the default. A basis changes the production, never the games; Edit Trade keeps the selection and the basis.
+      const basisBtns = pg.locator('.impact-window[aria-label="Production basis"] button');
+      if ((await basisBtns.allTextContents()).join('|') !== 'Season|Last Season|Custom') fail(`trade lab: production bases ${await basisBtns.allTextContents()}`);
+      if ((await pg.locator('.impact-window[aria-label="Production basis"] button[aria-pressed="true"]').allTextContents()).join() !== 'Season') fail('trade lab: Season is not the default production basis');
+      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom day box shows although Custom is not selected');
       const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
-      await pg.getByRole('button', { name: '15D', exact: true }).click();
-      await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('15D rate'), null, { timeout: 10_000 });
-      if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: changing the rate window changed the remaining games');
-      await checkA('15D', out, 'out', 0, 'd15'); await checkA('15D', inc, 'in', 0, 'd15');
+      await basisBtns.filter({ hasText: /^Last Season$/ }).click();
+      await pg.waitForFunction(() => /Last Season rate \(2025–26\)/.test(document.querySelector('.impact-basis')?.textContent ?? ''), null, { timeout: 10_000 });
+      await pg.waitForTimeout(500);
+      if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: changing the production basis changed the remaining games');
+      await checkA('Last Season', out, 'out', 0, { last: true }); await checkA('Last Season', inc, 'in', 0, { last: true });
+      await basisBtns.filter({ hasText: /^Custom$/ }).click();
+      const days = pg.getByLabel('Custom production days');
+      await days.waitFor({ timeout: 10_000 });
+      if ((await days.inputValue()) !== '30') fail(`trade lab: the Custom box starts at ${await days.inputValue()}, not 30`);
+      if (!/^Last\s+Days$/.test((await pg.locator('.impact-custom').innerText()).replace(/\s+/g, ' ').trim())) fail(`trade lab: the Custom box reads ${JSON.stringify(await pg.locator('.impact-custom').innerText())}, not Last [30] Days`);
+      await days.fill('15');
+      await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('last 15 days'), null, { timeout: 10_000 });
+      await pg.waitForTimeout(500);
+      if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: the Custom window changed the remaining games');
+      await checkA('Custom 15', out, 'out', 0, { days: 15 }); await checkA('Custom 15', inc, 'in', 0, { days: 15 });
+      // Anything but a whole number from 1 to 365 is marked and not applied; the last valid count stays in use, and blurring restores it.
+      for (const bad of ['0', '366', '', '2.5', 'abc']) {
+        await days.fill(bad);
+        if ((await days.getAttribute('aria-invalid')) !== 'true') fail(`trade lab: "${bad}" is not marked invalid`);
+        if (!(await pg.locator('.impact-basis').innerText()).includes('last 15 days')) fail(`trade lab: "${bad}" changed the Custom window`);
+      }
+      await days.fill('365');
+      await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('last 365 days'), null, { timeout: 10_000 });
+      await days.fill('15');
+      await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('last 15 days'), null, { timeout: 10_000 });
+      // The count is kept while another basis is chosen and Custom comes back.
+      await basisBtns.filter({ hasText: /^Season$/ }).click();
+      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom box stayed after choosing Season');
+      await basisBtns.filter({ hasText: /^Custom$/ }).click();
+      if ((await pg.getByLabel('Custom production days').inputValue()) !== '15') fail('trade lab: the Custom day count was not kept while another basis was chosen');
       await pg.getByRole('button', { name: 'Edit Trade' }).click();
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
       if (!(await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').isChecked()) || !(await pg.locator('.tl-add .check-row', { hasText: nameOf(inc) }).count())) fail('trade lab: Edit Trade lost the selected players');
       await simulate(pg);
-      if ((await pg.getByRole('button', { name: '15D', exact: true }).getAttribute('aria-pressed')) !== 'true') fail('trade lab: the rate window was not kept across Edit Trade');
-      await pg.getByRole('button', { name: 'Season', exact: true }).click();
+      if ((await basisBtns.filter({ hasText: /^Custom$/ }).getAttribute('aria-pressed')) !== 'true' || (await pg.getByLabel('Custom production days').inputValue()) !== '15') fail('trade lab: the production basis or the Custom count was not kept across Edit Trade');
+      await basisBtns.filter({ hasText: /^Season$/ }).click();
       // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
       if (width === 1280) {
         // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
@@ -1952,23 +1991,57 @@ try {
       if ((await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey)) !== 3) fail('testing a trade changed the saved roster');
       await ctx.close();
     }
-    // A player with no games in the 7-day window has no 7D rate: n/a with a note, not zero.
-    const no7 = Object.entries(rater.skaters).filter(([k, v]) => v.s && v.s[0] >= 10 && (!v.d7 || v.d7[0] < 1) && byNhl.get(Number(k.slice(4))) && !byNhl.get(Number(k.slice(4))).inactive)[0];
-    if (no7) {
+    // A player with no game in the Custom window has no rate: n/a with a note, never zero and never his Season or Last Season rate (Custom = 1 day, the snapshot's latest night alone).
+    {
+      let no1;
+      for (const [k, v] of Object.entries(rater.skaters)) {
+        const p = byNhl.get(Number(k.slice(4)));
+        if (!v.s || v.s[0] < 10 || !p || p.inactive) continue;
+        const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${k.slice(4)}.json`)).text());
+        if (!f.games.some((r) => r[4] === 'p' && r[0] === rater.gamesThrough)) { no1 = [k, v]; break; }
+      }
+      if (!no1) console.log('note: every candidate played on the latest night; the Custom n/a check was skipped');
+      else {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+        const pg = await ctx.newPage();
+        await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
+        await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
+        await drop(pg, sk[0]);
+        await pg.getByPlaceholder('Find a player to add…').fill(byNhl.get(Number(no1[0].slice(4))).name);
+        await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
+        await simulate(pg);
+        await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Custom$/ }).click();
+        await pg.getByLabel('Custom production days').fill('1');
+        await pg.waitForFunction(() => document.querySelector('.tl-production')?.textContent?.includes('no games in the last 1 day'), null, { timeout: 10_000 });
+        const r = (await rows(pg)).find((x) => x.cat === 'A');
+        if (!/n\/a/.test(r.inn) || !/n\/a/.test(r.inLines[0])) fail(`trade lab: a player with no Custom games reads ${JSON.stringify([r.inn, r.inLines])}, not n/a`);
+        await ctx.close();
+      }
+    }
+    // Before the current season has data (stubbed: the Player Rater reports no completed game night) only Last Season is offered, and it is the default.
+    {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      await ctx.route('**/data/player-rater.json*', async (route) => {
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { ...body, gamesThrough: null } });
+      });
       const pg = await ctx.newPage();
       await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
       await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
       await drop(pg, sk[0]);
-      await pg.getByPlaceholder('Find a player to add…').fill(byNhl.get(Number(no7[0].slice(4))).name);
+      await pg.getByPlaceholder('Find a player to add…').fill(nameOf(sk[2]));
       await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
       await simulate(pg);
-      await pg.getByRole('button', { name: '7D', exact: true }).click();
-      await pg.waitForFunction(() => document.querySelector('.tl-production')?.textContent?.includes('no games in the 7D window'), null, { timeout: 10_000 });
-      const r = (await rows(pg)).find((x) => x.cat === 'A');
-      if (!/n\/a/.test(r.inn) || !/n\/a/.test(r.inLines[0])) fail(`trade lab: a player with no 7D games reads ${JSON.stringify([r.inn, r.inLines])}, not n/a`);
+      const grp = pg.locator('.impact-window[aria-label="Production basis"] button');
+      await grp.first().waitFor({ timeout: 15_000 });
+      await pg.waitForFunction(() => document.querySelectorAll('.impact-window[aria-label="Production basis"] button').length === 1, null, { timeout: 10_000 }).catch(() => fail(`trade lab: before the season the bases offered are ${[]}`));
+      if ((await grp.allTextContents()).join() !== 'Last Season' || (await grp.first().getAttribute('aria-pressed')) !== 'true') fail(`trade lab: before the season the production bases are ${await grp.allTextContents()}`);
+      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom box shows before the season');
       await ctx.close();
+      console.log('trade lab production basis OK: Season default, Last Season and Custom (Last [30] Days, 1 to 365 whole days, kept across bases and Edit Trade) match the published statistics and game logs, no games in the window reads n/a, remaining games unchanged, before the season only Last Season is offered');
     }
     // No circled information icons anywhere on the site.
     {

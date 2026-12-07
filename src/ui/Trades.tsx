@@ -6,9 +6,9 @@ import { describeIssue, describeTradeIssue, newOrWorseIssues, toLineupPlayers, v
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { useApp } from './context.ts';
-import type { RaterPeriodKey } from '../data/format.ts';
+import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
-import { ProjectedProduction, TradeSummary, useTradeEntries } from './TradeImpact.tsx';
+import { ProjectedProduction, TradeSummary, useTradeEntries, type RateChoice } from './TradeImpact.tsx';
 
 /**
  * Before/after comparison of games that fit optimal lineups. Both sides use the
@@ -22,7 +22,8 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const proposed = useMemo(() => proposedRoster(state), [state]);
   // Builder or results; the selected players live in `state.scenario`, and the rate window here, so switching between the two keeps both.
   const [view, setView] = useState<'build' | 'results'>('build');
-  const [win, setWin] = useState<RaterPeriodKey>('s');
+  // The production basis (Season / Last Season / Custom): null until chosen (the default depends on the season) and the Custom day count, kept while the basis changes.
+  const [rateChoice, setRateChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
   const ready = scenario.adds.length > 0 && scenario.drops.length > 0;
   useEffect(() => {
     if (!ready) setView('build');
@@ -136,7 +137,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             </div>
           </div>
           {savedNotice}
-          <ResultsBody scenario={scenario} gameDates={gameDates} win={win} setWin={setWin} selected={selected} rows={rows} />
+          <ResultsBody scenario={scenario} gameDates={gameDates} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} />
         </section>
         {issues}
       </div>
@@ -225,15 +226,15 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
 }
 
 /** The results: who is traded, the games in the lineup, then projected production. */
-function ResultsBody({ scenario, gameDates, win, setWin, selected, rows }: {
+function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected, rows }: {
   scenario: { adds: string[]; drops: string[] };
   gameDates: (id: string, side: 'in' | 'out') => string[];
-  win: RaterPeriodKey;
-  setWin: (w: RaterPeriodKey) => void;
+  rateChoice: RateChoice;
+  setRateChoice: (c: RateChoice) => void;
   selected: { id: string; name: string; end: string };
   rows: { w: { id: string; name: string }; before: { usable: number }; after: { usable: number } }[];
 }) {
-  const { ins, outs, rater, periodOver } = useTradeEntries(scenario.adds, scenario.drops, gameDates, win, selected.end);
+  const { ins, outs, rater, rate, periodOver } = useTradeEntries(scenario.adds, scenario.drops, gameDates, rateChoice, selected.end);
   const cur = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
   const diff = cur.after.usable - cur.before.usable;
   return (
@@ -288,7 +289,7 @@ function ResultsBody({ scenario, gameDates, win, setWin, selected, rows }: {
         )}
       </section>
 
-      <ProjectedProduction ins={ins} outs={outs} rater={rater} window={win} onWindow={setWin} periodName={selected.name} periodOver={periodOver} />
+      <ProjectedProduction ins={ins} outs={outs} rater={rater} rate={rate} onBasis={(basis: RateBasis) => setRateChoice({ ...rateChoice, basis })} onCustomDays={(customDays: number) => setRateChoice({ ...rateChoice, customDays })} periodName={selected.name} periodOver={periodOver} />
     </>
   );
 }
