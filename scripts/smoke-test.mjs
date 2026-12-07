@@ -1843,7 +1843,10 @@ try {
       }
       const ov1 = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       const wraps1 = await pg.locator('.tl-results .table-wrap').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
-      if (ov1 > 0 || wraps1.some((w) => w > 1)) fail(`trade lab results scroll sideways at ${width}px: page ${ov1}, tables ${wraps1}`);
+      if (ov1 > 0 || wraps1.some((w) => w > 1)) {
+        const detail = await pg.locator('.tl-results .table-wrap').evaluateAll((els) => els.map((e) => ({ table: e.querySelector('table')?.className, client: e.clientWidth, scroll: e.scrollWidth, cells: [...e.querySelectorAll('tr:first-child > *, tr:nth-child(2) > *')].map((c) => `${c.textContent}:${Math.round(c.getBoundingClientRect().width)}`), font: getComputedStyle(e).fontFamily })));
+        fail(`trade lab results scroll sideways at ${width}px: page ${ov1}, tables ${wraps1} ${JSON.stringify(detail)}`);
+      }
       // Multi-player trade with a goalie: drop two skaters and a goalie, add two skaters and a goalie. Each side is the sum of its players' own rate x own games.
       await pg.getByRole('button', { name: 'Edit Trade' }).click();
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
