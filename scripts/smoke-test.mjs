@@ -282,6 +282,11 @@ async function checkHistoricalSeasons(rosterSaved) {
     const hasRater = (await fetch(`${base}data/player-rater-${h.season}.json`)).ok;
     const opts = await options(benchSelect);
     if (opts.join('|') !== 'Actuals|Per game') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
+    if (h === seasons[0]) {
+      // Period switch (2026-12-06): League max is not offered for a completed season, so it shows Actuals, and the saved choice is left alone for the current season.
+      if ((await benchSelect.inputValue()) !== 'full-season') fail(`${h.season}: the unsupported ${currentBench} did not fall back to Actuals (${await benchSelect.inputValue()})`);
+      if ((await savedPrefs()).benchmark?.kind !== currentBench) fail(`viewing ${h.season} changed the saved benchmark ${currentBench}: ${JSON.stringify((await savedPrefs()).benchmark)}`);
+    }
     if ((await benchSelect.inputValue()) !== 'full-season') await benchSelect.selectOption('full-season');
     if (!/Actual Stats/.test(await page.locator('.bench-main').innerText())) fail(`${h.season}: Actuals not shown as Actual Stats`);
     const top = await firstRowName();
@@ -329,9 +334,12 @@ async function checkHistoricalSeasons(rosterSaved) {
 
   // Back to the current season: its own benchmark options and choice, normalized values again.
   await select.selectOption(current);
-  await page.locator('.bench-main', { hasText: /Normalized to\s*\d+ GP/ }).waitFor({ timeout: 30_000 });
+  await page.locator('.bench-main', { hasText: /per game played/ }).waitFor({ timeout: 30_000 });
   if ((await options(benchSelect)).join('|') !== currentOptions.join('|')) fail(`current-season benchmark options changed: ${(await options(benchSelect)).join(', ')}`);
-  if ((await benchSelect.inputValue()) !== currentBench) fail(`current-season benchmark is ${await benchSelect.inputValue()}, was ${currentBench}`);
+  // The last thing chosen on a completed season (Per game) carries back: Per game is supported in both. The earlier League max is replaced only because the user chose again.
+  if ((await benchSelect.inputValue()) !== 'per-game') fail(`current-season benchmark is ${await benchSelect.inputValue()}; Per game chosen on a completed season should carry back`);
+  await benchSelect.selectOption(currentBench);
+  await page.locator('.bench-main', { hasText: /Normalized to\s*\d+ GP/ }).waitFor({ timeout: 30_000 });
   if (await page.locator('.eval-head', { hasText: '(final)' }).count()) fail('current season still labelled as a completed season');
   prefs = await savedPrefs();
   if (prefs.season !== null) fail(`returning to the current season saved ${JSON.stringify(prefs.season)}`);
@@ -446,6 +454,26 @@ try {
     if (!page.url().endsWith('#trades') || (await cur()) !== 'Trade Lab') fail(`Trade Lab did not open as its own area (${page.url()}, current "${await cur()}")`);
     if (await page.locator('.tabbar-row').count()) fail('Trade Lab shows a second tab row');
     if (!(await page.locator('.periodbar .segmented').first().isVisible())) fail('Trade Lab lost its period bar');
+    // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06), with the period toggle exactly as before; This Week and the others still work by hand.
+    const modes = page.locator('.periodbar .mode-toggle button');
+    if ((await modes.allTextContents()).join('|') !== 'This Week|Next Week|Playoffs|Custom') fail('the period toggle options or their order changed');
+    if ((await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join() !== 'Playoffs') fail('Trade Lab does not open on Playoffs');
+    if ((await page.locator('.periodbar [aria-label="Date range"] button[aria-pressed="true"]').allTextContents()).join() !== 'Full Playoffs') fail('Trade Lab does not open on Full Playoffs');
+    const pressed = async () => (await page.waitForTimeout(300), await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join();
+    // Leaving Trade Lab untouched gives Games Optimizer its own period back, and Trade Lab opens on Full Playoffs again.
+    await areaBtn('Games Optimizer').click();
+    if ((await pressed()) !== 'This Week') fail(`Games Optimizer after an untouched Trade Lab is on ${await pressed()}, not This Week`);
+    await areaBtn('Trade Lab').click();
+    if ((await pressed()) !== 'Playoffs') fail('Trade Lab does not open on Playoffs the second time');
+    // By hand: every option still works; a deliberate choice stands, here and in the other destinations.
+    await modes.filter({ hasText: 'Next Week' }).click();
+    if ((await pressed()) !== 'Next Week') fail('Next Week could not be chosen in Trade Lab');
+    await areaBtn('Games Optimizer').click();
+    if ((await pressed()) !== 'Next Week') fail('a deliberate Trade Lab choice was undone when leaving');
+    await areaBtn('Trade Lab').click();
+    if ((await pressed()) !== 'Next Week') fail('a deliberate choice was overridden when reopening Trade Lab');
+    await modes.filter({ hasText: 'This Week' }).click();
+    if ((await pressed()) !== 'This Week') fail('This Week could not be chosen in Trade Lab');
     await areaBtn('Stats Normalizer').click();
     if (!page.url().endsWith('#evaluator') || (await cur()) !== 'Stats Normalizer') fail(`Stats Normalizer did not open (${page.url()})`);
     await page.getByRole('tab', { name: 'Player Rankings', exact: true }).click();
@@ -1790,6 +1818,16 @@ try {
       await pg.getByRole('button', { name: 'Season', exact: true }).click();
       // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
       if (width === 1280) {
+        // Trade Lab opened on Playoffs -> Full Playoffs by default (2026-12-06): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
+        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs'), null, { timeout: 10_000 }).catch(() => fail('trade lab: the results are not for Full Playoffs by default'));
+        const full = { start: '2027-02-22', end: '2027-04-04' }; // the Full Playoffs preset (League Settings default rounds)
+        for (const x of [out, inc]) {
+          const n = teamGames(x, full).length;
+          const text = await pg.locator('.ts-player', { hasText: nameOf(x) }).first().innerText();
+          if (n === 0 || !text.includes(`${n} ${n === 1 ? 'game' : 'games'}`)) fail(`trade lab (Full Playoffs): ${nameOf(x)} should read "${n} games", got ${JSON.stringify(text)}`);
+        }
+        await checkA('Full Playoffs', out, 'out', 0, 's'); await checkA('Full Playoffs', inc, 'in', 0, 's');
+        console.log('trade lab default OK: Playoffs / Full Playoffs on open, games and projected totals match the schedule');
         for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
           await pg.getByRole('button', { name: mode, exact: true }).click();
           await pg.waitForFunction((m) => document.querySelector('.impact-basis')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });

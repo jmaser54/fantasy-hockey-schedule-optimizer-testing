@@ -65,6 +65,9 @@ export const eligibleAt = (positions: readonly Position[], filter: 'all' | Skate
 
 /** A completed season's Player Rater has season totals only (2026-12-02): PR and POS RK, no rolling periods and no ownership. */
 export const researchColumnsFor = (historical: boolean) => (historical ? RESEARCH_COLUMNS.filter((c) => c.key === 'pr' || c.key === 'posrk') : RESEARCH_COLUMNS);
+/** A sort key as the given season can show it: a Player Rater column the season doesn't have (completed seasons lack PR7, PR15, PR30 and %ROST) gives null, the default order; the caller keeps the choice for the seasons that have it. */
+export const sortKeyForSeason = <K extends string>(key: K | null, historical: boolean): K | null =>
+  key !== null && isResearchKey(key) && !researchColumnsFor(historical).some((c) => c.key === key) ? null : key;
 export const showsResearch = (g: StatGroupId): boolean => g === 'research' || g === 'all';
 export const isResearchKey = (k: string): k is ResearchKey => RESEARCH_COLUMNS.some((c) => c.key === k);
 

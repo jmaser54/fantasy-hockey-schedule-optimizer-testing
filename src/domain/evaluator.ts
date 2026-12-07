@@ -217,6 +217,15 @@ export type BenchmarkChoice =
   | { kind: 'player'; nhlId: number }
   | { kind: 'custom'; gamesPlayed: number };
 
+/**
+ * The benchmark a completed season shows for the saved benchmark choice (2026-12-06): completed seasons support only Actuals and Per game, so those two carry over as they are and
+ * every other choice (League max, Roster max, a player, Custom, Per 60) is shown as Actuals, the season's default. The saved choice itself is untouched, so it is back when the
+ * current season is.
+ */
+export const historicalBenchmark = (saved: BenchmarkChoice): BenchmarkChoice => (saved.kind === 'per-game' ? { kind: 'per-game' } : { kind: 'full-season' });
+/** What choosing Actuals or Per game on a completed season saves: the same two choices the current season has (Actuals is `none` there). */
+export const savedFromHistorical = (shown: BenchmarkChoice): BenchmarkChoice => (shown.kind === 'per-game' ? { kind: 'per-game' } : { kind: 'none' });
+
 /** The default benchmark: the highest GP among all skaters in the season's stats (owner decision, 2026-11-21). */
 export const DEFAULT_BENCHMARK: BenchmarkChoice = { kind: 'league-max' };
 
