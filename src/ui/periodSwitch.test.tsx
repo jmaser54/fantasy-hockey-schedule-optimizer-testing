@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, render, renderHook } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PERIODS } from '../domain/league.ts';
-import { historicalBenchmark, savedFromHistorical, type BenchmarkChoice } from '../domain/evaluator.ts';
+import { historicalBenchmark, savedFromHistorical, seasonSupportsPer60, type BenchmarkChoice } from '../domain/evaluator.ts';
 import { defaultEvaluatorPrefs, parseEvaluatorPrefs, serializeEvaluatorPrefs, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { readScroll, restoreScroll, useKept } from './Evaluator.tsx';
 import { AREAS } from './App.tsx';
@@ -17,16 +18,41 @@ afterEach(() => {
 
 describe('benchmark across seasons', () => {
   const choices: BenchmarkChoice[] = [{ kind: 'league-max' }, { kind: 'roster-max' }, { kind: 'per-game' }, { kind: 'per-60' }, { kind: 'none' }, { kind: 'player', nhlId: 8478402 }, { kind: 'custom', gamesPlayed: 60 }];
-  it('Actuals and Per game carry into a completed season; everything else shows as Actuals', () => {
+  it('Actuals and Per game carry into a completed season; Per 60 does too where the season has ice time; everything else shows as Actuals', () => {
     expect(historicalBenchmark({ kind: 'per-game' })).toEqual({ kind: 'per-game' });
     expect(historicalBenchmark({ kind: 'none' })).toEqual({ kind: 'full-season' });
-    for (const c of choices.filter((c) => !['per-game', 'none'].includes(c.kind))) expect(historicalBenchmark(c)).toEqual({ kind: 'full-season' });
+    expect(historicalBenchmark({ kind: 'per-60' }, true)).toEqual({ kind: 'per-60' });
+    for (const c of choices.filter((c) => !['per-game', 'none', 'per-60'].includes(c.kind))) expect(historicalBenchmark(c, true)).toEqual({ kind: 'full-season' });
   });
-  it('choosing Actuals or Per game on a completed season saves the same choice the current season uses', () => {
+  it('a season without usable ice time falls back to Actuals for that season only; the saved Per 60 is untouched and returns with a supporting season', () => {
+    expect(historicalBenchmark({ kind: 'per-60' }, false)).toEqual({ kind: 'full-season' });
+    expect(historicalBenchmark({ kind: 'per-60' })).toEqual({ kind: 'full-season' });
+    const prefs: EvaluatorPrefs = { ...defaultEvaluatorPrefs(), benchmark: { kind: 'per-60' }, season: '20242025' };
+    historicalBenchmark(prefs.benchmark, false);
+    expect(prefs.benchmark).toEqual({ kind: 'per-60' });
+    expect(historicalBenchmark(prefs.benchmark, true)).toEqual({ kind: 'per-60' });
+  });
+  it('choosing Actuals, Per game or Per 60 on a completed season saves the same choice the current season uses', () => {
     expect(savedFromHistorical({ kind: 'per-game' })).toEqual({ kind: 'per-game' });
+    expect(savedFromHistorical({ kind: 'per-60' })).toEqual({ kind: 'per-60' });
     expect(savedFromHistorical({ kind: 'full-season' })).toEqual({ kind: 'none' });
     // and it reads back as itself: a round trip never changes what the user picked
-    for (const c of [{ kind: 'per-game' }, { kind: 'full-season' }] as BenchmarkChoice[]) expect(historicalBenchmark(savedFromHistorical(c)).kind).toBe(c.kind);
+    for (const c of [{ kind: 'per-game' }, { kind: 'per-60' }, { kind: 'full-season' }] as BenchmarkChoice[]) expect(historicalBenchmark(savedFromHistorical(c), true).kind).toBe(c.kind);
+  });
+  it('seasonSupportsPer60 needs ice time for nearly every skater who played; a skater without it is not counted as a player who played with data', () => {
+    const ok = Array.from({ length: 20 }, () => ({ gamesPlayed: 50, toiPerGame: 1000 }));
+    expect(seasonSupportsPer60(ok)).toBe(true);
+    expect(seasonSupportsPer60([...ok, { gamesPlayed: 0, toiPerGame: null }])).toBe(true); // no games: not part of the check
+    expect(seasonSupportsPer60([...ok.slice(0, 10), ...Array.from({ length: 10 }, () => ({ gamesPlayed: 50, toiPerGame: null }))])).toBe(false);
+    expect(seasonSupportsPer60([])).toBe(false);
+  });
+  it('the real completed-season snapshots carry ice time for every skater with games (2024-25, 2025-26)', () => {
+    for (const season of ['20242025', '20252026']) {
+      const file = JSON.parse(readFileSync(`public/data/skater-stats-${season}.json`, 'utf8')) as { skaters: Record<string, { gamesPlayed: number; toiPerGame: number | null }> };
+      const rows = Object.values(file.skaters);
+      expect(seasonSupportsPer60(rows)).toBe(true);
+      expect(rows.filter((r) => r.gamesPlayed > 0 && !(r.toiPerGame && r.toiPerGame > 0))).toEqual([]);
+    }
   });
   it('the saved choice is untouched by merely viewing a completed season, so it comes back with the current season', () => {
     for (const c of choices) {

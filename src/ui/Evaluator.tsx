@@ -7,6 +7,7 @@ import {
   buildStatsIndex,
   benchmarkValue,
   historicalBenchmark,
+  seasonSupportsPer60,
   savedFromHistorical,
   evaluateSubject,
   filterSubjects,
@@ -177,7 +178,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   const [histAttempt, setHistAttempt] = useState(0);
   // Completed seasons offer only Full season (default) and Per game; saved separately from the current-season benchmark.
   // The saved benchmark carries into a completed season where it is supported (Actuals, Per game), else shows as Actuals without changing what is saved (historicalBenchmark).
-  const histChoice = useMemo<BenchmarkChoice>(() => historicalBenchmark(prefs.benchmark), [prefs.benchmark]);
   useEffect(() => {
     if (!historical) return;
     let live = true;
@@ -190,6 +190,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     };
   }, [historical, histAttempt]);
   const shown = !historical ? file : histStatus.state === 'ready' && histStatus.file.season === season ? histStatus.file : null;
+  // Per 60 is offered in a completed season whose snapshot has ice time (both do; it is assumed while the snapshot loads); where a season lacks it, that season shows Actuals and the saved choice is kept.
+  const per60Supported = useMemo(() => !shown || seasonSupportsPer60(Object.values(shown.skaters)), [shown]);
+  const histChoice = useMemo<BenchmarkChoice>(() => historicalBenchmark(prefs.benchmark, per60Supported), [prefs.benchmark, per60Supported]);
   // The League Settings category columns (PPG, DEF, HAT ...) are filled in once here, so every table, comparison row and ranking reads the same numbers.
   const hatTricks = useMemo<HatTricks | undefined>(() => {
     const f = rater?.file;
@@ -254,7 +257,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
 
   const setBenchmark = (benchmark: BenchmarkChoice) =>
     setPrefs((p) =>
-      historical ? (benchmark.kind === 'full-season' || benchmark.kind === 'per-game' ? { ...p, historicalBasis: benchmark.kind, benchmark: savedFromHistorical(benchmark) } : p) : { ...p, benchmark },
+      historical ? (benchmark.kind === 'full-season' || benchmark.kind === 'per-game' || benchmark.kind === 'per-60' ? { ...p, historicalBasis: benchmark.kind === 'per-60' ? p.historicalBasis : benchmark.kind, benchmark: savedFromHistorical(benchmark) } : p) : { ...p, benchmark },
     );
   const onTogglePin = (id: number) => setPrefs((p) => togglePin(p, id));
   // Compare a player pins the player (2026-12-01): there is one shared pinned list, the pins that are not on your roster being the comparison players.
@@ -317,6 +320,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         season={season}
         seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
         historical={!!historical}
+        per60={per60Supported}
         onSeason={setSeason}
       />
 
@@ -402,6 +406,8 @@ function BenchmarkBar(props: {
   /** The current season first, then completed seasons. */
   seasons: string[];
   historical: boolean;
+  /** A completed season offers Per 60 only when its snapshot has ice time (`seasonSupportsPer60`). */
+  per60?: boolean;
   onSeason: (season: string) => void;
 }) {
   const { choice, onChange, historical } = props;
@@ -461,6 +467,7 @@ function BenchmarkBar(props: {
           <select id="bench-select" value={value} onChange={(e) => select(e.target.value)}>
             <option value="full-season">Actuals</option>
             <option value="per-game">Per game</option>
+            {props.per60 && <option value="per-60">Per 60</option>}
           </select>
         ) : (
           <select id="bench-select" value={value} onChange={(e) => select(e.target.value)}>

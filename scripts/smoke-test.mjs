@@ -261,6 +261,25 @@ async function checkHistoricalSeasons(rosterSaved) {
     await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
   };
 
+  // Per 60 in a completed season (2026-12-07): the same formula as the current season, actual x 3600 / (GP x average TOI seconds) from the season's own snapshot. Checks goals on the visible rows.
+  const per60Rows = async (h, file, rowSel, headSel, where) => {
+    const hs = (await page.locator(headSel).allTextContents()).map((t) => t.replace(/[↓↑\s]/g, ''));
+    const gAt = hs.indexOf('G') - 1;
+    if (gAt < 0) fail(`${h.season} ${where} Per 60: no G column (${hs.join(',')})`);
+    const rows = await page.locator(rowSel).evaluateAll((trs, g) => trs.slice(0, 15).map((tr) => { const td = tr.querySelectorAll('td'); return { name: tr.querySelector('.ev-name span')?.textContent ?? '', primary: parseFloat(td[g]?.querySelector('b')?.textContent ?? 'NaN'), actual: parseFloat(td[g]?.querySelector('.ev-actual')?.textContent ?? 'NaN') }; }), gAt);
+    let verified = 0;
+    for (const r of rows) {
+      if (!Number.isFinite(r.primary) || !Number.isFinite(r.actual)) continue; // goalies and rows without a goals cell
+      const matches = file.skaters.filter((x) => x.name === r.name && x.goals === r.actual && x.gamesPlayed > 0 && x.toiPerGame > 0);
+      if (!matches.length) continue;
+      const want = (r.actual * 3600) / (matches[0].gamesPlayed * matches[0].toiPerGame);
+      if (matches.every((m) => Math.abs((r.actual * 3600) / (m.gamesPlayed * m.toiPerGame) - r.primary) > 0.006)) fail(`${h.season} ${where} Per 60: ${r.name} goals show ${r.primary} per 60, snapshot gives ${want.toFixed(3)} (${r.actual} goals)`);
+      verified++;
+    }
+    if (verified < 2) fail(`${h.season} ${where} Per 60: only ${verified} rows could be checked against the snapshot`);
+    return verified;
+  };
+
   // Player Rankings (where the evaluator check left off): a new visitor starts on the current season.
   for (const tab of ['Player Rankings', 'My Players']) {
     await page.getByRole('tab', { name: tab }).click();
@@ -281,7 +300,8 @@ async function checkHistoricalSeasons(rosterSaved) {
     // With the season's Player Rater published (2026-12-02) the default order is the Player Rater, not the first scoring category.
     const hasRater = (await fetch(`${base}data/player-rater-${h.season}.json`)).ok;
     const opts = await options(benchSelect);
-    if (opts.join('|') !== 'Actuals|Per game') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
+    if (opts.join('|') !== 'Actuals|Per game|Per 60') fail(`${h.season}: benchmark options ${opts.join(', ')}`);
+    if (h !== seasons[0] && (await benchSelect.inputValue()) !== 'per-60') fail(`${h.season}: Per 60, chosen on the previous season, did not carry over (${await benchSelect.inputValue()})`);
     if (h === seasons[0]) {
       // Period switch (2026-12-06): League max is not offered for a completed season, so it shows Actuals, and the saved choice is left alone for the current season.
       if ((await benchSelect.inputValue()) !== 'full-season') fail(`${h.season}: the unsupported ${currentBench} did not fall back to Actuals (${await benchSelect.inputValue()})`);
@@ -310,16 +330,23 @@ async function checkHistoricalSeasons(rosterSaved) {
     await checkHistoricalRater(h, 'per-game');
     await page.getByRole('button', { name: /^Sort columns by/ }).click();
     await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
+    // Per 60 (2026-12-07): offered, saved as the same choice the current season uses, and computed from this season's snapshot.
+    await benchSelect.selectOption('per-60');
+    await page.locator('.bench-main', { hasText: /per 60 minutes/ }).waitFor({ timeout: 10_000 });
+    if ((await savedPrefs()).benchmark?.kind !== 'per-60') fail(`${h.season}: choosing Per 60 saved ${JSON.stringify((await savedPrefs()).benchmark)}`);
+    const per60Checked = await per60Rows(h, file, '.rank-table tbody:not(.pinned-rows) tr', '.rank-table .sh-under th', 'Player Rankings');
+    await checkHistoricalRater(h, 'per-60');
+    console.log(`historical ${seasonLabel(h.season)} Per 60 OK: Player Rankings goals per 60 match the snapshot (${per60Checked} rows)`);
     console.log(`historical ${seasonLabel(h.season)} OK: Full season leader ${top}; Per game leader ${perGameTop}`);
   }
 
   // The last season and Per game are saved and survive a reload.
   const last = seasons[seasons.length - 1].season;
   let prefs = await savedPrefs();
-  if (prefs.season !== last || prefs.historicalBasis !== 'per-game') fail(`season preferences not saved: ${JSON.stringify(prefs)}`);
+  if (prefs.season !== last || prefs.historicalBasis !== 'per-game' || prefs.benchmark?.kind !== 'per-60') fail(`season preferences not saved: ${JSON.stringify(prefs)}`);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.eval-head', { hasText: `NHL ${seasonLabel(last)} regular season (final)` }).waitFor({ timeout: 30_000 });
-  if ((await select.inputValue()) !== last || (await benchSelect.inputValue()) !== 'per-game') fail(`after reload: ${await select.inputValue()} / ${await benchSelect.inputValue()}`);
+  if ((await select.inputValue()) !== last || (await benchSelect.inputValue()) !== 'per-60') fail(`after reload: ${await select.inputValue()} / ${await benchSelect.inputValue()}`);
 
   // My Players follows the same season; the roster player's GP is that season's.
   await page.getByRole('tab', { name: 'My Players' }).click();
@@ -330,14 +357,25 @@ async function checkHistoricalSeasons(rosterSaved) {
   if (line ? gp !== String(line.gamesPlayed) : !/No NHL games/.test(await page.locator('.eval-table tbody tr', { hasText: 'Connor McDavid' }).innerText())) {
     fail(`My Players ${last}: McDavid shows "${gp}", snapshot has ${line?.gamesPlayed ?? 'no games'}`);
   }
-  console.log(`historical persistence OK: ${seasonLabel(last)} and Per game kept after reload, on both pages`);
+  // My Players: Per 60 carries over and McDavid's goals per 60 come from this season's snapshot.
+  if ((await benchSelect.inputValue()) !== 'per-60') fail(`My Players ${last}: benchmark is ${await benchSelect.inputValue()}, not the Per 60 chosen on Player Rankings`);
+  if (line) {
+    await page.locator('.bench-main', { hasText: /per 60 minutes/ }).waitFor({ timeout: 10_000 });
+    const mhs = (await page.locator('.eval-table thead th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).filter(Boolean);
+    const mg = mhs.indexOf('G') - 1;
+    const goalsCell = page.locator('.eval-table tbody tr', { hasText: 'Connor McDavid' }).locator('td').nth(mg);
+    const primary = parseFloat(await goalsCell.locator('b').innerText());
+    const want = (line.goals * 3600) / (line.gamesPlayed * line.toiPerGame);
+    if (!(Math.abs(primary - want) <= 0.006)) fail(`My Players ${last} Per 60: McDavid goals show ${primary}, snapshot gives ${want.toFixed(3)}`);
+  }
+  console.log(`historical persistence OK: ${seasonLabel(last)} and Per 60 kept after reload, on both pages, My Players computed from the snapshot`);
 
   // Back to the current season: its own benchmark options and choice, normalized values again.
   await select.selectOption(current);
-  await page.locator('.bench-main', { hasText: /per game played/ }).waitFor({ timeout: 30_000 });
+  await page.locator('.bench-main', { hasText: /per 60 minutes/ }).waitFor({ timeout: 30_000 });
   if ((await options(benchSelect)).join('|') !== currentOptions.join('|')) fail(`current-season benchmark options changed: ${(await options(benchSelect)).join(', ')}`);
-  // The last thing chosen on a completed season (Per game) carries back: Per game is supported in both. The earlier League max is replaced only because the user chose again.
-  if ((await benchSelect.inputValue()) !== 'per-game') fail(`current-season benchmark is ${await benchSelect.inputValue()}; Per game chosen on a completed season should carry back`);
+  // The last thing chosen on a completed season (Per 60) carries back: Per 60 is supported in all of them. The earlier League max is replaced only because the user chose again.
+  if ((await benchSelect.inputValue()) !== 'per-60') fail(`current-season benchmark is ${await benchSelect.inputValue()}; Per 60 chosen on a completed season should carry back`);
   await benchSelect.selectOption(currentBench);
   await page.locator('.bench-main', { hasText: /Normalized to\s*\d+ GP/ }).waitFor({ timeout: 30_000 });
   if (await page.locator('.eval-head', { hasText: '(final)' }).count()) fail('current season still labelled as a completed season');
@@ -1082,7 +1120,16 @@ try {
       await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
       const li = page.locator('.suggest li', { hasText: name }).first();
       await li.waitFor({ timeout: 15_000 });
-      await li.click({ force: true }); // a suggestion is picked on mouse down; Playwright's "stable" wait can spin while the list re-renders as the Player Rater loads
+      // A suggestion is picked on mouse down; Playwright's "stable" wait can spin while the list re-renders as the Player Rater loads (seen twice locally, 2026-12-07), so let the list settle and retry the click.
+      for (let attempt = 1; ; attempt++) {
+        await page.waitForTimeout(400);
+        try {
+          await li.click({ force: true, timeout: 5_000 });
+          break;
+        } catch (e) {
+          if (attempt >= 4) throw e;
+        }
+      }
     };
     await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
     await page.getByRole('tab', { name: 'Player Rankings' }).click();

@@ -218,13 +218,30 @@ export type BenchmarkChoice =
   | { kind: 'custom'; gamesPlayed: number };
 
 /**
- * The benchmark a completed season shows for the saved benchmark choice (2026-12-06): completed seasons support only Actuals and Per game, so those two carry over as they are and
- * every other choice (League max, Roster max, a player, Custom, Per 60) is shown as Actuals, the season's default. The saved choice itself is untouched, so it is back when the
- * current season is.
+ * The benchmark a completed season shows for the saved benchmark choice (2026-12-06, Per 60 added 2026-12-07): completed seasons support Actuals and Per game, and Per 60 where the season's
+ * snapshot has ice time for its skaters (`seasonSupportsPer60`; both 2024-25 and 2025-26 do). Those carry over as they are and every other choice (League max, Roster max, a player, Custom, and
+ * Per 60 in a season without ice time) is shown as Actuals, the season's default. The saved choice itself is untouched, so it is back when the current season (or a supporting season) is.
  */
-export const historicalBenchmark = (saved: BenchmarkChoice): BenchmarkChoice => (saved.kind === 'per-game' ? { kind: 'per-game' } : { kind: 'full-season' });
-/** What choosing Actuals or Per game on a completed season saves: the same two choices the current season has (Actuals is `none` there). */
-export const savedFromHistorical = (shown: BenchmarkChoice): BenchmarkChoice => (shown.kind === 'per-game' ? { kind: 'per-game' } : { kind: 'none' });
+export const historicalBenchmark = (saved: BenchmarkChoice, per60Supported = false): BenchmarkChoice =>
+  saved.kind === 'per-game' ? { kind: 'per-game' } : saved.kind === 'per-60' && per60Supported ? { kind: 'per-60' } : { kind: 'full-season' };
+/** What choosing Actuals, Per game or Per 60 on a completed season saves: the same choices the current season has (Actuals is `none` there). */
+export const savedFromHistorical = (shown: BenchmarkChoice): BenchmarkChoice =>
+  shown.kind === 'per-game' ? { kind: 'per-game' } : shown.kind === 'per-60' ? { kind: 'per-60' } : { kind: 'none' };
+/**
+ * Whether a season's snapshot can honestly support Per 60: nearly every skater who played has a positive average ice time (the formula needs GP × TOI per game). A skater without it still shows a dash
+ * and stays unranked (`per60Value`); this only decides whether the season offers the option at all. Checked 2026-12-07: 2024-25 920 of 920 and 2025-26 940 of 940 skaters with games have ice time.
+ */
+export const PER60_MIN_TOI_SHARE = 0.9;
+export function seasonSupportsPer60(skaters: Iterable<{ gamesPlayed?: number; toiPerGame?: number | null }>): boolean {
+  let played = 0;
+  let withToi = 0;
+  for (const s of skaters) {
+    if (!s.gamesPlayed || !(s.gamesPlayed > 0)) continue;
+    played++;
+    if (s.toiPerGame && s.toiPerGame > 0) withToi++;
+  }
+  return played > 0 && withToi / played >= PER60_MIN_TOI_SHARE;
+}
 
 /** The default benchmark: the highest GP among all skaters in the season's stats (owner decision, 2026-11-21). */
 export const DEFAULT_BENCHMARK: BenchmarkChoice = { kind: 'league-max' };
