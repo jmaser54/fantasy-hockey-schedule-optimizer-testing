@@ -1117,17 +1117,18 @@ try {
     const pinnedNames = async (tab) => [...new Set((await page.locator(`${tab} tbody.pinned-rows tr th .ev-name > span:first-child`).allTextContents()).map((t) => t.trim()).filter(Boolean))];
     const bodyRows = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs) => trs.slice(0, 30).map((tr) => `${tr.querySelector('td.rk').textContent}|${tr.querySelector('th .ev-name > span').textContent}|${tr.querySelector('.ev-meta').textContent}|${tr.classList.contains('roster-row') ? 'roster' : ''}`));
     const search = async (name) => {
-      await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
-      const li = page.locator('.suggest li', { hasText: name }).first();
-      await li.waitFor({ timeout: 15_000 });
-      // A suggestion is picked on mouse down; Playwright's "stable" wait can spin while the list re-renders as the Player Rater loads (seen twice locally, 2026-12-07), so let the list settle and retry the click.
+      // A suggestion is picked on mouse down; the list can re-render (or the typed text be reset) while the Player Rater loads, which made a single fill-and-click flaky (seen locally and once in CI, 2026-12-07): type again and retry.
       for (let attempt = 1; ; attempt++) {
-        await page.waitForTimeout(400);
         try {
-          await li.click({ force: true, timeout: 5_000 });
-          break;
+          await page.getByLabel('Add a comparison player').fill(name.split(' ').at(-1));
+          const li = page.locator('.suggest li', { hasText: name }).first();
+          await li.waitFor({ timeout: 8_000 });
+          await page.waitForTimeout(400);
+          await li.click({ force: true, timeout: 3_000 });
+          return;
         } catch (e) {
           if (attempt >= 4) throw e;
+          await page.waitForTimeout(500);
         }
       }
     };
