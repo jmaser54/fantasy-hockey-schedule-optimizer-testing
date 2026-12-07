@@ -919,6 +919,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
   .area { position: relative; }
   .area .needs-mark { position: absolute; top: -7px; right: -7px; margin: 0; box-shadow: 0 0 0 2px var(--surface); }
+  .areas .area:last-child .needs-mark { right: -3px; } /* Settings is the last area: keep its mark on screen at 360px */
   .eval-table th, .eval-table td { padding: 6px 6px; }
   .eval-table tbody th.sticky { white-space: normal; min-width: 112px; max-width: 132px; font-size: 13px; }
   .eval-table .ev-name { display: block; }
