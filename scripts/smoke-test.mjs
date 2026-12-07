@@ -436,6 +436,11 @@ async function checkBrand() {
   if (/^https?:/.test(base) && !/^https?:\/\//.test(meta.og) && new URL(base).hostname.endsWith('github.io')) fail(`og:image is not an absolute URL on the deployed site: ${meta.og}`);
   const og = await pngSize(expected);
   if (!og || og[0] !== 1200 || og[1] !== 630 || meta.card !== 'summary_large_image' || meta.w !== '1200' || meta.h !== '630') fail(`the social image is not the declared 1200x630 PNG: ${og} ${JSON.stringify(meta)}`);
+  // Search-engine exclusion (2026-12-07): the Testing site (its address ends in -testing/) carries a noindex robots meta in the page itself; any other site carries none.
+  const robots = await page.evaluate(() => document.querySelector('meta[name="robots"]')?.content ?? null);
+  const isTestingSite = /-testing\/?$/.test(new URL(base).pathname);
+  if (isTestingSite && !/noindex/.test(robots ?? '')) fail(`the Testing site must carry <meta name="robots" content="noindex">, got ${robots}`);
+  if (!isTestingSite && /^https?:/.test(base) && robots) fail(`only the Testing site may carry a robots meta, got ${robots}`);
   // Canonical logo files, transparent PNGs, the canonical link and the other share tags.
   for (const [file, size] of [['logo-512.png', '512,512'], ['logo-1024.png', '1024,1024']]) if (String(await pngSize(new URL(file, base).href)) !== size) fail(`${file} is not ${size}`);
   const logoSvg = await fetch(new URL('logo.svg', base).href, { cache: 'no-store' });

@@ -25,6 +25,17 @@ describe('siteUrl: each site gets its own address', () => {
   });
 });
 
+describe('search-engine exclusion', () => {
+  const html = readFileSync('index.html', 'utf8');
+  it('the Testing build carries a noindex robots meta; Live, a custom-domain Live build and a local build carry none', () => {
+    expect(fillSiteUrls(html, TESTING)).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(fillSiteUrls(html, LIVE)).not.toMatch(/robots/);
+    expect(fillSiteUrls(html, { ...LIVE, SITE_URL: 'https://playoffplanner.com/' })).not.toMatch(/robots/);
+    expect(fillSiteUrls(html, {})).not.toMatch(/robots/);
+    expect(fillSiteUrls(html, TESTING)).not.toContain('__ROBOTS__');
+  });
+});
+
 describe('index.html', () => {
   const html = readFileSync('index.html', 'utf8');
   const tag = (page: string, attr: 'property' | 'name', name: string) => new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`).exec(page)?.[1];
@@ -39,7 +50,7 @@ describe('index.html', () => {
     }
   });
   it('only those tags (og:url, og:image, twitter:image and the canonical link) depend on the environment: descriptions, titles and the Twitter card are the same on every site', () => {
-    const strip = (s: string) => s.replace(/(og:url|og:image|twitter:image)" content="[^"]*"/g, '$1" content=""').replace(/(rel="canonical" href)="[^"]*"/, '$1=""');
+    const strip = (s: string) => s.replace(/\s*<meta name="robots"[^>]*>/, '').replace(/(og:url|og:image|twitter:image)" content="[^"]*"/g, '$1" content=""').replace(/(rel="canonical" href)="[^"]*"/, '$1=""');
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, LIVE)));
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, { SITE_URL: 'https://playoffplanner.com/' })));
     const out = fillSiteUrls(html, TESTING);

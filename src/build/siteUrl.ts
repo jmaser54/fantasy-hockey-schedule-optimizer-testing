@@ -27,8 +27,16 @@ export function siteUrl(env: SiteEnv): string {
   return owner ? `https://${owner}.github.io${base}` : base;
 }
 
-/** index.html with its placeholders filled in: __OG_URL__ (the site's address) and __OG_IMAGE_URL__ (its og-image.png). Nothing else is touched. */
+/**
+ * The Testing (staging) site must not be indexed (2026-12-07). GitHub Pages cannot send an X-Robots-Tag header and a robots.txt Disallow would stop crawlers from
+ * ever reading a noindex, so the exclusion is a robots meta tag in the page, added only when the repository is the "-testing" one. The current Live repository and
+ * local builds (no repository) get nothing, so this carries to Live unchanged without hiding it.
+ */
+export const isStagingRepo = (env: SiteEnv): boolean => /-testing$/.test(env.GITHUB_REPOSITORY?.split('/')[1] ?? '');
+const ROBOTS_TAG = '<meta name="robots" content="noindex, nofollow" />';
+
+/** index.html with its placeholders filled in: __OG_URL__ (the site's address), __OG_IMAGE_URL__ (its og-image.png) and the robots tag (staging only). Nothing else is touched. */
 export function fillSiteUrls(html: string, env: SiteEnv): string {
   const url = siteUrl(env);
-  return html.replaceAll('__OG_URL__', url).replaceAll('__OG_IMAGE_URL__', `${url}og-image.png`);
+  return html.replace(/( *)<!--__ROBOTS__-->\n/, (_m, indent: string) => (isStagingRepo(env) ? `${indent}${ROBOTS_TAG}\n` : '')).replaceAll('__OG_URL__', url).replaceAll('__OG_IMAGE_URL__', `${url}og-image.png`);
 }
