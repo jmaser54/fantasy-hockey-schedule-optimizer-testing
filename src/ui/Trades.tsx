@@ -137,9 +137,9 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             </div>
           </div>
           {savedNotice}
+          {issues}
           <ResultsBody scenario={scenario} gameDates={gameDates} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} />
         </section>
-        {issues}
       </div>
     );
   }
@@ -155,6 +155,8 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         </div>
         <p className="tl-lead">See how a trade or pickup changes your lineup and projected production by category.</p>
       </section>
+
+      {issues}
 
       <div className="tl-build-grid">
         <section className="tl-card tl-add">
@@ -204,8 +206,6 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           </div>
         </section>
       </div>
-
-      {issues}
 
       <div className="tl-cta">
         <div className="tl-cta-text">
