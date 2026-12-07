@@ -2843,7 +2843,10 @@ try {
             if (r.lines !== expected || r.breaks) fail(`${label} at ${width}px (${mode}): "${text}" is on ${r.lines} line(s) (broken inside a word: ${r.breaks}), expected ${expected}`);
           }
           const ov = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-          if (ov > 0) fail(`${label} at ${width}px (${mode}): the page scrolls sideways by ${ov}px`);
+          if (ov > 0) {
+            const off = await pg.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).slice(0, 8).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`));
+            fail(`${label} at ${width}px (${mode}): the page scrolls sideways by ${ov}px; elements past the edge: ${JSON.stringify(off)}`);
+          }
         };
         const modeBtn = (n) => pg.locator('.periodbar .mode-toggle button', { hasText: n }).click();
         const light = ['Light-Night Games', 2];
