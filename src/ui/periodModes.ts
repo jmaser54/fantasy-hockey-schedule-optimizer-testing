@@ -22,3 +22,12 @@ export const FULL_PLAYOFFS_ID = 'all';
 export const periodSelection = (mode: PeriodMode, chosenRound: string | null, saved: string): string => (mode === 'playoffs' ? chosenRound ?? FULL_PLAYOFFS_ID : saved);
 /** A round button or Lineup card pressed while in Playoffs is a deliberate choice for the session; a selection made in another mode is not a round. */
 export const roundChosen = (mode: PeriodMode, current: string | null, selection: string): string | null => (mode === 'playoffs' ? selection : current);
+
+/**
+ * Trade Lab opens on Playoffs → Full Playoffs (owner decision 2026-12-06, restored 2026-12-07 after batch 1 removed it by mistake); every other destination starts on `DEFAULT_PERIOD_MODE`.
+ * It applies each time Trade Lab opens while the user has made no deliberate period choice this visit (a click on the period toggle, a round button or a Lineup period card; nothing is saved).
+ * It is automatic only: leaving Trade Lab untouched gives the other destinations their own period back, and a deliberate choice stands everywhere and is never overridden.
+ */
+export const shouldApplyTradeLabDefault = (s: { onTradeLab: boolean; deliberate: boolean; applied: boolean }): boolean => s.onTradeLab && !s.deliberate && !s.applied;
+/** Leaving Trade Lab while its automatic default is still in place (the user chose nothing): undo it for the other destinations. */
+export const shouldRestoreAfterTradeLab = (s: { onTradeLab: boolean; applied: boolean }): boolean => !s.onTradeLab && s.applied;

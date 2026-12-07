@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, PERIOD_MODES, periodSelection, roundChosen, type PeriodMode } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -246,6 +246,7 @@ export function App() {
             data={status.data}
             toast={toast}
             periodBar={!about && (area === 'planner' || area === 'trades')}
+            onTradeLab={!about && tab === 'trades'}
             onOpenSettings={() => go('league-settings')}
           >
             {about && <AboutView />}
@@ -344,6 +345,8 @@ function Ready(props: {
   toast: AppCtx['toast'];
   /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
+  /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */
+  onTradeLab?: boolean;
   onOpenSettings: () => void;
   children: React.ReactNode;
 }) {
@@ -363,16 +366,41 @@ function Ready(props: {
 
   const teams = useMemo(() => new Map(data.teams.map((t) => [t.id, t])), [data.teams]);
 
-  const [mode, setMode] = useState<Mode>(DEFAULT_PERIOD_MODE);
+  const [mode, setModeState] = useState<Mode>(DEFAULT_PERIOD_MODE);
   // The Playoffs round the user chose this session (2026-12-07). Not saved: an untouched Playoffs period shows Full Playoffs, whatever round an older save holds.
   const [chosenRound, setChosenRound] = useState<string | null>(null);
+  // Trade Lab's own default (2026-12-06): Playoffs while the user has chosen no period this visit (then their choice stands everywhere); undone for the other destinations when Trade Lab is left untouched.
+  const deliberate = useRef(false);
+  const [tradeLabDefault, setTradeLabDefault] = useState(false);
+  const chosePeriod = () => {
+    deliberate.current = true;
+    setTradeLabDefault(false);
+  };
+  const setMode = (m: Mode) => {
+    chosePeriod();
+    setModeState(m);
+  };
   const dispatch = useCallback(
     (a: Action) => {
-      if (a.type === 'select') setChosenRound((cur) => roundChosen(mode, cur, a.selection));
+      if (a.type === 'select') {
+        chosePeriod();
+        setChosenRound((cur) => roundChosen(mode, cur, a.selection));
+      }
       baseDispatch(a);
     },
-    [mode, baseDispatch],
+    [mode, baseDispatch], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const modeBeforeTradeLab = useRef<Mode>(DEFAULT_PERIOD_MODE);
+  useEffect(() => {
+    if (shouldApplyTradeLabDefault({ onTradeLab: !!props.onTradeLab, deliberate: deliberate.current, applied: tradeLabDefault })) {
+      modeBeforeTradeLab.current = mode;
+      setModeState('playoffs');
+      setTradeLabDefault(true);
+    } else if (shouldRestoreAfterTradeLab({ onTradeLab: !!props.onTradeLab, applied: tradeLabDefault })) {
+      setModeState(modeBeforeTradeLab.current);
+      setTradeLabDefault(false);
+    }
+  }, [props.onTradeLab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 

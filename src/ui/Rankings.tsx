@@ -10,6 +10,24 @@ import { sortHeadKeys } from './common.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 
 /** Schedules tab: Games per Night and the NHL Team Schedules table, governed by the selected date range. */
+/**
+ * A column heading that, on phones (styles.css, max-width 600px), breaks only at its spaces and lays out as narrow as its longest word ("Light-Night Games" → "Light-Night" / "Games", "Round 1" → "Round" / "1",
+ * any renamed round the same way). Each word stays whole (no hyphenating, no break inside "Light-Night"); the text content is unchanged, and desktop shows it on one line as before.
+ */
+export function HeaderWords({ text }: { text: string }) {
+  const words = text.split(' ');
+  return (
+    <span className="hw">
+      {words.map((w, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' '}
+          <span className="hw-w">{w}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 export function RankingsView({ onGoRoster }: { onGoRoster: () => void }) {
   return (
     <div className="stack">
@@ -93,7 +111,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
   });
   const sorted = sortTeamRows(rows, activeSort, ['games', 'light']);
 
-  const sortTh = (key: string, label: string, title: string, extra = '') => {
+  const sortTh = (key: string, label: string, title: string, extra = '', wrap = false) => {
     const isActive = activeSort.key === key;
     return (
       <th
@@ -102,7 +120,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
         aria-sort={isActive ? (activeSort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}
         onClick={() => setSort(nextSort(activeSort, key))} {...sortHeadKeys}
       >
-        {label}
+        {wrap ? <HeaderWords text={label} /> : label}
       </th>
     );
   };
@@ -131,9 +149,9 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
                 <th className="n rk">#</th>
                 {sortTh('team', 'Team', 'Team name', 'sticky')}
                 {gameCols.map((c) => (
-                  <Fragment key={c.key}>{sortTh(c.key, c.label, c.title)}</Fragment>
+                  <Fragment key={c.key}>{sortTh(c.key, c.label, c.title, '', c.key.startsWith('round:'))}</Fragment>
                 ))}
-                {sortTh('light', 'Light-Night Games', `Games on nights with 8 or fewer NHL games, in ${selected.name}. Those games compete with fewer of your other players for lineup spots`)}
+                {sortTh('light', 'Light-Night Games', `Games on nights with 8 or fewer NHL games, in ${selected.name}. Those games compete with fewer of your other players for lineup spots`, '', true)}
                 {summaryCol && sortTh(summaryCol.key, summaryCol.label, summaryCol.title, 'summary-col')}
                 {sortTh('mine', 'Your Players', 'Players on your roster from this team. Click a count to see them')}
               </tr>

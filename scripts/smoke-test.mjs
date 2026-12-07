@@ -454,28 +454,29 @@ try {
     if (!page.url().endsWith('#trades') || (await cur()) !== 'Trade Lab') fail(`Trade Lab did not open as its own area (${page.url()}, current "${await cur()}")`);
     if (await page.locator('.tabbar-row').count()) fail('Trade Lab shows a second tab row');
     if (!(await page.locator('.periodbar .segmented').first().isVisible())) fail('Trade Lab lost its period bar');
-    // One shared period bar (2026-12-07): a visit starts on Next Week everywhere, Trade Lab included, and the toggle is exactly as before.
+    // One shared period bar. Games Optimizer starts on Next Week (2026-12-07); Trade Lab keeps its own default, Playoffs -> Full Playoffs (2026-12-06), and the toggle is exactly as before.
     const modes = page.locator('.periodbar .mode-toggle button');
     if ((await modes.allTextContents()).join('|') !== 'This Week|Next Week|Playoffs|Custom') fail('the period toggle options or their order changed');
     const pressed = async () => (await page.waitForTimeout(300), await page.locator('.periodbar .mode-toggle button[aria-pressed="true"]').allTextContents()).join();
     const round = async () => (await page.waitForTimeout(300), await page.locator('.periodbar [aria-label="Date range"] button[aria-pressed="true"]').allTextContents()).join();
-    if ((await pressed()) !== 'Next Week') fail(`Trade Lab opens on ${await pressed()}, not Next Week`);
-    // An untouched Trade Lab visit changes nothing in the other destinations.
+    if ((await pressed()) !== 'Playoffs' || (await round()) !== 'Full Playoffs') fail(`Trade Lab opens on ${await pressed()} / ${await round()}, not Playoffs / Full Playoffs`);
+    // Visiting Trade Lab untouched changes nothing in the other destinations: they stay on Next Week, and Trade Lab opens on Full Playoffs again.
     for (const area of ['Games Optimizer', 'Trade Lab', 'Games Optimizer']) {
       await areaBtn(area).click();
-      if ((await pressed()) !== 'Next Week') fail(`${area} shows ${await pressed()}, not Next Week, after an untouched Trade Lab visit`);
+      const want = area === 'Trade Lab' ? 'Playoffs' : 'Next Week';
+      if ((await pressed()) !== want) fail(`${area} shows ${await pressed()}, not ${want}, after an untouched Trade Lab visit`);
     }
     for (const tab of ['Lineup', 'Grid', 'Schedules']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       if ((await pressed()) !== 'Next Week') fail(`the ${tab} tab shows ${await pressed()}, not Next Week`);
     }
-    // By hand: This Week still works and is kept across the destinations and Trade Lab.
+    // By hand: a deliberate choice stands everywhere and is not overridden when Trade Lab opens; This Week is still selectable.
     await modes.filter({ hasText: 'This Week' }).click();
-    for (const area of ['Trade Lab', 'Games Optimizer']) {
+    for (const area of ['Trade Lab', 'Games Optimizer', 'Trade Lab', 'Games Optimizer']) {
       await areaBtn(area).click();
       if ((await pressed()) !== 'This Week') fail(`a deliberate This Week was lost in ${area} (${await pressed()})`);
     }
-    // Entering Playoffs untouched shows Full Playoffs, in every destination that has the bar; a round chosen by hand is kept, including Round 1.
+    // Entering Playoffs untouched shows Full Playoffs; a round chosen by hand, Round 1 included, is kept across Trade Lab, the other tabs and re-entry.
     await modes.filter({ hasText: 'Playoffs' }).click();
     if ((await round()) !== 'Full Playoffs') fail(`Playoffs opens on ${await round()}, not Full Playoffs`);
     await areaBtn('Trade Lab').click();
@@ -488,7 +489,7 @@ try {
     await modes.filter({ hasText: 'Playoffs' }).click();
     if ((await round()) !== 'Round 1') fail(`re-entering Playoffs lost the deliberate Round 1 (${await round()})`);
     await areaBtn('Trade Lab').click();
-    if ((await round()) !== 'Round 1') fail(`Trade Lab lost the deliberate Round 1 (${await round()})`);
+    if ((await pressed()) !== 'Playoffs' || (await round()) !== 'Round 1') fail(`Trade Lab overrode the deliberate Round 1 (${await pressed()} / ${await round()})`);
     await page.locator('.periodbar [aria-label="Date range"] button', { hasText: 'Full Playoffs' }).click();
     await modes.filter({ hasText: 'Next Week' }).click();
     await areaBtn('Games Optimizer').click();
@@ -1844,9 +1845,8 @@ try {
       await pg.getByRole('button', { name: 'Season', exact: true }).click();
       // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
       if (width === 1280) {
-        // Entering Playoffs shows Full Playoffs (2026-12-07; Trade Lab starts on Next Week like every destination): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
-        await pg.getByRole('button', { name: 'Playoffs', exact: true }).click();
-        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs'), null, { timeout: 10_000 }).catch(() => fail('trade lab: the results are not for Full Playoffs after entering Playoffs'));
+        // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
+        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs'), null, { timeout: 10_000 }).catch(() => fail('trade lab: the results are not for Full Playoffs by default'));
         const full = { start: '2027-02-22', end: '2027-04-04' }; // the Full Playoffs preset (League Settings default rounds)
         for (const x of [out, inc]) {
           const n = teamGames(x, full).length;
@@ -1854,7 +1854,7 @@ try {
           if (n === 0 || !text.includes(`${n} ${n === 1 ? 'game' : 'games'}`)) fail(`trade lab (Full Playoffs): ${nameOf(x)} should read "${n} games", got ${JSON.stringify(text)}`);
         }
         await checkA('Full Playoffs', out, 'out', 0, 's'); await checkA('Full Playoffs', inc, 'in', 0, 's');
-        console.log('trade lab Playoffs OK: Full Playoffs on entering Playoffs, games and projected totals match the schedule');
+        console.log('trade lab default OK: Playoffs / Full Playoffs on open, games and projected totals match the schedule');
         for (const [mode, win] of [['This Week', thisWeek(easternToday())], ['Next Week', nextWeek(easternToday())]]) {
           await pg.getByRole('button', { name: mode, exact: true }).click();
           await pg.waitForFunction((m) => document.querySelector('.impact-basis')?.textContent?.includes(`remaining in ${m}`), mode, { timeout: 10_000 });
@@ -2812,6 +2812,58 @@ try {
       await ctx.close();
     }
     console.log('snapshot id check OK: equal ids use the Player Rater; different ids fetch both once and then drop the Player Rater from the Stats Normalizer view only; My Roster does not load the stats');
+  }
+
+  // Schedules header wrapping on phones (2026-12-07): "Light-Night Games" and the round headings break only at their spaces and sit on two lines in every period mode; desktop keeps one line.
+  {
+    const league = { rosterSize: 20, irSlots: 2, slots: [{ id: 'c', label: 'C', count: 2, accepts: ['C'] }, { id: 'lw', label: 'LW', count: 2, accepts: ['LW'] }, { id: 'rw', label: 'RW', count: 2, accepts: ['RW'] }, { id: 'd', label: 'D', count: 4, accepts: ['D'] }, { id: 'g', label: 'G', count: 2, accepts: ['G'] }] };
+    const scoring = { skater: ['g', 'a'], goalie: ['w'], confirmed: true };
+    const defaults = [{ id: 'r1', name: 'Round 1', start: '2027-02-22', end: '2027-03-07' }, { id: 'r2', name: 'Round 2', start: '2027-03-08', end: '2027-03-21' }, { id: 'r3', name: 'Round 3', start: '2027-03-22', end: '2027-04-04' }];
+    const renamed = [{ id: 'r1', name: 'Conference Finals', start: '2027-02-22', end: '2027-03-07' }, { id: 'r3', name: 'Finals', start: '2027-03-22', end: '2027-04-04' }]; // one round removed, one renamed to two words, one to a single word
+    for (const [label, periods, names] of [['default rounds', defaults, ['Round 1', 'Round 2', 'Round 3']], ['renamed rounds', renamed, ['Conference Finals', 'Finals']]]) {
+      for (const width of [390, 360, 1280]) {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+        const save = { version: 1, league, scoring, periods, periodsReviewed: true, roster: [], customPlayers: [], manual: {}, selection: periods[0].id };
+        await ctx.addInitScript(([k, v]) => localStorage.getItem(k) === null && localStorage.setItem(k, v), [siteKey, JSON.stringify(save)]);
+        const pg = await ctx.newPage();
+        await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
+        await pg.locator('table.team-table tbody tr').first().waitFor({ timeout: 30_000 });
+        const lines = (text) => pg.evaluate((t) => {
+          const th = [...document.querySelectorAll('table.team-table:not(.sh-strip) thead th')].find((h) => h.textContent.replace(/\s+/g, ' ').trim().startsWith(t));
+          const hw = th?.querySelector('.hw');
+          if (!hw) return { missing: true };
+          const rects = [...hw.querySelectorAll('.hw-w')].map((w) => Math.round(w.getBoundingClientRect().top));
+          return { lines: new Set(rects).size, words: rects.length, breaks: [...hw.querySelectorAll('.hw-w')].some((w) => w.getClientRects().length > 1) };
+        }, text);
+        const check = async (mode, headings) => {
+          for (const [text, want] of headings) {
+            const r = await lines(text);
+            if (r.missing) fail(`${label} at ${width}px (${mode}): no "${text}" heading`);
+            const expected = width <= 600 ? want : 1;
+            if (r.lines !== expected || r.breaks) fail(`${label} at ${width}px (${mode}): "${text}" is on ${r.lines} line(s) (broken inside a word: ${r.breaks}), expected ${expected}`);
+          }
+          const ov = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          if (ov > 0) fail(`${label} at ${width}px (${mode}): the page scrolls sideways by ${ov}px`);
+        };
+        const modeBtn = (n) => pg.locator('.periodbar .mode-toggle button', { hasText: n }).click();
+        const light = ['Light-Night Games', 2];
+        for (const m of ['This Week', 'Next Week']) { await modeBtn(m); await pg.waitForTimeout(250); await check(m, [light]); }
+        await modeBtn('Playoffs');
+        await pg.locator('.periodbar [aria-label="Date range"] button', { hasText: 'Full Playoffs' }).click();
+        await pg.waitForTimeout(250);
+        await check('Full Playoffs', [light, ...names.map((n) => [n, n.split(' ').length > 1 ? 2 : 1])]);
+        await pg.locator('.periodbar [aria-label="Date range"] button', { hasText: names[0] }).click();
+        await pg.waitForTimeout(250);
+        await check(`${names[0]} alone`, [light]);
+        await modeBtn('Custom');
+        await pg.getByLabel('Period 1 start date').fill('2027-02-22');
+        await pg.getByLabel('Period 1 end date').fill('2027-03-07');
+        await pg.waitForTimeout(400);
+        await check('Custom', [light]);
+        await ctx.close();
+      }
+    }
+    console.log('schedule headers OK: Light-Night Games on two lines in This Week, Next Week, Playoffs, one round and Custom, and the default and renamed round headings split only at their spaces, at 390px and 360px; one line on desktop (1280px); no sideways page scroll');
   }
 
   // Playoff-date review for saves that already exist (2026-12-01): only an explicit confirmation or customized dates count; confirmed scoring does not.

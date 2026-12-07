@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PERIODS } from '../domain/league.ts';
 import { historicalBenchmark, savedFromHistorical, type BenchmarkChoice } from '../domain/evaluator.ts';
 import { defaultEvaluatorPrefs, parseEvaluatorPrefs, serializeEvaluatorPrefs, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { readScroll, restoreScroll, useKept } from './Evaluator.tsx';
 import { AREAS } from './App.tsx';
+import { HeaderWords } from './Rankings.tsx';
 import { sortKeyForSeason } from './evaluatorFormat.ts';
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab } from './periodModes.ts';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -146,6 +147,40 @@ describe('Playoffs open on Full Playoffs; a round chosen this session is kept (2
   it('a visit starts on Next Week and the toggle is unchanged: same options, order and labels', () => {
     expect(DEFAULT_PERIOD_MODE).toBe('week');
     expect(PERIOD_MODES.map((m) => [m.id, m.label])).toEqual([['thisWeek', 'This Week'], ['week', 'Next Week'], ['playoffs', 'Playoffs'], ['custom', 'Custom']]);
+  });
+});
+
+describe('Trade Lab keeps its own default, Playoffs → Full Playoffs (2026-12-06, restored 2026-12-07)', () => {
+  it('applies on opening Trade Lab while nothing was chosen this visit, and only once it is in place', () => {
+    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: false, applied: false })).toBe(true);
+    expect(shouldApplyTradeLabDefault({ onTradeLab: false, deliberate: false, applied: false })).toBe(false); // every other destination keeps the visit default (Next Week)
+    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: true, applied: false })).toBe(false); // a deliberate choice is respected
+    expect(shouldApplyTradeLabDefault({ onTradeLab: true, deliberate: false, applied: true })).toBe(false); // already in place: not overridden again
+  });
+  it('leaving Trade Lab untouched gives the other destinations their period back; a deliberate choice is never undone', () => {
+    expect(shouldRestoreAfterTradeLab({ onTradeLab: false, applied: true })).toBe(true);
+    expect(shouldRestoreAfterTradeLab({ onTradeLab: true, applied: true })).toBe(false);
+    expect(shouldRestoreAfterTradeLab({ onTradeLab: false, applied: false })).toBe(false); // a choice clears `applied`, so nothing is undone
+  });
+  it('Trade Lab lands on Full Playoffs even when an older visit saved Round 1', () => {
+    expect(periodSelection('playoffs', null, DEFAULT_PERIODS[0]!.id)).toBe(FULL_PLAYOFFS_ID);
+  });
+});
+
+describe('schedule header words (mobile wrapping, 2026-12-07)', () => {
+  const words = (t: string) => {
+    const { container, unmount } = render(<table><thead><tr><th><HeaderWords text={t} /></th></tr></thead></table>);
+    const out = { text: container.textContent, parts: [...container.querySelectorAll('.hw-w')].map((e) => e.textContent) };
+    unmount();
+    return out;
+  };
+  it('keeps the heading text and keeps each word whole (no break inside Light-Night)', () => {
+    expect(words('Light-Night Games')).toEqual({ text: 'Light-Night Games', parts: ['Light-Night', 'Games'] });
+    expect(words('Round 1')).toEqual({ text: 'Round 1', parts: ['Round', '1'] });
+  });
+  it('works for any renamed round, including single words and several words', () => {
+    expect(words('Finals')).toEqual({ text: 'Finals', parts: ['Finals'] });
+    expect(words('Conference Finals Week 2')).toEqual({ text: 'Conference Finals Week 2', parts: ['Conference', 'Finals', 'Week', '2'] });
   });
 });
 
