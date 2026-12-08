@@ -370,6 +370,30 @@ async function checkHistoricalSeasons(rosterSaved) {
   }
   console.log(`historical persistence OK: ${seasonLabel(last)} and Per 60 kept after reload, on both pages, My Players computed from the snapshot`);
 
+  // My Players keeps its sort when the season changes, as Player Rankings does (2026-12-08): sort Goals, change the season both ways, the same column and direction stay; a sort on a column the other season lacks (PR7) is ignored there and returns with the column.
+  {
+    const sortedHeader = () => page.evaluate(() => [...document.querySelectorAll('.eval-table thead th')].filter((t) => t.getAttribute('aria-sort') && t.getAttribute('aria-sort') !== 'none').map((t) => `${t.textContent.replace(/[↓↑\s]/g, '')}:${t.getAttribute('aria-sort')}`).join('|'));
+    // Desktop header arrangement (2026-12-08): the view toggle (All / Scoring / ...) is first, so its All lines up with All in the position toggle.
+    const lefts = await page.evaluate(() => ({ view: document.querySelector('.panel-head.no-rule .segmented[aria-label="Stat group"] button')?.getBoundingClientRect().left, pos: document.querySelector('.rank-controls .segmented button')?.getBoundingClientRect().left, menus: document.querySelector('.ev-menus')?.getBoundingClientRect().left }));
+    if (lefts.view === undefined || Math.abs(lefts.view - lefts.pos) > 1 || (lefts.menus !== undefined && lefts.menus < lefts.view)) fail(`My Players desktop controls: the view toggle is not first and aligned with the position toggle ${JSON.stringify(lefts)}`);
+    const goalsTh = page.locator('.eval-table thead th.sortable', { hasText: /^\s*G\s*$/ }).first();
+    if (await goalsTh.count()) {
+      await goalsTh.click();
+      const before = await sortedHeader();
+      if (!/^G:/.test(before)) fail(`My Players: sorting Goals did not register (${before})`);
+      await select.selectOption(current);
+      await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing ${last} to ${current}: "${before}" became "${await sortedHeader()}"`);
+      await select.selectOption(last);
+      await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(500);
+      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing back to ${last}: "${before}" became "${await sortedHeader()}"`);
+      for (let i = 0; i < 3 && (await sortedHeader()); i++) await page.locator('.eval-table thead th.sortable', { hasText: /^\s*G\s*$/ }).first().click();
+      console.log('my players sort OK: a sorted column and direction survive season changes both ways');
+    }
+  }
+
   // Back to the current season: its own benchmark options and choice, normalized values again.
   await select.selectOption(current);
   await page.locator('.bench-main', { hasText: /per 60 minutes/ }).waitFor({ timeout: 30_000 });
@@ -1920,7 +1944,7 @@ try {
       await pg.waitForTimeout(500);
       const geoCustom = await geo();
       if (await pg.evaluate(() => window.__moved)) fail(`trade lab at ${width}px: choosing Custom moved the viewport`);
-      if (!/^3\d\/3\d\/3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || (width < 600 && geoCustom.tLeft !== geoSeason.tLeft)) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (!/^3\d\/3\d\/3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
       if (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
       if (geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 || (width >= 390 && geoCustom.customRight > geoCustom.inner)) fail(`trade lab at ${width}px: the day count is not on the toggle's row, to its right, inside the card ${JSON.stringify(geoCustom)}`);
       if ((await days.inputValue()) !== '30') fail(`trade lab: the Custom box starts at ${await days.inputValue()}, not 30`);
@@ -3079,6 +3103,43 @@ try {
     if (/maximum-scale|user-scalable/.test(viewport)) fail(`pinch zoom is restricted by the viewport meta: ${viewport}`);
     await tctx.close();
     console.log(`input zoom OK: ${checked} visible controls on 8 pages and Contact are at least 16px on a touch device; viewport "${viewport}" does not restrict zoom`);
+
+    // Contact form (Formspree, 2026-12-08), against a stubbed endpoint (the real one is never contacted from tests): posts in the background to the supplied endpoint with the honeypot, a failure shows an error and keeps the text, double clicks send once, success closes the form with the thank-you toast.
+    {
+      const cctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const posts = [];
+      let mode = 'fail';
+      await cctx.route(/formspree\.io\/f\//, async (route) => {
+        const req = route.request();
+        posts.push({ url: req.url(), method: req.method(), accept: req.headers().accept, body: req.postData() ?? '' });
+        await new Promise((r) => setTimeout(r, 400));
+        if (mode === 'fail') await route.fulfill({ status: 521, contentType: 'text/plain', body: 'down' });
+        else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, next: 'x' }) });
+      });
+      const cp = await cctx.newPage();
+      await cp.goto(base, { waitUntil: 'domcontentloaded' });
+      await cp.getByRole('button', { name: 'Contact' }).click();
+      await cp.locator('#contact-name').fill('Test Person');
+      await cp.locator('#contact-email').fill('test@example.com');
+      await cp.locator('#contact-message').fill('Smoke test message');
+      const send = cp.getByRole('button', { name: /Send Message|Sending/ });
+      await send.click();
+      await send.click({ force: true, timeout: 1000 }).catch(() => {});
+      await cp.locator('.notice.error').waitFor({ timeout: 10_000 });
+      if (posts.length !== 1) fail(`contact: ${posts.length} requests for a double click, expected 1`);
+      if (posts[0].url !== 'https://formspree.io/f/meakozrz' || posts[0].method !== 'POST' || !/json/.test(posts[0].accept ?? '')) fail(`contact: wrong request ${JSON.stringify({ ...posts[0], body: '' })}`);
+      if (!/name="_gotcha"/.test(posts[0].body) || !/Smoke test message/.test(posts[0].body) || !/test@example\.com/.test(posts[0].body)) fail('contact: the request lacks the honeypot or the typed fields');
+      if (!cp.url().startsWith(base.split('#')[0])) fail(`contact: left the site (${cp.url()})`);
+      if ((await cp.locator('#contact-message').inputValue()) !== 'Smoke test message' || (await cp.locator('#contact-name').inputValue()) !== 'Test Person' || (await cp.locator('#contact-email').inputValue()) !== 'test@example.com') fail('contact: the text was not kept after a failure');
+      if (await cp.getByText('Message sent').count()) fail('contact: success shown after a failure');
+      if (await cp.getByRole('button', { name: 'Send Message' }).isDisabled()) fail('contact: cannot retry after a failure');
+      mode = 'ok';
+      await cp.getByRole('button', { name: 'Send Message' }).click();
+      await cp.locator('.toast', { hasText: 'Message sent' }).waitFor({ timeout: 10_000 });
+      if (posts.length !== 2 || (await cp.locator('#contact-message').count())) fail('contact: success did not close the form after exactly one more request');
+      await cctx.close();
+      console.log('contact OK: Formspree endpoint, background post with the honeypot, a failure shows an error and keeps the text, a double click sends once, a retry succeeds and shows the thank-you; no real submission');
+    }
 
     // Enter navigation (desktop browser, real key presses).
     const ectx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

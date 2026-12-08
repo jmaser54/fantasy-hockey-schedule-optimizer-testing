@@ -663,6 +663,9 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .impact-custom input { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; padding: 2px 4px; text-align: center; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
 .impact-custom input[aria-invalid='true'] { border-color: var(--bad); }
 .impact-custom-days { grid-column: 2; grid-row: 2; }
+/* Desktop: the Custom day count has its own reserved slot to the right of the toggle (empty until Custom is chosen), so the toggle never moves; on a phone the slot takes no room (it wraps with the toggle). */
+.impact-custom-slot { display: contents; }
+@media (min-width: 601px) { .impact-custom-slot { display: block; flex: none; width: 76px; align-self: flex-end; } }
 @media (max-width: 400px) {
   .impact-controls { gap: 6px; }
   .impact-window button { padding: 4px 6px; font-size: 12px; }
@@ -1072,6 +1075,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .evaluator .panel-head { padding: 8px 12px; gap: 6px 10px; }
 .evaluator .panel-head.no-rule { padding-bottom: 2px; }
 .evaluator .panel-head.no-rule + .rank-controls { padding-top: 6px; }
+/* Desktop: the view toggle (All / Scoring / ...) comes first, so its All lines up with All in the position toggle below; the Display / Sort by menus follow it. Phones keep the menus first. */
+@media (min-width: 601px) { .evaluator .panel-head.no-rule > .segmented[aria-label='Stat group'] { order: -1; } }
 .evaluator .rank-controls { padding: 6px 12px 8px; }
 .field.min-gp { display: flex; align-items: center; gap: 6px; }
 .evaluator .segmented { padding: 2px; }

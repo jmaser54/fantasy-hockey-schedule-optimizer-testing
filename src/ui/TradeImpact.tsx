@@ -248,6 +248,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
             </button>
           ))}
         </div>
+        <div className="impact-custom-slot">
       {rate.basis === 'custom' && (
         <label className="impact-custom small">
           <span className="impact-custom-last">Last</span>
@@ -269,6 +270,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
           <span className="impact-custom-days">Days</span>
         </label>
       )}
+        </div>
         </div>
       </div>
       <div className="small muted impact-basis">

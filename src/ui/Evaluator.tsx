@@ -149,6 +149,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   const [rosterMinGp, setRosterMinGp] = useState(0);
   // Player Rankings' view settings (position, stat group, sort, rows shown), kept across season changes.
   const rankKept = useRef<Record<string, unknown>>({}).current;
+  // My Players' sort, kept across season changes the same way (2026-12-08): the table remounts per season, so its sort lives here.
+  const rosterKept = useRef<Record<string, unknown>>({}).current;
   useEffect(() => {
     saveEvaluatorPrefs(prefs);
   }, [prefs]);
@@ -349,6 +351,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             pinned={prefs.pinned}
             sortBasis={sortBasis}
             onSortBasis={setSortBasis}
+            sortKept={rosterKept}
             statDisplay={statDisplay}
             onStatDisplay={setStatDisplay}
             minGp={rosterMinGp}
@@ -837,6 +840,8 @@ function RosterPanel(props: {
   onSortBasis: (v: SortBasis) => void;
   statDisplay: StatDisplay;
   onStatDisplay: (v: StatDisplay) => void;
+  /** The sort, kept while the season changes (see `useKept`). */
+  sortKept: Record<string, unknown>;
   /** Min GP filter (default 1: everyone) and your goalies / players on IR for the G view (2026-11-30). */
   minGp: number;
   onMinGp: (n: number) => void;
@@ -860,7 +865,7 @@ function RosterPanel(props: {
   const groups = availableGroups(state.scoring.skater, !!props.rater);
   const group = groups.some((g) => g.id === groupPref) ? groupPref : 'all';
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
-  const [sort, setSort] = useState<SortState>(null);
+  const [sortPref, setSortPref] = useKept<SortState>(props.sortKept, 'sort', null);
   // Position (NHL position; G shows your rostered goalies) and Min GP, as in Player Rankings (2026-11-30).
   const [position, setPosition] = useState<PositionFilter>('all');
   useEffect(() => {
@@ -869,10 +874,6 @@ function RosterPanel(props: {
   // Only the scoring categories selected in League Settings (2026-11-29).
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   const research = !!props.rater && showsResearch(group);
-  // A Player Rater sort ends when its columns are hidden (another stat group), so rows never follow a hidden column.
-  useEffect(() => {
-    if (!research && sort && isResearchKey(sort.key)) setSort(null);
-  }, [research, sort]);
   // Goalies (2026-12-02): your rostered goalies and the pinned ones are rows of this table, as in Player Rankings (All: skater stats are "—", the selected goalie
   // categories follow as their own columns, then the Player Rater columns; the other positions list no goalie columns). They are listed after the skaters unless a
   // Player Rater or goalie column is sorted. The goalie columns exist only while a goalie is shown, so a roster without goalies looks as before.
@@ -888,12 +889,13 @@ function RosterPanel(props: {
   // Goalie statistics: only Stats = All, after the skater statistics and before Research (owner decisions 2026-12-06).
   const goalieCols = position === 'all' && (rosterGoalies.length > 0 || pinnedItems.some((i) => i.kind === 'g')) ? goalieStatCols(position, group, state.scoring.goalie) : [];
   const cols = stats.length + goalieCols.length + 2 + (research ? researchColumnsFor(!!props.rater?.historical).length : 0);
-  // A goalie column sort ends when its column goes away (no goalie shown, another stat group, another position).
-  useEffect(() => {
-    if (sort && isGoalieStat(sort.key) && !goalieCols.some((c) => c.key === sort.key)) setSort(null);
-  }, [sort, goalieCols.map((c) => c.key).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The chosen sort applies only while its column is shown (Player Rater columns need the Research view and the season's own columns; a goalie column needs a goalie row): otherwise the
+  // table is unsorted and the choice is kept, so it returns with its column, as in Player Rankings (a season without PR7 / PR15 / PR30 / %ROST, another stat group).
+  const sortShown = (k: string) =>
+    k === 'gamesPlayed' || (isResearchKey(k) ? research && researchColumnsFor(!!props.rater?.historical).some((c) => c.key === k) : isGoalieStat(k) ? goalieCols.some((c) => c.key === k) : stats.includes(k as StatKey));
+  const sort: SortState = sortPref && sortShown(sortPref.key) ? sortPref : null;
   const onSort = (key: StatKey | ResearchKey | GoalieStatKey) =>
-    setSort((s) => (s?.key === key ? (s.dir === firstDir(key) ? { key, dir: firstDir(key) === 'asc' ? 'desc' : 'asc' } : null) : { key, dir: firstDir(key) }));
+    setSortPref(sort?.key === key ? (sort.dir === firstDir(key) ? { key, dir: firstDir(key) === 'asc' ? 'desc' : 'asc' } : null) : { key, dir: firstDir(key) });
   // Comparison players sit among rostered players by position, and join the same sort.
   const pinnedIds = new Set(props.pinnedRows.flatMap((s) => (s.nhlId !== undefined ? [s.nhlId] : [])));
   const isPinned = (s: EvaluatedSubject) => s.nhlId !== undefined && pinnedIds.has(s.nhlId);

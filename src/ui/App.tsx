@@ -2,7 +2,6 @@ import { DEFAULT_PERIOD_MODE, PERIOD_MODES, periodSelection, roundChosen, should
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
-import { takeContactReturn } from '../contact.ts';
 import { applyEligibility } from '../domain/eligibility.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
@@ -73,7 +72,7 @@ export function App() {
   const [tab, setTab] = useState<TabId>(tabFromHash);
   const [about, setAbout] = useState(isAboutHash);
   const [contactOpen, setContactOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(() => (takeContactReturn() ? 'Message sent. Thanks for getting in touch!' : (notice ?? null)));
+  const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
   const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
@@ -263,14 +262,14 @@ export function App() {
         </div>
       </main>
       <DataFooter status={status} onContact={() => setContactOpen(true)} />
-      {contactOpen && <ContactModal onClose={() => setContactOpen(false)} />}
+      {contactOpen && <ContactModal onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); setToastMsg('Message sent. Thanks for getting in touch!'); }} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </PlayerCardProvider>
   );
 }
 
 /** The contact form, opened from the footer. */
-function ContactModal({ onClose }: { onClose: () => void }) {
+function ContactModal({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -279,7 +278,7 @@ function ContactModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="panel modal" role="dialog" aria-modal="true" aria-label="Contact">
-        <ContactForm onBack={onClose} />
+        <ContactForm onBack={onClose} onSent={onSent} />
       </div>
     </div>
   );
