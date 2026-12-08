@@ -1511,6 +1511,64 @@ try {
     console.log('goalie IR OK: a rostered goalie on IR shows [IR], one not on IR does not, on My Players and Player Rankings (All and G views)');
   }
 
+  // League-selected goalie columns and zero-game rostered goalies on My Players (2026-12-08): the goalie columns follow League Settings whatever the roster holds, and a rostered goalie
+  // with no games in a season stays on the table with the same "No NHL games in <season>" warning a skater gets (no invented zero stats); the season's own stats return when the season changes back.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
+    const curRater = JSON.parse(await (await fetch(`${base}data/player-rater.json`)).text());
+    const hSeason = (await historicalSeasons()).at(-1).season;
+    const hRater = JSON.parse(await (await fetch(`${base}data/player-rater-${hSeason}.json`)).text());
+    const gid = Object.keys(curRater.goalies).find((k) => curRater.goalies[k].s?.[0] > 0 && !hRater.goalies[k]?.s && players.some((p) => p.id === k));
+    if (!gid) console.log('zero-game goalie check skipped: no goalie with games now and none in the completed season');
+    else {
+      const goalie = players.find((p) => p.id === gid);
+      const open = async (roster, goalieCats) => {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, { ...saved, roster, scoring: { ...saved.scoring, goalie: goalieCats } }]);
+        const g = await ctx.newPage();
+        await g.goto(`${base}#evaluator`, { waitUntil: 'domcontentloaded' });
+        await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
+        return { ctx, g };
+      };
+      const heads = (g) => g.evaluate(() => [...document.querySelectorAll('.eval-table thead th')].map((t) => t.textContent.replace(/[↓↑\s]/g, '')).filter(Boolean));
+      const skaters = saved.roster.filter((r) => players.find((p) => p.id === r.playerId)?.positions?.[0] !== 'G');
+      // League has goalie categories, roster has no goalies: the goalie columns are still there.
+      let t = await open(skaters, ['w', 'gaa', 'svpct']);
+      let h = await heads(t.g);
+      for (const c of ['W', 'GAA', 'SV%']) if (!h.includes(c)) fail(`My Players, no goalies on the roster: the selected goalie column ${c} is missing (${h})`);
+      for (const c of ['GS', 'SO']) if (h.includes(c)) fail(`My Players: ${c} shows although League Settings does not select it (${h})`);
+      await t.ctx.close();
+      // League excludes goalie categories: none show.
+      t = await open([...skaters, { playerId: gid, onIr: false }], []);
+      h = await heads(t.g);
+      if (['W', 'OTL', 'GAA', 'SV%'].some((c) => h.includes(c))) fail(`My Players: goalie columns show with no goalie category selected (${h})`);
+      await t.ctx.close();
+      // League has goalie categories and the roster has a goalie: normal columns; a season without games keeps the goalie with the warning, and the stats return afterwards.
+      t = await open([...skaters, { playerId: gid, onIr: false }], ['w', 'gaa', 'svpct']);
+      const row = t.g.locator('.eval-table tbody tr', { hasText: goalie.name });
+      await row.first().waitFor({ timeout: 30_000 });
+      h = await heads(t.g);
+      if (!h.includes('W') || !h.includes('SV%')) fail(`My Players with a goalie: goalie columns missing (${h})`);
+      const gpNow = (await row.first().locator('td').first().innerText()).trim();
+      if (gpNow !== String(curRater.goalies[gid].s[0])) fail(`My Players: ${goalie.name} shows GP ${gpNow}, the rater has ${curRater.goalies[gid].s[0]}`);
+      await t.g.locator('#season-select').selectOption(hSeason);
+      await t.g.locator('.eval-table tbody tr', { hasText: goalie.name }).locator('.ev-reason', { hasText: `No NHL games in ${seasonLabel(hSeason)}` }).waitFor({ timeout: 30_000 });
+      if (!/G · /.test(await t.g.locator('.eval-table tbody tr', { hasText: goalie.name }).first().innerText())) fail(`My Players ${hSeason}: ${goalie.name} lost the G position line`);
+      const hh = await heads(t.g);
+      if (!hh.includes('W') || !hh.includes('SV%')) fail(`My Players ${hSeason}: goalie columns vanished in a season where the goalie has no games (${hh})`);
+      await t.g.getByRole('button', { name: 'G', exact: true }).click();
+      await t.g.locator('.eval-table tbody tr', { hasText: goalie.name }).locator('.ev-reason', { hasText: `No NHL games in ${seasonLabel(hSeason)}` }).waitFor({ timeout: 30_000 });
+      await t.g.getByRole('button', { name: 'All', exact: true }).first().click();
+      await t.g.locator('#season-select').selectOption(curRater.season);
+      await t.g.locator('.eval-table tbody tr', { hasText: goalie.name }).locator('td.n').first().waitFor({ timeout: 30_000 });
+      const gpBack = (await t.g.locator('.eval-table tbody tr', { hasText: goalie.name }).first().locator('td').first().innerText()).trim();
+      if (gpBack !== String(curRater.goalies[gid].s[0])) fail(`My Players: after returning to ${curRater.season}, ${goalie.name} shows "${gpBack}"`);
+      await t.ctx.close();
+      console.log(`my players goalies OK: the goalie columns follow League Settings with no goalie on the roster and are absent when none is selected; ${goalie.name} stays on My Players (All and G views) with "No NHL games in ${seasonLabel(hSeason)}" and has normal stats again in the current season`);
+    }
+  }
+
   // Player Cards (2026-12-02): a player's name opens the same game-by-game card everywhere; the card is a table of team games (date + opponent, newest first) by the League Settings
   // categories, "—" for a team game the player missed, a sticky category column with sideways scrolling, full screen on a phone, Escape / ✕ close it, the page behind does not
   // scroll, focus returns to the name, and nothing zooms.
