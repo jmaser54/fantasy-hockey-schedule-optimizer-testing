@@ -62,9 +62,9 @@ describe('manual changes from the grid', () => {
       expect(o.next[o.seatKey]).toBe('carlsson');
       expect(Object.values(o.next)).not.toContain(o.outId);
     }
-    // Suggested: the lowest-priority starter (mackinnon: not preferred, latest in roster order among starters).
-    expect(opts[0]).toMatchObject({ suggested: true, outId: 'mackinnon' });
-    expect(opts.find((o) => o.outId === 'matthews')?.suggested).toBeUndefined();
+    // Order: the lowest-priority starter first (mackinnon: not preferred, latest in roster order among starters); no option carries a recommendation flag.
+    expect(opts[0]).toMatchObject({ outId: 'mackinnon' });
+    expect(opts.some((o) => 'suggested' in o)).toBe(false);
     // Applying it changes only that date.
     st = save(st, '2026-11-17', opts[0]!.next);
     expect(Object.keys(st.manual)).toEqual(['2026-11-17']);

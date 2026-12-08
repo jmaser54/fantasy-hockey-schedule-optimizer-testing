@@ -1082,12 +1082,12 @@ try {
     await aboutPage.locator('.table-wrap table tbody tr').first().waitFor({ timeout: 30_000 });
     await aboutPage.getByRole('link', { name: 'About', exact: true }).click();
     await aboutPage.getByRole('heading', { name: 'About Playoff Planner' }).waitFor({ timeout: 10_000 }).catch(() => fail('About page did not render after clicking About (blank page?)'));
-    // The About copy is the owner's, verbatim (2026-11-30).
+    // The About copy is the owner's, verbatim (2026-11-30; Trade Lab paragraph 2026-12-08).
     const aboutCopy = [
       'Playoff Planner enables fantasy hockey managers to make informed roster decisions, improve their teams, and increase their chances of winning it all.',
       'Managers can explore how their rosters align with upcoming NHL schedules across multiple time horizons, compare games by team and date, identify lineup opportunities, and evaluate how their custom roster and league settings shape their options.',
       'The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.',
-      'Trade Lab helps managers evaluate potential roster moves by showing how proposed trades affect their lineup, including the number of games gained or lost.',
+      'Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games.',
       'No proprietary overall scores or arbitrary player grades. Just data.',
       'Created by Jeff Maser.',
     ];

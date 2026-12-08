@@ -1,4 +1,4 @@
-/** About page, opened from the footer link (#about). Copy supplied by the owner, 2026-11-30. */
+/** About page, opened from the footer link (#about). Copy supplied by the owner, 2026-11-30; Trade Lab paragraph updated 2026-12-08. */
 export function AboutView() {
   return (
     <section className="panel about">
@@ -16,7 +16,7 @@ export function AboutView() {
           evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.
         </p>
         <p style={{ margin: 0 }}>
-          Trade Lab helps managers evaluate potential roster moves by showing how proposed trades affect their lineup, including the number of games gained or lost.
+          Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games.
         </p>
         <p style={{ margin: 0 }}>No proprietary overall scores or arbitrary player grades. Just data.</p>
         <p style={{ margin: 0 }}>Created by Jeff Maser.</p>

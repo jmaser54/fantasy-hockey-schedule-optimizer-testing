@@ -97,8 +97,6 @@ export interface AddOption {
   gain: Game;
   /** The game given up (replace only). */
   lose?: Game;
-  /** The lowest-priority player to replace: the first suggestion. */
-  suggested?: boolean;
   next: Lineup;
 }
 
@@ -106,7 +104,7 @@ export interface AddOption {
  * Ways to put a player's game into the day's lineup. Open spots first (empty seats before seats held
  * by players without a game). If none is direct but the current starters can be rearranged, one open
  * option moves them (`seatKey` is the player's new seat). Then replacements: one per player with a
- * game who could make room, lowest priority first (reverse `priorityOrder`), the first marked suggested.
+ * game who could make room, lowest priority first (reverse `priorityOrder`).
  */
 export function addOptions(day: DayResult, playerId: string, roster: readonly LineupPlayer[], seats: readonly Seat[]): AddOption[] {
   const players = new Map(roster.map((p) => [p.id, p]));
@@ -138,7 +136,6 @@ export function addOptions(day: DayResult, playerId: string, roster: readonly Li
   // Lowest priority first: not preferred before preferred, later roster order before earlier.
   const rank = new Map(priorityOrder(roster).map((x, i) => [x.id, i]));
   replace.sort((a, b) => rank.get(b.outId!)! - rank.get(a.outId!)!);
-  if (replace[0]) replace[0].suggested = true;
   return [...open, ...replace];
 }
 

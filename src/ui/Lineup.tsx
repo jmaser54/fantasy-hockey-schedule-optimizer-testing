@@ -728,7 +728,6 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
               >
                 <span>
                   Start instead of <b>{name(o.outId!)}</b> at {o.seatLabel}
-                  {o.suggested && <span className="badge good" style={{ marginLeft: 6 }}>Suggested</span>}
                 </span>
                 <span className="small">
                   <span className="gain-text">Gain {m.text}</span> · <span className="lose-text">Give up {matchupOf(day, o.outId!).text}</span>
