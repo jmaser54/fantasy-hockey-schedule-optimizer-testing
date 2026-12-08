@@ -465,6 +465,22 @@ async function checkBrand() {
   const isTestingSite = /-testing\/?$/.test(new URL(base).pathname);
   if (isTestingSite && !/noindex/.test(robots ?? '')) fail(`the Testing site must carry <meta name="robots" content="noindex">, got ${robots}`);
   if (!isTestingSite && /^https?:/.test(base) && robots) fail(`only the Testing site may carry a robots meta, got ${robots}`);
+  // robots.txt and sitemap.xml exist only on a production custom-domain site (2026-12-08): an address that is not GitHub Pages and not Testing. The Testing and ordinary GitHub Pages sites serve neither.
+  {
+    const custom = /^https?:/.test(base) && !new URL(base).hostname.endsWith('github.io') && !/^(localhost|127\.|\[::1\])/.test(new URL(base).hostname) && !isTestingSite; // a local run is a build without SITE_URL
+    const get = async (f) => { const r = await page.request.get(new URL(f, base).href); return { ok: r.ok(), type: r.headers()['content-type'] ?? '', text: r.ok() ? await r.text() : '' }; };
+    const [rb, sm] = [await get('robots.txt'), await get('sitemap.xml')];
+    const looksRobots = rb.ok && /^User-agent:/m.test(rb.text), looksSitemap = sm.ok && /<urlset/.test(sm.text);
+    if (custom) {
+      const origin = new URL(base).origin + '/';
+      if (!looksRobots || !rb.text.includes(`Sitemap: ${origin}sitemap.xml`) || /Disallow/.test(rb.text)) fail(`robots.txt is missing or wrong on the custom domain: ${rb.text.slice(0, 200)}`);
+      if (!looksSitemap || !sm.text.includes(`<loc>${origin}</loc>`)) fail(`sitemap.xml is missing or wrong on the custom domain: ${sm.text.slice(0, 200)}`);
+      console.log(`seo files OK: robots.txt and sitemap.xml name ${origin}`);
+    } else {
+      if (looksRobots || looksSitemap) fail(`robots.txt / sitemap.xml must not be served here (Testing and GitHub Pages builds): ${looksRobots} ${looksSitemap}`);
+      console.log('seo files OK: no robots.txt or sitemap.xml on this site (Testing / GitHub Pages)');
+    }
+  }
   // Canonical logo files, transparent PNGs, the canonical link and the other share tags.
   for (const [file, size] of [['logo-512.png', '512,512'], ['logo-1024.png', '1024,1024']]) if (String(await pngSize(new URL(file, base).href)) !== size) fail(`${file} is not ${size}`);
   const logoSvg = await fetch(new URL('logo.svg', base).href, { cache: 'no-store' });

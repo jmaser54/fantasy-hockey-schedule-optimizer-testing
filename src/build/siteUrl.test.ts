@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { fillSiteUrls, siteUrl } from './siteUrl.ts';
+import { fillSiteUrls, seoFiles, siteUrl } from './siteUrl.ts';
 
 const TESTING = { GITHUB_REPOSITORY: 'jmaser54/fantasy-hockey-schedule-optimizer-testing', BASE_PATH: '/fantasy-hockey-schedule-optimizer-testing/' };
 const LIVE = { GITHUB_REPOSITORY: 'jmaser54/fantasy-hockey-schedule-optimizer', BASE_PATH: '/fantasy-hockey-schedule-optimizer/' };
@@ -59,5 +59,39 @@ describe('index.html', () => {
     expect(out).toContain(`rel="canonical" href="${siteUrl(TESTING)}"`);
     expect(tag(out, 'name', 'twitter:card')).toBe('summary_large_image');
     expect(out).toContain('<title>Fantasy Hockey Playoff Planner</title>');
+  });
+});
+
+const tag = (page: string, attr: 'property' | 'name', name: string) => new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`).exec(page)?.[1];
+
+describe('robots.txt and sitemap.xml (production custom-domain build only)', () => {
+  const PROD = { ...LIVE, SITE_URL: 'https://playoffplanner.com/' };
+  it('are generated for the custom domain: everything allowed, the sitemap named by its absolute address, one URL listed', () => {
+    const f = seoFiles(PROD)!;
+    expect(f.robots).toBe('User-agent: *\nAllow: /\n\nSitemap: https://playoffplanner.com/sitemap.xml\n');
+    expect(f.robots).not.toMatch(/Disallow/);
+    expect(f.sitemap).toContain('<loc>https://playoffplanner.com/</loc>');
+    expect(f.sitemap.match(/<loc>/g)).toHaveLength(1);
+    expect(seoFiles({ SITE_URL: 'https://playoffplanner.com' })!.robots).toContain('Sitemap: https://playoffplanner.com/sitemap.xml'); // no trailing slash given
+  });
+  it('are not generated for Testing (even with SITE_URL set), the ordinary GitHub Pages builds or a local build', () => {
+    expect(seoFiles(TESTING)).toBeNull();
+    expect(seoFiles({ ...TESTING, SITE_URL: 'https://playoffplanner.com/' })).toBeNull();
+    expect(seoFiles(LIVE)).toBeNull();
+    expect(seoFiles({})).toBeNull();
+    expect(seoFiles({ ...LIVE, SITE_URL: '  ' })).toBeNull(); // an empty repository variable
+  });
+  it('are not generated for a site that is not at a host root (crawlers read /robots.txt only there)', () => {
+    expect(seoFiles({ SITE_URL: 'https://example.com/planner/' })).toBeNull();
+  });
+  it('the production page carries a canonical link and share tags for the custom domain and no robots meta; Testing keeps its noindex even with SITE_URL set', () => {
+    const html = readFileSync('index.html', 'utf8');
+    const out = fillSiteUrls(html, PROD);
+    expect(out).toContain('<link rel="canonical" href="https://playoffplanner.com/" />');
+    expect(tag(out, 'property', 'og:url')).toBe('https://playoffplanner.com/');
+    expect(tag(out, 'property', 'og:image')).toBe('https://playoffplanner.com/og-image.png');
+    expect(out).not.toMatch(/robots|noindex/);
+    expect(fillSiteUrls(html, { ...TESTING, SITE_URL: 'https://playoffplanner.com/' })).toContain('noindex');
+    expect(html).not.toMatch(/googletagmanager|gtag/); // Testing's page has no analytics tag; Live's copy adds its own
   });
 });

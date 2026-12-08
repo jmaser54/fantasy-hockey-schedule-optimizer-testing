@@ -40,3 +40,20 @@ export function fillSiteUrls(html: string, env: SiteEnv): string {
   const url = siteUrl(env);
   return html.replace(/( *)<!--__ROBOTS__-->\n/, (_m, indent: string) => (isStagingRepo(env) ? `${indent}${ROBOTS_TAG}\n` : '')).replaceAll('__OG_URL__', url).replaceAll('__OG_IMAGE_URL__', `${url}og-image.png`);
 }
+
+/**
+ * robots.txt and sitemap.xml for the production custom-domain build only (2026-12-08). They are generated only when `SITE_URL` is set to a site at a host root
+ * (crawlers read /robots.txt only there), and never for the Testing repository: Testing and the ordinary GitHub Pages builds (no SITE_URL) emit neither, so
+ * Testing keeps just its noindex robots meta (a robots.txt Disallow would stop crawlers from reading it). The app is one page with hash tabs, so the sitemap
+ * lists the one address.
+ */
+export function seoFiles(env: SiteEnv): { robots: string; sitemap: string } | null {
+  const explicit = env.SITE_URL?.trim();
+  if (!explicit || isStagingRepo(env)) return null;
+  const url = siteUrl(env);
+  if (new URL(url).pathname !== '/') return null;
+  return {
+    robots: `User-agent: *\nAllow: /\n\nSitemap: ${url}sitemap.xml\n`,
+    sitemap: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${url}</loc>\n  </url>\n</urlset>\n`,
+  };
+}

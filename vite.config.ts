@@ -3,7 +3,7 @@ import { copyFileSync, createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { fillSiteUrls } from './src/build/siteUrl.ts';
+import { fillSiteUrls, seoFiles } from './src/build/siteUrl.ts';
 
 /**
  * Screenshot import (Upload Image) runs Tesseract.js in the browser. Its worker, WASM core and English
@@ -45,10 +45,19 @@ function ocrAssets(): Plugin {
 /**
  * Absolute site URLs in index.html (2026-12-01): og:url, og:image and twitter:image, per site (see src/build/siteUrl.ts for the rules).
  */
+const siteEnv = () => ({ SITE_URL: process.env.SITE_URL, GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY, BASE_PATH: process.env.BASE_PATH });
+
 function siteUrls(): Plugin {
   return {
     name: 'site-urls',
-    transformIndexHtml: (html) => fillSiteUrls(html, { SITE_URL: process.env.SITE_URL, GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY, BASE_PATH: process.env.BASE_PATH }),
+    transformIndexHtml: (html) => fillSiteUrls(html, siteEnv()),
+    // robots.txt and sitemap.xml: only for a production custom-domain build (SITE_URL set, not the Testing repository); see seoFiles.
+    generateBundle() {
+      const files = seoFiles(siteEnv());
+      if (!files) return;
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: files.robots });
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: files.sitemap });
+    },
   };
 }
 
