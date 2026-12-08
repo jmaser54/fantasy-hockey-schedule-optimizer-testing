@@ -2022,7 +2022,8 @@ try {
         const want = proj.filter((q) => q.cat !== 'ATOI');
         if (sm.cats.join(',') !== want.map((q) => q.cat).join(',')) fail(`trade lab at ${width}px: summary categories ${sm.cats} != ${want.map((q) => q.cat)}`);
         want.forEach((q, i) => {
-          if (sm.out[i] !== q.out || sm.inn[i] !== q.inn || sm.impact[i] !== q.net.split('\n')[0]) fail(`trade lab at ${width}px: summary ${q.cat} ${sm.out[i]} / ${sm.inn[i]} / ${sm.impact[i]} != Projected Production ${q.out} / ${q.inn} / ${q.net}`);
+          const want0 = q.net.split('\n')[0]; // a real change that rounds to zero keeps its sign in the summary ("+0.0" / "−0.0"); Projected Production shows plain "0.0"
+          if (sm.out[i] !== q.out || sm.inn[i] !== q.inn || !(sm.impact[i] === want0 || (/^0\.0+$/.test(want0) && /^[+−]0\.0+$/.test(sm.impact[i])))) fail(`trade lab at ${width}px: summary ${q.cat} ${sm.out[i]} / ${sm.inn[i]} / ${sm.impact[i]} != Projected Production ${q.out} / ${q.inn} / ${q.net}`);
           const d = num(sm.inn[i]) - num(sm.out[i]);
           if (Math.abs(d) >= 0.11 && (sm.bold[1][i] !== (d > 0) || sm.bold[0][i] !== (d < 0))) fail(`trade lab at ${width}px: summary ${q.cat} bolds the wrong total (${sm.bold[0][i]}/${sm.bold[1][i]} for ${sm.out[i]} vs ${sm.inn[i]})`);
           if (sm.tones[i] === 'even' && (sm.bold[0][i] || sm.bold[1][i])) fail(`trade lab at ${width}px: summary ${q.cat} bolds a tied category`);

@@ -62,6 +62,19 @@ describe('CategorySummary', () => {
     expect(container.querySelector('tfoot .tcs-delta')!.className).toContain('impact-even');
     expect(container.querySelector('[data-record]')!.textContent).toBe('0–0–1');
   });
+  it('a real change that displays as 0.0 still picks a winner (bold), shows a signed colored impact and counts in the record; a genuine tie does not', () => {
+    const base = impact('Base', 1, { g: 50, fol: 50 }), up = impact('Up', 1, { g: 50.4, fol: 50.4 }); // per game 5.0 vs 5.04: one decimal shows 5.0 for both
+    const { container } = renderSummary([up], [base], ['g', 'fol', 'a']);
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num').slice(0, 2)).toEqual(['5.0', '5.0']);
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num').slice(0, 2)).toEqual(['5.0', '5.0']);
+    expect(cells(container, 'tfoot td[data-impact]').slice(0, 2)).toEqual(['+0.0', '+0.0']);
+    const bold = (side: string) => [...container.querySelectorAll(`tbody tr[data-side="${side}"] td.tcs-num`)].map((td) => td.querySelector('b') !== null);
+    expect(bold('in').slice(0, 2)).toEqual([true, false]); // G: higher wins; FOL: higher is worse, so In does not win...
+    expect(bold('out').slice(0, 2)).toEqual([false, true]); // ...Out has the lower FOL
+    const tone = (c: string) => container.querySelector(`tfoot td[data-cat="${c}"] .tcs-delta`)!.className;
+    expect(tone('G')).toContain('delta-pos');
+    expect(tone('FOL')).toContain('delta-neg');
+  });
   it('shows nothing when the period has no games left or nobody is projected', () => {
     expect(renderSummary([inn], [out], ['g'], true).container.querySelector('table')).toBeNull();
     expect(renderSummary([], [], ['g']).container.querySelector('table')).toBeNull();

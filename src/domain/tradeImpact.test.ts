@@ -249,14 +249,34 @@ describe('category comparison summary', () => {
     const worse = col(sum([highFol], [lowFol], ['fol']), 'fol');
     expect(worse).toMatchObject({ winner: 'out', delta: { text: '+9.0', tone: 'bad' } });
   });
-  it('a tie (equal totals, or a change that rounds to zero) has no winner, a neutral impact and counts as a tie', () => {
+  it('a genuine tie (equal totals) has no winner, a neutral impact and counts as a tie, even through floating-point noise', () => {
     const a = player('a', 2, sample(10, { g: 5 })), b = player('b', 2, sample(10, { g: 5 }));
     const r = sum([a], [b], ['g']);
     expect(col(r, 'g')).toMatchObject({ winner: null, delta: { text: '0.0', tone: 'even' } });
     expect(r.record).toEqual({ wins: 0, losses: 0, ties: 1 });
-    // 0.04 apart: displays as no change, so neither side is picked
-    const c = player('c', 1, sample(100, { g: 50.4 })), d = player('d', 1, sample(100, { g: 50 }));
-    expect(col(sum([c], [d], ['g']), 'g')).toMatchObject({ winner: null, delta: { tone: 'even' } });
+    // 0.1 x 3 and 0.3 are not bit-identical in floating point, but are the same projection
+    const x = player('x', 3, sample(10, { g: 1 })), y = player('y', 1, sample(10, { g: 3 }));
+    expect(projectedImpact([x], [y], ['g']).rows[0]!.net).not.toBe(0);
+    expect(col(sum([x], [y], ['g']), 'g')).toMatchObject({ winner: null, delta: { tone: 'even' } });
+    expect(sum([x], [y], ['g']).record).toEqual({ wins: 0, losses: 0, ties: 1 });
+  });
+  it('a small real change that displays as 0.0 is NOT a tie: it has a winner, a signed colored impact and counts in the record', () => {
+    const up = player('up', 1, sample(100, { g: 50.4 })), base = player('base', 1, sample(100, { g: 50 })); // +0.004 per game
+    const better = sum([up], [base], ['g']);
+    expect(col(better, 'g')).toMatchObject({ winner: 'in', delta: { text: '+0.0', tone: 'good' } });
+    expect(better.record).toEqual({ wins: 1, losses: 0, ties: 0 });
+    const worse = sum([base], [up], ['g']);
+    expect(col(worse, 'g')).toMatchObject({ winner: 'out', delta: { text: '\u22120.0', tone: 'bad' } });
+    expect(worse.record).toEqual({ wins: 0, losses: 1, ties: 0 });
+  });
+  it('small changes follow the direction of inverse categories (FOL): a tiny fall is favorable, a tiny rise unfavorable', () => {
+    const lo = player('lo', 1, sample(100, { fol: 50 })), hi = player('hi', 1, sample(100, { fol: 50.4 }));
+    const fell = sum([lo], [hi], ['fol']); // FOL fell by 0.004
+    expect(col(fell, 'fol')).toMatchObject({ winner: 'in', delta: { text: '\u22120.0', tone: 'good' } });
+    expect(fell.record).toEqual({ wins: 1, losses: 0, ties: 0 });
+    const rose = sum([hi], [lo], ['fol']);
+    expect(col(rose, 'fol')).toMatchObject({ winner: 'out', delta: { text: '+0.0', tone: 'bad' } });
+    expect(rose.record).toEqual({ wins: 0, losses: 1, ties: 0 });
   });
   it('the record counts better / worse / unchanged categories; n/a categories and ATOI are not counted', () => {
     const noFow = player('x', 3, sample(10, { g: 4, a: 1, fol: 5 })); // no fow component -> n/a
@@ -281,7 +301,7 @@ describe('category comparison summary', () => {
     const r = sum([hughes(4)], [mcdavid(4)], ['g', 'a', 'pim']);
     expect(col(r, 'g').delta!.text.startsWith('\u2212')).toBe(true);
     expect(col(r, 'pim').delta!.text.startsWith('+')).toBe(true);
-    expect(col(sum([hughes(4)], [hughes(4)], ['g']), 'g').delta).toEqual({ text: '0.0', tone: 'even' });
+    expect(col(sum([hughes(4)], [hughes(4)], ['g']), 'g').delta).toEqual({ text: '0.0', tone: 'even' }); // identical players: a genuine zero
   });
   it('several players on either side are summed per side; changing the period (games) changes totals, impact and record together', () => {
     const outs = [mcdavid(3), hughes(3)], ins = [player('p', 3, sample(10, { g: 10, a: 10 })), player('q', 3, sample(10, { g: 10, a: 10 }))];
