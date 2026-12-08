@@ -36,11 +36,14 @@ describe('CategorySummary', () => {
     expect(cells(container, 'tbody th')).toEqual(['Out Skater', 'In Skater']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.0', '6.0', '8.0']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '3.0']);
-    const rows = [...container.querySelectorAll('tr')];
-    expect(new Set(rows.map((r) => r.children.length)).size).toBe(1); // every row has the same columns, so nothing can misalign
+    // every row has the same category columns (the record is one cell spanning both player rows), so nothing can misalign
+    expect(new Set([...container.querySelectorAll('thead tr, tbody tr, tfoot tr')].map((r) => r.querySelectorAll('.tcs-num').length)).size).toBe(1);
+    expect(container.querySelectorAll('tbody td.tcs-recc')).toHaveLength(1);
+    expect(container.querySelector('tbody td.tcs-recc')!.getAttribute('rowspan')).toBe('2');
     expect(cells(container, 'tfoot td[data-impact]')).toEqual(['+4.0', '−3.0', '−5.0']);
     expect(container.querySelector('[data-record]')!.textContent).toBe('2–1–0');
-    expect(container.querySelector('tfoot tr')!.lastElementChild!.contains(container.querySelector('[data-record]'))).toBe(true);
+    expect(container.querySelector('tfoot [data-record]')).toBeNull(); // the record is with the players, not in the impact row
+    expect(container.querySelector('h3')!.textContent).toBe('Projected Production');
   });
   it('bolds the winning total per category (the lower FOL wins) and colors the impact by benefit', () => {
     const { container } = renderSummary([inn], [out], ['g', 'a', 'fol']);
@@ -74,6 +77,18 @@ describe('CategorySummary', () => {
     const tone = (c: string) => container.querySelector(`tfoot td[data-cat="${c}"] .tcs-delta`)!.className;
     expect(tone('G')).toContain('delta-pos');
     expect(tone('FOL')).toContain('delta-neg');
+  });
+  it('the record is green when better categories outnumber worse ones, crimson when worse outnumber better, and neutral when equal (whatever the ties)', () => {
+    const o = impact('O', 1, { g: 10, a: 10, sog: 10, hit: 10 });
+    const state = (c: Record<string, number>, ids: string[]) => {
+      const { container } = renderSummary([impact('I', 1, c)], [o], ids);
+      const r = container.querySelector('[data-record]')!;
+      return [r.textContent, r.getAttribute('data-state'), r.className];
+    };
+    expect(state({ g: 20, a: 20, sog: 5 }, ['g', 'a', 'sog'])).toEqual(['2–1–0', 'good', 'tcs-rec good']);
+    expect(state({ g: 5, a: 5, sog: 20 }, ['g', 'a', 'sog'])).toEqual(['1–2–0', 'bad', 'tcs-rec bad']);
+    expect(state({ g: 20, a: 5, sog: 10, hit: 10 }, ['g', 'a', 'sog', 'hit'])).toEqual(['1–1–2', 'even', 'tcs-rec even']); // ties do not tip it
+    expect(state({ g: 10 }, ['g'])).toEqual(['0–0–1', 'even', 'tcs-rec even']);
   });
   it('shows nothing when the period has no games left or nobody is projected', () => {
     expect(renderSummary([inn], [out], ['g'], true).container.querySelector('table')).toBeNull();
