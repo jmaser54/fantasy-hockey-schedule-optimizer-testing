@@ -224,3 +224,42 @@ export function formatDelta(id: string, x: number, lower: boolean, mode: 'rate' 
   }
   return { text: signed(r, text), tone: r === 0 ? 'even' : r > 0 !== lower ? 'good' : 'bad' };
 }
+
+// ----- category comparison summary (2026-12-08) -----
+
+/** One category of the summary: both sides' projected totals and the change, all read from a `ProjectedRow` (no calculation of its own). */
+export interface SummaryColumn {
+  id: string;
+  label: string;
+  title: string;
+  /** Each side's projected total (null: not available, shown "n/a"). */
+  out: N;
+  incoming: N;
+  /** The change in the user's projected total, `net` (incoming minus outgoing, from the unrounded totals), as signed text with its fantasy tone (reversed for fewer-is-better categories). Null when a total is n/a. */
+  delta: { text: string; tone: Tone } | null;
+  /** The side with the better total: decided by the same rounded change the impact figure shows, so the two can never disagree; null when it rounds to no change or a total is n/a. */
+  winner: 'out' | 'in' | null;
+}
+export interface CategorySummary {
+  columns: SummaryColumn[];
+  /** Categories the trade improves ('in' wins) / worsens ('out' wins) / leaves unchanged, among the categories with both totals. */
+  record: { wins: number; losses: number; ties: number };
+}
+
+/** The category comparison of a projected trade: the existing rows' totals and net, ATOI (an average with no projected total) left out. */
+export function categorySummary(rows: readonly ProjectedRow[]): CategorySummary {
+  const columns: SummaryColumn[] = [];
+  const record = { wins: 0, losses: 0, ties: 0 };
+  for (const r of rows) {
+    if (r.kind === 'average') continue;
+    const delta = r.net === null ? null : formatDelta(r.id, r.net, r.lower, 'total');
+    const winner = delta?.tone === 'good' ? 'in' : delta?.tone === 'bad' ? 'out' : null;
+    if (delta) {
+      if (delta.tone === 'good') record.wins++;
+      else if (delta.tone === 'bad') record.losses++;
+      else record.ties++;
+    }
+    columns.push({ id: r.id, label: r.label, title: r.title, out: r.out, incoming: r.incoming, delta, winner });
+  }
+  return { columns, record };
+}

@@ -8,7 +8,7 @@ import { proposedRoster } from '../state/appState.ts';
 import { useApp } from './context.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
-import { ProjectedProduction, TradeSummary, useTradeEntries, type RateChoice } from './TradeImpact.tsx';
+import { CategorySummary, ProjectedProduction, TradeSummary, useTradeEntries, type RateChoice } from './TradeImpact.tsx';
 
 /**
  * Before/after comparison of games that fit optimal lineups. Both sides use the
@@ -240,6 +240,8 @@ function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected,
   return (
     <>
       <TradeSummary ins={ins} outs={outs} />
+
+      <CategorySummary ins={ins} outs={outs} rater={rater} rate={rate} periodOver={periodOver} />
 
       <section className="tl-card tl-lineup">
         <div className="tl-card-head">

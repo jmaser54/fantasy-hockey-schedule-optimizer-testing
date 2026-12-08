@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
-import { formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { categorySummary, formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 
@@ -219,5 +219,85 @@ describe('remaining games only (completed games never count)', () => {
     expect(net('2026-12-10').incoming).toBeCloseTo(5.2, 10);
     expect(net('2026-12-14').incoming).toBeCloseTo(1.3, 10);
     expect(net('2026-12-15').net).toBeCloseTo(0, 10); // nothing left to play on either side
+  });
+});
+
+describe('category comparison summary', () => {
+  const sum = (inc: ImpactPlayer[], out: ImpactPlayer[], ids: string[]) => categorySummary(projectedImpact(inc, out, ids).rows);
+  const col = (r: ReturnType<typeof categorySummary>, id: string) => r.columns.find((c) => c.id === id)!;
+
+  it('higher-is-better: the larger total wins, and the impact is incoming minus outgoing from the unrounded totals', () => {
+    const r = sum([hughes(4)], [mcdavid(3)], ['a', 'g']);
+    expect(col(r, 'a')).toMatchObject({ winner: 'in', delta: { text: '+0.7', tone: 'good' } }); // 5.2 vs 4.5
+    expect(col(r, 'g')).toMatchObject({ winner: 'in', delta: { text: '+0.2', tone: 'good' } }); // Hughes 10/20 x 4 = 2.0 against McDavid 12/20 x 3 = 1.8
+    expect(col(sum([hughes(3)], [mcdavid(3)], ['g']), 'g').winner).toBe('out'); // 1.5 against 1.8
+  });
+  it('winner and impact follow the same totals as Projected Production (no separate calculation)', () => {
+    const impact = projectedImpact([hughes(4)], [mcdavid(3)], ALL_S);
+    const r = categorySummary(impact.rows);
+    for (const c of r.columns) {
+      const src = row(impact, c.id);
+      expect(c.out).toBe(src.out);
+      expect(c.incoming).toBe(src.incoming);
+      expect(c.delta).toEqual(formatDelta(c.id, src.net!, src.lower, 'total'));
+    }
+  });
+  it('inverse category (FOL, fewer is better): the lower total wins and a rise is the unfavorable tone', () => {
+    const lowFol = player('lo', 3, sample(10, { fol: 10 })), highFol = player('hi', 3, sample(10, { fol: 40 }));
+    const better = col(sum([lowFol], [highFol], ['fol']), 'fol'); // incoming 3, outgoing 12
+    expect(better).toMatchObject({ winner: 'in', delta: { text: '\u22129.0', tone: 'good' } });
+    const worse = col(sum([highFol], [lowFol], ['fol']), 'fol');
+    expect(worse).toMatchObject({ winner: 'out', delta: { text: '+9.0', tone: 'bad' } });
+  });
+  it('a tie (equal totals, or a change that rounds to zero) has no winner, a neutral impact and counts as a tie', () => {
+    const a = player('a', 2, sample(10, { g: 5 })), b = player('b', 2, sample(10, { g: 5 }));
+    const r = sum([a], [b], ['g']);
+    expect(col(r, 'g')).toMatchObject({ winner: null, delta: { text: '0.0', tone: 'even' } });
+    expect(r.record).toEqual({ wins: 0, losses: 0, ties: 1 });
+    // 0.04 apart: displays as no change, so neither side is picked
+    const c = player('c', 1, sample(100, { g: 50.4 })), d = player('d', 1, sample(100, { g: 50 }));
+    expect(col(sum([c], [d], ['g']), 'g')).toMatchObject({ winner: null, delta: { tone: 'even' } });
+  });
+  it('the record counts better / worse / unchanged categories; n/a categories and ATOI are not counted', () => {
+    const noFow = player('x', 3, sample(10, { g: 4, a: 1, fol: 5 })); // no fow component -> n/a
+    const r = sum([hughes(3)], [noFow], ['g', 'a', 'fow', 'fol', 'atoi']);
+    expect(r.columns.map((c) => c.id)).toEqual(['g', 'a', 'fow', 'fol']);
+    expect(col(r, 'fow').delta).toBeNull();
+    expect(col(r, 'fow').winner).toBeNull();
+    const { wins, losses, ties } = r.record;
+    expect(wins + losses + ties).toBe(3);
+    const tones = r.columns.flatMap((c) => (c.delta ? [c.delta.tone] : []));
+    expect(wins).toBe(tones.filter((t) => t === 'good').length);
+    expect(losses).toBe(tones.filter((t) => t === 'bad').length);
+  });
+  it('a worked record: three better, two worse, one unchanged', () => {
+    const out = player('o', 1, sample(1, { g: 1, a: 3, sog: 4, hit: 5, blk: 2, pim: 7 }));
+    const inn = player('i', 1, sample(1, { g: 2, a: 1, sog: 6, hit: 1, blk: 3, pim: 7 }));
+    const r = sum([inn], [out], ['g', 'a', 'sog', 'hit', 'blk', 'pim']);
+    expect(r.record).toEqual({ wins: 3, losses: 2, ties: 1 });
+    expect(r.columns.map((c) => c.winner)).toEqual(['in', 'out', 'in', 'out', 'in', null]);
+  });
+  it('positive, negative and zero impacts keep their signs', () => {
+    const r = sum([hughes(4)], [mcdavid(4)], ['g', 'a', 'pim']);
+    expect(col(r, 'g').delta!.text.startsWith('\u2212')).toBe(true);
+    expect(col(r, 'pim').delta!.text.startsWith('+')).toBe(true);
+    expect(col(sum([hughes(4)], [hughes(4)], ['g']), 'g').delta).toEqual({ text: '0.0', tone: 'even' });
+  });
+  it('several players on either side are summed per side; changing the period (games) changes totals, impact and record together', () => {
+    const outs = [mcdavid(3), hughes(3)], ins = [player('p', 3, sample(10, { g: 10, a: 10 })), player('q', 3, sample(10, { g: 10, a: 10 }))];
+    const wide = sum(ins, outs, ['g']); // in = 2 x 3 = 6 + 6 = 12, out = 1.8 + 1.5
+    expect(col(wide, 'g').incoming).toBeCloseTo(6, 10);
+    expect(col(wide, 'g').out).toBeCloseTo(3.3, 10);
+    const short = sum([{ ...ins[0]!, scheduled: 0 }, { ...ins[1]!, scheduled: 0 }], outs, ['g']);
+    expect(col(short, 'g').incoming).toBe(0);
+    expect(col(short, 'g').winner).toBe('out');
+    expect(short.record).toEqual({ wins: 0, losses: 1, ties: 0 });
+    expect(wide.record).toEqual({ wins: 1, losses: 0, ties: 0 });
+  });
+  it('no unrounded subtraction of displayed values: 0.14 and 0.06 display as 0.1 each, but the change shows +0.1', () => {
+    const a = player('a', 1, sample(100, { g: 14 })), b = player('b', 1, sample(100, { g: 6 }));
+    const c = col(sum([a], [b], ['g']), 'g');
+    expect(c.delta).toEqual({ text: '+0.1', tone: 'good' }); // 0.08 rounds to 0.1; 0.1 - 0.1 would have shown 0
+    expect(c.winner).toBe('in');
   });
 });

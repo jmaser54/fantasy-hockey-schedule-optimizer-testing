@@ -2005,6 +2005,34 @@ try {
       const proj = await rows(pg);
       if (proj.map((r) => r.cat).join(',') !== 'G,A,PTS,SOG,HIT,ATOI') fail(`trade lab: rows ${proj.map((r) => r.cat)}`);
       for (const r of proj.filter((q) => q.cat !== 'ATOI')) if (Math.abs(num(r.net) - (num(r.inn) - num(r.out))) > 0.11) fail(`trade lab: ${r.cat} net ${r.net} != ${r.inn} - ${r.out}`);
+      // Category comparison summary (2026-12-08): the same totals and changes as Projected Production, columns aligned, one scroll container, record = better / worse / unchanged.
+      {
+        const sm = await pg.locator('.tcs').evaluate((el) => {
+          const th = [...el.querySelectorAll('thead th.tcs-num')], imp = [...el.querySelectorAll('tfoot td[data-impact]')], r = (e) => e.getBoundingClientRect();
+          const side = (k) => [...el.querySelectorAll(`tbody tr[data-side="${k}"] td.tcs-num`)];
+          return {
+            cats: th.map((e) => e.textContent), out: side('out').map((e) => e.innerText), inn: side('in').map((e) => e.innerText), impact: imp.map((e) => e.innerText),
+            tones: imp.map((e) => (e.querySelector('.delta-pos') ? 'good' : e.querySelector('.delta-neg') ? 'bad' : 'even')),
+            bold: [side('out').map((e) => !!e.querySelector('b')), side('in').map((e) => !!e.querySelector('b'))],
+            aligned: th.every((e, i) => Math.abs(r(e).left - r(imp[i]).left) < 0.6 && Math.abs(r(e).width - r(imp[i]).width) < 0.6 && Math.abs(r(e).left - r(side('out')[i]).left) < 0.6),
+            record: el.querySelector('[data-record]')?.textContent, tables: el.querySelectorAll('table').length, names: [...el.querySelectorAll('tbody th')].map((e) => e.innerText),
+            overflowPage: document.documentElement.scrollWidth > window.innerWidth + 1, scrollable: el.scrollWidth > el.clientWidth + 1,
+          };
+        });
+        const want = proj.filter((q) => q.cat !== 'ATOI');
+        if (sm.cats.join(',') !== want.map((q) => q.cat).join(',')) fail(`trade lab at ${width}px: summary categories ${sm.cats} != ${want.map((q) => q.cat)}`);
+        want.forEach((q, i) => {
+          if (sm.out[i] !== q.out || sm.inn[i] !== q.inn || sm.impact[i] !== q.net.split('\n')[0]) fail(`trade lab at ${width}px: summary ${q.cat} ${sm.out[i]} / ${sm.inn[i]} / ${sm.impact[i]} != Projected Production ${q.out} / ${q.inn} / ${q.net}`);
+          const d = num(sm.inn[i]) - num(sm.out[i]);
+          if (Math.abs(d) >= 0.11 && (sm.bold[1][i] !== (d > 0) || sm.bold[0][i] !== (d < 0))) fail(`trade lab at ${width}px: summary ${q.cat} bolds the wrong total (${sm.bold[0][i]}/${sm.bold[1][i]} for ${sm.out[i]} vs ${sm.inn[i]})`);
+          if (sm.tones[i] === 'even' && (sm.bold[0][i] || sm.bold[1][i])) fail(`trade lab at ${width}px: summary ${q.cat} bolds a tied category`);
+        });
+        const cnt = (t) => sm.tones.filter((x) => x === t).length;
+        if (sm.record !== `${cnt('good')}–${cnt('bad')}–${cnt('even')}`) fail(`trade lab at ${width}px: summary record ${sm.record} does not match the impact colors ${sm.tones}`);
+        if (!sm.aligned) fail(`trade lab at ${width}px: the summary's headings, totals and impact figures are not aligned`);
+        if (sm.tables !== 1 || sm.overflowPage) fail(`trade lab at ${width}px: the summary is ${sm.tables} tables or the page scrolls sideways (${sm.overflowPage})`);
+        if (sm.names.join('|') !== `${nameOf(sk[0])}|${nameOf(sk[2])}`) fail(`trade lab at ${width}px: the summary names ${JSON.stringify(sm.names)}`);
+      }
       if (await pg.getByText('Production per Game').count() || await pg.locator('.info-btn, .infotip').count()) fail('trade lab: a removed element is back');
       if (!/Season rate \(\d{4}–\d{2}\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
       // The production basis (2026-12-07): Season, Last Season and Custom, in that order; Season is the default. A basis changes the production, never the games; Edit Trade keeps the selection and the basis.
@@ -2090,10 +2118,11 @@ try {
         }
         await pg.getByRole('button', { name: 'This Week', exact: true }).click();
       }
+      // The category summary (2026-12-08) is the one results table allowed an inner horizontal scroll (its columns and impact row scroll together); the page itself must still not.
       const ov1 = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      const wraps1 = await pg.locator('.tl-results .table-wrap').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
+      const wraps1 = await pg.locator('.tl-results .table-wrap:not(.tcs)').evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
       if (ov1 > 0 || wraps1.some((w) => w > 1)) {
-        const detail = await pg.locator('.tl-results .table-wrap').evaluateAll((els) => els.map((e) => ({ table: e.querySelector('table')?.className, client: e.clientWidth, scroll: e.scrollWidth, cells: [...e.querySelectorAll('tr:first-child > *, tr:nth-child(2) > *')].map((c) => `${c.textContent}:${Math.round(c.getBoundingClientRect().width)}`), font: getComputedStyle(e).fontFamily })));
+        const detail = await pg.locator('.tl-results .table-wrap:not(.tcs)').evaluateAll((els) => els.map((e) => ({ table: e.querySelector('table')?.className, client: e.clientWidth, scroll: e.scrollWidth, cells: [...e.querySelectorAll('tr:first-child > *, tr:nth-child(2) > *')].map((c) => `${c.textContent}:${Math.round(c.getBoundingClientRect().width)}`), font: getComputedStyle(e).fontFamily })));
         fail(`trade lab results scroll sideways at ${width}px: page ${ov1}, tables ${wraps1} ${JSON.stringify(detail)}`);
       }
       // Multi-player trade with a goalie: drop two skaters and a goalie, add two skaters and a goalie. Each side is the sum of its players' own rate x own games.

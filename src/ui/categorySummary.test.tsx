@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_SCORING } from '../domain/scoring.ts';
+import type { ImpactPlayer } from '../domain/tradeImpact.ts';
+import { Ctx, type AppCtx } from './context.ts';
+import { CategorySummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+const impact = (id: string, scheduled: number, c: Record<string, number>): ImpactPlayer => ({ id, name: id, defenseman: false, scheduled, rate: { games: 10, c } });
+const entry = (p: ImpactPlayer): TradeEntry => ({ id: p.id, name: p.name, positions: ['C'], onIr: false, impact: p });
+const rate = { ready: true } as RateInfo;
+const rater = { ready: true, file: {} } as never;
+
+function renderSummary(ins: ImpactPlayer[], outs: ImpactPlayer[], skater: string[], periodOver = false) {
+  const ctx = { state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater } } } as unknown as AppCtx;
+  return render(
+    <Ctx.Provider value={ctx}>
+      <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} periodOver={periodOver} />
+    </Ctx.Provider>,
+  );
+}
+const cells = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)].map((e) => e.textContent);
+
+describe('CategorySummary', () => {
+  const out = impact('Out Skater', 2, { g: 10, a: 30, fol: 40 }); // per game 1.0 / 3.0 / 4.0 -> 2 / 6 / 8
+  const inn = impact('In Skater', 3, { g: 20, a: 10, fol: 10 }); // 2.0 / 1.0 / 1.0 -> 6 / 3 / 3
+  it('one table: a row per side with the player names, a column per category, the impact row aligned under it and the record last', () => {
+    const { container } = renderSummary([inn], [out], ['g', 'a', 'fol']);
+    expect(container.querySelectorAll('table')).toHaveLength(1);
+    expect(container.querySelectorAll('.table-wrap')).toHaveLength(1); // one scroll container: table and impact row scroll together
+    expect(cells(container, 'thead th.tcs-num')).toEqual(['G', 'A', 'FOL']);
+    expect(cells(container, 'tbody th')).toEqual(['Out Skater', 'In Skater']);
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.0', '6.0', '8.0']);
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '3.0']);
+    const rows = [...container.querySelectorAll('tr')];
+    expect(new Set(rows.map((r) => r.children.length)).size).toBe(1); // every row has the same columns, so nothing can misalign
+    expect(cells(container, 'tfoot td[data-impact]')).toEqual(['+4.0', '−3.0', '−5.0']);
+    expect(container.querySelector('[data-record]')!.textContent).toBe('2–1–0');
+    expect(container.querySelector('tfoot tr')!.lastElementChild!.contains(container.querySelector('[data-record]'))).toBe(true);
+  });
+  it('bolds the winning total per category (the lower FOL wins) and colors the impact by benefit', () => {
+    const { container } = renderSummary([inn], [out], ['g', 'a', 'fol']);
+    const bold = (side: string) => [...container.querySelectorAll(`tbody tr[data-side="${side}"] td.tcs-num`)].map((td) => td.querySelector('b') !== null);
+    expect(bold('in')).toEqual([true, false, true]); // G higher, A lower, FOL lower (better)
+    expect(bold('out')).toEqual([false, true, false]);
+    const tone = (c: string) => container.querySelector(`tfoot td[data-cat="${c}"] .tcs-delta`)!.className;
+    expect(tone('G')).toContain('delta-pos');
+    expect(tone('A')).toContain('delta-neg');
+    expect(tone('FOL')).toContain('delta-pos'); // FOL fell 5.0: favorable although the arithmetic change is negative
+  });
+  it('a tie bolds neither side and is neutral; several players per side list all names', () => {
+    const a2 = impact('A Two', 2, { g: 10 });
+    const { container } = renderSummary([impact('In One', 2, { g: 10 }), impact('In Two', 2, { g: 10 })], [out, a2], ['g']);
+    expect(cells(container, 'tbody th .tcs-name')).toEqual(['Out Skater', 'A Two', 'In One', 'In Two']);
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['4.0']); // 2 + 2 against 2 + 2
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['4.0']);
+    expect(container.querySelectorAll('tbody b')).toHaveLength(0);
+    expect(container.querySelector('tfoot .tcs-delta')!.className).toContain('impact-even');
+    expect(container.querySelector('[data-record]')!.textContent).toBe('0–0–1');
+  });
+  it('shows nothing when the period has no games left or nobody is projected', () => {
+    expect(renderSummary([inn], [out], ['g'], true).container.querySelector('table')).toBeNull();
+    expect(renderSummary([], [], ['g']).container.querySelector('table')).toBeNull();
+  });
+});

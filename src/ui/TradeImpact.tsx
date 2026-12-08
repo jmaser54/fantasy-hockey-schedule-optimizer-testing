@@ -6,7 +6,7 @@ import {
 } from '../domain/productionRate.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import {
-  formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
+  categorySummary, formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
   type ImpactPlayer, type PlayerLine, type ProjectedRow,
 } from '../domain/tradeImpact.ts';
 import type { Player } from '../domain/types.ts';
@@ -279,4 +279,69 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
       {body}
     </section>
   );
+}
+
+/**
+ * The category comparison at the top of the results (2026-12-08): one row for the players going out and one for those coming in, each category's projected total, the change in
+ * the user's total under them and the category record. A presentation of `projectedImpact`, the same function with the same players and categories as Projected Production below:
+ * it adds no calculation. Shown only when that section shows its results; while another basis loads the last one stays on screen, dimmed.
+ */
+export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; periodOver: boolean }) {
+  const { state } = useApp();
+  const scoring = state.scoring;
+  const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
+  const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
+  const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
+  const summary = useMemo(() => categorySummary(projected.rows), [projected]);
+  const shown = useRef<{ key: string; node: ReactNode }>();
+  const key = `${[...inP, ...outP].map((x) => x.id).join('|')}#${scoring.skater.join(',')}`;
+  const loading = !rater.ready || !rate.ready;
+  const canShow = (inP.length > 0 || outP.length > 0) && isScoringComplete(scoring) && !!rater.file && !periodOver && summary.columns.length > 0;
+  if (loading) return shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null;
+  if (!canShow) return null;
+  const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name">{p.name}</span>));
+  const { wins, losses, ties } = summary.record;
+  const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
+  const last = summary.columns.length - 1;
+  const node = (
+    <div className="table-wrap tcs" role="region" aria-label="Projected category comparison" tabIndex={0}>
+      <table className="tcs-table">
+        <thead>
+          <tr>
+            <th className="tcs-names"><span className="sr-only">Players</span></th>
+            {summary.columns.map((c, i) => (
+              <th key={c.id} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
+            ))}
+            <th className="tcs-rec-col" aria-hidden="true" />
+          </tr>
+        </thead>
+        <tbody>
+          {([['out', outP], ['in', inP]] as const).map(([side, list]) => (
+            <tr key={side} data-side={side}>
+              <th scope="row" className="tcs-names">{names(list)}</th>
+              {summary.columns.map((c, i) => (
+                <td key={c.id} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
+              ))}
+              <td className="tcs-rec-col" aria-hidden="true" />
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="tcs-impact">
+            <td className="tcs-names" />
+            {summary.columns.map((c) => (
+              <td key={c.id} className="tcs-num" data-cat={c.label} data-impact>
+                {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
+              </td>
+            ))}
+            <td className="tcs-rec-col">
+              <span className="tcs-rec" data-record aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+  shown.current = { key, node };
+  return node;
 }
