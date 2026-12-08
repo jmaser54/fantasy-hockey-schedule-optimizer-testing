@@ -1144,7 +1144,8 @@ try {
     const rosterBefore = await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
     // The sticky header keeps a copy of the pinned rows, so list each name once.
     const pinnedNames = async (tab) => [...new Set((await page.locator(`${tab} tbody.pinned-rows tr th .ev-name > span:first-child`).allTextContents()).map((t) => t.trim()).filter(Boolean))];
-    const bodyRows = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs) => trs.slice(0, 30).map((tr) => `${tr.querySelector('td.rk').textContent}|${tr.querySelector('th .ev-name > span').textContent}|${tr.querySelector('.ev-meta').textContent}|${tr.classList.contains('roster-row') ? 'roster' : ''}`));
+    // Only the visible table: Player Rankings also renders a hidden (aria-hidden) width-measuring copy of its body rows (`.sh-cap`) once a player is pinned, which a thin ranking (fewer than 30 rows) would otherwise pull into this list.
+    const bodyRows = () => page.locator('.rank-table:not([aria-hidden="true"]) tbody:not(.pinned-rows) tr').evaluateAll((trs) => trs.slice(0, 30).map((tr) => `${tr.querySelector('td.rk').textContent}|${tr.querySelector('th .ev-name > span').textContent}|${tr.querySelector('.ev-meta').textContent}|${tr.classList.contains('roster-row') ? 'roster' : ''}`));
     const search = async (name) => {
       // A suggestion is picked on mouse down; the list can re-render (or the typed text be reset) while the Player Rater loads, which made a single fill-and-click flaky (seen locally and once in CI, 2026-12-07): type again and retry.
       for (let attempt = 1; ; attempt++) {
@@ -1207,6 +1208,21 @@ try {
     await page.locator('.rank-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Clear pinned players' }).click();
     if (await page.locator('.rank-table tbody.pinned-rows tr').count()) fail('Clear pinned players on Player Rankings did not clear');
+    // A thin ranking (Min GP leaves fewer than 30 players): pinning must still not move the visible rows, whatever else the page renders (the hidden `.sh-cap` copy once made this fail with 10 ranked players, 2026-12-08).
+    {
+      const thinGp = [...new Set(stats.map((x) => x.gamesPlayed))].sort((x, y) => x - y).find((g) => stats.filter((x) => x.gamesPlayed >= g).length <= 25);
+      if (thinGp === undefined || stats.filter((x) => x.gamesPlayed >= thinGp).length < 3 || thinGp <= cand.gamesPlayed) fail(`no thin Min GP for the pinning check (thin ${thinGp}, ${cand.name} ${cand.gamesPlayed} GP)`);
+      await page.getByLabel(/Min GP/).fill(String(thinGp));
+      await page.waitForFunction((n) => document.querySelectorAll('.rank-table:not([aria-hidden="true"]) tbody:not(.pinned-rows) tr').length === n, stats.filter((x) => x.gamesPlayed >= thinGp).length, { timeout: 10_000 }).catch(() => {});
+      const thinBefore = await bodyRows();
+      if (thinBefore.length >= 30) fail(`Min GP ${thinGp} left ${thinBefore.length} ranked rows, not a thin ranking`);
+      await search(cand.name);
+      await page.locator('.rank-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
+      const thinAfter = await bodyRows();
+      if (thinAfter.join() !== thinBefore.join()) fail(`pinning a compared player changed a thin ranking (Min GP ${thinGp}, ${thinBefore.length} rows): ${thinBefore.length} rows before, ${thinAfter.length} after`);
+      await page.getByRole('button', { name: 'Clear pinned players' }).click();
+      await page.getByLabel(/Min GP/).fill('0'); // as the check above left it: later checks (goalies) need the unfiltered ranking
+    }
     await page.getByRole('tab', { name: 'My Players' }).click();
     if (await page.locator('.eval-table tbody.pinned-rows tr').count()) fail('Clear pinned players on Player Rankings left pinned rows on My Players');
     if ((await page.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey)) !== rosterBefore) fail('pinning changed the saved roster');

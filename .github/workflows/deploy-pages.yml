@@ -91,7 +91,8 @@ jobs:
     needs: deploy
     # Pinned: Playwright 1.56.1 can't install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The Chromium install alone stalled to the old 10-minute limit twice on 2026-12-08 (slow apt and browser downloads); the run itself takes about 4 minutes.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,9 +100,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The 104 MB browser download is cached by Playwright version (change the key with the version below).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-1.56.1-ubuntu-24.04
       - name: Install headless Chromium
+        timeout-minutes: 12
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # A stalled download is cut after 4 minutes and tried again (up to 3 attempts).
+          for attempt in 1 2 3; do
+            if timeout 240 npx playwright install --with-deps chromium; then exit 0; fi
+            echo "::warning::Chromium install attempt $attempt did not finish; retrying."
+          done
+          echo "::error::Chromium could not be installed after 3 attempts."
+          exit 1
       - name: Test the live site
         run: node --experimental-strip-types --no-warnings scripts/smoke-test.mjs "${{ needs.deploy.outputs.page_url }}"
