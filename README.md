@@ -1,6 +1,8 @@
-# Playoff Schedule Optimizer
+# Playoff Planner
 
-**Live app:** https://jmaser54.github.io/fantasy-hockey-schedule-optimizer/
+**Production app (V1, launched 2026-12-08):** https://playoffplanner.com/
+
+This repository is the **testing** copy: changes are built and verified here first, then promoted to the production repository (`jmaser54/fantasy-hockey-schedule-optimizer`) only on the owner's approval. Product requirements, architecture, workflows and open items are in [docs/PROJECT_SOURCE_OF_TRUTH.md](docs/PROJECT_SOURCE_OF_TRUTH.md).
 
 A fantasy hockey tool that finds the lineups that maximize **usable player-games** across your league's fantasy playoff rounds. It uses real NHL schedules, your league's daily lineup slots, and position eligibility.
 
@@ -21,12 +23,11 @@ npm run build
 
 ## Data
 
-`public/data/schedule.json` and `public/data/players.json` are snapshots built by `npm run data:refresh` (NHL web API, plus ESPN fantasy eligibility). The GitHub Actions workflow `refresh-data.yml` runs the refresh daily, validates it, and commits it. See [IMPLEMENTATION.md](IMPLEMENTATION.md) for sources, validation, assumptions, and status.
+`public/data/*` are snapshots built by `npm run data:refresh` (NHL web API, plus ESPN fantasy eligibility). In this testing repository the GitHub Actions workflow `refresh-data.yml` runs the refresh on a schedule, validates it, and commits it, together with a release manifest (`data/release.json`). The production repository does not fetch data itself: its `sync-snapshot.yml` applies the approved snapshot published here. See [docs/PROJECT_SOURCE_OF_TRUTH.md](docs/PROJECT_SOURCE_OF_TRUTH.md) (§K) for the details; [IMPLEMENTATION.md](IMPLEMENTATION.md) is the historical build log.
 
 ## Deploy
 
-`.github/workflows/deploy-pages.yml` builds the app and publishes it to GitHub Pages at
-`https://<owner>.github.io/<repo>/`, then smoke-tests the live site in headless Chromium.
+`.github/workflows/deploy-pages.yml` builds the app and publishes it to GitHub Pages, then smoke-tests the deployed site in headless Chromium. The base path comes from the repository's `SITE_URL` variable (production: `https://playoffplanner.com/`; this testing repository: its `github.io` project address).
 It runs on every push to the default branch, on demand (Actions → Deploy to GitHub Pages → Run workflow),
 and automatically after the daily data refresh commits a new snapshot.
 

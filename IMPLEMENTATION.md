@@ -1,5 +1,7 @@
 # Implementation checklist
 
+> **Historical build log (first build, October 2026).** It is kept for context and is not maintained. Current requirements, architecture, status and open items are in [docs/PROJECT_SOURCE_OF_TRUTH.md](docs/PROJECT_SOURCE_OF_TRUTH.md). Playoff Planner V1 launched on 2026-12-08 at https://playoffplanner.com/ (the `github.io` address below was the original deployment).
+
 Fantasy hockey playoff optimizer: maximizes **usable player-games** (not points) across fantasy playoff periods.
 
 ## Starting state
@@ -66,7 +68,7 @@ Fantasy hockey playoff optimizer: maximizes **usable player-games** (not points)
 - [x] GitHub Pages deployment workflow (`deploy-pages.yml`): build → deploy → live smoke test; triggered by pushes to the default branch, manual dispatch, and the refresh workflow when the snapshot changes
 - [x] Pages enabled (repo made public). **Live: https://jmaser54.github.io/fantasy-hockey-schedule-optimizer/**. First deploy (run 38635409510, 2026-10-14) passed its smoke test against the live URL: data snapshot matched the commit (1,344 games, 32 teams), rankings rendered 32 teams, lineup computed, roster persisted across reload, no browser errors.
 
-## Test results (latest)
+## Test results (first build, October 2026; not current)
 - `npm test`: **66/66 passing** (includes lineup capacity counts, `src/domain/capacity.ts`, and Team Schedules sorting/round filtering/matchups/roster-by-team, `src/domain/teamSchedules.ts`)
   - optimizer, spec cases 1–10, plus 500 random instances checked against brute force: 13
   - dates, roster/IR, rankings: 12
@@ -93,4 +95,4 @@ Fantasy hockey playoff optimizer: maximizes **usable player-games** (not points)
 - GitHub Actions warns that `actions/checkout@v4` / `setup-node@v4` target the deprecated Node 20 runtime (they still run, forced to Node 24). Not failing; bump action versions when newer majors are adopted.
 
 ## Next step
-Watch the first scheduled refresh (daily at 10:17 UTC). It should commit a new snapshot and trigger deploy → smoke test automatically. If a run fails, the Actions tab shows which stage failed (fetch/validation, build, deploy or live smoke test).
+Superseded. V1 has launched and the data pipeline has since changed (coordinated snapshots; see the source of truth §K). Follow-ups are listed in its §F, §H and §O.

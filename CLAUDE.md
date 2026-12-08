@@ -24,7 +24,7 @@ Vite + React + TypeScript single-page app, deployed to GitHub Pages. The canonic
 ## Verify and report honestly
 - Run what's relevant: `npm run typecheck`, `npm test`, `npm run build` and the data check (`node --experimental-strip-types --no-warnings scripts/check-data.ts`). For UI work, also check in a browser (`npm run build && npx vite preview`) at desktop and phone widths (390px and 360px).
 - Fix any regression you introduce. Report what you verified and what you couldn't. Never claim live-site or email delivery checks you didn't perform.
-- This dev container can't reach the NHL/ESPN APIs, `github.io` or `formsubmit.co`. Live checks happen only in the GitHub Actions smoke test.
+- This dev container can't reach the NHL/ESPN APIs, `github.io`, `playoffplanner.com` or `formspree.io`. Live checks happen only in the GitHub Actions smoke test.
 - Copy in the Lineup heading, the Roster tab and the paste label is asserted by `scripts/smoke-test.mjs`. Update it if you change that copy.
 
 ## Git and deployment
@@ -32,6 +32,7 @@ Vite + React + TypeScript single-page app, deployed to GitHub Pages. The canonic
 - **Every push to the default branch redeploys that repo's site** (here, the testing site) (`.github/workflows/deploy-pages.yml`), and CI runs on every push.
 - A bot commits daily data refreshes to this branch, so `git pull --rebase` before pushing.
 - Commit only the files the task touched.
+- V1 is launched: production is **https://playoffplanner.com/** (Live repo). Live changes only by owner-approved promotion from Testing; never push, set variables or change Pages settings on Live without that approval. Status, workflow and open follow-ups: `docs/PROJECT_SOURCE_OF_TRUTH.md` (top status block, §F, §O).
 
 ## Delegation (specialist subagents)
 - `.claude/agents/` defines three review-only specialists (they report; they never change anything): `insights-analyst`, `qa-reviewer` and `data-auditor`. The main session stays the only implementer, integrator, committer, pusher and deployer, and the only one that triggers workflows or touches Live.
