@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, type PeriodMode } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -24,6 +24,7 @@ import { RosterView } from './Roster.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
 import { MatchupView } from './Matchup.tsx';
+import { useAutoPeriod } from './useAutoPeriod.ts';
 import { defaultMatchupPeriod } from '../domain/matchupScore.ts';
 
 const TABS = [
@@ -384,14 +385,21 @@ function Ready(props: {
   const [mode, setModeState] = useState<Mode>(DEFAULT_PERIOD_MODE);
   // The Playoffs round the user chose this session (2026-12-07). Not saved: an untouched Playoffs period shows Full Playoffs, whatever round an older save holds.
   const [chosenRound, setChosenRound] = useState<string | null>(null);
-  // Trade Lab's own default (2026-12-06): Playoffs while the user has chosen no period this visit (then their choice stands everywhere); undone for the other destinations when Trade Lab is left untouched.
-  const deliberate = useRef(false);
-  const [tradeLabDefault, setTradeLabDefault] = useState(false);
-  const chosePeriod = () => {
-    deliberate.current = true;
-    setTradeLabDefault(false);
-    setMatchupDefault(false);
-  };
+  // Automatic period defaults (Trade Lab 2026-12-06, Matchup Planner 2026-12-09), owned by one mechanism (`useAutoPeriod`): each applies while the user has chosen no period this visit, the period the
+  // visit had is restored on returning to an ordinary area, and a deliberate choice stands everywhere (see periodModes.ts `autoPeriodStep`).
+  const { chose: chosePeriod } = useAutoPeriod({
+    dest: props.onTradeLab ? 'tradeLab' : props.onMatchup ? 'matchup' : 'other',
+    pick: { mode, round: chosenRound },
+    apply: (p) => {
+      setModeState(p.mode);
+      setChosenRound(p.round);
+    },
+    defaultFor: (feature) => {
+      if (feature === 'tradeLab') return { mode: 'playoffs', round: null };
+      const d = defaultMatchupPeriod(easternToday(), state.periods, state.periodsReviewed);
+      return d.kind === 'round' ? { mode: 'playoffs', round: d.round.id } : { mode: 'week', round: null };
+    },
+  });
   const setMode = (m: Mode) => {
     chosePeriod();
     setModeState(m);
@@ -404,38 +412,8 @@ function Ready(props: {
       }
       baseDispatch(a);
     },
-    [mode, baseDispatch], // eslint-disable-line react-hooks/exhaustive-deps
+    [mode, baseDispatch, chosePeriod],
   );
-  const modeBeforeTradeLab = useRef<Mode>(DEFAULT_PERIOD_MODE);
-  useEffect(() => {
-    if (shouldApplyTradeLabDefault({ onTradeLab: !!props.onTradeLab, deliberate: deliberate.current, applied: tradeLabDefault })) {
-      modeBeforeTradeLab.current = mode;
-      setModeState('playoffs');
-      setTradeLabDefault(true);
-    } else if (shouldRestoreAfterTradeLab({ onTradeLab: !!props.onTradeLab, applied: tradeLabDefault })) {
-      setModeState(modeBeforeTradeLab.current);
-      setTradeLabDefault(false);
-    }
-  }, [props.onTradeLab]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Matchup Planner's default period (2026-12-09): the active playoff round, else the next round starting in Next Week, else Next Week (`defaultMatchupPeriod`). Applied once per visit while the user
-  // has chosen no period; not saved; the mode and round the visit had are restored on leaving the area. A deliberate choice stands and is never overridden.
-  const [matchupDefault, setMatchupDefault] = useState(false);
-  const beforeMatchup = useRef<{ mode: Mode; round: string | null }>({ mode: DEFAULT_PERIOD_MODE, round: null });
-  useEffect(() => {
-    if (props.onMatchup && !deliberate.current && !matchupDefault) {
-      beforeMatchup.current = { mode, round: chosenRound };
-      const d = defaultMatchupPeriod(easternToday(), state.periods, state.periodsReviewed);
-      if (d.kind === 'round') {
-        setModeState('playoffs');
-        setChosenRound(d.round.id);
-      } else setModeState('week');
-      setMatchupDefault(true);
-    } else if (!props.onMatchup && matchupDefault) {
-      setModeState(beforeMatchup.current.mode);
-      setChosenRound(beforeMatchup.current.round);
-      setMatchupDefault(false);
-    }
-  }, [props.onMatchup]); // eslint-disable-line react-hooks/exhaustive-deps
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 

@@ -31,3 +31,32 @@ export const roundChosen = (mode: PeriodMode, current: string | null, selection:
 export const shouldApplyTradeLabDefault = (s: { onTradeLab: boolean; deliberate: boolean; applied: boolean }): boolean => s.onTradeLab && !s.deliberate && !s.applied;
 /** Leaving Trade Lab while its automatic default is still in place (the user chose nothing): undo it for the other destinations. */
 export const shouldRestoreAfterTradeLab = (s: { onTradeLab: boolean; applied: boolean }): boolean => !s.onTradeLab && s.applied;
+
+/**
+ * Who owns the automatic period (2026-12-09). Trade Lab (Playoffs, Full Playoffs) and the Matchup Planner (`defaultMatchupPeriod`) each apply a default when opened with no deliberate period
+ * choice this visit. One owner at a time and one saved pick, so the period the visit really had is restored on returning to an ordinary area, whatever route was taken between the two features:
+ *  - entering a feature from an ordinary area saves the current pick and applies that feature's default;
+ *  - switching directly between the two applies the destination's default and keeps the saved pick (the other feature's temporary default is never saved as the visit's period);
+ *  - leaving for an ordinary area restores the saved pick;
+ *  - a deliberate choice (the period toggle, a round button) clears ownership: it stands everywhere and nothing is restored or applied afterwards.
+ * Pure; `useAutoPeriod` runs it.
+ */
+export type AutoOwner = 'none' | 'tradeLab' | 'matchup';
+export type PeriodDestination = 'tradeLab' | 'matchup' | 'other';
+export interface PeriodPick {
+  mode: PeriodMode;
+  /** The Playoffs round chosen this session; null shows Full Playoffs. */
+  round: string | null;
+}
+export interface AutoPeriod {
+  owner: AutoOwner;
+  saved: PeriodPick | null;
+}
+export const NO_AUTO_PERIOD: AutoPeriod = { owner: 'none', saved: null };
+
+export function autoPeriodStep(s: AutoPeriod, dest: PeriodDestination, deliberate: boolean, current: PeriodPick, defaultFor: (feature: 'tradeLab' | 'matchup') => PeriodPick): { next: AutoPeriod; apply: PeriodPick | null } {
+  if (deliberate) return { next: NO_AUTO_PERIOD, apply: null };
+  if (dest === 'other') return s.owner === 'none' ? { next: s, apply: null } : { next: NO_AUTO_PERIOD, apply: s.saved };
+  if (s.owner === dest) return { next: s, apply: null };
+  return { next: { owner: dest, saved: s.owner === 'none' ? current : s.saved }, apply: defaultFor(dest) };
+}
