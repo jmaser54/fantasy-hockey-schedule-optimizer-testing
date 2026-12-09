@@ -5,7 +5,8 @@ import { DEFAULT_SCORING } from '../domain/scoring.ts';
 import type { ImpactPlayer } from '../domain/tradeImpact.ts';
 import { Ctx, type AppCtx } from './context.ts';
 import type { RateBasis } from '../domain/productionRate.ts';
-import { CategorySummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
+import { CategorySummary, TradeSummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
+import { PlayerCardProvider } from './PlayerCard.tsx';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -17,7 +18,7 @@ const rate = { ready: true, basis: 'season', bases: ['season', 'last-season', 'c
 const rater = { ready: true, file: {} } as never;
 
 function renderSummary(ins: ImpactPlayer[], outs: ImpactPlayer[], skater: string[], periodOver = false, onBasis: (b: RateBasis) => void = () => {}) {
-  const ctx = { state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater } } } as unknown as AppCtx;
+  const ctx = { state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater } }, resolve: () => undefined } as unknown as AppCtx;
   return render(
     <Ctx.Provider value={ctx}>
       <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} onBasis={onBasis} onCustomDays={() => {}} periodOver={periodOver} />
@@ -128,5 +129,25 @@ describe('CategorySummary', () => {
     const { container } = renderSummary([impact('In', 3, { g: 10 })], [impact('Out', 3, { g: 10, toi: 12000 })], ['atoi']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['n/a']);
     expect(container.querySelectorAll('tbody b')).toHaveLength(0);
+  });
+});
+
+describe('Trade Lab names open Player Cards (presentation only)', () => {
+  const ctxWith = (nhl: Record<string, number>) => ({ state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater: ['g'] } }, resolve: (id: string) => (nhl[id] ? { nhlId: nhl[id] } : undefined) }) as unknown as AppCtx;
+  const inn = impact('In Skater', 3, { g: 20 });
+  const out = impact('Out Skater', 2, { g: 10 });
+  it('the trade summary and the category summary link each player who has an NHL id, and leave the others as plain text', () => {
+    const { container } = render(
+      <Ctx.Provider value={ctxWith({ 'In Skater': 11 })}>
+        <PlayerCardProvider>
+          <TradeSummary ins={[entry(inn)]} outs={[entry(out)]} />
+          <CategorySummary ins={[entry(inn)]} outs={[entry(out)]} rater={rater} rate={rate} onBasis={() => {}} onCustomDays={() => {}} periodOver={false} />
+        </PlayerCardProvider>
+      </Ctx.Provider>,
+    );
+    const links = [...container.querySelectorAll('button.name-link')].map((b) => b.textContent);
+    expect(links).toEqual(['In Skater', 'In Skater']); // once in the summary bubbles, once in the category table
+    expect(container.querySelector('.ts-out .ts-player')!.textContent).toContain('Out Skater');
+    expect(container.querySelector('.ts-out button.name-link')).toBeNull();
   });
 });

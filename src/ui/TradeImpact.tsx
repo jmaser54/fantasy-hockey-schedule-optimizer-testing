@@ -12,6 +12,7 @@ import {
 import type { Player } from '../domain/types.ts';
 import { PosBadges } from './common.tsx';
 import { useApp } from './context.ts';
+import { PlayerName } from './PlayerCard.tsx';
 import { usePlayerRater } from './usePlayerRater.ts';
 import { useRateSources } from './useRateSources.ts';
 
@@ -87,6 +88,12 @@ function gamesText(e: TradeEntry): string | undefined {
   return p.periodGames !== undefined && p.periodGames > p.scheduled ? `${p.scheduled} of ${p.periodGames} games left` : `${p.scheduled} ${p.scheduled === 1 ? 'game' : 'games'}`;
 }
 
+/** A trade player's name; opens the Player Card (plain text for a player without an NHL id). Presentation only: the id is resolved from the directory. */
+function Named({ id, name }: { id: string; name: string }) {
+  const { resolve } = useApp();
+  return <PlayerName nhlId={resolve(id)?.nhlId} name={name} />;
+}
+
 /** Who goes out and who comes in. */
 export function TradeSummary({ ins, outs }: { ins: TradeEntry[]; outs: TradeEntry[] }) {
   const side = (label: 'Out' | 'In', list: TradeEntry[]) => (
@@ -96,7 +103,7 @@ export function TradeSummary({ ins, outs }: { ins: TradeEntry[]; outs: TradeEntr
         const g = gamesText(e);
         return (
           <div key={e.id} className="ts-player">
-            <b>{e.name}</b> <PosBadges positions={e.positions} />
+            <b><Named id={e.id} name={e.name} /></b> <PosBadges positions={e.positions} />
             {e.onIr && <span className="badge">IR</span>}
             {g && <span className="muted"> — {g}</span>}
           </div>
@@ -318,7 +325,7 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   );
   if (loading) return frame(shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null);
   if (!canShow) return frame(null);
-  const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name">{p.name}</span>));
+  const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name"><Named id={p.id} name={p.name} /></span>));
   const { wins, losses, ties } = summary.record;
   const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
   const last = summary.columns.length - 1;
