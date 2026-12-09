@@ -1,6 +1,6 @@
 import { createContext, useContext, type Dispatch } from 'react';
 import type { Dataset } from '../data/load.ts';
-import type { DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
+import type { DayOverride, DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
 import type { ISODate, Player, Team } from '../domain/types.ts';
 import type { Action, AppState } from '../state/appState.ts';
 
@@ -11,6 +11,21 @@ export interface Window {
   start: ISODate;
   end: ISODate;
   dates: ISODate[];
+}
+
+/**
+ * Optional per-team capabilities (Matchup Planner, 2026-12-09). Absent (every Games Optimizer view), the lineup editor behaves exactly as before. A scoped context supplies them so the same
+ * editor pieces can edit another team or a matchup-only lineup without writing to the saved roster or Games Optimizer's lineups.
+ */
+export interface TeamCaps {
+  /** The team's players on a date (membership by date). Default: `lineupPlayers`. */
+  rosterOn?: (date: ISODate) => LineupPlayer[];
+  /** The override to store for a date from an edited lineup (null clears it, e.g. when it equals what the day would be without a matchup lineup). Default: Games Optimizer's `overrideFor`. */
+  makeOverride?: (date: ISODate, next: Record<string, string | null>) => DayOverride | null;
+  /** Hides the roster-level controls inside the day editor (★ and IR): the roster is edited elsewhere. */
+  rosterLocked?: boolean;
+  /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */
+  labels?: { changed?: string; optimized?: string; note?: string; reset?: string };
 }
 
 export interface AppCtx {
@@ -32,6 +47,8 @@ export interface AppCtx {
   toast: (msg: string) => void;
   /** Opens League Settings. */
   openSettings: () => void;
+  /** Per-team capabilities of a scoped context (Matchup Planner). Absent in the app's own context. */
+  team?: TeamCaps;
 }
 
 export const Ctx = createContext<AppCtx | null>(null);

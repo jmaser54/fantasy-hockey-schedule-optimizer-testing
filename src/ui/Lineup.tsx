@@ -330,12 +330,13 @@ const matchupOf = (day: DayResult, id: string): { text: string; game?: Game } =>
 };
 
 /** Saves one date's new lineup (only that date changes), as before. True once saved; false (and a toast) if it failed. */
-function useSaveDay() {
-  const { state, dispatch, lineupPlayers, data, toast } = useApp();
+export function useSaveDay() {
+  const { state, dispatch, lineupPlayers, data, toast, team } = useApp();
   const seats = useSeats();
   return (date: ISODate, next: Lineup): boolean => {
     try {
-      dispatch({ type: 'setManual', date, override: overrideFor(date, next, lineupPlayers, seats, data.schedule, state.manual[date]?.notes) });
+      const override = team?.makeOverride ? team.makeOverride(date, next) : overrideFor(date, next, team?.rosterOn?.(date) ?? lineupPlayers, seats, data.schedule, state.manual[date]?.notes);
+      dispatch({ type: 'setManual', date, override });
     } catch {
       toast('That change couldn’t be saved.');
       return false;
@@ -345,21 +346,28 @@ function useSaveDay() {
   };
 }
 
-function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: string, el: HTMLElement) => void; onFill: (seatKey: string, el: HTMLElement) => void }) {
-  const { days, lineupPlayers, dispatch, data, teams } = useApp();
+/** The team's players on a date: the saved roster in Games Optimizer, the team's members by date in a scoped context. */
+function useRosterOn(date: ISODate): LineupPlayer[] {
+  const { lineupPlayers, team } = useApp();
+  return team?.rosterOn ? team.rosterOn(date) : lineupPlayers;
+}
+
+export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: string, el: HTMLElement) => void; onFill: (seatKey: string, el: HTMLElement) => void }) {
+  const { days, dispatch, data, teams, team } = useApp();
+  const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
   const day = days.get(date);
   if (!day) return null;
-  const byId = new Map(lineupPlayers.map((p) => [p.id, p]));
+  const byId = new Map(roster.map((p) => [p.id, p]));
   const seated = new Set(day.seats.flatMap((x) => (x.playerId ? [x.playerId] : [])));
-  const bench = lineupPlayers.filter((p) => !p.onIr && !seated.has(p.id));
+  const bench = roster.filter((p) => !p.onIr && !seated.has(p.id));
   // Bench players with a game first, then those without.
   bench.sort((a, b) => Number(!matchupOf(day, a.id).game) - Number(!matchupOf(day, b.id).game));
-  const ir = lineupPlayers.filter((p) => p.onIr);
-  const players = new Map(lineupPlayers.map((p) => [p.id, p]));
+  const ir = roster.filter((p) => p.onIr);
+  const players = new Map(roster.map((p) => [p.id, p]));
   const open = day.manual
-    ? bench.filter((p) => gameKind(day, p.id, players, seats) === 'opportunity').map((p) => ({ p, option: addOptions(day, p.id, lineupPlayers, seats).find((o) => o.kind === 'open') }))
+    ? bench.filter((p) => gameKind(day, p.id, players, seats) === 'opportunity').map((p) => ({ p, option: addOptions(day, p.id, roster, seats).find((o) => o.kind === 'open') }))
     : [];
   const nhlGames = data.schedule.gamesOn(date);
 
@@ -386,7 +394,7 @@ function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: s
             {m.text}
           </span>
         </button>
-        <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />
+        {!team?.rosterLocked && <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />}
       </div>
     );
   };
@@ -401,15 +409,15 @@ function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: s
             · {day.usable} of {day.scheduled} games fit
           </span>
         </h2>
-        {day.manual ? <span className="badge manual">Your Changes</span> : <span className="badge good">Optimized</span>}
+        {day.manual ? <span className="badge manual">{team?.labels?.changed ?? 'Your Changes'}</span> : <span className="badge good">{team?.labels?.optimized ?? 'Optimized'}</span>}
       </div>
       <div className="panel-body lu-daily-body">
         {day.manualIssues.length > 0 && <div className="notice">Some of your changes for this day no longer apply and are being ignored: {day.manualIssues.join(' ')}</div>}
         {day.manual && (
           <div className="lu-manual-note">
-            <p className="section-hint">This day keeps your saved lineup; starring or unstarring players won’t change it. Choose Reset Day to Optimal to follow current stars.</p>
+            <p className="section-hint">{team?.labels?.note ?? 'This day keeps your saved lineup; starring or unstarring players won’t change it. Choose Reset Day to Optimal to follow current stars.'}</p>
             <button className="btn small" onClick={() => dispatch({ type: 'setManual', date, override: null })}>
-              Reset Day to Optimal
+              {team?.labels?.reset ?? 'Reset Day to Optimal'}
             </button>
           </div>
         )}
@@ -438,7 +446,7 @@ function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: s
               row(p, seat.label, 'starter')
             ) : (
               // A genuinely empty slot: says whether the roster has anyone who could fill it.
-              fillCandidates(day, seat.key, lineupPlayers, seats).length > 0 ? (
+              fillCandidates(day, seat.key, roster, seats).length > 0 ? (
                 <button key={seat.key} type="button" className="lu-row lu-starter lu-noone lu-fill" onClick={(e) => onFill(seat.key, e.currentTarget)} aria-label={`Empty ${seat.label} slot: choose a bench player`}>
                   <span className="lu-pos lu-starter">{seat.label}</span>
                   <span className="lu-empty">
@@ -548,14 +556,15 @@ type IrStep = { kind: 'confirm' | 'done'; plan: IrPlan; toIr: boolean };
  * assignment, replacement and position options for that date, without the ★ and IR rows (★ is on the
  * grid row; IR belongs to the Lineup view), plus a way to open that day in the Lineup view.
  */
-function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void }) {
-  const { state, days, dispatch, lineupPlayers, selected, data, teams, toast } = useApp();
+export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void }) {
+  const { state, days, dispatch, selected, data, teams, toast, team } = useApp();
+  const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
   const [pending, setPending] = useState<Pending | null>(null);
   const [irStep, setIrStep] = useState<IrStep | null>(null);
   const day = days.get(date)!;
-  const byId = new Map(lineupPlayers.map((x) => [x.id, x]));
+  const byId = new Map(roster.map((x) => [x.id, x]));
   const p = byId.get(playerId);
   if (!p || !day) return null;
   const name = (id: string) => byId.get(id)?.name ?? id;
@@ -657,11 +666,11 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
     // Simplified sheet (2026-11-26): the player's identity in the title, then every valid action as one flat
     // list (no headings, explanations or disclosure). A saved change closes the sheet.
     const kind = gameKind(day, playerId, byId, seats);
-    const replacements = seat ? replaceOptions(day, playerId, lineupPlayers, seats) : [];
-    const moves = seat ? moveOptions(day, playerId, lineupPlayers, seats).filter((x) => x.seatKey) : [];
-    const bench = seat ? moveOptions(day, playerId, lineupPlayers, seats).find((x) => !x.seatKey) : undefined;
-    const adds = !seat && !p.onIr && m.game ? addOptions(day, playerId, lineupPlayers, seats) : [];
-    const places = !seat && !p.onIr && !m.game ? placeOptions(day, playerId, lineupPlayers, seats) : [];
+    const replacements = seat ? replaceOptions(day, playerId, roster, seats) : [];
+    const moves = seat ? moveOptions(day, playerId, roster, seats).filter((x) => x.seatKey) : [];
+    const bench = seat ? moveOptions(day, playerId, roster, seats).find((x) => !x.seatKey) : undefined;
+    const adds = !seat && !p.onIr && m.game ? addOptions(day, playerId, roster, seats) : [];
+    const places = !seat && !p.onIr && !m.game ? placeOptions(day, playerId, roster, seats) : [];
     const act = (next: Lineup) => {
       if (save(date, next)) onClose();
     };
@@ -759,22 +768,23 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
             ),
           )}
           {/* IR action: in both the Set Lineup and the Team Schedule panel (Team Schedule since 2026-11-26). */}
-          {p.onIr ? (
-            <button className="option-btn" onClick={() => setIrStep({ kind: 'confirm', toIr: false, plan: planIrChange(playerId, false, lineupPlayers, selected.dates, seats, data.schedule, state.manual) })}>
+          {!team?.rosterLocked &&
+            (p.onIr ? (
+            <button className="option-btn" onClick={() => setIrStep({ kind: 'confirm', toIr: false, plan: planIrChange(playerId, false, roster, selected.dates, seats, data.schedule, state.manual) })}>
               Move off IR
             </button>
           ) : (
             <button
               className="option-btn"
               disabled={irFull}
-              onClick={() => setIrStep({ kind: 'confirm', toIr: true, plan: planIrChange(playerId, true, lineupPlayers, selected.dates, seats, data.schedule, state.manual) })}
+              onClick={() => setIrStep({ kind: 'confirm', toIr: true, plan: planIrChange(playerId, true, roster, selected.dates, seats, data.schedule, state.manual) })}
             >
               <span>
                 Move to IR
                 {irFull && <span className="small muted"> · your IR slots are full ({irCount} of {state.league.irSlots})</span>}
               </span>
             </button>
-          )}
+          ))}
         </div>
         {!seat && !p.onIr && m.game && kind === 'constraint' && <p className="small muted">No lineup slot in your league accepts {p.positions.join('/')}.</p>}
         {onOpenInLineup && (
@@ -793,16 +803,17 @@ function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: st
 }
 
 /** Fill an empty lineup slot with any eligible bench player (2026-11-24); players with a game first. */
-function FillSheet({ date, seatKey, onClose }: { date: ISODate; seatKey: string; onClose: () => void }) {
-  const { days, lineupPlayers } = useApp();
+export function FillSheet({ date, seatKey, onClose }: { date: ISODate; seatKey: string; onClose: () => void }) {
+  const { days, team } = useApp();
+  const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
   const day = days.get(date);
   const seat = seats.find((s) => s.key === seatKey);
   if (!day || !seat) return null;
-  const byId = new Map(lineupPlayers.map((p) => [p.id, p]));
+  const byId = new Map(roster.map((p) => [p.id, p]));
   const filled = day.seats.find((x) => x.seat.key === seatKey)?.playerId;
-  const candidates = filled ? [] : fillCandidates(day, seatKey, lineupPlayers, seats);
+  const candidates = filled ? [] : fillCandidates(day, seatKey, roster, seats);
   return (
     <Sheet label={`Fill the ${seat.label} slot`} title={<b>Fill the {seat.label} slot · {weekday(date)} {formatShort(date)}</b>} onClose={onClose}>
       {filled ? (
@@ -824,7 +835,8 @@ function FillSheet({ date, seatKey, onClose }: { date: ISODate; seatKey: string;
                 }}
               >
                 <span>
-                  <b>{p.name}</b> <PosBadges positions={p.positions} /> <span className={`small ${m.game ? '' : 'muted'}`}>{m.text}</span>
+                  {/* In a scoped context (Matchup Planner) the name opens the Player Card; Games Optimizer's fill list is unchanged. */}
+                  <b>{team ? <PlayerName nhlId={p.nhlId} name={p.name} inButton /> : p.name}</b> <PosBadges positions={p.positions} /> <span className={`small ${m.game ? '' : 'muted'}`}>{m.text}</span>
                 </span>
                 <span className="small">{option.gain ? <span className="gain-text">Adds a game (+1)</span> : <span className="muted">No game: fills the slot only</span>}</span>
               </button>
