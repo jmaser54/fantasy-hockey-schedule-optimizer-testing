@@ -1,0 +1,277 @@
+/**
+ * Matchup Planner state (2026-12-09; docs/PROJECT_SOURCE_OF_TRUTH.md "Matchup Planner"). One slice of the saved app state, separate from the user's roster and lineup:
+ *
+ *  - `intervals`: when each player belonged to a team, as any number of inclusive date intervals per player (acquired, dropped, reacquired). `from` / `to` null = no boundary
+ *    recorded (open). A current roster member with no interval counts for the whole period (the page says so); a former player counts only through the intervals recorded.
+ *  - `overrides`: matchup-only lineups by date (always exact lineups), for either team and for any date, past included. They never touch Games Optimizer's `manual`.
+ *  - `me.vacated`: vacancy provenance. When Games Optimizer's reducer erases a removed player from an exact lineup (the seat becomes null), the exact (date, seat, player) is recorded
+ *    here in the same transition, so a seat vacated by a departure can be told from one the user left empty on purpose. Seat-level rule: a record lives only while its seat is
+ *    null in the exact lineup both before and after an action.
+ *  - `opponent`: the opponent's roster entries (same RosterEntry shape as the user's roster) plus the same intervals and overrides.
+ *
+ * Pure: no storage, no React. The reducer wiring is in appState.ts; the derivation (restore or refill) is in src/domain/matchup*.ts.
+ */
+import { addDays, isValidISODate } from '../domain/dates.ts';
+import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
+import type { ISODate, RosterEntry } from '../domain/types.ts';
+
+export type TeamKey = 'me' | 'opponent';
+
+/** One stretch of membership, inclusive. null = no boundary recorded on that side. `estimated`: the user was not sure of a date and entered a best guess. */
+export interface MembershipInterval {
+  playerId: string;
+  from: ISODate | null;
+  to: ISODate | null;
+  estimated?: true;
+}
+
+/** A seat Games Optimizer emptied by removing the player who held it (an exact lineup), recorded at that moment. */
+export interface VacatedSeat {
+  date: ISODate;
+  seat: string;
+  playerId: string;
+}
+
+export interface MatchupTeamState {
+  intervals: MembershipInterval[];
+  overrides: Record<ISODate, DayOverride>;
+}
+export interface MatchupMe extends MatchupTeamState {
+  vacated: VacatedSeat[];
+}
+export interface MatchupOpponent extends MatchupTeamState {
+  name?: string;
+  roster: RosterEntry[];
+}
+export interface MatchupState {
+  me: MatchupMe;
+  opponent: MatchupOpponent;
+}
+
+export const emptyMatchup = (): MatchupState => ({
+  me: { intervals: [], overrides: {}, vacated: [] },
+  opponent: { intervals: [], overrides: {}, roster: [] },
+});
+
+// ---------------------------------------------------------------------------
+// Membership intervals
+
+const lo = (d: ISODate | null) => d ?? '';
+const validInterval = (i: MembershipInterval) => (i.from === null || isValidISODate(i.from)) && (i.to === null || isValidISODate(i.to)) && !(i.from !== null && i.to !== null && i.to < i.from);
+
+/**
+ * One player's intervals, normalized: invalid ones dropped, sorted, and overlapping or adjacent ones merged (Mon-Tue and Wed-Thu are one stretch; Mon-Tue and Fri-Sun stay two).
+ * An open start sorts first; an open end absorbs everything after it. A merged interval is estimated if any part of it was.
+ */
+export function normalizePlayerIntervals(list: readonly MembershipInterval[]): MembershipInterval[] {
+  const sorted = list.filter(validInterval).map((i) => ({ ...i })).sort((a, b) => (lo(a.from) < lo(b.from) ? -1 : lo(a.from) > lo(b.from) ? 1 : 0));
+  const out: MembershipInterval[] = [];
+  for (const i of sorted) {
+    const last = out[out.length - 1];
+    if (last && (last.to === null || i.from === null || addDays(last.to, 1) >= i.from)) {
+      if (last.to !== null && (i.to === null || i.to > last.to)) last.to = i.to;
+      if (i.estimated) last.estimated = true;
+    } else out.push(i);
+  }
+  return out.map((i) => {
+    const { estimated, ...rest } = i;
+    return estimated ? { ...rest, estimated: true as const } : rest;
+  });
+}
+
+/** All players' intervals, each player's normalized, in a stable order (first appearance of the player, then by start). */
+export function normalizeIntervals(list: readonly MembershipInterval[]): MembershipInterval[] {
+  const order: string[] = [];
+  const by = new Map<string, MembershipInterval[]>();
+  for (const i of list) {
+    if (typeof i.playerId !== 'string' || !i.playerId) continue;
+    if (!by.has(i.playerId)) {
+      by.set(i.playerId, []);
+      order.push(i.playerId);
+    }
+    by.get(i.playerId)!.push(i);
+  }
+  return order.flatMap((id) => normalizePlayerIntervals(by.get(id)!));
+}
+
+/** Replace one player's intervals (an empty list removes the player's entries). */
+export function setPlayerIntervals(list: readonly MembershipInterval[], playerId: string, next: readonly Omit<MembershipInterval, 'playerId'>[]): MembershipInterval[] {
+  const kept = list.filter((i) => i.playerId !== playerId);
+  return normalizeIntervals([...kept, ...next.map((i) => ({ ...i, playerId }))]);
+}
+
+/** Whether a player's intervals contain a date (inclusive). */
+export const intervalsContain = (intervals: readonly MembershipInterval[], date: ISODate): boolean =>
+  intervals.some((i) => (i.from === null || date >= i.from) && (i.to === null || date <= i.to));
+
+// ---------------------------------------------------------------------------
+// Id migration (a player id that now resolves under a different id)
+
+const mapIds = (ids: string[], from: string, to: string) => [...new Set(ids.map((x) => (x === from ? to : x)))];
+
+function migrateOverride(o: DayOverride, from: string, to: string): DayOverride {
+  const next: DayOverride = { start: mapIds(o.start, from, to), sit: mapIds(o.sit, from, to) };
+  if (o.lineup) {
+    const seen = new Set<string>();
+    next.lineup = Object.fromEntries(
+      Object.entries(o.lineup).map(([seat, id]) => {
+        const v = id === from ? to : id;
+        if (v && seen.has(v)) return [seat, null]; // the same player twice (both ids were seated): the second seat empties
+        if (v) seen.add(v);
+        return [seat, v];
+      }),
+    );
+  }
+  if (o.notes) next.notes = o.notes;
+  return next;
+}
+const migrateOverrides = (m: Record<ISODate, DayOverride>, from: string, to: string) => Object.fromEntries(Object.entries(m).map(([d, o]) => [d, migrateOverride(o, from, to)]));
+
+/** Rewrite one player id everywhere in the matchup (intervals, overrides, vacated records, the opponent's roster). Returns the same object when the id is not used. */
+export function migrateMatchupId(m: MatchupState, from: string, to: string): MatchupState {
+  if (from === to) return m;
+  const uses =
+    m.me.intervals.some((i) => i.playerId === from) || m.opponent.intervals.some((i) => i.playerId === from) || m.me.vacated.some((v) => v.playerId === from) ||
+    m.opponent.roster.some((e) => e.playerId === from) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from)));
+  if (!uses) return m;
+  const mapIntervals = (l: MembershipInterval[]) => normalizeIntervals(l.map((i) => (i.playerId === from ? { ...i, playerId: to } : i)));
+  const roster: RosterEntry[] = [];
+  for (const e of m.opponent.roster) {
+    const id = e.playerId === from ? to : e.playerId;
+    if (!roster.some((r) => r.playerId === id)) roster.push(id === e.playerId ? e : { ...e, playerId: id });
+  }
+  return {
+    me: { intervals: mapIntervals(m.me.intervals), overrides: migrateOverrides(m.me.overrides, from, to), vacated: dedupeVacated(m.me.vacated.map((v) => (v.playerId === from ? { ...v, playerId: to } : v))) },
+    opponent: { ...m.opponent, roster, intervals: mapIntervals(m.opponent.intervals), overrides: migrateOverrides(m.opponent.overrides, from, to) },
+  };
+}
+
+/** Every player id the matchup refers to (for the app's id-migration pass). */
+export function matchupPlayerIds(m: MatchupState): string[] {
+  const ids = new Set<string>();
+  for (const i of [...m.me.intervals, ...m.opponent.intervals]) ids.add(i.playerId);
+  for (const v of m.me.vacated) ids.add(v.playerId);
+  for (const e of m.opponent.roster) ids.add(e.playerId);
+  for (const o of [...Object.values(m.me.overrides), ...Object.values(m.opponent.overrides)]) {
+    for (const id of [...o.start, ...o.sit, ...Object.values(o.lineup ?? {})]) if (id) ids.add(id);
+  }
+  return [...ids];
+}
+
+// ---------------------------------------------------------------------------
+// Vacancy provenance
+
+type Lineups = Record<ISODate, DayOverride>;
+const seatNull = (manual: Lineups, date: ISODate, seat: string) => manual[date]?.lineup?.[seat] === null;
+const vkey = (v: VacatedSeat) => `${v.date}|${v.seat}|${v.playerId}`;
+
+export function dedupeVacated(list: readonly VacatedSeat[]): VacatedSeat[] {
+  const seen = new Set<string>();
+  return list.filter((v) => !seen.has(vkey(v)) && (seen.add(vkey(v)), true));
+}
+
+/** A record is kept only while its seat is null in the exact lineup (loading, other tabs): a stale or out-of-sync record is dropped. */
+export const pruneVacated = (vacated: readonly VacatedSeat[], manual: Lineups): VacatedSeat[] => vacated.filter((v) => seatNull(manual, v.date, v.seat));
+
+/** The minimal view of the app state the observer needs (kept structural so this file does not import appState.ts). */
+export interface ObservedState {
+  roster: readonly RosterEntry[];
+  manual: Lineups;
+  matchup: MatchupState;
+}
+
+/** Actions that remove a player from the roster and so erase their seat (Games Optimizer's own behavior, unchanged). */
+const REMOVAL_ACTIONS = new Set(['removePlayer', 'scenarioApply']);
+
+const sameVacated = (a: readonly VacatedSeat[], b: readonly VacatedSeat[]) => a.length === b.length && a.every((v, i) => vkey(v) === vkey(b[i]!));
+
+/**
+ * The vacancy records after one transition, by the seat-level rule:
+ *  - an existing record is kept only if its seat is null in the exact lineup both before and after (a seat that was filled, a day that was reset, replaced, cleared or reverted to automatic, or
+ *    a seat that no longer exists drops it; an edit to a different seat leaves it alone);
+ *  - a removal (removePlayer, scenarioApply) adds a record for every seat that held a player who left the roster and is now null.
+ * An intentional bench move (the player stays on the roster) records nothing. replacePlayer (the same player under a new id), clearRoster (every day becomes automatic) and everything
+ * else add nothing.
+ */
+export function nextVacated(prev: ObservedState, next: ObservedState, actionType: string): VacatedSeat[] {
+  const kept = prev.matchup.me.vacated.filter((v) => seatNull(prev.manual, v.date, v.seat) && seatNull(next.manual, v.date, v.seat));
+  const added: VacatedSeat[] = [];
+  if (REMOVAL_ACTIONS.has(actionType)) {
+    const before = new Set(prev.roster.map((e) => e.playerId));
+    const after = new Set(next.roster.map((e) => e.playerId));
+    for (const [date, o] of Object.entries(prev.manual)) {
+      const now = next.manual[date]?.lineup;
+      if (!o.lineup || !now) continue;
+      for (const [seat, id] of Object.entries(o.lineup)) if (id && now[seat] === null && before.has(id) && !after.has(id)) added.push({ date, seat, playerId: id });
+    }
+  }
+  const all = dedupeVacated([...kept, ...added]);
+  return sameVacated(all, prev.matchup.me.vacated) ? prev.matchup.me.vacated : all;
+}
+
+/** Apply the observer's result to the next state's matchup slice; the same object when nothing changed. */
+export function withVacated(next: MatchupState, vacated: VacatedSeat[]): MatchupState {
+  return vacated === next.me.vacated ? next : { ...next, me: { ...next.me, vacated } };
+}
+
+// ---------------------------------------------------------------------------
+// Tolerant loading (each field validated on its own; a malformed piece falls back to empty)
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isDateOrNull = (v: unknown): v is ISODate | null => v === null || isValidISODate(v);
+
+function loadIntervals(v: unknown): MembershipInterval[] {
+  if (!Array.isArray(v)) return [];
+  const out: MembershipInterval[] = [];
+  for (const i of v) {
+    if (!isObj(i) || typeof i.playerId !== 'string' || !i.playerId) continue;
+    const from = i.from === undefined ? null : i.from;
+    const to = i.to === undefined ? null : i.to;
+    if (!isDateOrNull(from) || !isDateOrNull(to)) continue;
+    out.push({ playerId: i.playerId, from, to, ...(i.estimated === true ? { estimated: true as const } : {}) });
+  }
+  return normalizeIntervals(out);
+}
+
+function loadVacated(v: unknown): VacatedSeat[] {
+  if (!Array.isArray(v)) return [];
+  return dedupeVacated(v.filter(isObj).filter((x) => isValidISODate(x.date) && typeof x.seat === 'string' && x.seat !== '' && typeof x.playerId === 'string' && x.playerId !== '').map((x) => ({ date: x.date as string, seat: x.seat as string, playerId: x.playerId as string })));
+}
+
+/** The loaders of the app state's own roster and daily-choices fields, passed in so the matchup uses exactly the same validation. */
+export interface MatchupLoaders {
+  roster: (v: unknown) => RosterEntry[] | undefined;
+  manual: (v: unknown) => Lineups;
+}
+
+/** Load the saved matchup. `manual` is the loaded Games Optimizer lineups: vacancy records whose seat is not null there are dropped. */
+export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups): MatchupState {
+  const base = emptyMatchup();
+  if (!isObj(v)) return base;
+  const me = isObj(v.me) ? v.me : {};
+  const opp = isObj(v.opponent) ? v.opponent : {};
+  const name = typeof opp.name === 'string' && opp.name.trim() ? opp.name.trim().slice(0, 60) : undefined;
+  return {
+    me: { intervals: loadIntervals(me.intervals), overrides: loaders.manual(me.overrides), vacated: pruneVacated(loadVacated(me.vacated), manual) },
+    opponent: { ...(name ? { name } : {}), roster: loaders.roster(opp.roster) ?? [], intervals: loadIntervals(opp.intervals), overrides: loaders.manual(opp.overrides) },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Edits (pure)
+
+/** Set or clear one team's matchup-only lineup for a date. An empty override clears it. */
+export function setOverride(team: MatchupTeamState, date: ISODate, override: DayOverride | null): Lineups {
+  const overrides = { ...team.overrides };
+  if (override && !isEmptyOverride(override)) overrides[date] = override;
+  else delete overrides[date];
+  return overrides;
+}
+
+/** Clear one team's matchup-only lineups for the given dates (all dates when none are given). */
+export function clearOverrides(team: MatchupTeamState, dates?: readonly ISODate[]): Lineups {
+  if (!dates) return {};
+  const overrides = { ...team.overrides };
+  for (const d of dates) delete overrides[d];
+  return overrides;
+}

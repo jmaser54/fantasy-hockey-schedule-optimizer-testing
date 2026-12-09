@@ -401,6 +401,7 @@ Each rule below is enforced by the code or tests named; keep them true.
   - `roster` (`RosterEntry`: `playerId`, `onIr`, optional `positionsOverride`, optional `preferred`, stored only when true);
   - `eligibility` (2026-12-02, §N): the user's league position-eligibility overrides, `{ 'nhl-<id>': Position[] }`; absent in older saves (loads as none), loaded tolerantly (malformed entries dropped), never in published data;
   - `customPlayers`, `manual` (date → `{start, sit}`), and `scenario` (the Trade Lab draft: drops, adds).
+  - `matchup` (Matchup Planner, Testing only, state layer implemented 2026-12-09; UI follows in later phases): `me` `{intervals, overrides, vacated}` and `opponent` `{name?, roster, intervals, overrides}`. `intervals` are inclusive roster-membership stretches per player (`from`/`to` null = open, optional `estimated`); `overrides` are matchup-only exact lineups by date, separate from `manual`; `vacated` is seat-level provenance `(date, seat, playerId)` recorded when `removePlayer`/`scenarioApply` empties a seat in an exact Games Optimizer lineup, kept only while that seat stays null (reducer wrapper `reducer` in `appState.ts`, rule in `matchupState.ts`). Absent in older saves, loaded tolerantly, no version bump. Opponent actions never touch `roster`, `manual` or `scenario`. Ids are migrated inside `matchup` with `replacePlayer` and the App id-migration effect.
 - **Associations:**
   - Priorities and IR live on roster entries, keyed by player ID.
   - Overrides are keyed by ISO date and reference player IDs.

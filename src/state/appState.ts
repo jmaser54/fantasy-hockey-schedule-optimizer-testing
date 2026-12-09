@@ -4,6 +4,10 @@ import { loadEligibility, type EligibilityOverrides } from '../domain/eligibilit
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
+import {
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, withVacated,
+  type MatchupState, type MembershipInterval, type TeamKey,
+} from './matchupState.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
 /**
@@ -47,6 +51,8 @@ export interface AppState {
   /** The user's start/sit choices by date, for the saved roster. Dates without choices are fully automatic. */
   manual: Record<ISODate, DayOverride>;
   scenario: Scenario;
+  /** Matchup Planner (2026-12-09): the opponent, each team's roster-membership intervals and matchup-only lineups, and vacancy provenance. Separate from `roster` and `manual`. */
+  matchup: MatchupState;
 }
 
 export const EMPTY_SCENARIO: Scenario = { drops: [], adds: [] };
@@ -84,6 +90,7 @@ export function initialState(): AppState {
     customPlayers: [],
     manual: {},
     scenario: EMPTY_SCENARIO,
+    matchup: emptyMatchup(),
   };
 }
 
@@ -106,8 +113,21 @@ export type Action =
   | { type: 'applyIrChange'; id: string; onIr: boolean; manual: Record<ISODate, DayOverride | null> }
   | { type: 'scenario'; scenario: Scenario }
   | { type: 'scenarioApply' }
+  /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
+  | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
+  | { type: 'matchupClearIntervals'; team: TeamKey }
+  | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null }
+  | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
+  | { type: 'matchupOpponentName'; name: string }
+  /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
+  | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
+  /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
+  | { type: 'matchupReplaceId'; from: string; to: string }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
+
+/** The roster edits the opponent's roster accepts: exactly the user's roster edits, applied to the opponent's entries. */
+export type OpponentRosterAction = Extract<Action, { type: 'addPlayers' | 'removePlayer' | 'updateEntry' | 'replacePlayer' | 'clearRoster' }>;
 
 /** Rewrite one player id in every date's choices (null removes it). Dates left without choices are dropped. */
 function mapPlayerInManual(manual: AppState['manual'], from: string, to: string | null): AppState['manual'] {
@@ -135,7 +155,8 @@ export function hasScenario(s: Scenario): boolean {
   return s.drops.length > 0 || s.adds.length > 0;
 }
 
-export function reducer(state: AppState, action: Action): AppState {
+/** The Games Optimizer / app reducer proper. `reducer` below wraps it to keep the matchup's vacancy provenance in step; nested actions here call this, never the wrapper. */
+export function baseReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'select':
       return { ...state, selection: action.selection };
@@ -177,7 +198,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, roster };
     }
     case 'replacePlayer': {
-      if (state.roster.some((e) => e.playerId === action.to)) return reducer(state, { type: 'removePlayer', id: action.from });
+      if (state.roster.some((e) => e.playerId === action.to)) return baseReducer(state, { type: 'removePlayer', id: action.from });
       return {
         ...state,
         roster: state.roster.map((e) => (e.playerId === action.from ? { ...e, playerId: action.to } : e)),
@@ -203,12 +224,40 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, manual };
     }
     case 'applyIrChange': {
-      let next = reducer(state, { type: 'updateEntry', id: action.id, patch: { onIr: action.onIr } });
-      for (const [date, override] of Object.entries(action.manual)) next = reducer(next, { type: 'setManual', date, override });
+      let next = baseReducer(state, { type: 'updateEntry', id: action.id, patch: { onIr: action.onIr } });
+      for (const [date, override] of Object.entries(action.manual)) next = baseReducer(next, { type: 'setManual', date, override });
       return next;
     }
     case 'scenario':
       return { ...state, scenario: action.scenario };
+    case 'matchupSetIntervals': {
+      const team = state.matchup[action.team];
+      return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, intervals: setPlayerIntervals(team.intervals, action.playerId, action.intervals) } } };
+    }
+    case 'matchupClearIntervals':
+      return { ...state, matchup: { ...state.matchup, [action.team]: { ...state.matchup[action.team], intervals: [] } } };
+    case 'matchupSetOverride': {
+      const team = state.matchup[action.team];
+      return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, overrides: setOverride(team, action.date, action.override) } } };
+    }
+    case 'matchupClearOverrides': {
+      const team = state.matchup[action.team];
+      return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, overrides: clearOverrides(team, action.dates) } } };
+    }
+    case 'matchupOpponentName': {
+      const name = action.name.trim().slice(0, 60);
+      const { name: _old, ...rest } = state.matchup.opponent;
+      return { ...state, matchup: { ...state.matchup, opponent: name ? { ...rest, name } : rest } };
+    }
+    case 'matchupOpponentRoster': {
+      // The user's own roster edits, run on the opponent's entries. Only the resulting roster is taken: the opponent's lineups keep every id (removing a player erases nothing there).
+      const opp = state.matchup.opponent;
+      const roster = baseReducer({ ...state, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO }, action.action).roster;
+      const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster } } };
+      return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
+    }
+    case 'matchupReplaceId':
+      return { ...state, matchup: migrateMatchupId(state.matchup, action.from, action.to) };
     case 'load':
       return action.state;
     case 'scenarioApply': {
@@ -217,6 +266,21 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO };
     }
   }
+}
+
+/**
+ * The app reducer. Games Optimizer's behavior is exactly `baseReducer`'s; this only keeps the matchup's vacancy provenance (`matchup.me.vacated`) in step in the same transition,
+ * from what the action did to `manual` and the roster (see matchupState.ts `nextVacated`), and rewrites ids in the matchup when a player id is replaced. roster, manual, scenario
+ * and every other field are whatever `baseReducer` returns.
+ */
+export function reducer(state: AppState, action: Action): AppState {
+  const next = baseReducer(state, action);
+  if (action.type === 'load') return { ...next, matchup: { ...next.matchup, me: { ...next.matchup.me, vacated: pruneVacated(next.matchup.me.vacated, next.manual) } } };
+  let out = next;
+  if (action.type === 'replacePlayer') out = { ...out, matchup: migrateMatchupId(out.matchup, action.from, action.to) };
+  const vacated = nextVacated(state, out, action.type);
+  if (vacated !== out.matchup.me.vacated) out = { ...out, matchup: withVacated(out.matchup, vacated) };
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -337,7 +401,9 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),
+    matchup: emptyMatchup(),
   };
+  state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
   state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';
