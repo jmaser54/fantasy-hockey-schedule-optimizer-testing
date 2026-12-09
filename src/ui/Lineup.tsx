@@ -226,7 +226,7 @@ const mondayOf = (d: ISODate) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTC
  * The period summary (headline, facts, the Team Schedule / Set Lineup switcher passed in as `switcher`, and the
  * your-changes bar; shown once above both views) or, with part="calendar", the day calendar (Set Lineup's day picker).
  */
-function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: Window; date?: ISODate; onDate: (d: ISODate) => void; part: 'summary' | 'calendar'; switcher?: ReactNode }) {
+export function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: Window; date?: ISODate; onDate: (d: ISODate) => void; part: 'summary' | 'calendar'; switcher?: ReactNode }) {
   const { days, summarizeWindow, lineupPlayers, dispatch } = useApp();
   const seats = useSeats();
   const summary = summarizeWindow(w);
@@ -457,7 +457,7 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
                 <div key={seat.key} className="lu-row lu-starter lu-noone">
                   <span className="lu-pos lu-starter">{seat.label}</span>
                   <span className="lu-empty">
-                    Empty <span className="small">· no eligible player on your roster</span>
+                    Empty <span className="small">· no eligible player on {team?.labels?.owner ?? 'your'} roster</span>
                   </span>
                 </div>
               )

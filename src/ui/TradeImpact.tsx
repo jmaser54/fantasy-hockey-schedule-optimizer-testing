@@ -7,7 +7,7 @@ import {
 import { isScoringComplete } from '../domain/scoring.ts';
 import {
   categorySummary, formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
-  type ImpactPlayer, type PlayerLine, type ProjectedRow,
+  type CategorySummary, type ImpactPlayer, type PlayerLine, type ProjectedRow,
 } from '../domain/tradeImpact.ts';
 import type { Player } from '../domain/types.ts';
 import { PosBadges } from './common.tsx';
@@ -298,6 +298,55 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
 }
 
 /**
+ * The category comparison table (Trade Lab's Projected Production, and the Matchup Planner's results in the same form): one row for each side, each category's total, the change under them and the
+ * record. `summary` is `categorySummary`'s result (the "in" side is the user's team); `out` and `incoming` are the row headers.
+ */
+export function CategoryTable({ summary, out, incoming, label = 'Projected Production' }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string }) {
+  const { wins, losses, ties } = summary.record;
+  const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
+  const last = summary.columns.length - 1;
+  // The category's position, so the phone layout (categories as rows) can place each cell by CSS without a second copy of the table.
+  const at = (i: number) => ({ '--i': i }) as CSSProperties;
+  const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
+  return (
+    <div className="table-wrap tcs" role="region" aria-label={label} tabIndex={0}>
+      <table className="tcs-table">
+        <tbody>
+          <tr className="tcs-head">
+            <th className="tcs-names"><span className="sr-only">Players</span></th>
+            {summary.columns.map((c, i) => (
+              <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
+            ))}
+            <td rowSpan={3} className="tcs-recc">
+              <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
+            </td>
+          </tr>
+          {([['out', out], ['in', incoming]] as const).map(([side, names]) => (
+            <tr key={side} data-side={side}>
+              <th scope="row" className="tcs-names">{names}</th>
+              {summary.columns.map((c, i) => (
+                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="tcs-impact">
+            <td className="tcs-names" />
+            {summary.columns.map((c, i) => (
+              <td key={c.id} style={at(i)} className="tcs-num" data-cat={c.label} data-impact>
+                {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
+              </td>
+            ))}
+            <td className="tcs-recc" />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/**
  * Projected Production, the category comparison at the top of the results (2026-12-08; the detailed section below is Projection Breakdown): one row for the players going out and one for those coming in, each category's projected total, the change in
  * the user's total under them and the category record. A presentation of `projectedImpact`, the same function with the same players and categories as Projected Production below:
  * it adds no calculation. Shown only when that section shows its results; while another basis loads the last one stays on screen, dimmed.
@@ -326,48 +375,7 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   if (loading) return frame(shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null);
   if (!canShow) return frame(null);
   const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name"><Named id={p.id} name={p.name} /></span>));
-  const { wins, losses, ties } = summary.record;
-  const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
-  const last = summary.columns.length - 1;
-  // The category's position, so the phone layout (categories as rows) can place each cell by CSS without a second copy of the table.
-  const at = (i: number) => ({ '--i': i }) as CSSProperties;
-  const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
-  const node = (
-      <div className="table-wrap tcs" role="region" aria-label="Projected Production" tabIndex={0}>
-        <table className="tcs-table">
-          <tbody>
-            <tr className="tcs-head">
-              <th className="tcs-names"><span className="sr-only">Players</span></th>
-              {summary.columns.map((c, i) => (
-                <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
-              ))}
-              <td rowSpan={3} className="tcs-recc">
-                <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
-              </td>
-            </tr>
-            {([['out', outP], ['in', inP]] as const).map(([side, list]) => (
-              <tr key={side} data-side={side}>
-                <th scope="row" className="tcs-names">{names(list)}</th>
-                {summary.columns.map((c, i) => (
-                  <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="tcs-impact">
-              <td className="tcs-names" />
-              {summary.columns.map((c, i) => (
-                <td key={c.id} style={at(i)} className="tcs-num" data-cat={c.label} data-impact>
-                  {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
-                </td>
-              ))}
-              <td className="tcs-recc" />
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-  );
+  const node = <CategoryTable summary={summary} out={names(outP)} incoming={names(inP)} />;
   shown.current = { key, node };
   return frame(node);
 }

@@ -14,6 +14,7 @@
 import { addDays, isValidISODate } from '../domain/dates.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import type { ISODate, RosterEntry } from '../domain/types.ts';
+import { loadMatchupSim, loadSavedPeriod, type MatchupSim, type SavedPeriod, type SimTeam } from './simSnapshot.ts';
 
 export type TeamKey = 'me' | 'opponent';
 
@@ -46,6 +47,10 @@ export interface MatchupOpponent extends MatchupTeamState {
 export interface MatchupState {
   me: MatchupMe;
   opponent: MatchupOpponent;
+  /** The period this matchup is planned for (2026-12-10): saved so returning to the Matchup Planner shows it again. Null until the planner has been opened. */
+  period?: SavedPeriod;
+  /** The last simulated matchup: a snapshot of both teams' lineups, shown on Results until the user simulates again or starts a new matchup. */
+  sim?: MatchupSim;
 }
 
 export const emptyMatchup = (): MatchupState => ({
@@ -132,7 +137,8 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
   if (from === to) return m;
   const uses =
     m.me.intervals.some((i) => i.playerId === from) || m.opponent.intervals.some((i) => i.playerId === from) || m.me.vacated.some((v) => v.playerId === from) ||
-    m.opponent.roster.some((e) => e.playerId === from) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from)));
+    m.opponent.roster.some((e) => e.playerId === from) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
+    (!!m.sim && JSON.stringify([m.sim.me, m.sim.opponent]).includes(JSON.stringify(from)));
   if (!uses) return m;
   const mapIntervals = (l: MembershipInterval[]) => normalizeIntervals(l.map((i) => (i.playerId === from ? { ...i, playerId: to } : i)));
   const roster: RosterEntry[] = [];
@@ -140,7 +146,19 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
     const id = e.playerId === from ? to : e.playerId;
     if (!roster.some((r) => r.playerId === id)) roster.push(id === e.playerId ? e : { ...e, playerId: id });
   }
+  const simTeam = (t: SimTeam): SimTeam => {
+    const seen = new Set<string>();
+    const entries = t.entries.flatMap((e) => {
+      const id = e.playerId === from ? to : e.playerId;
+      if (seen.has(id)) return [];
+      seen.add(id);
+      return [id === e.playerId ? e : { ...e, playerId: id }];
+    });
+    return { entries, days: Object.fromEntries(Object.entries(t.days).map(([d, l]) => [d, Object.fromEntries(Object.entries(l).map(([seat, id]) => [seat, id === from ? to : id]))])) };
+  };
   return {
+    ...m,
+    ...(m.sim ? { sim: { ...m.sim, me: simTeam(m.sim.me), opponent: simTeam(m.sim.opponent) } } : {}),
     me: { intervals: mapIntervals(m.me.intervals), overrides: migrateOverrides(m.me.overrides, from, to), vacated: dedupeVacated(m.me.vacated.map((v) => (v.playerId === from ? { ...v, playerId: to } : v))) },
     opponent: { ...m.opponent, roster, intervals: mapIntervals(m.opponent.intervals), overrides: migrateOverrides(m.opponent.overrides, from, to) },
   };
@@ -152,6 +170,10 @@ export function matchupPlayerIds(m: MatchupState): string[] {
   for (const i of [...m.me.intervals, ...m.opponent.intervals]) ids.add(i.playerId);
   for (const v of m.me.vacated) ids.add(v.playerId);
   for (const e of m.opponent.roster) ids.add(e.playerId);
+  for (const t of m.sim ? [m.sim.me, m.sim.opponent] : []) {
+    for (const e of t.entries) ids.add(e.playerId);
+    for (const l of Object.values(t.days)) for (const id of Object.values(l)) if (id) ids.add(id);
+  }
   for (const o of [...Object.values(m.me.overrides), ...Object.values(m.opponent.overrides)]) {
     for (const id of [...o.start, ...o.sit, ...Object.values(o.lineup ?? {})]) if (id) ids.add(id);
   }
@@ -252,7 +274,11 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
   const me = isObj(v.me) ? v.me : {};
   const opp = isObj(v.opponent) ? v.opponent : {};
   const name = typeof opp.name === 'string' && opp.name.trim() ? opp.name.trim().slice(0, 60) : undefined;
+  const period = loadSavedPeriod(v.period);
+  const sim = loadMatchupSim(v.sim, loaders.roster);
   return {
+    ...(period ? { period } : {}),
+    ...(sim ? { sim } : {}),
     me: { intervals: loadIntervals(me.intervals), overrides: loaders.manual(me.overrides), vacated: pruneVacated(loadVacated(me.vacated), manual) },
     opponent: { ...(name ? { name } : {}), roster: loaders.roster(opp.roster) ?? [], intervals: loadIntervals(opp.intervals), overrides: loaders.manual(opp.overrides) },
   };

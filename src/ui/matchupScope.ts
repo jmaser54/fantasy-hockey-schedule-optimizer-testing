@@ -6,11 +6,11 @@
 import { lineupOf, type Lineup } from '../domain/lineupActions.ts';
 import { membersOn, teamDay, type TeamDay, type TeamDayInput, type TeamRoster } from '../domain/matchupLineup.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
-import type { DayOverride, LineupPlayer, Seat } from '../domain/optimizer.ts';
+import { summarize, type DayOverride, type LineupPlayer, type Seat } from '../domain/optimizer.ts';
 import type { ScheduleIndex } from '../domain/schedule.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import { EMPTY_SCENARIO, type Action } from '../state/appState.ts';
-import type { TeamKey } from '../state/matchupState.ts';
+import type { MembershipInterval, TeamKey } from '../state/matchupState.ts';
 import type { AppCtx } from './context.ts';
 
 /** The only actions the opponent's roster entry may dispatch (all routed to the opponent's own roster). `addCustomPlayer` writes the shared player directory, which is harmless and documented. */
@@ -31,11 +31,12 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
   }
   return {
     ...root,
-    state: { ...root.state, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO },
+    // The opponent's pool is everyone who could be on the team during the matchup, so the league's roster and IR limits do not apply to it.
+    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER, irSlots: Number.MAX_SAFE_INTEGER }, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO },
     dispatch,
     lineupPlayers: toLineupPlayers(opp.roster, playersMap),
     days: new Map(),
-    team: { rosterLocked: true, labels: { owner: 'the opponent’s' } },
+    team: { rosterLocked: true, entryMode: 'search', labels: { owner: 'the opponent’s' } },
   };
 }
 
@@ -49,7 +50,8 @@ export interface TeamModel {
 
 export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   const m = root.state.matchup;
-  const team = key === 'me' ? m.me : m.opponent;
+  // My team is my Games Optimizer roster and lineups as they are (2026-12-10); only the opponent's pool is entered here. Everyone in the opponent's pool counts as a member on every date (the daily lineup decides who contributes), so dates from an earlier version's "roster changes" are not applied to either team.
+  const team: { intervals: MembershipInterval[]; overrides: Record<ISODate, DayOverride> } = key === 'me' ? { intervals: [], overrides: {} } : { intervals: [], overrides: m.opponent.overrides };
   const current: readonly RosterEntry[] = key === 'me' ? root.state.roster : m.opponent.roster;
   const currentIds = new Set(current.map((e) => e.playerId));
   const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
@@ -88,14 +90,19 @@ export function teamEditorCtx(root: AppCtx, model: TeamModel, days: readonly Tea
     dispatch,
     lineupPlayers: model.players,
     days: new Map(days.map((d) => [d.date, d.result])),
+    // The day picker's totals are this team's, not Games Optimizer's.
+    summarizeWindow: (w, d, roster) => {
+      const byDate = d ?? new Map(days.map((x) => [x.date, x.result]));
+      return summarize(w.dates.map((x) => byDate.get(x)!).filter(Boolean), roster ?? model.players, w.start, w.end);
+    },
     team: {
       rosterOn: (date) => membersOn(model.input.roster, date),
       makeOverride: (date, next) => makeTeamOverride(model, seats, root.data.schedule, date, next),
       rosterLocked: true,
       labels:
         key === 'me'
-          ? { changed: 'Custom lineup', optimized: 'Automatic', note: 'This day uses a saved lineup: yours from Games Optimizer, or one set here for this matchup. Changes made here apply to this matchup only.', reset: 'Reset to Games Optimizer' }
-          : { changed: 'Edited', optimized: 'Automatic', note: 'This day uses a lineup you set for the opponent. It applies to this matchup only.', reset: 'Reset to automatic' },
+          ? { owner: 'your', changed: 'Custom lineup', optimized: 'Automatic', note: 'This day uses a saved lineup: yours from Games Optimizer, or one set here for this matchup. Changes made here apply to this matchup only.', reset: 'Reset to Games Optimizer' }
+          : { owner: 'the opponent’s', changed: 'Edited', optimized: 'Automatic', note: 'This day uses a lineup you set for the opponent. It applies to this matchup only.', reset: 'Reset to automatic' },
     },
   };
 }

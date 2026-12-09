@@ -5,6 +5,7 @@ import { optimizeDates } from '../domain/optimizer.ts';
 import { describeIssue, describeTradeIssue, newOrWorseIssues, toLineupPlayers, validateRoster } from '../domain/roster.ts';
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
+import { sameTradeInputs } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
@@ -17,17 +18,23 @@ import { CategorySummary, ProjectedProduction, TradeSummary, useTradeEntries, ty
  * "Update Roster", after the user confirms the listed changes.
  */
 export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
-  const { state, dispatch, resolve, data, windows, selected, summarizeWindow, toast, openSettings } = useApp();
+  const { state, dispatch, resolve, data, windows, selected, summarizeWindow, toast, openSettings, period } = useApp();
   const scenario = state.scenario;
-  const proposed = useMemo(() => proposedRoster(state), [state]);
-  // Builder or results; the selected players live in `state.scenario`, and the rate window here, so switching between the two keeps both.
-  const [view, setView] = useState<'build' | 'results'>('build');
+  const sim = state.tradeSim;
+  // Builder or results; the selected players live in `state.scenario`, and the rate window here, so switching between the two keeps both. Trade Lab opens on the last simulated
+  // trade (2026-12-10): the results are a saved snapshot (`state.tradeSim`) that editing the trade does not touch; only "Simulate Trade" replaces it.
+  const [view, setView] = useState<'build' | 'results'>(() => (sim ? 'results' : 'build'));
   // The production basis (Season / Last Season / Custom): null until chosen (the default depends on the season) and the Custom day count, kept while the basis changes.
   const [rateChoice, setRateChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
   const ready = scenario.adds.length > 0 && scenario.drops.length > 0;
   useEffect(() => {
-    if (!ready) setView('build');
-  }, [ready]);
+    if (!sim) setView('build');
+  }, [sim]);
+  // The results show the simulated trade; the builder (and its roster notices) the live one.
+  const results = view === 'results' && !!sim;
+  const trade = results ? sim : { roster: state.roster, adds: scenario.adds, drops: scenario.drops };
+  const pending = !!sim && !sameTradeInputs(sim, { roster: state.roster, adds: scenario.adds, drops: scenario.drops });
+  const proposed = useMemo(() => proposedRoster({ roster: trade.roster, scenario: { adds: trade.adds, drops: trade.drops } }), [trade.roster, trade.adds, trade.drops]);
 
   const allDates = useMemo(() => [...new Set(windows.flatMap((w) => w.dates))].sort(), [windows]);
   const mapFor = (entries: typeof proposed) => {
@@ -38,7 +45,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     }
     return m;
   };
-  const beforePlayers = useMemo(() => toLineupPlayers(state.roster, mapFor(state.roster)), [state.roster, resolve]);
+  const beforePlayers = useMemo(() => toLineupPlayers(trade.roster, mapFor(trade.roster)), [trade.roster, resolve]);
   const afterPlayers = useMemo(() => toLineupPlayers(proposed, mapFor(proposed)), [proposed, resolve]);
   const beforeDays = useMemo(() => optimizeDates(allDates, beforePlayers, state.league, data.schedule), [allDates, beforePlayers, state.league, data.schedule]);
   const afterDays = useMemo(() => optimizeDates(allDates, afterPlayers, state.league, data.schedule), [allDates, afterPlayers, state.league, data.schedule]);
@@ -77,10 +84,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   }));
   const proposedIssues = validateRoster(proposed, mapFor(proposed), state.league);
   // The saved roster's own issues are shown first (2026-12-04); the proposed-roster notice then lists only what the trade adds or changes.
-  const savedIssues = validateRoster(state.roster, mapFor(state.roster), state.league);
+  const savedIssues = validateRoster(trade.roster, mapFor(trade.roster), state.league);
   const tradeIssues = savedIssues.length > 0 ? newOrWorseIssues(savedIssues, proposedIssues) : proposedIssues;
   const savedNotice = <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
-  const onRoster = new Set(state.roster.map((e) => e.playerId));
+  const onRoster = new Set(trade.roster.map((e) => e.playerId));
   const exclude = new Set([...onRoster, ...scenario.adds]);
   const set = (next: typeof scenario) => dispatch({ type: 'scenario', scenario: next });
   const toggleDrop = (id: string) =>
@@ -89,7 +96,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   // What "Update Roster" would change: the proposed roster vs the saved one.
   const proposedIds = new Set(proposed.map((e) => e.playerId));
   const added = proposed.filter((e) => !onRoster.has(e.playerId)).map((e) => e.playerId);
-  const dropped = state.roster.filter((e) => !proposedIds.has(e.playerId)).map((e) => e.playerId);
+  const dropped = trade.roster.filter((e) => !proposedIds.has(e.playerId)).map((e) => e.playerId);
   const nameOf = (id: string) => resolve(id)?.name ?? id;
   const applyProposal = () => {
     const lines = [
@@ -99,14 +106,18 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     ];
     if (!confirm(lines.join('\n'))) return;
     dispatch({ type: 'scenarioApply' });
-    setView('build');
     toast('Roster updated.');
   };
 
   const selRow = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
   const gameDates = (id: string, side: 'in' | 'out') => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date);
-  const results = view === 'results' && ready;
 
+  // Simulate: the trade as it stands now becomes the saved result, with the period it is shown for.
+  const simulate = () => {
+    dispatch({ type: 'tradeSimulate', sim: { roster: state.roster, adds: scenario.adds, drops: scenario.drops, period: period ?? null } });
+    setView('results');
+  };
+  // Update Roster applies the trade in the builder; from the results only while they are that trade (a changed trade is simulated again first).
   const updateButton = (
     <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={added.length === 0 && dropped.length === 0} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
       Update Roster
@@ -133,12 +144,20 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
               <button className="btn small primary" onClick={() => setView('build')}>
                 Edit Trade
               </button>
-              {updateButton}
+              {!pending && updateButton}
             </div>
           </div>
+          {pending && (
+            <div className="tl-pending" role="status">
+              <span>The trade has changed since this simulation. These are the previous results.</span>
+              <button className="btn small primary" disabled={!ready} onClick={simulate}>
+                Simulate Again
+              </button>
+            </div>
+          )}
           {savedNotice}
           {issues}
-          <ResultsBody scenario={scenario} gameDates={gameDates} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} />
+          <ResultsBody scenario={trade} gameDates={gameDates} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} />
         </section>
       </div>
     );
@@ -217,7 +236,12 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             <span className="muted">Add and drop at least one player to simulate a trade.</span>
           )}
         </div>
-        <button className="btn primary tl-simulate" disabled={!ready} onClick={() => setView('results')}>
+        {sim && (
+          <button className="btn small" onClick={() => setView('results')}>
+            Last Results
+          </button>
+        )}
+        <button className="btn primary tl-simulate" disabled={!ready} onClick={simulate}>
           Simulate Trade
         </button>
       </div>

@@ -11,11 +11,11 @@
  */
 import type { GameLogFile } from '../data/format.ts';
 import { GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES } from '../data/format.ts';
-import { eachDate, isValidISODate, nextWeek } from './dates.ts';
+import { eachDate } from './dates.ts';
 import { categorySummary, categoryTotal, categoryTraits, perGameValue, type CategorySummary, type Comps, type PlayerLine, type ProjectedRow, type Sample } from './tradeImpact.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
 import type { TeamDay } from './matchupLineup.ts';
-import type { ISODate, Period } from './types.ts';
+import type { ISODate } from './types.ts';
 
 type N = number | null;
 const addN = (a: N, b: N): N => (a === null || b === null ? null : a + b);
@@ -225,24 +225,50 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
 }
 
 // ---------------------------------------------------------------------------
-// Default period
+// Per-player breakdown (2026-12-10)
 
-export type MatchupDefault = { kind: 'round'; round: Period } | { kind: 'next-week'; /** The playoff dates are unreviewed: say so and point to League Settings. */ hint: boolean };
-
-const validRound = (r: Period) => isValidISODate(r.start) && isValidISODate(r.end) && r.end >= r.start;
+/** One skater's share of a category: what he did in the lineup so far, what he is projected to add in his remaining lineup games, and his rate. Null: not available. */
+export interface CategoryShare {
+  toDate: N;
+  remaining: N;
+  final: N;
+  /** Per-game rate behind `remaining` (ATOI: seconds per game, in which case toDate and final are his own average). */
+  rate: N;
+}
+export interface PlayerContribution {
+  id: string;
+  /** Games he was in the lineup for that have been played / are still to come. */
+  actualGames: number;
+  remainingGames: number;
+  categories: Record<string, CategoryShare>;
+}
 
 /**
- * The period the Matchup Planner opens on. Unreviewed playoff dates: Next Week with a hint to confirm them. Otherwise, with invalid rounds dropped and the rest sorted by start: the active round
- * (it started and has not ended; the latest start wins an overlap), else the earliest round that starts after today and intersects the Next Week window, else Next Week. Never Full Playoffs.
+ * Each skater's contribution to each category, from the same attribution as `buildScoreboard` (a player counts only on the dates he is seated with a game): the team's total in a counting
+ * category is the sum of these, and its ATOI the games-weighted pool of them. Goalies are not here (actuals only; see the goalie totals).
  */
-export function defaultMatchupPeriod(today: ISODate, rounds: readonly Period[], reviewed: boolean): MatchupDefault {
-  if (!reviewed) return { kind: 'next-week', hint: true };
-  const valid = rounds.filter(validRound).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-  const active = valid.filter((r) => r.start <= today && today <= r.end);
-  if (active.length > 0) return { kind: 'round', round: active[active.length - 1]! };
-  const nw = nextWeek(today);
-  const upcoming = valid.find((r) => r.start > today && r.start <= nw.end && r.end >= nw.start);
-  return upcoming ? { kind: 'round', round: upcoming } : { kind: 'next-week', hint: false };
+export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate | null, skaterCategories: readonly string[]): PlayerContribution[] {
+  const acc = accumulate(team, gamesThrough);
+  return [...acc].map(([id, a]) => {
+    const d = team.isDefenseman(id);
+    const categories: Record<string, CategoryShare> = {};
+    for (const cat of skaterCategories) {
+      const traits = categoryTraits(cat);
+      if (!traits) continue;
+      const rate = perGameValue(cat, team.rates.get(id), d);
+      if (traits.average) {
+        const toDate = a.comps === null ? null : a.actualGames > 0 ? (a.comps.toi ?? 0) / a.actualGames : null;
+        const total = a.comps === null || (a.remainingGames > 0 && rate === null) ? null : (a.comps.toi ?? 0) + (rate ?? 0) * a.remainingGames;
+        const games = a.actualGames + a.remainingGames;
+        categories[cat] = { toDate, remaining: a.remainingGames > 0 ? rate : null, final: total === null || games === 0 ? null : total / games, rate };
+        continue;
+      }
+      const toDate = a.comps === null ? null : categoryTotal(cat, a.comps, d);
+      const remaining = a.remainingGames === 0 ? 0 : rate === null ? null : rate * a.remainingGames;
+      categories[cat] = { toDate, remaining, final: addN(toDate, remaining), rate };
+    }
+    return { id, actualGames: a.actualGames, remainingGames: a.remainingGames, categories };
+  });
 }
 
 /** The dates of a period (inclusive), for the scoreboard. */

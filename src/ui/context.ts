@@ -1,4 +1,5 @@
-import { createContext, useContext, type Dispatch } from 'react';
+import { createContext, useContext, type Dispatch, type ReactNode } from 'react';
+import type { SavedPeriod } from '../state/simSnapshot.ts';
 import type { Dataset } from '../data/load.ts';
 import type { DayOverride, DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
 import type { ISODate, Player, Team } from '../domain/types.ts';
@@ -24,6 +25,8 @@ export interface TeamCaps {
   makeOverride?: (date: ISODate, next: Record<string, string | null>) => DayOverride | null;
   /** Hides the roster-level controls inside the day editor (★ and IR): the roster is edited elsewhere. */
   rosterLocked?: boolean;
+  /** The roster entry's opening tool (default: paste). The opponent's opens on search: players are added by name. */
+  entryMode?: 'search' | 'paste' | 'image';
   /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */
   labels?: { changed?: string; optimized?: string; note?: string; reset?: string; /** Roster entry copy: "your" by default, "the opponent's" for the opponent's roster. */ owner?: string };
 }
@@ -47,6 +50,12 @@ export interface AppCtx {
   toast: (msg: string) => void;
   /** Opens League Settings. */
   openSettings: () => void;
+  /** The period the period bar shows, as it is saved with a simulation (undefined while a Custom period has no dates). */
+  period?: SavedPeriod;
+  /** Chooses a period mode like a click on the period toggle (a deliberate choice). */
+  setPeriodMode?: (mode: 'thisWeek' | 'week' | 'playoffs' | 'custom') => void;
+  /** The period bar, for the Matchup Planner to place in its stages (the app's own placement is skipped there). */
+  periodBar?: ReactNode;
   /** Per-team capabilities of a scoped context (Matchup Planner). Absent in the app's own context. */
   team?: TeamCaps;
 }

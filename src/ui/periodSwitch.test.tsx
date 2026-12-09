@@ -9,7 +9,7 @@ import { readScroll, restoreScroll, useKept } from './Evaluator.tsx';
 import { AREAS } from './App.tsx';
 import { HeaderWords } from './Rankings.tsx';
 import { sortKeyForSeason } from './evaluatorFormat.ts';
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, autoPeriodStep, periodSelection, restoreSavedPeriod, roundChosen, savedPeriodOf, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab } from './periodModes.ts';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -215,5 +215,35 @@ describe('main navigation (2026-12-07)', () => {
     expect(AREAS.map((a) => a.label)).toEqual(['Games Optimizer', 'Stats Normalizer', 'Matchup Planner', 'Trade Lab', 'Settings']);
     expect(AREAS[0]!.id).toBe('planner'); // Games Optimizer stays the landing area
     expect(AREAS.at(-1)).toMatchObject({ id: 'team', first: 'roster' }); // same destination, roster and League Settings
+  });
+});
+
+describe('saved periods (2026-12-10)', () => {
+  const win = (id: string, start: string, end: string, name = id) => ({ id, name, start, end });
+  const windows = { thisWeek: win('thisWeek', '2026-12-07', '2026-12-13', 'This Week'), week: win('week', '2026-12-14', '2026-12-20', 'Next Week'), rounds: [win('r1', '2027-02-22', '2027-03-07'), win('all', '2027-02-22', '2027-04-04', 'Full Playoffs')] };
+  it('saves the mode, the round (Playoffs only), the dates and the name', () => {
+    expect(savedPeriodOf('thisWeek', 'r1', windows.thisWeek)).toEqual({ mode: 'thisWeek', round: null, start: '2026-12-07', end: '2026-12-13', name: 'This Week' });
+    expect(savedPeriodOf('playoffs', 'r1', windows.rounds[0]!)).toMatchObject({ mode: 'playoffs', round: 'r1' });
+    expect(savedPeriodOf('playoffs', null, windows.rounds[1]!)).toMatchObject({ mode: 'playoffs', round: null });
+  });
+  it('restores a standard window while it still covers exactly the saved dates', () => {
+    expect(restoreSavedPeriod(savedPeriodOf('thisWeek', null, windows.thisWeek), windows)).toEqual({ mode: 'thisWeek', round: null });
+    expect(restoreSavedPeriod(savedPeriodOf('week', null, windows.week), windows)).toEqual({ mode: 'week', round: null });
+    expect(restoreSavedPeriod(savedPeriodOf('playoffs', 'r1', windows.rounds[0]!), windows)).toEqual({ mode: 'playoffs', round: 'r1' });
+    expect(restoreSavedPeriod(savedPeriodOf('playoffs', null, windows.rounds[1]!), windows)).toEqual({ mode: 'playoffs', round: null });
+  });
+  it('a window that has moved on (This Week next week, edited round dates) comes back as the exact saved dates in a Custom period', () => {
+    const old = savedPeriodOf('thisWeek', null, win('thisWeek', '2026-11-30', '2026-12-06', 'This Week'));
+    expect(restoreSavedPeriod(old, windows)).toEqual({ mode: 'custom', round: null, customPeriods: [{ id: 'c-saved-2026-11-30', name: 'This Week', start: '2026-11-30', end: '2026-12-06' }], customTotal: false });
+    expect(restoreSavedPeriod(savedPeriodOf('playoffs', 'r1', win('r1', '2027-02-23', '2027-03-07')), windows)).toMatchObject({ mode: 'custom' });
+    expect(restoreSavedPeriod({ mode: 'custom', round: null, start: '2026-12-01', end: '2026-12-02', name: 'Mine' }, windows)).toMatchObject({ mode: 'custom', customPeriods: [{ name: 'Mine', start: '2026-12-01', end: '2026-12-02' }] });
+  });
+  it('the step: saved work is applied after a deliberate choice, a default is not', () => {
+    const cur = { mode: 'week' as const, round: null };
+    const saved = { mode: 'playoffs' as const, round: 'r1' };
+    const withSaved = autoPeriodStep({ owner: 'none', saved: null }, 'matchup', true, cur, () => ({ pick: saved, restored: true }));
+    expect(withSaved).toEqual({ next: { owner: 'matchup', saved: cur }, apply: saved });
+    const plain = autoPeriodStep({ owner: 'none', saved: null }, 'matchup', true, cur, () => ({ pick: { mode: 'thisWeek', round: null } }));
+    expect(plain).toEqual({ next: { owner: 'none', saved: null }, apply: null });
   });
 });

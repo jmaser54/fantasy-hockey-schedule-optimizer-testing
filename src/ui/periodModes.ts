@@ -1,3 +1,5 @@
+import type { SavedPeriod } from '../state/simSnapshot.ts';
+
 /**
  * The period modes of the Games Optimizer's period bar, and the one a visit starts on. The mode is not saved,
  * so every visit (and reload) starts on `DEFAULT_PERIOD_MODE`. 'week' is Next Week (its window id is relied on
@@ -33,8 +35,9 @@ export const shouldApplyTradeLabDefault = (s: { onTradeLab: boolean; deliberate:
 export const shouldRestoreAfterTradeLab = (s: { onTradeLab: boolean; applied: boolean }): boolean => !s.onTradeLab && s.applied;
 
 /**
- * Who owns the automatic period (2026-12-09). Trade Lab (Playoffs, Full Playoffs) and the Matchup Planner (`defaultMatchupPeriod`) each apply a default when opened with no deliberate period
- * choice this visit. One owner at a time and one saved pick, so the period the visit really had is restored on returning to an ordinary area, whatever route was taken between the two features:
+ * Who owns the automatic period (2026-12-09, saved periods 2026-12-10). Trade Lab (Playoffs, Full Playoffs) and the Matchup Planner (This Week) each apply a default when opened with no
+ * deliberate period choice this visit, or the period saved with their last simulation / matchup, which is applied even after a deliberate choice elsewhere (it is that work's own period).
+ * One owner at a time and one saved pick, so the period the visit really had is restored on returning to an ordinary area, whatever route was taken between the two features:
  *  - entering a feature from an ordinary area saves the current pick and applies that feature's default;
  *  - switching directly between the two applies the destination's default and keeps the saved pick (the other feature's temporary default is never saved as the visit's period);
  *  - leaving for an ordinary area restores the saved pick;
@@ -47,6 +50,14 @@ export interface PeriodPick {
   mode: PeriodMode;
   /** The Playoffs round chosen this session; null shows Full Playoffs. */
   round: string | null;
+  /** The Custom periods in use, carried so that restoring a pick restores them too (a saved period that is not a standard window is shown as a Custom period). */
+  customPeriods?: { id: string; name: string; start: string; end: string }[];
+  customTotal?: boolean;
+}
+export interface AutoDefault {
+  pick: PeriodPick;
+  /** The period saved with this feature's own work: applied even after a deliberate choice. */
+  restored?: boolean;
 }
 export interface AutoPeriod {
   owner: AutoOwner;
@@ -54,9 +65,38 @@ export interface AutoPeriod {
 }
 export const NO_AUTO_PERIOD: AutoPeriod = { owner: 'none', saved: null };
 
-export function autoPeriodStep(s: AutoPeriod, dest: PeriodDestination, deliberate: boolean, current: PeriodPick, defaultFor: (feature: 'tradeLab' | 'matchup') => PeriodPick): { next: AutoPeriod; apply: PeriodPick | null } {
-  if (deliberate) return { next: NO_AUTO_PERIOD, apply: null };
+export function autoPeriodStep(s: AutoPeriod, dest: PeriodDestination, deliberate: boolean, current: PeriodPick, defaultFor: (feature: 'tradeLab' | 'matchup') => AutoDefault): { next: AutoPeriod; apply: PeriodPick | null } {
   if (dest === 'other') return s.owner === 'none' ? { next: s, apply: null } : { next: NO_AUTO_PERIOD, apply: s.saved };
   if (s.owner === dest) return { next: s, apply: null };
-  return { next: { owner: dest, saved: s.owner === 'none' ? current : s.saved }, apply: defaultFor(dest) };
+  const d = defaultFor(dest);
+  if (deliberate && !d.restored) {
+    // Nothing to apply. A temporary period the other feature put in place stays shown (and is still undone on leaving): this feature takes it over.
+    return s.owner === 'none' ? { next: NO_AUTO_PERIOD, apply: null } : { next: { owner: dest, saved: s.saved }, apply: null };
+  }
+  return { next: { owner: dest, saved: s.owner === 'none' ? current : s.saved }, apply: d.pick };
+}
+
+// ---------------------------------------------------------------------------
+// Saved periods
+
+interface WindowLike {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+}
+
+/** The period to save for what the period bar shows now. */
+export const savedPeriodOf = (mode: PeriodMode, round: string | null, w: WindowLike): SavedPeriod => ({ mode, round: mode === 'playoffs' ? round : null, start: w.start, end: w.end, name: w.name });
+
+/**
+ * The pick that shows a saved period again. A standard window (This Week, Next Week, a playoff round, Full Playoffs) is used only while it still covers exactly the saved dates; otherwise
+ * (This Week has since moved on, the round dates were edited, it was a Custom period) the saved dates come back as a Custom period, so the dates the work was done for are never swapped.
+ */
+export function restoreSavedPeriod(p: SavedPeriod, windows: { thisWeek: WindowLike; week: WindowLike; rounds: readonly WindowLike[] }): PeriodPick {
+  const same = (w: WindowLike | undefined) => !!w && w.start === p.start && w.end === p.end;
+  if (p.mode === 'thisWeek' && same(windows.thisWeek)) return { mode: 'thisWeek', round: null };
+  if (p.mode === 'week' && same(windows.week)) return { mode: 'week', round: null };
+  if (p.mode === 'playoffs' && same(windows.rounds.find((w) => w.id === (p.round ?? FULL_PLAYOFFS_ID)))) return { mode: 'playoffs', round: p.round };
+  return { mode: 'custom', round: null, customPeriods: [{ id: `c-saved-${p.start}`, name: p.name, start: p.start, end: p.end }], customTotal: false };
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, type PeriodMode } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, restoreSavedPeriod, roundChosen, savedPeriodOf, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -25,7 +25,7 @@ import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { useAutoPeriod } from './useAutoPeriod.ts';
-import { defaultMatchupPeriod } from '../domain/matchupScore.ts';
+import { samePeriod } from '../state/simSnapshot.ts';
 
 const TABS = [
   // Order and labels: owner decision 2026-11-24 (Schedules and Grid were one "Team Schedules" page).
@@ -252,7 +252,7 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
-            periodBar={!about && (area === 'planner' || area === 'trades' || area === 'matchup')}
+            periodBar={!about && (area === 'planner' || area === 'trades')}
             onTradeLab={!about && tab === 'trades'}
             onMatchup={!about && tab === 'matchup'}
             onOpenSettings={() => go('league-settings')}
@@ -264,7 +264,7 @@ export function App() {
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
-            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} />}
+            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} onGoRoster={() => go('roster')} onGoLineup={() => go('lineup')} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
           </Ready>
@@ -385,35 +385,6 @@ function Ready(props: {
   const [mode, setModeState] = useState<Mode>(DEFAULT_PERIOD_MODE);
   // The Playoffs round the user chose this session (2026-12-07). Not saved: an untouched Playoffs period shows Full Playoffs, whatever round an older save holds.
   const [chosenRound, setChosenRound] = useState<string | null>(null);
-  // Automatic period defaults (Trade Lab 2026-12-06, Matchup Planner 2026-12-09), owned by one mechanism (`useAutoPeriod`): each applies while the user has chosen no period this visit, the period the
-  // visit had is restored on returning to an ordinary area, and a deliberate choice stands everywhere (see periodModes.ts `autoPeriodStep`).
-  const { chose: chosePeriod } = useAutoPeriod({
-    dest: props.onTradeLab ? 'tradeLab' : props.onMatchup ? 'matchup' : 'other',
-    pick: { mode, round: chosenRound },
-    apply: (p) => {
-      setModeState(p.mode);
-      setChosenRound(p.round);
-    },
-    defaultFor: (feature) => {
-      if (feature === 'tradeLab') return { mode: 'playoffs', round: null };
-      const d = defaultMatchupPeriod(easternToday(), state.periods, state.periodsReviewed);
-      return d.kind === 'round' ? { mode: 'playoffs', round: d.round.id } : { mode: 'week', round: null };
-    },
-  });
-  const setMode = (m: Mode) => {
-    chosePeriod();
-    setModeState(m);
-  };
-  const dispatch = useCallback(
-    (a: Action) => {
-      if (a.type === 'select') {
-        chosePeriod();
-        setChosenRound((cur) => roundChosen(mode, cur, a.selection));
-      }
-      baseDispatch(a);
-    },
-    [mode, baseDispatch, chosePeriod],
-  );
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 
@@ -450,6 +421,46 @@ function Ready(props: {
   // Playoffs default to Full Playoffs (until a round is chosen this session); Custom to its first period. Neither has a window until one exists.
   const selection = periodSelection(mode, chosenRound, state.selection);
   const selected: Window | undefined = windows.find((w) => w.id === selection) ?? windows[0];
+
+  // Automatic period defaults (Trade Lab 2026-12-06, Matchup Planner 2026-12-09/10), owned by one mechanism (`useAutoPeriod`): each applies while the user has chosen no period this visit, the period the
+  // visit had is restored on returning to an ordinary area, and a deliberate choice stands everywhere (see periodModes.ts `autoPeriodStep`). A feature's own saved period (the last simulated trade, the
+  // planned matchup) is applied whenever it is opened. Matchup Planner's default is This Week (owner decision 2026-12-10, superseding the playoff-round default); Trade Lab's is Playoffs, Full Playoffs.
+  const { chose: chosePeriod, settled } = useAutoPeriod({
+    dest: props.onTradeLab ? 'tradeLab' : props.onMatchup ? 'matchup' : 'other',
+    pick: { mode, round: chosenRound, customPeriods, customTotal },
+    apply: (p) => {
+      setModeState(p.mode);
+      setChosenRound(p.round);
+      if (p.customPeriods) setCustomPeriods(p.customPeriods);
+      if (p.customTotal !== undefined) setCustomTotal(p.customTotal);
+    },
+    defaultFor: (feature) => {
+      const saved = feature === 'tradeLab' ? state.tradeSim?.period : state.matchup.period;
+      if (saved) return { pick: restoreSavedPeriod(saved, { thisWeek: thisWeekWindow, week: weekWindow, rounds: playoffWindows }), restored: true };
+      return { pick: feature === 'tradeLab' ? { mode: 'playoffs', round: null } : { mode: 'thisWeek', round: null } };
+    },
+  });
+  const setMode = (m: Mode) => {
+    chosePeriod();
+    setModeState(m);
+  };
+  const dispatch = useCallback(
+    (a: Action) => {
+      if (a.type === 'select') {
+        chosePeriod();
+        setChosenRound((cur) => roundChosen(mode, cur, a.selection));
+      }
+      baseDispatch(a);
+    },
+    [mode, baseDispatch, chosePeriod],
+  );
+  // The period a feature saved with its work follows the period bar while that feature is shown (once the default it applied is on screen).
+  const savedPeriod = selected ? savedPeriodOf(mode, chosenRound, selected) : undefined;
+  useEffect(() => {
+    if (!savedPeriod || !settled({ mode, round: chosenRound })) return;
+    if (props.onMatchup && !samePeriod(state.matchup.period, savedPeriod)) baseDispatch({ type: 'matchupSetPeriod', period: savedPeriod });
+    if (props.onTradeLab && state.tradeSim && !samePeriod(state.tradeSim.period, savedPeriod)) baseDispatch({ type: 'tradeSimPeriod', period: savedPeriod });
+  }, [props.onMatchup, props.onTradeLab, savedPeriod?.mode, savedPeriod?.round, savedPeriod?.start, savedPeriod?.end, savedPeriod?.name, state.matchup.period, state.tradeSim]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const playersMap = useMemo(() => {
     const m = new Map<string, Player>();
@@ -499,8 +510,12 @@ function Ready(props: {
     summarizeWindow,
     toast,
     openSettings: props.onOpenSettings,
+    period: savedPeriod,
+    setPeriodMode: setMode,
   };
   const controls: PeriodControls = { mode, setMode, customPeriods, setCustomPeriods, customTotal, setCustomTotal };
+  // The Matchup Planner places the period bar itself: it belongs to the roster and lineup stages, not to the results (which are of the period that was simulated).
+  if (props.onMatchup) ctx.periodBar = <PeriodBar {...controls} hasWindow={!!selected} />;
   return (
     <Ctx.Provider value={ctx}>
       {props.periodBar && <PeriodBar {...controls} hasWindow={!!selected} />}

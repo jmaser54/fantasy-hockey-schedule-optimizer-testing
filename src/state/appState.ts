@@ -8,6 +8,7 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
+import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
 /**
@@ -51,6 +52,8 @@ export interface AppState {
   /** The user's start/sit choices by date, for the saved roster. Dates without choices are fully automatic. */
   manual: Record<ISODate, DayOverride>;
   scenario: Scenario;
+  /** The last simulated trade (2026-12-10): a snapshot of the roster and the adds and drops tested, shown on Trade Lab's results until the user simulates again or applies the trade. Null: none yet. */
+  tradeSim: TradeSim | null;
   /** Matchup Planner (2026-12-09): the opponent, each team's roster-membership intervals and matchup-only lineups, and vacancy provenance. Separate from `roster` and `manual`. */
   matchup: MatchupState;
 }
@@ -90,6 +93,7 @@ export function initialState(): AppState {
     customPlayers: [],
     manual: {},
     scenario: EMPTY_SCENARIO,
+    tradeSim: null,
     matchup: emptyMatchup(),
   };
 }
@@ -113,6 +117,13 @@ export type Action =
   | { type: 'applyIrChange'; id: string; onIr: boolean; manual: Record<ISODate, DayOverride | null> }
   | { type: 'scenario'; scenario: Scenario }
   | { type: 'scenarioApply' }
+  /** Trade Lab (2026-12-10): save the simulated trade as the last result; keep its period in step while its results are shown. Neither touches the roster or the draft trade. */
+  | { type: 'tradeSimulate'; sim: TradeSim }
+  | { type: 'tradeSimPeriod'; period: SavedPeriod }
+  /** Matchup Planner (2026-12-10): save the simulated matchup; keep the planned period; start over against another opponent (the user's own vacancy records stay). */
+  | { type: 'matchupSimulate'; sim: MatchupSim }
+  | { type: 'matchupSetPeriod'; period: SavedPeriod }
+  | { type: 'matchupNew' }
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
@@ -245,9 +256,10 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, overrides: clearOverrides(team, action.dates) } } };
     }
     case 'matchupOpponentName': {
-      const name = action.name.trim().slice(0, 60);
+      // Kept as typed (spaces included); a blank name is no name. Display and comparison trim it.
+      const name = action.name.slice(0, 60);
       const { name: _old, ...rest } = state.matchup.opponent;
-      return { ...state, matchup: { ...state.matchup, opponent: name ? { ...rest, name } : rest } };
+      return { ...state, matchup: { ...state.matchup, opponent: name.trim() ? { ...rest, name } : rest } };
     }
     case 'matchupOpponentRoster': {
       // The user's own roster edits, run on the opponent's entries. Only the resulting roster is taken: the opponent's lineups keep every id (removing a player erases nothing there).
@@ -263,8 +275,18 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'scenarioApply': {
       let manual = state.manual;
       for (const id of state.scenario.drops) manual = withoutPlayerInManual(manual, id);
-      return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO };
+      return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO, tradeSim: null };
     }
+    case 'tradeSimulate':
+      return { ...state, tradeSim: action.sim };
+    case 'tradeSimPeriod':
+      return state.tradeSim ? { ...state, tradeSim: { ...state.tradeSim, period: action.period } } : state;
+    case 'matchupSimulate':
+      return { ...state, matchup: { ...state.matchup, sim: action.sim } };
+    case 'matchupSetPeriod':
+      return { ...state, matchup: { ...state.matchup, period: action.period } };
+    case 'matchupNew':
+      return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };
   }
 }
 
@@ -401,8 +423,10 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),
+    tradeSim: null,
     matchup: emptyMatchup(),
   };
+  state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
   state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);

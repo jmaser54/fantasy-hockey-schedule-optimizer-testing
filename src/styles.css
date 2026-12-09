@@ -1312,40 +1312,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 .elig-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
 @media (max-width: 600px) { .elig-body .ev-search { max-width: none; } }
 
-/* Matchup Planner (2026-12-09) */
-.mp { min-width: 0; }
-.mp-opp-name { display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
-.mp-opp-roster { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
-.mp-opp-roster > * { max-width: 100%; }
-.mp-record { font-weight: 700; font-variant-numeric: tabular-nums; }
-.mp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.mp-table th, .mp-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top; }
-.mp-table thead th { font-size: 12px; color: var(--muted); }
-.mp-table tbody th { width: 22%; font-weight: 600; }
-.mp-table .mp-win td:last-child { color: var(--good); font-weight: 700; }
-.mp-table .mp-loss td:last-child { color: var(--bad); font-weight: 700; }
-.mp-goalies { margin-top: 8px; }
-.mp-goalies caption { text-align: left; padding: 4px 8px; }
-.mp-strip { display: flex; flex-wrap: wrap; gap: 6px; }
-.mp-date { display: flex; flex-direction: column; align-items: center; min-width: 54px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel, #fff); font: inherit; font-size: 12px; cursor: pointer; }
-.mp-date.on { border-color: var(--accent); background: var(--accent-soft); }
-.mp-tags { display: flex; gap: 2px; min-height: 14px; }
-.mp-tag { font-style: normal; font-size: 10px; line-height: 12px; padding: 0 3px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); }
-.mp-tag.mp-adj { background: var(--bad-soft); color: var(--bad); }
-.mp-tag.mp-opp { background: var(--good-soft); color: var(--good); }
-.mp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-.mp-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.mp-col-title { margin: 0; font-size: 15px; }
-.mp-player-changes { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.mp-interval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mp-roster-changes > summary { cursor: pointer; font-weight: 600; }
-@media (max-width: 760px) {
-  .mp-cols { grid-template-columns: 1fr; }
-}
-@media (max-width: 600px) {
-  /* Phones: tighter cells and an even column split so the scoreboard fits at 360px with any font (the page never scrolls sideways). */
-  .mp-table th, .mp-table td { padding: 6px 3px; }
-  .mp-table thead th:nth-child(1), .mp-table tbody th { width: 17%; }
-  .mp-table td, .mp-table thead th:not(:first-child) { font-size: 13px; }
-  .mp { overflow-x: clip; }
-}
+/* Matchup Planner (2026-12-09; three stages and Trade Lab's results form 2026-12-10): it reuses Trade Lab's tl-, tcs- and pp- styles; only what is its own is here. */
+.mp, .mp-results { min-width: 0; overflow-x: clip; }
+.mp-opp-name input { width: 100%; max-width: 360px; box-sizing: border-box; }
+.mp-stages { width: 100%; }
+.mp-stages button { flex: 1 1 0; min-width: 0; }
+.mp-cats { flex-wrap: wrap; }
+.tl-pending { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 14px; }
+.mp-goalies { width: 100%; border-collapse: collapse; }
+.mp-goalies th, .mp-goalies td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+.mp-goalies thead th { font-size: 12px; color: var(--muted); }
+.mp-goalies .n { text-align: right; font-variant-numeric: tabular-nums; }
+.mp-bd-sides { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) { .mp-bd-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
+.mp-bd-sides .pp-line { align-items: baseline; }

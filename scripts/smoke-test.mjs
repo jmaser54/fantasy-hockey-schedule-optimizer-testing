@@ -2332,54 +2332,74 @@ try {
     console.log('trade lab OK: builder (Drop = the whole roster on the page, Add = search, no inner scroll area, Simulate Trade needs an add and a drop) and results (Games in Your Lineup Current / Proposed / Change matching the table; Projected Production = rate x each player\'s own remaining games, each player\'s calculation line, multi-player totals equal to the sum of the players; goalies named with nothing after the name and never projected; 15D and 7D windows change production but not games, no-7D-games player reads n/a; remaining games on This Week / Next Week; Edit Trade keeps the selection and the window); no info icons anywhere; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
   }
 
-  // Matchup Planner (2026-12-09, Testing): a seeded opponent, the scoreboard, the date strip and both teams' lineups at 1280, 390 and 360px; editing a lineup writes only the matchup (the saved
-  // roster and Games Optimizer lineups stay exactly as they were). Everything runs in throwaway browser contexts on this site's own origin; nothing is sent anywhere.
+  // Matchup Planner (2026-12-10, Testing): three stages (opponent roster, opponent daily lineup, results), This Week default, last simulation kept across navigation and refresh. Runs in throwaway
+  // browser contexts on this site's own origin; nothing is sent anywhere.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
     const mine = new Set(saved.roster.map((r) => r.playerId));
-    const oppIds = players.filter((p) => p.nhlId !== undefined && !p.positions?.includes('G') && !mine.has(`nhl-${p.nhlId}`)).slice(0, 14).map((p) => `nhl-${p.nhlId}`);
-    const seeded = { ...saved, periodsReviewed: true, matchup: { me: { intervals: [], overrides: {}, vacated: [] }, opponent: { name: 'Smoke Rivals', roster: oppIds.map((id) => ({ playerId: id, onIr: false })), intervals: [], overrides: {} } } };
+    const oppNames = players.filter((p) => p.nhlId !== undefined && !p.positions?.includes('G') && !mine.has(`nhl-${p.nhlId}`)).slice(0, 6).map((p) => p.name);
+    const seeded = { ...saved, periodsReviewed: true, matchup: undefined, tradeSim: undefined };
     for (const [w, h] of [[1280, 900], [390, 844], [360, 800]]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
       const pg = await ctx.newPage();
+      const errors = [];
+      pg.on('pageerror', (e) => errors.push(String(e)));
+      const overflow = async (what) => { const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (o > 0) fail(`matchup ${what} at ${w}px scrolls sideways by ${o}px`); };
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
-      await pg.locator('.mp-table').first().waitFor({ timeout: 30_000 });
-      await pg.waitForFunction(() => /^\d+–\d+–\d+/.test(document.querySelector('.mp-record')?.textContent ?? ''), null, { timeout: 30_000 });
+      await pg.getByLabel('Opponent name').waitFor({ timeout: 30_000 });
       const areas = (await pg.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
       if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
-      const d = await pg.evaluate(() => ({
-        scrollW: document.documentElement.scrollWidth, innerW: document.documentElement.clientWidth, h1: [...document.querySelectorAll('h1')].map((x) => x.textContent),
-        period: document.querySelector('.periodbar')?.innerText ?? '', rows: document.querySelectorAll('.mp-table tbody tr').length, dates: document.querySelectorAll('.mp-date').length,
-        cols: document.querySelectorAll('.mp-col').length, links: document.querySelectorAll('.mp .name-link, .mp [role=link]').length, foot: document.querySelector('.mp-foot')?.textContent ?? '',
-        title: document.title,
-      }));
-      if (d.scrollW > d.innerW) fail(`matchup ${w}px scrolls sideways (${d.scrollW} > ${d.innerW})`);
+      const d = await pg.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((x) => x.textContent), title: document.title, period: document.querySelector('.periodbar')?.innerText ?? '', stages: [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent.trim()) }));
       if (d.h1.length !== 1 || d.h1[0] !== 'Matchup Planner' || d.title !== 'Matchup Planner · Playoff Planner') fail(`matchup heading/title: ${JSON.stringify(d.h1)} ${d.title}`);
+      if (d.stages.join('|') !== 'Opponent Roster|Daily Lineup|Results') fail(`matchup stages: ${d.stages}`);
       if (/Full Playoffs/.test(d.period)) fail('Full Playoffs is offered in the Matchup Planner');
-      if (d.rows < 1 || d.dates < 1 || d.cols !== 2 || d.links < 1) fail(`matchup content missing: ${JSON.stringify(d)}`);
-      if (!/not your league’s official score/.test(d.foot)) fail('matchup footnote missing');
-      if (w === 1280) {
-        const before = await pg.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); return JSON.stringify({ roster: v.roster, manual: v.manual }); }, siteKey);
-        await pg.locator('.mp-col').first().locator('.lu-main').first().click();
-        await pg.getByRole('dialog').waitFor({ timeout: 10_000 });
-        const opt = pg.getByRole('dialog').locator('.option-btn').first();
-        if (await opt.count()) {
-          await opt.click();
-          const confirm = pg.getByRole('dialog').getByRole('button', { name: 'Confirm' });
-          if (await confirm.count()) await confirm.click();
-        }
-        await pg.waitForTimeout(600);
-        const after = await pg.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); return { own: JSON.stringify({ roster: v.roster, manual: v.manual }), overrides: Object.keys(v.matchup?.me?.overrides ?? {}).length, oppRoster: v.matchup?.opponent?.roster?.length }; }, siteKey);
-        if (after.own !== before) fail('editing a Matchup Planner lineup changed the saved roster or Games Optimizer lineups');
-        if (after.oppRoster !== oppIds.length) fail('the opponent roster changed unexpectedly');
-        if (await opt.count() && after.overrides < 1) fail('a Matchup Planner lineup edit was not saved as a matchup lineup');
-        if (await pg.locator('.mp-col').first().getByLabel(/^Preferred:/).count()) fail('the Matchup Planner day editor shows the star control');
+      if (!(await pg.locator('.periodbar .segmented button[aria-pressed=true], .periodbar .segmented .on, .periodbar .segmented .active').filter({ hasText: 'This Week' }).count())) fail('the Matchup Planner does not open on This Week');
+      if (await pg.getByRole('button', { name: 'Results', exact: true }).isEnabled()) fail('Results is available before anything is simulated');
+      // Stage 1: the name takes spaces; the user's own roster is not listed.
+      await pg.getByLabel('Opponent name').fill('Smoke Rivals FC');
+      if ((await pg.getByLabel('Opponent name').inputValue()) !== 'Smoke Rivals FC') fail('the opponent name does not keep spaces');
+      const mineName = (players.find((p) => `nhl-${p.nhlId}` === saved.roster[0].playerId) ?? {}).name;
+      for (const n of oppNames) {
+        const search = pg.getByPlaceholder(/(Add|Find) a player/).first();
+        await search.fill(n);
+        await search.press('Enter');
+        await pg.waitForTimeout(150);
       }
+      if (mineName && (await pg.locator('.mp').getByText(mineName, { exact: true }).count())) fail('the Matchup Planner opponent roster stage shows the user\'s own roster');
+      await overflow('roster stage');
+      // Stage 2: the opponent's lineup editor (no star / IR controls).
+      await pg.getByRole('button', { name: 'Daily Lineup' }).click();
+      await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 });
+      if (await pg.getByLabel(/^Preferred:/).count()) fail('the Matchup Planner lineup stage shows the star control');
+      await overflow('lineup stage');
+      // Stage 3: simulate, results only.
+      await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
+      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
+      if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
+      await overflow('results');
+      // Leaving and returning (and a refresh) lands on the same results; editing keeps them, flagged, until simulated again.
+      await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
+      await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
+      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      if (w === 1280) {
+        await pg.getByRole('button', { name: 'Edit Roster' }).click();
+        await pg.getByLabel('Opponent name').fill('Changed Name');
+        await pg.getByRole('button', { name: 'Results', exact: true }).click();
+        if (!(await pg.getByText(/Smoke Rivals FC/).count()) || !(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
+        await pg.getByRole('button', { name: 'Simulate Again' }).click();
+        await pg.getByText(/You vs Changed Name/).waitFor({ timeout: 30_000 });
+        const own = await pg.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); return JSON.stringify({ roster: v.roster, manual: v.manual }); }, siteKey);
+        if (own !== JSON.stringify({ roster: saved.roster, manual: saved.manual })) fail('the Matchup Planner changed the saved roster or Games Optimizer lineups');
+      }
+      if (errors.length) fail(`matchup page errors: ${errors.join('; ')}`);
       await ctx.close();
     }
-    console.log('matchup planner OK: fifth area between Stats Normalizer and Trade Lab, scoreboard with a record line and the official-score footnote, no Full Playoffs, date strip, both teams\' lineups with Player Card names and no star/IR controls, an edit is saved as a matchup lineup only (saved roster and Games Optimizer lineups unchanged), no sideways scrolling at 1280, 390 and 360px');
+    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Results), This Week default, name with spaces, opponent-only roster and lineup (no star/IR controls), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

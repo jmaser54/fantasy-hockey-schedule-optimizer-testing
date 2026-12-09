@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deserialize, serialize, type AppState } from '../state/appState.ts';
+import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { MatchupView } from './Matchup.tsx';
+
+vi.mock('./usePlayerRater.ts', async (orig) => ({
+  ...(await orig<typeof import('./usePlayerRater.ts')>()),
+  usePlayerRater: () => ({ ready: true, of: () => undefined, historical: false, rostered: () => null, posRank: () => undefined, ratings: undefined, file: { gamesThrough: '2027-02-28', skaters: {} } }),
+}));
+vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSources: () => ({ ready: true, sources: {}, lastSeason: undefined }) }));
+vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const goto = { settings: vi.fn(), roster: vi.fn(), lineup: vi.fn() };
+const view = <MatchupView onGoSettings={goto.settings} onGoRoster={goto.roster} onGoLineup={goto.lineup} />;
+function mount(initial: AppState = seeded(), box: Partial<HarnessBox> = {}) {
+  const r = render(<Host initial={initial} box={box}>{view}</Host>);
+  const again = (show: boolean) => r.rerender(<Host initial={initial} box={box} show={show}>{view}</Host>);
+  return { box, again, ...r };
+}
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const heading = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
+const addToOpponent = (box: Partial<HarnessBox>, ...ids: string[]) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids } }));
+const mine = (s: AppState) => JSON.stringify({ roster: s.roster, manual: s.manual, scenario: s.scenario, tradeSim: s.tradeSim, league: s.league });
+
+describe('Matchup Planner: three stages', () => {
+  it('opens on the opponent roster with Results unavailable until something is simulated; the three stages are separate screens', () => {
+    const { box } = mount();
+    expect(heading()[0]).toBe('Matchup Planner');
+    expect(screen.getByRole('button', { name: 'Results' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Lineup for/)).toBeNull(); // no lineup editor on the roster stage
+    expect(screen.queryByText('Matchup Results')).toBeNull();
+    addToOpponent(box, 'x', 'y');
+    click('Daily Lineup');
+    expect(heading()[0]).toBe('Opponent Lineup');
+    expect(screen.queryByLabelText('Opponent name')).toBeNull(); // no roster entry on the lineup stage
+    expect(screen.getByLabelText(/^Lineup for/)).toBeTruthy();
+    click('Opponent Roster');
+    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
+  });
+  it('shows only the opponent: none of the user\'s roster or lineup, and a link to the user\'s own Games Optimizer areas', () => {
+    const { box } = mount();
+    addToOpponent(box, 'x');
+    expect(screen.queryByText('Aaron Able')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /My Roster/ }));
+    expect(goto.roster).toHaveBeenCalled();
+    click('Daily Lineup');
+    expect(screen.queryByText('Aaron Able')).toBeNull();
+    expect(screen.getByText('Xavier Xu')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /My Set Lineup/ }));
+    expect(goto.lineup).toHaveBeenCalled();
+  });
+  it('the opponent pool is not limited by the league roster size', () => {
+    const { box } = mount(seeded((s) => ({ ...s, league: { ...s.league, rosterSize: 1, irSlots: 0 } })));
+    addToOpponent(box, 'x', 'y', 'z', 'w');
+    expect(screen.queryByText(/doesn’t fit your league settings/)).toBeNull();
+    expect(box.state!.matchup.opponent.roster).toHaveLength(4);
+  });
+  it('the team name accepts spaces and ordinary punctuation as typed', () => {
+    const { box } = mount();
+    const input = screen.getByLabelText('Opponent name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Team ' } });
+    expect(input.value).toBe('Team ');
+    fireEvent.change(input, { target: { value: 'Team Rocket & Co. #1' } });
+    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Team Rocket & Co. #1');
+    expect(box.state!.matchup.opponent.name).toBe('Team Rocket & Co. #1');
+  });
+});
+
+describe('Matchup Planner: opponent roster and lineup persistence, quick add', () => {
+  it('the opponent roster and lineups are still there after leaving and returning, and after a refresh', () => {
+    const { box, again, unmount } = mount();
+    addToOpponent(box, 'x', 'y');
+    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Rivals FC' } });
+    again(false);
+    again(true);
+    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Rivals FC');
+    expect(screen.getByText('Xavier Xu')).toBeTruthy();
+    unmount();
+    const saved = deserialize(serialize(box.state!)).state;
+    mount(saved);
+    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Rivals FC');
+    expect(screen.getByText('Yuri Young')).toBeTruthy();
+  });
+  it('quick add: a player found in the lineup stage joins the pool and is placed by the automatic lineup on the days he plays', () => {
+    const { box } = mount();
+    addToOpponent(box, 'x');
+    click('Daily Lineup');
+    const search = screen.getByPlaceholderText('Find a player to add…');
+    fireEvent.change(search, { target: { value: 'Yuri' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(box.state!.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['x', 'y']);
+    const lineup = within(screen.getByLabelText(/^Lineup for/));
+    expect(lineup.getByText('Xavier Xu')).toBeTruthy();
+    expect(lineup.getByText('Yuri Young')).toBeTruthy(); // both fit the two centre slots
+  });
+  it('lineup eligibility: a skater never takes the goalie slot, a goalie only the goalie slot, and the user\'s own roster is never used', () => {
+    const { box } = mount();
+    addToOpponent(box, 'x', 'gx');
+    click('Daily Lineup');
+    const rows = Array.from(document.querySelectorAll('.lu-starters .lu-row')).map((r) => r.textContent ?? '');
+    const g = rows.find((r) => r.startsWith('G'));
+    expect(g).toContain('Gil Xeno');
+    expect(rows.filter((r) => r.startsWith('C')).join('|')).toContain('Xavier Xu');
+    expect(rows.join('|')).not.toContain('Gus Keeper');
+  });
+  it('an edited lineup is a matchup lineup for the opponent only: the user\'s roster and Games Optimizer lineups do not change', () => {
+    const { box } = mount();
+    const before = mine(box.state!);
+    addToOpponent(box, 'x', 'y', 'z');
+    click('Daily Lineup');
+    fireEvent.click(screen.getAllByRole('button', { name: /Xavier Xu, C/ })[0]!);
+    const options = screen.queryAllByRole('button', { name: /Zane Zed|Yuri Young/ });
+    if (options[0]) fireEvent.click(options[0]);
+    expect(mine(box.state!)).toBe(before);
+    expect(Object.keys(box.state!.matchup.me.overrides)).toHaveLength(0);
+  });
+});
+
+describe('Matchup Planner: simulate, results and persistence of the last simulation', () => {
+  const simulated = () => {
+    const m = mount();
+    addToOpponent(m.box, 'x', 'y');
+    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Rivals FC' } });
+    click('Daily Lineup');
+    click('Simulate Matchup');
+    return m;
+  };
+  it('Simulate Matchup shows a results-only page and saves the snapshot with the period', () => {
+    const { box } = simulated();
+    expect(heading()[0]).toBe('Matchup Results');
+    expect(screen.queryByLabelText('Opponent name')).toBeNull();
+    expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
+    expect(screen.getByText(/This Week · .* You vs Rivals FC/)).toBeTruthy();
+    const sim = box.state!.matchup.sim!;
+    expect(sim.opponentName).toBe('Rivals FC');
+    expect(sim.period).toMatchObject({ mode: 'thisWeek', start: '2027-03-01', end: '2027-03-02' });
+    expect(Object.keys(sim.opponent.days)).toEqual(['2027-03-01', '2027-03-02']);
+    expect(sim.opponent.entries.map((e) => e.playerId).sort()).toEqual(['x', 'y']);
+  });
+  it('returning to the Matchup Planner lands on the same results, also after a refresh', () => {
+    const { box, again, unmount } = simulated();
+    const sim = JSON.stringify(box.state!.matchup.sim);
+    again(false);
+    again(true);
+    expect(heading()[0]).toBe('Matchup Results');
+    expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy();
+    unmount();
+    const saved = deserialize(serialize(box.state!)).state;
+    mount(saved);
+    expect(heading()[0]).toBe('Matchup Results');
+    expect(JSON.stringify(saved.matchup.sim)).toBe(sim);
+  });
+  it('editing the inputs keeps the previous results and says so; only an explicit simulation replaces them', () => {
+    const { box, again } = simulated();
+    const sim = JSON.stringify(box.state!.matchup.sim);
+    expect(screen.queryByRole('status', { name: '' })).toBeNull();
+    expect(document.querySelector('.tl-pending')).toBeNull(); // nothing changed yet
+    click('Edit Roster');
+    addToOpponent(box, 'z');
+    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Other Team' } });
+    expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim); // editing never rewrites the saved simulation
+    again(false);
+    again(true);
+    expect(heading()[0]).toBe('Matchup Results'); // still lands on the last results
+    expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy(); // the previous opponent, not the edited name
+    expect(document.querySelector('.tl-pending')?.textContent).toMatch(/have changed since this simulation/);
+    click('Simulate Again');
+    expect(document.querySelector('.tl-pending')).toBeNull();
+    expect(screen.getByText(/You vs Other Team/)).toBeTruthy();
+    expect(JSON.stringify(box.state!.matchup.sim)).not.toBe(sim);
+    expect(Object.keys(box.state!.matchup.sim!.opponent.days).length).toBe(2);
+    expect(box.state!.matchup.sim!.opponentName).toBe('Other Team');
+  });
+  it('an edited opponent lineup also counts as a change, and changing it back does not', () => {
+    const { box } = simulated();
+    click('Edit Lineups');
+    act(() => box.dispatch!({ type: 'matchupSetOverride', team: 'opponent', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'y', 'C#1': null, 'G#0': null } } }));
+    click('Last Results');
+    expect(document.querySelector('.tl-pending')).not.toBeNull();
+    click('Edit Lineups');
+    act(() => box.dispatch!({ type: 'matchupClearOverrides', team: 'opponent', dates: ['2027-03-01'] }));
+    click('Last Results');
+    expect(document.querySelector('.tl-pending')).toBeNull();
+  });
+  it('from the results the user can go back to the roster or the lineups, and start a new matchup (which clears the saved result)', () => {
+    const { box } = simulated();
+    click('Edit Lineups');
+    expect(heading()[0]).toBe('Opponent Lineup');
+    click('Last Results');
+    click('Edit Roster');
+    expect(heading()[0]).toBe('Matchup Planner');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    click('New Matchup');
+    expect(box.state!.matchup.sim).toBeUndefined();
+    expect(box.state!.matchup.opponent.roster).toEqual([]);
+    expect(box.setPeriodMode).toHaveBeenCalledWith('thisWeek');
+    expect(screen.getByRole('button', { name: 'Results' }).hasAttribute('disabled')).toBe(true);
+    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('');
+  });
+  it('declining the New Matchup confirmation changes nothing', () => {
+    const { box } = simulated();
+    const sim = JSON.stringify(box.state!.matchup.sim);
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    click('New Matchup');
+    expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim);
+    expect(heading()[0]).toBe('Matchup Results');
+  });
+  it('Games Optimizer state is isolated: simulating, editing and starting over never change the saved roster, lineups or trade', () => {
+    const { box } = mount();
+    const before = mine(box.state!);
+    addToOpponent(box, 'x', 'y');
+    click('Daily Lineup');
+    click('Simulate Matchup');
+    click('Edit Roster');
+    addToOpponent(box, 'z');
+    expect(mine(box.state!)).toBe(before);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    click('New Matchup');
+    expect(mine(box.state!)).toBe(before);
+  });
+  it('cannot simulate without an opponent or without the user\'s own roster', () => {
+    const { box } = mount();
+    click('Daily Lineup');
+    expect(screen.getByText('Add the opponent’s players first')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Simulate Matchup' }).hasAttribute('disabled')).toBe(true);
+    const e = mount(seeded((s) => ({ ...s, roster: [] })));
+    addToOpponent(e.box, 'x');
+    cleanup();
+    mount(seeded((s) => ({ ...s, roster: [] })));
+    expect(box.state!.matchup.sim).toBeUndefined();
+  });
+});

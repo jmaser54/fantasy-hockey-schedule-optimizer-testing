@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow } from '../data/format.ts';
 import { expandSeats } from './optimizer.ts';
 import { teamDays, type TeamRoster } from './matchupLineup.ts';
-import { buildScoreboard, defaultMatchupPeriod, type TeamScoreInput } from './matchupScore.ts';
+import { buildScoreboard, playerContributions, type TeamScoreInput } from './matchupScore.ts';
 import { player, sched, slots } from './testUtils.ts';
 
 const D1 = '2027-03-01';
@@ -110,25 +110,40 @@ describe('goalies: actuals only', () => {
   });
 });
 
-describe('defaultMatchupPeriod', () => {
-  const R = (id: string, start: string, end: string) => ({ id, name: id, start, end });
-  const rounds = [R('r1', '2027-02-22', '2027-03-07'), R('r2', '2027-03-08', '2027-03-21'), R('r3', '2027-03-22', '2027-04-04')];
-  it('unreviewed dates: Next Week plus the hint', () => expect(defaultMatchupPeriod('2027-03-10', rounds, false)).toEqual({ kind: 'next-week', hint: true }));
-  it('the active round wins and keeps its final day', () => {
-    expect(defaultMatchupPeriod('2027-03-10', rounds, true)).toMatchObject({ kind: 'round', round: { id: 'r2' } });
-    expect(defaultMatchupPeriod('2027-03-21', rounds, true)).toMatchObject({ round: { id: 'r2' } });
+describe('playerContributions', () => {
+  const b = player('b', 'AAA', ['C']);
+  const lines = () => {
+    const me = team(roster(a), {
+      logs: new Map([['a', skaterLog(1, [sRow(D1, 'p', skaterVals(2, 1200))])]]),
+      rates: new Map([['a', rate(5, 12000)]]),
+    });
+    return me;
+  };
+  it('splits a player into what happened and what is projected, and sums to the scoreboard total', () => {
+    const me = lines();
+    const opp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', rate(10, 15000)]]) });
+    const sb = buildScoreboard({ gamesThrough: D1, ...cats, me, opponent: opp });
+    const mine = playerContributions(me, D1, cats.skaterCategories);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: 'a', actualGames: 1, remainingGames: 2 });
+    expect(mine[0]!.categories.g).toEqual({ toDate: 2, remaining: 1, final: 3, rate: 0.5 });
+    const total = (c: string) => mine.reduce((t, p) => t + p.categories[c]!.final!, 0);
+    expect(total('g')).toBeCloseTo(sb.skaters.find((s) => s.id === 'g')!.me.final!, 9);
+    // ATOI: his own pooled average, equal to the team's when he is the only player
+    expect(mine[0]!.categories.atoi!.final).toBeCloseTo(sb.skaters.find((s) => s.id === 'atoi')!.me.final!, 9);
   });
-  it('overlapping active rounds: the latest start wins', () => {
-    expect(defaultMatchupPeriod('2027-03-10', [R('a', '2027-03-01', '2027-03-20'), R('b', '2027-03-09', '2027-03-12')], true)).toMatchObject({ round: { id: 'b' } });
+  it('a player who did not appear on a covered night has no actual games, and a player outside the lineup is absent', () => {
+    const opp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', rate(10, 15000)]]) });
+    const c = playerContributions(opp, D1, ['g']);
+    expect(c[0]).toMatchObject({ id: 'x', actualGames: 0, remainingGames: 2 });
+    expect(c[0]!.categories.g).toEqual({ toDate: 0, remaining: 2, final: 2, rate: 1 });
+    // b has a game every day but only one C seat: he is never in the lineup, so he contributes nothing
+    const two = team(roster(a, b), { logs: new Map(), rates: new Map([['a', rate(5, 12000)], ['b', rate(5, 12000)]]) });
+    expect(playerContributions(two, null, ['g']).map((p) => p.id)).toEqual(['a']);
   });
-  it('otherwise the earliest round that starts after today inside the Next Week window; else Next Week', () => {
-    // 2027-03-04 is a Thursday; Next Week is Mon 03-08 .. Sun 03-14, so r2 (starts 03-08) is chosen.
-    expect(defaultMatchupPeriod('2027-03-04', [R('r2', '2027-03-08', '2027-03-21')], true)).toMatchObject({ round: { id: 'r2' } });
-    expect(defaultMatchupPeriod('2027-01-04', rounds, true)).toEqual({ kind: 'next-week', hint: false });
-    expect(defaultMatchupPeriod('2027-06-01', rounds, true)).toEqual({ kind: 'next-week', hint: false });
-  });
-  it('drops invalid rounds and never returns Full Playoffs', () => {
-    expect(defaultMatchupPeriod('2027-03-10', [R('bad', '2027-03-20', '2027-03-01'), R('junk', 'x', 'y')], true)).toEqual({ kind: 'next-week', hint: false });
-    expect(['round', 'next-week']).toContain(defaultMatchupPeriod('2027-03-10', rounds, true).kind);
+  it('unavailable data stays null: no rate, no log', () => {
+    const me = team(roster(a), { logs: new Map(), rates: new Map() });
+    const c = playerContributions(me, D1, ['g'])[0]!;
+    expect(c.categories.g).toEqual({ toDate: null, remaining: null, final: null, rate: null });
   });
 });

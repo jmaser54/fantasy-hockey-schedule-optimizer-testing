@@ -40,7 +40,7 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const { state, dispatch, resolve, toast, team } = useApp();
   const owner = team?.labels?.owner ?? 'your';
-  const [mode, setMode] = useState<InputMode>('paste');
+  const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'paste');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   // Entry tools (2026-11-26): always shown while the roster is empty; once it has players they fold into one
   // "Add Players" button, and reopen until Done or a paste/screenshot import that fully succeeds.
