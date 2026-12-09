@@ -6,9 +6,9 @@ compatibility_date = "2025-09-01"
 # Scheduled only: no public URL, nothing to call.
 workers_dev = false
 
-# UTC. Keep in step with DISPATCH_CRON / VERIFY_CRON in src/index.ts (a test checks).
+# UTC. Keep in step with DISPATCH_CRON / VERIFY_CRON / FRESHNESS_CRON in src/index.ts (a test checks).
 [triggers]
-crons = ["17 2,8,14,20 * * *", "47 2,8,14,20 * * *"]
+crons = ["17 2,8,14,20 * * *", "47 2,8,14,20 * * *", "7 * * * *"]
 
 [observability]
 enabled = true

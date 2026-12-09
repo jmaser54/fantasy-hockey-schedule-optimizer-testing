@@ -3,8 +3,9 @@ name: Freshness monitor
 # Read-only (2026-12-06). A green refresh run does not prove the site is current; this checks that the PUBLISHED snapshot (public/data/skater-stats.json on main, and the
 # deployed site) ends at the newest completed NHL night, and says why when it does not: games not final yet / final but the NHL's statistics not caught up / ready but not
 # published / refresh failing. Alerts (a red run, which GitHub emails the repository owner about) follow src/data/pipeline/freshness.ts. It publishes nothing, writes no
-# commit, uses no secrets (the default read-only token reads the run list) and is separate from the refresh schedule. GitHub starts scheduled runs late or skips some,
-# so a missing monitor run is itself a signal; the Cloudflare Worker's checks of the refresh are unchanged.
+# commit, uses no secrets (the default read-only token reads the run list) and is separate from the refresh schedule. GitHub starts scheduled runs late or skips most,
+# so the Cloudflare Worker also dispatches this workflow hourly (cron '7 * * * *', workers/scheduler); the schedule below stays as a backup. A duplicate run is harmless
+# (read-only; the concurrency group cancels the older one).
 on:
   schedule:
     - cron: '7,37 * * * *'

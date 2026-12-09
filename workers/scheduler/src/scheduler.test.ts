@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notifyLive } from '../../../scripts/notify-live.ts';
 import { assessRuns, dispatchWorkflow, listRunsSince, type Fetcher, type RunInfo } from './github.ts';
-import { DISPATCH_CRON, runScheduled, VERIFY_CRON, type Env } from './index.ts';
+import { DISPATCH_CRON, FRESHNESS_CRON, MONITOR_WORKFLOW, runScheduled, VERIFY_CRON, type Env } from './index.ts';
 
 const TOKEN = 'ghp_SECRET_TOKEN_VALUE_123';
 const env: Env = { GITHUB_TOKEN: TOKEN, GITHUB_OWNER: 'o', GITHUB_REPO: 'r', WORKFLOW_FILE: 'refresh-data.yml', GIT_REF: 'main' };
@@ -185,6 +185,38 @@ describe('scheduled handler', () => {
     expect(JSON.parse(out[0]!).event).toBe('verify_unavailable');
   });
 
+  it('freshness cron: dispatches only freshness-monitor.yml (never refresh-data.yml) and logs accepted', async () => {
+    const { fetcher, calls } = scripted(res(204));
+    const { out, log } = lines();
+    await runScheduled(at(FRESHNESS_CRON), env, { fetcher, sleep: noSleep, log });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: 'https://api.github.com/repos/o/r/actions/workflows/freshness-monitor.yml/dispatches', method: 'POST', body: '{"ref":"main"}' });
+    expect(calls[0]!.url).not.toContain('refresh-data');
+    const e = JSON.parse(out[0]!);
+    expect(e).toMatchObject({ event: 'monitor_dispatch_accepted', workflow: 'freshness-monitor.yml' });
+    expect(out.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('freshness cron: ignores WORKFLOW_FILE, so a changed refresh setting cannot redirect it', async () => {
+    const { fetcher, calls } = scripted(res(204));
+    await runScheduled(at(FRESHNESS_CRON), { ...env, WORKFLOW_FILE: 'something-else.yml' }, { fetcher, sleep: noSleep, log: () => {} });
+    expect(calls[0]!.url).toContain(`/workflows/${MONITOR_WORKFLOW}/dispatches`);
+  });
+
+  it('freshness cron: a failed dispatch is logged and thrown, never silently ignored', async () => {
+    const { fetcher } = scripted(res(401, { message: 'Bad credentials' }));
+    const { out, log } = lines();
+    await expect(runScheduled(at(FRESHNESS_CRON), env, { fetcher, sleep: noSleep, log })).rejects.toThrow(/freshness monitor dispatch failed \(auth\)/);
+    expect(JSON.parse(out[0]!)).toMatchObject({ event: 'monitor_dispatch_failed', kind: 'auth', status: 401 });
+    expect(out.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('freshness cron: a missing token fails loudly without calling GitHub', async () => {
+    const { fetcher, calls } = scripted(res(204));
+    await expect(runScheduled(at(FRESHNESS_CRON), { ...env, GITHUB_TOKEN: '' }, { fetcher, sleep: noSleep, log: () => {} })).rejects.toThrow(/GITHUB_TOKEN/);
+    expect(calls).toHaveLength(0);
+  });
+
   it('an unknown cron expression is an error', async () => {
     const { fetcher } = scripted(res(204));
     await expect(runScheduled(at('* * * * *'), env, { fetcher, sleep: noSleep, log: () => {} })).rejects.toThrow(/unexpected cron/);
@@ -195,7 +227,7 @@ describe('configuration', () => {
   const toml = readFileSync('workers/scheduler/wrangler.toml', 'utf8');
   it('wrangler.toml crons match the handler and the refresh workflow slots (UTC)', () => {
     const crons = [...(/crons\s*=\s*\[([^\]]*)\]/.exec(toml)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(crons).toEqual([DISPATCH_CRON, VERIFY_CRON]);
+    expect(crons).toEqual([DISPATCH_CRON, VERIFY_CRON, FRESHNESS_CRON]);
     const wf = readFileSync('.github/workflows/refresh-data.yml', 'utf8');
     expect(wf).toContain(`cron: '${DISPATCH_CRON}'`);
   });
@@ -205,6 +237,14 @@ describe('configuration', () => {
     expect(toml).toContain('GITHUB_REPO = "fantasy-hockey-schedule-optimizer-testing"');
     expect(toml).not.toMatch(/GITHUB_TOKEN\s*=|ghp_|github_pat_/);
     expect(toml).toMatch(/workers_dev\s*=\s*false/);
+  });
+  it('the freshness monitor workflow accepts a dispatch, is read-only, uses no secrets and cancels a duplicate in its own concurrency group', () => {
+    const wf = readFileSync('.github/workflows/freshness-monitor.yml', 'utf8');
+    expect(wf).toMatch(/^\s+workflow_dispatch:/m);
+    expect(wf).toContain("cron: '7,37 * * * *'"); // the GitHub schedule stays as a backup
+    expect(wf).toMatch(/permissions:\s+contents: read\s+actions: read/);
+    expect(wf).not.toMatch(/secrets\./);
+    expect(wf).toMatch(/concurrency:\s+group: freshness-monitor\s+cancel-in-progress: true/);
   });
   it('the dispatched workflow accepts a dispatch with no inputs and defaults to a real (not dry) run', () => {
     const wf = readFileSync('.github/workflows/refresh-data.yml', 'utf8');

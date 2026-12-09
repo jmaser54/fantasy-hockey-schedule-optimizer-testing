@@ -5,6 +5,7 @@
  *
  *   17 2,8,14,20 * * *  dispatch: POST workflow_dispatch (accepted is NOT completed)
  *   47 2,8,14,20 * * *  verify:   look for a run since the dispatch; none -> dispatch once more (recovery); a failed run -> error
+ *   7 * * * *           monitor:  POST workflow_dispatch for freshness-monitor.yml (read-only check; GitHub's own schedule for it skips most slots)
  *
  * Failures throw, so Cloudflare records the cron invocation as an error; every outcome is also logged as one JSON line.
  * No state is kept: duplicates are harmless because the workflow serializes in its concurrency group and publishes only a snapshot that
@@ -14,6 +15,10 @@ import { assessRuns, dispatchWorkflow, listRunsSince, type Fetcher, type Target 
 
 export const DISPATCH_CRON = '17 2,8,14,20 * * *';
 export const VERIFY_CRON = '47 2,8,14,20 * * *';
+/** Hourly trigger for the freshness monitor (2026-12-09). Keep in step with wrangler.toml (a test checks). */
+export const FRESHNESS_CRON = '7 * * * *';
+/** The ONLY workflow the freshness cron may dispatch. A constant on purpose, not an env var: this path can never reach refresh-data.yml. */
+export const MONITOR_WORKFLOW = 'freshness-monitor.yml';
 /** Runs created in the last 45 minutes count: the dispatch was 30 minutes before the check, with margin for a late start. */
 export const VERIFY_WINDOW_MS = 45 * 60 * 1000;
 
@@ -83,6 +88,16 @@ export async function runScheduled(controller: ScheduledController, env: Env, de
     emit('verify_missing', { note: 'no run since the dispatch; dispatching once more' });
     await dispatch('recovery');
     return;
+  }
+
+  if (controller.cron === FRESHNESS_CRON) {
+    // Same GitHub call, different workflow. Duplicates are harmless: freshness-monitor.yml is read-only and has its own concurrency group.
+    const m = { ...t, workflow: MONITOR_WORKFLOW };
+    const r = await dispatchWorkflow(fetcher, env.GITHUB_TOKEN, m, callOpts);
+    const base = { event: '', workflow: MONITOR_WORKFLOW, repo: `${m.owner}/${m.repo}`, cron: controller.cron };
+    if (r.ok) return log(JSON.stringify({ ...base, event: 'monitor_dispatch_accepted', attempts: r.attempts, note: 'accepted by GitHub; the check result is in the freshness-monitor run' }));
+    log(JSON.stringify({ ...base, event: 'monitor_dispatch_failed', kind: r.kind, status: r.status, attempts: r.attempts, message: r.message }));
+    throw new Error(`freshness monitor dispatch failed (${r.kind}): ${r.message}`);
   }
 
   emit('unknown_cron', {});
