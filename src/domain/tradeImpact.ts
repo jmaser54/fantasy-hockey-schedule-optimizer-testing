@@ -250,14 +250,26 @@ export interface CategorySummary {
 const TIE_EPSILON = 1e-9;
 
 /**
- * The category comparison of a projected trade, from the existing rows' unrounded totals and net (ATOI, an average with no projected total, left out). Winner, tone, record and sign
+ * A side's ATOI as one rate: its players' per-game rates weighted by each one's own remaining games (total projected ice time / total projected games), never a sum of rates and never multiplied
+ * into a total. One player is his own ATOI. Null when the side has no players or any player has no ATOI (n/a, never a guess). With no remaining games on the side, the plain mean of the rates.
+ */
+export function packageRate(lines: readonly PlayerLine[]): N {
+  if (lines.length === 0 || lines.some((l) => l.rate === null)) return null;
+  const games = lines.reduce((t, l) => t + l.games, 0);
+  return games > 0 ? lines.reduce((t, l) => t + l.rate! * l.games, 0) / games : lines.reduce((t, l) => t + l.rate!, 0) / lines.length;
+}
+
+/**
+ * The category comparison of a projected trade, from the existing rows' unrounded totals and net (ATOI, which has no projected total, from its package rate). Winner, tone, record and sign
  * are decided on the unrounded change; rounding (`formatDelta`) only produces the text afterwards.
  */
 export function categorySummary(rows: readonly ProjectedRow[]): CategorySummary {
   const columns: SummaryColumn[] = [];
   const record = { wins: 0, losses: 0, ties: 0 };
-  for (const r of rows) {
-    if (r.kind === 'average') continue;
+  for (const r0 of rows) {
+    // ATOI is a rate: each side shows its package ATOI (`packageRate`, seconds per game, never a projected total) and the higher one wins, decided like every other category.
+    const r = r0.kind === 'average' ? { ...r0, out: packageRate(r0.outLines), incoming: packageRate(r0.inLines) } : r0;
+    if (r.kind === 'average') r.net = r.out === null || r.incoming === null ? null : r.incoming - r.out;
     let delta: SummaryColumn['delta'] = null;
     let winner: SummaryColumn['winner'] = null;
     if (r.net !== null) {

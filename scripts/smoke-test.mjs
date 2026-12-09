@@ -2024,7 +2024,19 @@ try {
           };
         });
         const want = proj.filter((q) => q.cat !== 'ATOI');
-        if (sm.cats.join(',') !== want.map((q) => q.cat).join(',')) fail(`trade lab at ${width}px: summary categories ${sm.cats} != ${want.map((q) => q.cat)}`);
+        if (sm.cats.join(',') !== proj.map((q) => q.cat).join(',')) fail(`trade lab at ${width}px: summary categories ${sm.cats} != ${proj.map((q) => q.cat)}`);
+        // ATOI (2026-12-09) is a rate: each side shows its per-game ice time as m:ss (one player: his own ATOI, as the Projection Breakdown's "per game" line), never a total.
+        proj.forEach((q, i) => {
+          if (q.cat !== 'ATOI') return;
+          const own = (lines) => (lines.length === 1 ? (/(\d+:\d\d) per game/.exec(lines[0]) ?? [])[1] : undefined);
+          for (const [shown, lines, side] of [[sm.out[i], q.outLines, 'out'], [sm.inn[i], q.inLines, 'in']]) {
+            const ex = own(lines);
+            if (!/^(\d+:\d\d|n\/a)$/.test(shown) || (ex && shown !== ex)) fail(`trade lab at ${width}px: the summary's ATOI (${side}) reads ${shown}, not the player's per-game ${ex}`);
+          }
+          const sec = (t) => { const m = /^(\d+):(\d\d)$/.exec(t); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+          const a = sec(sm.out[i]), b = sec(sm.inn[i]);
+          if (a !== null && b !== null && Math.abs(b - a) >= 2 && (sm.bold[1][i] !== (b > a) || sm.bold[0][i] !== (b < a))) fail(`trade lab at ${width}px: the higher ATOI is not the bold one (${sm.out[i]} vs ${sm.inn[i]}, bold ${sm.bold[0][i]}/${sm.bold[1][i]})`);
+        });
         want.forEach((q, i) => {
           const want0 = q.net.split('\n')[0]; // a real change that rounds to zero keeps its sign in the summary ("+0.0" / "−0.0"); Projected Production shows plain "0.0"
           if (sm.out[i] !== q.out || sm.inn[i] !== q.inn || !(sm.impact[i] === want0 || (/^0\.0+$/.test(want0) && /^[+−]0\.0+$/.test(sm.impact[i])))) fail(`trade lab at ${width}px: summary ${q.cat} ${sm.out[i]} / ${sm.inn[i]} / ${sm.impact[i]} != Projected Production ${q.out} / ${q.inn} / ${q.net}`);
@@ -2219,6 +2231,65 @@ try {
         const r = (await rows(pg)).find((x) => x.cat === 'A');
         if (!/n\/a/.test(r.inn) || !/n\/a/.test(r.inLines[0])) fail(`trade lab: a player with no Custom games reads ${JSON.stringify([r.inn, r.inLines])}, not n/a`);
         await ctx.close();
+      }
+    }
+    // Player availability (2026-12-09): Nathan MacKinnon (a star who has missed games) is found by Search Players, added by it, an outgoing player in Trade Lab, named (not hidden) when
+    // searched on the Add side while he is on the roster, and his Custom 50-day projection is his real production, not zeros. Every status is searchable alike. ATOI is a summary column.
+    {
+      const mack = byNhl.get(8477492);
+      if (!mack || mack.inactive) console.log('note: Nathan MacKinnon is not in the directory; the availability checks were skipped');
+      else {
+        const MID = `nhl-${mack.nhlId}`;
+        // Roster > Search Players: found (also spelled "Mac Kinnon") and added by search.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+          await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify({ ...v, roster: [] })); }, [siteKey, seeded]);
+          const pg = await ctx.newPage();
+          await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+          await pg.getByText('Search Players').first().click();
+          const box = pg.getByLabel('Search players');
+          for (const q of ['MacKinnon', 'Nathan Mac', 'Mac Kinnon']) {
+            await box.fill(q);
+            await pg.locator('.suggest li[role="option"]', { hasText: 'Nathan MacKinnon' }).first().waitFor({ timeout: 10_000 }).catch(() => fail(`availability: "${q}" does not find Nathan MacKinnon in Search Players`));
+          }
+          await box.fill('Nathan MacKinnon'); await pg.keyboard.press('Enter');
+          await pg.waitForFunction(([k, id]) => JSON.parse(localStorage.getItem(k)).roster.some((e) => e.playerId === id), [siteKey, MID], { timeout: 10_000 }).catch(() => fail('availability: Search Players did not add Nathan MacKinnon'));
+          const ids = await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.map((e) => e.playerId), siteKey);
+          if (new Set(ids).size !== ids.length) fail(`availability: duplicate roster entries ${ids}`);
+          await box.fill('Nathan MacKinnon');
+          if (!(await pg.locator('.suggest').innerText()).includes('already on your roster')) fail('availability: a player already on the roster is hidden instead of named in Search Players');
+          await ctx.close();
+        }
+        // Trade Lab: MacKinnon outgoing; the Add side names him as already on the roster; Custom 50 days matches his game log and is not zeros; ATOI is a summary column.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+          const withMack = { ...seeded, roster: [{ playerId: MID, onIr: false }, ...seeded.roster.filter((r) => r.playerId !== MID).slice(0, 2)] };
+          await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, withMack]);
+          const pg = await ctx.newPage();
+          await pg.goto(`${base}#trades`, { waitUntil: 'domcontentloaded' });
+          await pg.locator('.check-row').first().waitFor({ timeout: 30_000 });
+          await pg.locator('.check-row', { hasText: 'Nathan MacKinnon' }).first().locator('input[type=checkbox]').check();
+          const add = pg.getByPlaceholder('Find a player to add…');
+          await add.fill('mackinnon');
+          await pg.locator('.suggest li.already-added').waitFor({ timeout: 10_000 }).catch(() => fail('availability: Trade Lab Add hides MacKinnon (on the roster) instead of naming him'));
+          await addP(pg, sk[2]);
+          await simulate(pg);
+          await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Custom$/ }).click();
+          await pg.getByLabel('Custom production days').fill('50');
+          await pg.waitForFunction(() => /Custom rate \(last 50 days/.test(document.querySelector('.tl-production')?.textContent ?? ''), null, { timeout: 15_000 });
+          const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${mack.nhlId}.json`)).text());
+          const to = rater.gamesThrough, fromD = addDays(to, -49);
+          const played = f.games.filter((r) => r[4] === 'p' && r[0] >= fromD && r[0] <= to);
+          const goalsRow = (await rows(pg)).find((x) => x.cat === 'G');
+          if (played.length) {
+            const outGoals = parseFloat(goalsRow.out);
+            if (!(outGoals > 0) && played.reduce((t, r) => t + r[6], 0) > 0) fail(`availability: MacKinnon's Custom 50 goals read ${goalsRow.out}, not his real production`);
+            if (/n\/a/.test(goalsRow.outLines[0])) fail(`availability: MacKinnon's Custom 50 reads n/a though he played ${played.length} games in the window`);
+          }
+          const heads = await pg.locator('.tcs-table th.tcs-num').allInnerTexts();
+          if (!heads.includes('ATOI')) fail(`availability: the Projected Production summary has no ATOI column ${heads}`);
+          await ctx.close();
+        }
       }
     }
     // Before the current season has data (stubbed: the Player Rater reports no completed game night) only Last Season is offered, and it is the default.

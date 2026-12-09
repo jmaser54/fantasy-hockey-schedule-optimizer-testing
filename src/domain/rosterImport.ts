@@ -147,18 +147,26 @@ export function matchName(name: string, index: PlayerIndex, teamHint?: TeamId): 
   return candidates.length ? { status: 'suggested', candidates } : { status: 'unmatched' };
 }
 
-/** Autocomplete: every query token must prefix-match a token of the name. */
-export function searchPlayers(query: string, index: PlayerIndex, limit = 8): Player[] {
+/**
+ * Autocomplete: every query token must prefix-match a token of the name. A spaced-out query ("Mac Kinnon", the way a screenshot or a typo splits "MacKinnon") also matches when
+ * its letters, spaces removed, start the full name or the surname, as the import's looser matching already tolerates. `exclude` (ids already on the roster or in the trade) is
+ * applied BEFORE the limit, so hidden players never use up result slots.
+ */
+export function searchPlayers(query: string, index: PlayerIndex, limit = 8, exclude?: ReadonlySet<string>): Player[] {
   const q = normalizeName(query);
   if (q.length < 2) return [];
   const qt = q.split(' ');
+  const qc = qt.join('');
   const hits: { p: Player; rank: number }[] = [];
   for (const p of index.all) {
+    if (exclude?.has(p.id)) continue;
     const n = normalizeName(p.name);
     const nt = n.split(' ');
-    if (!qt.every((t) => nt.some((x) => x.startsWith(t)))) continue;
-    const rank = n.startsWith(q) ? 0 : lastName(n).startsWith(qt[qt.length - 1]!) ? 1 : 2;
-    hits.push({ p, rank });
+    if (qt.every((t) => nt.some((x) => x.startsWith(t)))) {
+      hits.push({ p, rank: n.startsWith(q) ? 0 : lastName(n).startsWith(qt[qt.length - 1]!) ? 1 : 2 });
+    } else if (qt.length > 1 && qc.length >= 3 && (nt.join('').startsWith(qc) || nt.slice(1).join('').startsWith(qc))) {
+      hits.push({ p, rank: 3 });
+    }
   }
   hits.sort((a, b) => a.rank - b.rank || a.p.name.localeCompare(b.p.name));
   return hits.slice(0, limit).map((h) => h.p);

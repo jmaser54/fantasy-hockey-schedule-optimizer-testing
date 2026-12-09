@@ -112,4 +112,21 @@ describe('CategorySummary', () => {
     expect(renderSummary([inn], [out], ['g'], true).container.querySelector('table')).toBeNull();
     expect(renderSummary([], [], ['g']).container.querySelector('table')).toBeNull();
   });
+  it('ATOI is a rate: the higher package ATOI is bold, m:ss, no multiplication by games, and it counts in the record', () => {
+    const hi = impact('Hi', 9, { g: 10, toi: 12600 }), lo = impact('Lo', 1, { g: 10, toi: 11400 }); // 21:00 vs 19:00 per game; games remaining differ and must not matter
+    const { container } = renderSummary([hi], [lo], ['g', 'atoi']);
+    expect(cells(container, 'tr.tcs-head th.tcs-num')).toEqual(['G', 'ATOI']);
+    expect(container.querySelector('tr.tcs-head th[title]:last-of-type, tr.tcs-head th.tcs-last')!.getAttribute('title')).toMatch(/time on ice/i);
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')[1]).toBe('19:00');
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')[1]).toBe('21:00');
+    expect(container.querySelector('tbody tr[data-side="in"] td[data-cat="ATOI"] b')).not.toBeNull();
+    expect(container.querySelector('tbody tr[data-side="out"] td[data-cat="ATOI"] b')).toBeNull();
+    expect(cells(container, 'tfoot td[data-impact]')[1]).toBe('+2:00');
+    expect(container.querySelector('[data-record]')!.textContent).toBe('2–0–0'); // G is better (9 games vs 1) and so is ATOI
+  });
+  it('ATOI with no ice time reads n/a, with no bold side', () => {
+    const { container } = renderSummary([impact('In', 3, { g: 10 })], [impact('Out', 3, { g: 10, toi: 12000 })], ['atoi']);
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['n/a']);
+    expect(container.querySelectorAll('tbody b')).toHaveLength(0);
+  });
 });

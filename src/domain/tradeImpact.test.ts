@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
-import { categorySummary, formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { categorySummary, packageRate, formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 
@@ -235,7 +235,7 @@ describe('category comparison summary', () => {
   it('winner and impact follow the same totals as Projected Production (no separate calculation)', () => {
     const impact = projectedImpact([hughes(4)], [mcdavid(3)], ALL_S);
     const r = categorySummary(impact.rows);
-    for (const c of r.columns) {
+    for (const c of r.columns.filter((x) => x.id !== 'atoi')) {
       const src = row(impact, c.id);
       expect(c.out).toBe(src.out);
       expect(c.incoming).toBe(src.incoming);
@@ -278,10 +278,11 @@ describe('category comparison summary', () => {
     expect(col(rose, 'fol')).toMatchObject({ winner: 'out', delta: { text: '+0.0', tone: 'bad' } });
     expect(rose.record).toEqual({ wins: 0, losses: 1, ties: 0 });
   });
-  it('the record counts better / worse / unchanged categories; n/a categories and ATOI are not counted', () => {
+  it('the record counts better / worse / unchanged categories; n/a categories (here FOW, and ATOI with no ice time) are not counted', () => {
     const noFow = player('x', 3, sample(10, { g: 4, a: 1, fol: 5 })); // no fow component -> n/a
     const r = sum([hughes(3)], [noFow], ['g', 'a', 'fow', 'fol', 'atoi']);
-    expect(r.columns.map((c) => c.id)).toEqual(['g', 'a', 'fow', 'fol']);
+    expect(r.columns.map((c) => c.id)).toEqual(['g', 'a', 'fow', 'fol', 'atoi']);
+    expect(col(r, 'atoi').delta).toBeNull(); // neither sample has ice time
     expect(col(r, 'fow').delta).toBeNull();
     expect(col(r, 'fow').winner).toBeNull();
     const { wins, losses, ties } = r.record;
@@ -319,5 +320,44 @@ describe('category comparison summary', () => {
     const c = col(sum([a], [b], ['g']), 'g');
     expect(c.delta).toEqual({ text: '+0.1', tone: 'good' }); // 0.08 rounds to 0.1; 0.1 - 0.1 would have shown 0
     expect(c.winner).toBe('in');
+  });
+
+  describe('ATOI (a rate: higher wins, no projected total)', () => {
+    const toi = (mins: number, games = 10) => sample(games, { toi: mins * 60 * games });
+    it('shows each side\'s ATOI in seconds per game; the higher ATOI wins, compared unrounded, and counts in the record', () => {
+      const r = sum([player('i', 3, toi(21))], [player('o', 3, toi(19))], ['atoi']);
+      expect(col(r, 'atoi')).toMatchObject({ out: 19 * 60, incoming: 21 * 60, winner: 'in', delta: { text: '+2:00', tone: 'good' } });
+      expect(r.record).toEqual({ wins: 1, losses: 0, ties: 0 });
+      const lost = sum([player('i', 3, toi(19))], [player('o', 3, toi(21))], ['atoi']);
+      expect(col(lost, 'atoi')).toMatchObject({ winner: 'out', delta: { text: '\u22122:00', tone: 'bad' } });
+      expect(lost.record).toEqual({ wins: 0, losses: 1, ties: 0 });
+    });
+    it('is never multiplied by games: the games remaining do not change it', () => {
+      const a = col(sum([player('i', 1, toi(20))], [player('o', 9, toi(18))], ['atoi']), 'atoi');
+      const b = col(sum([player('i', 9, toi(20))], [player('o', 1, toi(18))], ['atoi']), 'atoi');
+      expect(a).toEqual(b);
+    });
+    it('a difference under one second that displays 0:00 still has a winner (decided from the unrounded values); equal values tie', () => {
+      const up = col(sum([player('i', 3, sample(10, { toi: 12004 }))], [player('o', 3, sample(10, { toi: 12000 }))], ['atoi']), 'atoi'); // 1200.4 vs 1200 s
+      expect(up).toMatchObject({ winner: 'in', delta: { text: '+0:00', tone: 'good' } });
+      const tie = sum([player('i', 3, toi(20))], [player('o', 3, toi(20))], ['atoi']);
+      expect(col(tie, 'atoi')).toMatchObject({ winner: null, delta: { text: '0:00', tone: 'even' } });
+      expect(tie.record).toEqual({ wins: 0, losses: 0, ties: 1 });
+    });
+    it('a package is one rate: its players weighted by their own remaining games, never a sum of the players\' rates', () => {
+      const r = sum([player('a', 4, toi(24)), player('b', 1, toi(14))], [player('o', 2, toi(20))], ['atoi']);
+      expect(col(r, 'atoi').incoming).toBeCloseTo((24 * 4 + 14 * 1) / 5 * 60, 9); // 22:00
+      expect(col(r, 'atoi').out).toBe(20 * 60);
+      expect(packageRate([])).toBeNull();
+    });
+    it('a side with a player who has no ice time (or no games) is n/a: no winner, no fabricated value, not counted', () => {
+      const r = sum([player('i', 3, sample(10, { g: 3 }))], [player('o', 3, toi(20))], ['atoi']);
+      expect(col(r, 'atoi')).toMatchObject({ incoming: null, winner: null, delta: null });
+      expect(r.record).toEqual({ wins: 0, losses: 0, ties: 0 });
+    });
+    it('does not add an ATOI total to the Projected Production rows', () => {
+      const row = projectedImpact([player('i', 3, toi(21))], [player('o', 3, toi(19))], ['atoi']).rows[0]!;
+      expect([row.out, row.incoming, row.net]).toEqual([null, null, null]);
+    });
   });
 });

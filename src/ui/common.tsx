@@ -52,7 +52,9 @@ export function PlayerSearch(props: {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
-  const results = useMemo(() => searchPlayers(q, index, 10).filter((p) => !props.exclude?.has(p.id)), [q, index, props.exclude]);
+  const results = useMemo(() => searchPlayers(q, index, 10, props.exclude), [q, index, props.exclude]);
+  // Players the search matched but this screen already has (on the roster or in the trade): named, never silently hidden.
+  const already = useMemo(() => (props.exclude && q.trim().length >= 2 ? searchPlayers(q, index, 3).filter((p) => props.exclude!.has(p.id)) : []), [q, index, props.exclude]);
   const pick = (p: Player | undefined) => {
     if (!p) return;
     props.onPick(p);
@@ -85,7 +87,7 @@ export function PlayerSearch(props: {
       />
       {open && q.trim().length >= 2 && (
         <ul className="suggest" role="listbox">
-          {results.length === 0 && <li className="muted">No players match “{q}”</li>}
+          {results.length === 0 && already.length === 0 && <li className="muted">No players match “{q}”</li>}
           {results.map((p, i) => (
             <li key={p.id} role="option" aria-selected={i === active} onMouseDown={(e) => (e.preventDefault(), pick(p))} onMouseEnter={() => setActive(i)}>
               <span>{p.name}</span>
@@ -94,6 +96,9 @@ export function PlayerSearch(props: {
                 {teams.get(p.team)?.name ?? p.team}
               </span>
             </li>
+          ))}
+          {already.map((p) => (
+            <li key={`already-${p.id}`} className="muted already-added">{p.name} is already on your roster or in this trade</li>
           ))}
         </ul>
       )}
