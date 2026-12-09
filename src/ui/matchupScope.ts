@@ -1,0 +1,101 @@
+/**
+ * Matchup Planner scoped contexts (2026-12-09). The reused views (the roster entry, the day editor pieces) read `useApp()` only, so a scoped `AppCtx` makes them edit one team's matchup
+ * data without any change to them: the opponent's roster entry sees the opponent's roster as `state.roster` and its dispatch is a whitelist routed to `matchup.opponent`; the day editor
+ * sees one team's days and its dispatch writes matchup-only lineups. Nothing here ever dispatches to the saved roster, Games Optimizer's lineups or Trade Lab's draft.
+ */
+import { lineupOf, type Lineup } from '../domain/lineupActions.ts';
+import { membersOn, teamDay, type TeamDay, type TeamDayInput, type TeamRoster } from '../domain/matchupLineup.ts';
+import { toLineupPlayers } from '../domain/roster.ts';
+import type { DayOverride, LineupPlayer, Seat } from '../domain/optimizer.ts';
+import type { ScheduleIndex } from '../domain/schedule.ts';
+import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
+import { EMPTY_SCENARIO, type Action } from '../state/appState.ts';
+import type { TeamKey } from '../state/matchupState.ts';
+import type { AppCtx } from './context.ts';
+
+/** The only actions the opponent's roster entry may dispatch (all routed to the opponent's own roster). `addCustomPlayer` writes the shared player directory, which is harmless and documented. */
+const OPPONENT_ROSTER_ACTIONS = new Set(['addPlayers', 'removePlayer', 'updateEntry', 'replacePlayer', 'clearRoster']);
+
+/** The context the reused roster entry runs in for the opponent. Its `state.roster` is the opponent's; `manual` and the Trade Lab draft are empty so nothing of the user's is shown or touched. */
+export function opponentRosterCtx(root: AppCtx): AppCtx {
+  const opp = root.state.matchup.opponent;
+  const dispatch = (a: Action) => {
+    if (OPPONENT_ROSTER_ACTIONS.has(a.type)) root.dispatch({ type: 'matchupOpponentRoster', action: a as Extract<Action, { type: 'addPlayers' | 'removePlayer' | 'updateEntry' | 'replacePlayer' | 'clearRoster' }> });
+    else if (a.type === 'addCustomPlayer') root.dispatch(a);
+    // anything else is ignored: the opponent's roster entry can never reach the user's own state
+  };
+  const playersMap = new Map<string, Player>();
+  for (const e of opp.roster) {
+    const p = root.resolve(e.playerId);
+    if (p) playersMap.set(e.playerId, p);
+  }
+  return {
+    ...root,
+    state: { ...root.state, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO },
+    dispatch,
+    lineupPlayers: toLineupPlayers(opp.roster, playersMap),
+    days: new Map(),
+    team: { rosterLocked: true, labels: { owner: 'the opponent’s' } },
+  };
+}
+
+/** One team's candidates and the inputs of its per-date pipeline. */
+export interface TeamModel {
+  key: TeamKey;
+  /** Every candidate (current roster first, then former players by their intervals), as lineup players. */
+  players: LineupPlayer[];
+  input: TeamDayInput;
+}
+
+export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
+  const m = root.state.matchup;
+  const team = key === 'me' ? m.me : m.opponent;
+  const current: readonly RosterEntry[] = key === 'me' ? root.state.roster : m.opponent.roster;
+  const currentIds = new Set(current.map((e) => e.playerId));
+  const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
+  const map = new Map<string, Player>();
+  for (const e of [...current, ...former]) {
+    const p = root.resolve(e.playerId);
+    if (p) map.set(e.playerId, p);
+  }
+  const players = toLineupPlayers([...current, ...former], map);
+  const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals };
+  return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}) } };
+}
+
+const sameLineup = (a: Lineup, b: Lineup) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => (a[k] ?? null) === (b[k] ?? null));
+
+/**
+ * The override to store when a team's lineup for a date is edited: nothing (clearing the matchup lineup) when it equals what the day would be without one (the inherited Games Optimizer
+ * lineup, repaired, or the automatic one), else the exact lineup. So choosing the lineup the team would have anyway leaves no matchup-only record.
+ */
+export function makeTeamOverride(model: TeamModel, seats: readonly Seat[], schedule: ScheduleIndex, date: ISODate, next: Lineup): DayOverride | null {
+  const { [date]: _own, ...others } = model.input.overrides;
+  const without = teamDay(date, { ...model.input, overrides: others }, seats, schedule);
+  return sameLineup(lineupOf(without.result), next) ? null : { start: [], sit: [], lineup: next };
+}
+
+/** The context the reused day editor runs in for one team. */
+export function teamEditorCtx(root: AppCtx, model: TeamModel, days: readonly TeamDay[], seats: readonly Seat[]): AppCtx {
+  const key = model.key;
+  const dispatch = (a: Action) => {
+    if (a.type === 'setManual') root.dispatch({ type: 'matchupSetOverride', team: key, date: a.date, override: a.override });
+    else if (a.type === 'clearManual') root.dispatch({ type: 'matchupClearOverrides', team: key, dates: a.dates });
+    // everything else (stars, IR, roster edits) is not available in the day editor
+  };
+  return {
+    ...root,
+    dispatch,
+    lineupPlayers: model.players,
+    days: new Map(days.map((d) => [d.date, d.result])),
+    team: {
+      rosterOn: (date) => membersOn(model.input.roster, date),
+      makeOverride: (date, next) => makeTeamOverride(model, seats, root.data.schedule, date, next),
+      rosterLocked: true,
+      labels:
+        key === 'me'
+          ? { changed: 'Custom lineup', optimized: 'Automatic', note: 'This day uses a saved lineup: yours from Games Optimizer, or one set here for this matchup. Changes made here apply to this matchup only.', reset: 'Reset to Games Optimizer' }
+          : { changed: 'Edited', optimized: 'Automatic', note: 'This day uses a lineup you set for the opponent. It applies to this matchup only.', reset: 'Reset to automatic' },
+    },
+  };
+}

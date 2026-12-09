@@ -996,7 +996,9 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .tabbar .area-row { padding-top: 6px; gap: 8px; }
   /* Phones: each area name on two lines ("Games / Optimizer"), so all three fit. */
   .areas { gap: 2px; }
-  .area { width: min-content; padding: 5px 8px; white-space: normal; line-height: 1.15; text-align: center; }
+  .area { width: min-content; padding: 5px 5px; font-size: 13px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
+  .tabbar .area-row { gap: 4px; }
+  .areas { gap: 0; }
   /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
   .area { position: relative; }
   .area .needs-mark { position: absolute; top: -7px; right: -7px; margin: 0; box-shadow: 0 0 0 2px var(--surface); }
@@ -1309,3 +1311,34 @@ html.card-open, html.card-open body { overflow: hidden; }
 .elig-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .elig-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
 @media (max-width: 600px) { .elig-body .ev-search { max-width: none; } }
+
+/* Matchup Planner (2026-12-09) */
+.mp { min-width: 0; }
+.mp-opp-name { display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
+.mp-opp-roster { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
+.mp-opp-roster > * { max-width: 100%; }
+.mp-record { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.mp-table th, .mp-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top; }
+.mp-table thead th { font-size: 12px; color: var(--muted); }
+.mp-table tbody th { width: 22%; font-weight: 600; }
+.mp-table .mp-win td:last-child { color: var(--good); font-weight: 700; }
+.mp-table .mp-loss td:last-child { color: var(--bad); font-weight: 700; }
+.mp-goalies { margin-top: 8px; }
+.mp-goalies caption { text-align: left; padding: 4px 8px; }
+.mp-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.mp-date { display: flex; flex-direction: column; align-items: center; min-width: 54px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel, #fff); font: inherit; font-size: 12px; cursor: pointer; }
+.mp-date.on { border-color: var(--accent); background: var(--accent-soft); }
+.mp-tags { display: flex; gap: 2px; min-height: 14px; }
+.mp-tag { font-style: normal; font-size: 10px; line-height: 12px; padding: 0 3px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); }
+.mp-tag.mp-adj { background: var(--bad-soft); color: var(--bad); }
+.mp-tag.mp-opp { background: var(--good-soft); color: var(--good); }
+.mp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.mp-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mp-col-title { margin: 0; font-size: 15px; }
+.mp-player-changes { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.mp-interval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mp-roster-changes > summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 760px) {
+  .mp-cols { grid-template-columns: 1fr; }
+}

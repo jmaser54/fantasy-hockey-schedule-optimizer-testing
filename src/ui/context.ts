@@ -25,7 +25,7 @@ export interface TeamCaps {
   /** Hides the roster-level controls inside the day editor (★ and IR): the roster is edited elsewhere. */
   rosterLocked?: boolean;
   /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */
-  labels?: { changed?: string; optimized?: string; note?: string; reset?: string };
+  labels?: { changed?: string; optimized?: string; note?: string; reset?: string; /** Roster entry copy: "your" by default, "the opponent's" for the opponent's roster. */ owner?: string };
 }
 
 export interface AppCtx {

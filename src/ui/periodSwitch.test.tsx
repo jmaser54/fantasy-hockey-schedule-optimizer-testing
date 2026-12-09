@@ -211,8 +211,8 @@ describe('schedule header words (mobile wrapping, 2026-12-07)', () => {
 });
 
 describe('main navigation (2026-12-07)', () => {
-  it('Games Optimizer, Stats Normalizer, Trade Lab, then Settings (the former My Team) on the far right', () => {
-    expect(AREAS.map((a) => a.label)).toEqual(['Games Optimizer', 'Stats Normalizer', 'Trade Lab', 'Settings']);
+  it('Games Optimizer, Stats Normalizer, Matchup Planner (2026-12-09), Trade Lab, then Settings (the former My Team) on the far right', () => {
+    expect(AREAS.map((a) => a.label)).toEqual(['Games Optimizer', 'Stats Normalizer', 'Matchup Planner', 'Trade Lab', 'Settings']);
     expect(AREAS[0]!.id).toBe('planner'); // Games Optimizer stays the landing area
     expect(AREAS.at(-1)).toMatchObject({ id: 'team', first: 'roster' }); // same destination, roster and League Settings
   });

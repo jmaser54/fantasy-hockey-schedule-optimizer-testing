@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, type PeriodMode } from './periodModes.ts';
+import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, roundChosen, shouldApplyTradeLabDefault, shouldRestoreAfterTradeLab, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -23,6 +23,8 @@ import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
+import { MatchupView } from './Matchup.tsx';
+import { defaultMatchupPeriod } from '../domain/matchupScore.ts';
 
 const TABS = [
   // Order and labels: owner decision 2026-11-24 (Schedules and Grid were one "Team Schedules" page).
@@ -42,22 +44,26 @@ const TEAM_TABS = [
 ] as const;
 /** Trade Lab is its own top-level destination (owner decision 2026-12-03); #trades is unchanged. */
 const TRADE_TABS = [{ id: 'trades', label: 'Trade Lab' }] as const;
-const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...TEAM_TABS, ...TRADE_TABS];
+/** Matchup Planner (2026-12-09, Testing): its own top-level destination between Stats Normalizer and Trade Lab. */
+const MATCHUP_TABS = [{ id: 'matchup', label: 'Matchup Planner' }] as const;
+const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...TEAM_TABS, ...MATCHUP_TABS, ...TRADE_TABS];
 type TabId = (typeof ALL_TABS)[number]['id'];
 const isEvaluatorTab = (t: TabId) => EVALUATOR_TABS.some((e) => e.id === t);
 const isTeamTab = (t: TabId) => TEAM_TABS.some((e) => e.id === t);
 const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
+const isMatchupTab = (t: TabId) => MATCHUP_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
-type AreaId = 'planner' | 'evaluator' | 'team' | 'trades';
+type AreaId = 'planner' | 'evaluator' | 'matchup' | 'team' | 'trades';
 export const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
   { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
+  { id: 'matchup', label: 'Matchup Planner', first: 'matchup' },
   { id: 'trades', label: 'Trade Lab', first: 'trades' },
   { id: 'team', label: 'Settings', first: 'roster' },
 ];
-const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, team: TEAM_TABS, trades: TRADE_TABS };
-const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : isTradeTab(t) ? 'trades' : 'planner');
+const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, matchup: MATCHUP_TABS, team: TEAM_TABS, trades: TRADE_TABS };
+const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : isTradeTab(t) ? 'trades' : isMatchupTab(t) ? 'matchup' : 'planner');
 
 const isAboutHash = () => globalThis.location?.hash === '#about';
 
@@ -245,8 +251,9 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
-            periodBar={!about && (area === 'planner' || area === 'trades')}
+            periodBar={!about && (area === 'planner' || area === 'trades' || area === 'matchup')}
             onTradeLab={!about && tab === 'trades'}
+            onMatchup={!about && tab === 'matchup'}
             onOpenSettings={() => go('league-settings')}
           >
             {about && <AboutView />}
@@ -256,6 +263,7 @@ export function App() {
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
+            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
           </Ready>
@@ -347,6 +355,8 @@ function Ready(props: {
   periodBar: boolean;
   /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */
   onTradeLab?: boolean;
+  /** The Matchup Planner is the destination being shown: it opens on `defaultMatchupPeriod`, never on Full Playoffs. */
+  onMatchup?: boolean;
   onOpenSettings: () => void;
   children: React.ReactNode;
 }) {
@@ -380,6 +390,7 @@ function Ready(props: {
   const chosePeriod = () => {
     deliberate.current = true;
     setTradeLabDefault(false);
+    setMatchupDefault(false);
   };
   const setMode = (m: Mode) => {
     chosePeriod();
@@ -406,6 +417,25 @@ function Ready(props: {
       setTradeLabDefault(false);
     }
   }, [props.onTradeLab]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Matchup Planner's default period (2026-12-09): the active playoff round, else the next round starting in Next Week, else Next Week (`defaultMatchupPeriod`). Applied once per visit while the user
+  // has chosen no period; not saved; the mode and round the visit had are restored on leaving the area. A deliberate choice stands and is never overridden.
+  const [matchupDefault, setMatchupDefault] = useState(false);
+  const beforeMatchup = useRef<{ mode: Mode; round: string | null }>({ mode: DEFAULT_PERIOD_MODE, round: null });
+  useEffect(() => {
+    if (props.onMatchup && !deliberate.current && !matchupDefault) {
+      beforeMatchup.current = { mode, round: chosenRound };
+      const d = defaultMatchupPeriod(easternToday(), state.periods, state.periodsReviewed);
+      if (d.kind === 'round') {
+        setModeState('playoffs');
+        setChosenRound(d.round.id);
+      } else setModeState('week');
+      setMatchupDefault(true);
+    } else if (!props.onMatchup && matchupDefault) {
+      setModeState(beforeMatchup.current.mode);
+      setChosenRound(beforeMatchup.current.round);
+      setMatchupDefault(false);
+    }
+  }, [props.onMatchup]); // eslint-disable-line react-hooks/exhaustive-deps
   const [customPeriods, setCustomPeriods] = useState<CustomPeriod[]>(() => [newCustomPeriod()]);
   const [customTotal, setCustomTotal] = useState(false);
 
@@ -438,7 +468,7 @@ function Ready(props: {
     return out;
   }, [customPeriods, customTotal]);
 
-  const windows = mode === 'thisWeek' ? [thisWeekWindow] : mode === 'week' ? [weekWindow] : mode === 'playoffs' ? playoffWindows : customWindows;
+  const windows = mode === 'thisWeek' ? [thisWeekWindow] : mode === 'week' ? [weekWindow] : mode === 'playoffs' ? (props.onMatchup ? playoffWindows.filter((w) => w.id !== FULL_PLAYOFFS_ID) : playoffWindows) : customWindows;
   // Playoffs default to Full Playoffs (until a round is chosen this session); Custom to its first period. Neither has a window until one exists.
   const selection = periodSelection(mode, chosenRound, state.selection);
   const selected: Window | undefined = windows.find((w) => w.id === selection) ?? windows[0];

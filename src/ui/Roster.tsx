@@ -36,8 +36,10 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
   { id: 'search', label: 'Search Players' },
 ];
 
-export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
-  const { state, dispatch, resolve, toast } = useApp();
+/** `onGoLineup` is optional: the Matchup Planner's opponent roster has no lineup page to go to (no button then). */
+export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
+  const { state, dispatch, resolve, toast, team } = useApp();
+  const owner = team?.labels?.owner ?? 'your';
   const [mode, setMode] = useState<InputMode>('paste');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   // Entry tools (2026-11-26): always shown while the roster is empty; once it has players they fold into one
@@ -67,7 +69,7 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
   const issues = validateRoster(state.roster, playersMap, state.league);
 
   const add = (p: Player) => {
-    if (onRoster.has(p.id)) return toast(`${p.name} is already on your roster`);
+    if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);
     dispatch({ type: 'addPlayers', ids: [p.id] });
     toast(`Added ${p.name}`);
   };
@@ -121,7 +123,7 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
               <ClearRosterButton />
             </div>
           )}
-          {state.roster.length > 0 && (
+          {state.roster.length > 0 && onGoLineup && (
             <button className="btn small roster-lineup-btn" onClick={onGoLineup}>
               View Lineup →
             </button>
@@ -197,7 +199,7 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
       {state.roster.length === 0 ? (
         <div className="panel empty">
           <strong>No Players Yet</strong>
-          Search above, or paste your whole roster from your league site.
+          Search above, or paste {owner} whole roster from {team ? 'the league site' : 'your league site'}.
         </div>
       ) : (
         <RosterTable />
@@ -209,9 +211,10 @@ export function RosterView({ onGoLineup }: { onGoLineup: () => void }) {
 /** No autofocus: focusing on mount made phones zoom or jump when switching modes (owner report, 2026-11-21). */
 function PasteBox({ onImport }: { onImport: (text: string) => ImportOutcome }) {
   const [text, setText] = useState('');
+  const owner = useApp().team?.labels?.owner ?? 'your';
   return (
     <div className="stack" style={{ gap: 8 }}>
-      <p className="paste-hint">Paste your roster page - player names detected automatically</p>
+      <p className="paste-hint">Paste {owner} roster page - player names detected automatically</p>
       <textarea
         className="paste-box"
         value={text}
@@ -338,13 +341,14 @@ function ImportReview(props: {
 }) {
   const { teams, dispatch, toast } = useApp();
   const [creating, setCreating] = useState<string | null>(null);
+  const owner = useApp().team?.labels?.owner ?? 'your';
   const lines = props.outcome.review;
   const set = (i: number, choice: string | null) => props.onChange(lines.map((l, k) => (k === i ? { ...l, choice } : l)));
   const chosen = [...new Set(lines.map((l) => l.choice).filter((c): c is string => !!c && !props.onRoster.has(c)))];
   const o = props.outcome;
   const summary = [
     o.added ? `${o.added} added` : '',
-    o.alreadyOnRoster ? `${o.alreadyOnRoster} already on your roster` : '',
+    o.alreadyOnRoster ? `${o.alreadyOnRoster} already on ${owner} roster` : '',
     lines.length ? `${lines.length} need${lines.length === 1 ? 's' : ''} a look` : '',
   ].filter(Boolean);
   const createForm = (key: string, name: string, teamHint?: string, onCreated?: (p: Player) => void) =>
@@ -628,7 +632,7 @@ function RosterTable() {
  * action as before.
  */
 function ClearRosterButton() {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch, toast, team } = useApp();
   const [asking, setAsking] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   if (state.roster.length === 0) return null;
@@ -641,6 +645,7 @@ function ClearRosterButton() {
       {asking && createPortal(
         <ConfirmClearDialog
           count={state.roster.length}
+          owner={team?.labels?.owner}
           onCancel={() => {
             setAsking(false);
             btn.current?.focus({ preventScroll: true });
@@ -658,13 +663,13 @@ function ClearRosterButton() {
 }
 
 /** The confirmation wording of Clear Roster (unchanged from the former native confirm()). */
-export const clearRosterMessage = (count: number) => `Remove all ${count} players from your roster? This can’t be undone. Your league settings are kept.`;
+export const clearRosterMessage = (count: number, owner = 'your') => `Remove all ${count} players from ${owner} roster? This can’t be undone. Your league settings are kept.`;
 
 /**
  * In-app confirmation for Clear Roster (replaces the native confirm(), which some desktop browsers suppress or auto-cancel, leaving the button doing nothing).
  * An alertdialog: Cancel has the initial focus, Escape / Cancel / the backdrop cancel, Tab stays inside the two buttons.
  */
-export function ConfirmClearDialog({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
+export function ConfirmClearDialog({ count, onCancel, onConfirm, owner }: { count: number; onCancel: () => void; onConfirm: () => void; owner?: string }) {
   const cancelBtn = useRef<HTMLButtonElement>(null);
   const confirmBtn = useRef<HTMLButtonElement>(null);
   const cancel = useRef(onCancel);
@@ -698,7 +703,7 @@ export function ConfirmClearDialog({ count, onCancel, onConfirm }: { count: numb
           </span>
           <div className="confirm-text">
             <h2 id="clear-roster-title" className="confirm-title">Clear Roster</h2>
-            <p id="clear-roster-msg" className="confirm-msg">{clearRosterMessage(count)}</p>
+            <p id="clear-roster-msg" className="confirm-msg">{clearRosterMessage(count, owner)}</p>
           </div>
         </div>
         <div className="confirm-actions">

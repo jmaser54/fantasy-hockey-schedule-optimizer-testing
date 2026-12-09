@@ -514,9 +514,9 @@ try {
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (order.join('|') !== 'Schedules|Grid|Lineup') fail(`Games Optimizer tab order: ${order.join(', ')}`);
-  // Four product areas (2026-12-03: Trade Lab is its own top-level destination, with no second row; 2026-12-07: My Team is Settings, last): Settings holds My Roster and League Settings.
+  // Five product areas (Matchup Planner added 2026-12-09, between Stats Normalizer and Trade Lab; four before. 2026-12-03: Trade Lab is its own top-level destination, with no second row; 2026-12-07: My Team is Settings, last): Settings holds My Roster and League Settings.
   const areaNames = (await page.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Trade Lab|Settings') fail(`product areas: ${areaNames.join(', ')}`);
+  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Settings') fail(`product areas: ${areaNames.join(', ')}`);
   if (await page.locator('.settings-btn').count()) fail('the top-bar League Settings button is still shown');
   await page.getByRole('tab', { name: 'Grid', exact: true }).click();
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
@@ -584,7 +584,7 @@ try {
     if (!page.url().endsWith('#player-rankings')) fail(`Stats Normalizer did not reopen on its last tab (${page.url()})`);
     await areaBtn('Games Optimizer').click();
     if ((await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.trim()).join('|') !== 'Schedules|Grid|Lineup') fail('Games Optimizer tabs changed');
-    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | Trade Lab | Settings, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
+    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | Matchup Planner | Trade Lab | Settings, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
   }
   const myTeam = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
   await myTeam();
