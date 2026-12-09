@@ -54,11 +54,11 @@ describe('index.html', () => {
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, LIVE)));
     expect(strip(fillSiteUrls(html, TESTING))).toBe(strip(fillSiteUrls(html, { SITE_URL: 'https://playoffplanner.com/' })));
     const out = fillSiteUrls(html, TESTING);
-    expect(tag(out, 'name', 'description')).toBe('Plan your next week — and your playoff run. Add your roster to see the best moves for your team.');
+    expect(tag(out, 'name', 'description')).toBe('Fantasy hockey playoff schedule planner: find the NHL teams that give your lineup the most games, compare players with normalized stats and test trades.');
     expect(tag(out, 'property', 'og:description')).toBe(tag(out, 'name', 'description'));
     expect(out).toContain(`rel="canonical" href="${siteUrl(TESTING)}"`);
     expect(tag(out, 'name', 'twitter:card')).toBe('summary_large_image');
-    expect(out).toContain('<title>Fantasy Hockey Playoff Planner</title>');
+    expect(out).toContain('<title>Fantasy Hockey Playoff Planner – Schedule &amp; Lineup Tools</title>');
   });
 });
 
