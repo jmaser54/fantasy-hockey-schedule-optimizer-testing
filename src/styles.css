@@ -690,7 +690,8 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
   .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
   .tcs-table tbody tr[data-side="out"] > * { border-bottom: 1px solid var(--surface); }
   .tcs-table tbody tr[data-side="in"] td.tcs-num, .tcs-table tbody tr[data-side="in"] th.tcs-names { border-left: 1px solid var(--surface); }
-  .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding-left: 4px; padding-right: 0; vertical-align: middle; }
+  .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding-left: 4px; padding-right: 0; display: flex; align-items: center; justify-content: center; } /* grid items ignore vertical-align */
+  .tcs-table tbody th.tcs-names { display: flex; flex-direction: column; justify-content: center; align-items: center; }
   .tcs-table tfoot td.tcs-names, .tcs-table tfoot td.tcs-recc { display: none; }
   .tcs-table tfoot td { padding-top: 5px; padding-bottom: 5px; text-align: right; padding-right: 2px; }
   .tcs-rec { font-size: 19px; }
