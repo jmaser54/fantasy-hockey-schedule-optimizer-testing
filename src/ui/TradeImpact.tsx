@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import {
   availableBases, customWindow, effectiveBasis, parseCustomDays, rateSampleFor, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
@@ -302,6 +302,9 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
   const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name">{p.name}</span>));
   const { wins, losses, ties } = summary.record;
   const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
+  const last = summary.columns.length - 1;
+  // The category's position, so the phone layout (categories as rows) can place each cell by CSS without a second copy of the table.
+  const at = (i: number) => ({ '--i': i }) as CSSProperties;
   const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
   const node = (
     <section className="tcs-section">
@@ -311,8 +314,8 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
           <tbody>
             <tr className="tcs-head">
               <th className="tcs-names"><span className="sr-only">Players</span></th>
-              {summary.columns.map((c) => (
-                <th key={c.id} scope="col" className="tcs-num" title={c.title}>{c.label}</th>
+              {summary.columns.map((c, i) => (
+                <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
               ))}
               <td rowSpan={3} className="tcs-recc">
                 <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
@@ -321,8 +324,8 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
             {([['out', outP], ['in', inP]] as const).map(([side, list]) => (
               <tr key={side} data-side={side}>
                 <th scope="row" className="tcs-names">{names(list)}</th>
-                {summary.columns.map((c) => (
-                  <td key={c.id} className="tcs-num" data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
+                {summary.columns.map((c, i) => (
+                  <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
                 ))}
               </tr>
             ))}
@@ -330,8 +333,8 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
           <tfoot>
             <tr className="tcs-impact">
               <td className="tcs-names" />
-              {summary.columns.map((c) => (
-                <td key={c.id} className="tcs-num" data-cat={c.label} data-impact>
+              {summary.columns.map((c, i) => (
+                <td key={c.id} style={at(i)} className="tcs-num" data-cat={c.label} data-impact>
                   {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
                 </td>
               ))}

@@ -659,13 +659,42 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tcs-rec.bad { color: #be123c; } /* the planner's crimson (as in the lineup's avoidable-benching marks) */
 .tcs-table tr.tcs-head th.tcs-names { border-top-left-radius: 8px; }
 .tcs-table tbody tr[data-side="in"] th.tcs-names { border-bottom-left-radius: 8px; }
-.tcs-table tbody td.tcs-recc { border-radius: 0 8px 8px 0; }
+.tcs-table tr.tcs-head th.tcs-last { border-top-right-radius: 8px; }
+.tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
+.tcs-table tbody td.tcs-recc { background: transparent; } /* the record sits outside the shaded surface, in its own column */
 .tcs-table tbody td.tcs-num { font-size: 14px; }
 .tcs-table tbody td.tcs-recc { vertical-align: middle; }
 .tcs-table tbody td.tcs-num b { font-weight: 800; }
 .tcs-table tfoot td { padding-top: 8px; }
 .tcs-delta { font-weight: 700; font-style: italic; font-size: 13px; }
 @media (max-width: 400px) { .tcs-table th, .tcs-table td { padding-left: 6px; padding-right: 6px; } .tcs-table .tcs-recc { width: 66px; min-width: 66px; max-width: 66px; padding-left: 3px; padding-right: 3px; } .tcs-rec { font-size: 19px; } .tcs-table .tcs-names { min-width: 100px; max-width: 116px; } }
+/* Phones (the breakpoint where the Out / In summary above stacks): the table is transposed with CSS grid, one table and no copy. Categories are rows; the two sides are columns, labelled with
+   the players; the impact figures are a column and the record the top of it, both outside the shaded surface. Everything fits the width, so nothing scrolls. */
+@media (max-width: 560px) {
+  .tcs-table { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; width: 100%; min-width: 0; }
+  .tcs-table tbody, .tcs-table tfoot, .tcs-table tr { display: contents; }
+  .tcs-table th, .tcs-table td { text-align: center; min-width: 0; max-width: none; width: auto; position: static; border-radius: 0; }
+  .tcs-table .tcs-names, .tcs-table .tcs-recc { min-width: 0; max-width: none; width: auto; position: static; }
+  .tcs-table tr.tcs-head th.tcs-last, .tcs-table tbody tr[data-side="in"] td.tcs-last, .tcs-table tbody tr[data-side="in"] th.tcs-names, .tcs-table tr.tcs-head th.tcs-names { border-radius: 0; }
+  .tcs-table tr.tcs-head th.tcs-names { grid-column: 1; grid-row: 1; border-top-left-radius: 8px; }
+  .tcs-table tr[data-side="out"] th.tcs-names { grid-column: 2; grid-row: 1; }
+  .tcs-table tr[data-side="in"] th.tcs-names { grid-column: 3; grid-row: 1; border-top-right-radius: 8px; }
+  .tcs-table tbody th.tcs-names { text-align: center; vertical-align: middle; border-bottom: 1px solid var(--surface); }
+  .tcs-table tr.tcs-head th.tcs-num { grid-column: 1; grid-row: calc(var(--i) + 2); text-align: left; }
+  .tcs-table tr[data-side="out"] td.tcs-num { grid-column: 2; grid-row: calc(var(--i) + 2); }
+  .tcs-table tr[data-side="in"] td.tcs-num { grid-column: 3; grid-row: calc(var(--i) + 2); }
+  .tcs-table tfoot td.tcs-num { grid-column: 4; grid-row: calc(var(--i) + 2); }
+  .tcs-table tr.tcs-head th.tcs-num, .tcs-table tbody td.tcs-num { border-bottom: 1px solid var(--surface); }
+  .tcs-table tr.tcs-head th.tcs-last { border-bottom-left-radius: 8px; border-bottom-color: transparent; }
+  .tcs-table tbody tr[data-side="out"] td.tcs-last, .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-color: transparent; }
+  .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
+  .tcs-table tbody tr[data-side="out"] > * { border-bottom: 1px solid var(--surface); }
+  .tcs-table tbody tr[data-side="in"] td.tcs-num, .tcs-table tbody tr[data-side="in"] th.tcs-names { border-left: 1px solid var(--surface); }
+  .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding-left: 4px; padding-right: 0; vertical-align: middle; }
+  .tcs-table tfoot td.tcs-names, .tcs-table tfoot td.tcs-recc { display: none; }
+  .tcs-table tfoot td { padding-top: 5px; padding-bottom: 5px; text-align: right; padding-right: 2px; }
+  .tcs-rec { font-size: 19px; }
+}
 .tl-lineup { gap: 8px; }
 .lu-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lu-stat { background: var(--surface-2); border-radius: 10px; padding: 6px 10px 7px; display: grid; gap: 0; text-align: center; }
