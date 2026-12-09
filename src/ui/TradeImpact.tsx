@@ -156,7 +156,7 @@ function Side({ label, total, row, lines }: { label: string; total: number | nul
  * The production-basis controls (Season / Last Season / Custom and the Custom day count). They govern both Projected Production and Projection Breakdown, so they sit with Projected
  * Production at the top (2026-12-09); the markup, options and behavior are unchanged from when they were in the Projection Breakdown header.
  */
-function ProductionControls({ rate, onBasis, onCustomDays }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void }) {
+export function ProductionControls({ rate, onBasis, onCustomDays }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void }) {
   // What was typed in the Custom box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Custom returns.
   const [draft, setDraft] = useState(String(rate.customDays));
   const draftValid = parseCustomDays(draft) !== null;

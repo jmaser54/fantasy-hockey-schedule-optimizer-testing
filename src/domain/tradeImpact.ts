@@ -115,6 +115,22 @@ const LABELS = new Map<string, string>(SKATER_CATEGORIES.map((c) => [c.id, c.lab
 
 const available = (d: CatDef, c: Comps, defenseman: boolean) => d.needs(defenseman).every((k) => c[k] !== null && c[k] !== undefined);
 
+/**
+ * A counting category's total from summed components (a window's totals, or the sum of game-log rows), by the same definitions the projection uses (PTS, PPA, SHA, STP*, DEF, HAT, ...).
+ * Null when a needed component is missing (never a guess) and for ATOI, an average that has no total. Exported for the Matchup Planner's actual-to-date totals (2026-12-09).
+ */
+export function categoryTotal(id: string, c: Comps, defenseman: boolean): N {
+  const d = DEFS.get(id);
+  if (!d || d.kind === 'average' || !available(d, c, defenseman)) return null;
+  return d.total!(c, defenseman);
+}
+
+/** Whether a skater category is an average (ATOI) and whether fewer is better, by the same definitions as the projection. Undefined for an unknown id. */
+export function categoryTraits(id: string): { average: boolean; lower: boolean } | undefined {
+  const d = DEFS.get(id);
+  return d ? { average: d.kind === 'average', lower: d.lower } : undefined;
+}
+
 /** One player's per-game value in a category: a counting category's total / games, or ATOI in seconds. Null when the data does not support it. */
 export function perGameValue(id: string, s: Sample | undefined, defenseman: boolean): N {
   const d = DEFS.get(id);

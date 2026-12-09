@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
-import { categorySummary, packageRate, formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
+import { categorySummary, categoryTotal, categoryTraits, packageRate, formatDelta, formatValue, perGameValue, projectedImpact, rateSample, remainingFrom, remainingGameDates, type ImpactPlayer, type Sample } from './tradeImpact.ts';
 
 const ALL_S = ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shg', 'sha', 'shp', 'stpg', 'stpa', 'stp', 'gwg', 'hat', 'def', 'sog', 'hit', 'blk', 'pim', 'pm', 'fow', 'fol', 'atoi'];
 
@@ -359,5 +359,39 @@ describe('category comparison summary', () => {
       const row = projectedImpact([player('i', 3, toi(21))], [player('o', 3, toi(19))], ['atoi']).rows[0]!;
       expect([row.out, row.incoming, row.net]).toEqual([null, null, null]);
     });
+  });
+});
+
+describe('categoryTotal (summed components, same definitions as the projection)', () => {
+  const c = { g: 4, a: 6, ppp: 5, ppg: 2, shg: 1, shp: 1, hat: 1, toi: 3600 };
+  it('derives PTS, PPA, SHA, STP* and DEF exactly as the projection does', () => {
+    expect(categoryTotal('pts', c, false)).toBe(10);
+    expect(categoryTotal('ppa', c, false)).toBe(3);
+    expect(categoryTotal('sha', c, false)).toBe(0);
+    expect(categoryTotal('stpg', c, false)).toBe(3);
+    expect(categoryTotal('stpa', c, false)).toBe(3);
+    expect(categoryTotal('stp', c, false)).toBe(6);
+    expect(categoryTotal('def', c, true)).toBe(10);
+    expect(categoryTotal('def', c, false)).toBe(0); // forwards have no DEF
+    expect(categoryTotal('hat', c, false)).toBe(1);
+  });
+  it('is null when a needed component is missing, for an average (ATOI) and for an unknown id: never a guess', () => {
+    expect(categoryTotal('pts', { g: 4 }, false)).toBeNull();
+    expect(categoryTotal('ppa', { ppp: 5, ppg: null }, false)).toBeNull();
+    expect(categoryTotal('atoi', c, false)).toBeNull();
+    expect(categoryTotal('nope', c, false)).toBeNull();
+  });
+  it('agrees with the per-game value: total / games for every counting category the projection supports', () => {
+    for (const id of ALL_S.filter((x) => x !== 'atoi')) {
+      const comps = { g: 8, a: 12, ppp: 6, ppg: 3, shg: 1, shp: 2, sog: 40, hit: 20, blk: 10, pim: 4, pm: 2, gwg: 1, fow: 30, fol: 25, hat: 1, toi: 4000 };
+      const total = categoryTotal(id, comps, id === 'def');
+      expect(perGameValue(id, { games: 4, c: comps }, id === 'def')).toBeCloseTo((total ?? NaN) / 4, 12);
+    }
+  });
+  it('reports which categories are averages and which are inverse', () => {
+    expect(categoryTraits('atoi')).toEqual({ average: true, lower: false });
+    expect(categoryTraits('fol')).toEqual({ average: false, lower: true });
+    expect(categoryTraits('g')).toEqual({ average: false, lower: false });
+    expect(categoryTraits('zzz')).toBeUndefined();
   });
 });

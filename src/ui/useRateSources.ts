@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HISTORICAL_SEASONS, type GameLogFile, type PlayerRaterFile } from '../data/format.ts';
-import { loadGameLog, loadPlayerRater } from '../data/load.ts';
+import { loadPlayerRater } from '../data/load.ts';
 import type { RateSelection, RateSources } from '../domain/productionRate.ts';
 import { useApp } from './context.ts';
+import { loadCachedGameLog } from './gameLogs.ts';
 
 /** The completed season before `current` (Last Season), if the app has a snapshot of it. */
 export const lastSeasonOf = (current: string): string | undefined => HISTORICAL_SEASONS.find((h) => h.season < current)?.season;
 
 const lastCache = new Map<string, Promise<PlayerRaterFile | undefined>>();
-const logCache = new Map<number, Promise<GameLogFile | null>>();
 
 /**
  * What the selected production basis reads from (2026-12-07): the current Player Rater file (already loaded by the page), Last Season's file only while Last Season is the basis, and
@@ -42,13 +42,7 @@ export function useRateSources(sel: RateSelection, current: PlayerRaterFile | un
     if (sel.basis !== 'custom' || !idKey) return;
     let live = true;
     for (const id of idKey.split(',').map(Number)) {
-      let p = logCache.get(id);
-      if (!p) {
-        p = loadGameLog(id).then((r) => (r.status === 'ok' ? r.file : null));
-        logCache.set(id, p);
-      }
-      void p.then((file) => {
-        if (!file && logCache.get(id) === p) logCache.delete(id);
+      void loadCachedGameLog(id).then((file) => {
         if (live) setLogs((m) => (m.get(id) === file ? m : new Map(m).set(id, file)));
       });
     }
