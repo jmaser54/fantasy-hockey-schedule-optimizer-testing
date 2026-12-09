@@ -996,7 +996,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .tabbar .area-row { padding-top: 6px; gap: 8px; }
   /* Phones: each area name on two lines ("Games / Optimizer"), so all three fit. */
   .areas { gap: 2px; }
-  .area { width: min-content; padding: 5px 5px; font-size: 13px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
+  .area { width: min-content; padding: 5px 4px; font-size: 12px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
   .tabbar .area-row { gap: 4px; }
   .areas { gap: 0; }
   /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
