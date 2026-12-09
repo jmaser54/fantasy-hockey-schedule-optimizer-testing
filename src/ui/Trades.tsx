@@ -241,7 +241,7 @@ function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected,
     <>
       <TradeSummary ins={ins} outs={outs} />
 
-      <CategorySummary ins={ins} outs={outs} rater={rater} rate={rate} periodOver={periodOver} />
+      <CategorySummary ins={ins} outs={outs} rater={rater} rate={rate} onBasis={(basis: RateBasis) => setRateChoice({ ...rateChoice, basis })} onCustomDays={(customDays: number) => setRateChoice({ ...rateChoice, customDays })} periodOver={periodOver} />
 
       <section className="tl-card tl-lineup">
         <div className="tl-card-head">
@@ -291,7 +291,7 @@ function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected,
         )}
       </section>
 
-      <ProjectedProduction ins={ins} outs={outs} rater={rater} rate={rate} onBasis={(basis: RateBasis) => setRateChoice({ ...rateChoice, basis })} onCustomDays={(customDays: number) => setRateChoice({ ...rateChoice, customDays })} periodName={selected.name} periodOver={periodOver} />
+      <ProjectedProduction ins={ins} outs={outs} rater={rater} rate={rate} periodName={selected.name} periodOver={periodOver} />
     </>
   );
 }

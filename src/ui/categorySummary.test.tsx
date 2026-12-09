@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SCORING } from '../domain/scoring.ts';
 import type { ImpactPlayer } from '../domain/tradeImpact.ts';
 import { Ctx, type AppCtx } from './context.ts';
+import type { RateBasis } from '../domain/productionRate.ts';
 import { CategorySummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
 
 afterEach(() => {
@@ -12,14 +13,14 @@ afterEach(() => {
 
 const impact = (id: string, scheduled: number, c: Record<string, number>): ImpactPlayer => ({ id, name: id, defenseman: false, scheduled, rate: { games: 10, c } });
 const entry = (p: ImpactPlayer): TradeEntry => ({ id: p.id, name: p.name, positions: ['C'], onIr: false, impact: p });
-const rate = { ready: true } as RateInfo;
+const rate = { ready: true, basis: 'season', bases: ['season', 'last-season', 'custom'], customDays: 30, seasonData: true, lastSeason: '20252026', anchor: '2026-12-07' } as RateInfo;
 const rater = { ready: true, file: {} } as never;
 
-function renderSummary(ins: ImpactPlayer[], outs: ImpactPlayer[], skater: string[], periodOver = false) {
+function renderSummary(ins: ImpactPlayer[], outs: ImpactPlayer[], skater: string[], periodOver = false, onBasis: (b: RateBasis) => void = () => {}) {
   const ctx = { state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater } } } as unknown as AppCtx;
   return render(
     <Ctx.Provider value={ctx}>
-      <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} periodOver={periodOver} />
+      <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} onBasis={onBasis} onCustomDays={() => {}} periodOver={periodOver} />
     </Ctx.Provider>,
   );
 }
@@ -93,6 +94,19 @@ describe('CategorySummary', () => {
     expect(state({ g: 5, a: 5, sog: 20 }, ['g', 'a', 'sog'])).toEqual(['1–2–0', 'bad', 'tcs-rec bad']);
     expect(state({ g: 20, a: 5, sog: 10, hit: 10 }, ['g', 'a', 'sog', 'hit'])).toEqual(['1–1–2', 'even', 'tcs-rec even']); // ties do not tip it
     expect(state({ g: 10 }, ['g'])).toEqual(['0–0–1', 'even', 'tcs-rec even']);
+  });
+  it('the production controls sit with Projected Production (in its heading row), with every basis, and choosing one reports it; they stay when there is no table', () => {
+    const picked: string[] = [];
+    const { container } = renderSummary([impact('I', 1, { g: 20 })], [impact('O', 1, { g: 10 })], ['g'], false, (b) => picked.push(b));
+    const section = container.querySelector('.tcs-section')!;
+    expect(section.querySelector('.tl-card-head h3')!.textContent).toBe('Projected Production');
+    expect(section.querySelector('.tl-card-head .impact-controls .impact-window')).not.toBeNull();
+    expect([...section.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last Season', 'Custom']);
+    (section.querySelectorAll('.impact-window button')[1] as HTMLButtonElement).click();
+    expect(picked).toEqual(['last-season']);
+    const none = renderSummary([], [], ['g'], true).container;
+    expect(none.querySelector('table')).toBeNull();
+    expect(none.querySelector('.impact-window')).not.toBeNull();
   });
   it('shows nothing when the period has no games left or nobody is projected', () => {
     expect(renderSummary([inn], [out], ['g'], true).container.querySelector('table')).toBeNull();

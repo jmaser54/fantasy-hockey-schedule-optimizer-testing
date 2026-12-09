@@ -680,27 +680,27 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
   .tcs-table tr[data-side="out"] th.tcs-names { grid-column: 2; grid-row: 1; }
   .tcs-table tr[data-side="in"] th.tcs-names { grid-column: 3; grid-row: 1; border-top-right-radius: 8px; }
   .tcs-table tbody th.tcs-names { text-align: center; vertical-align: middle; border-bottom: 1px solid var(--surface); }
-  .tcs-table tr.tcs-head th.tcs-num { grid-column: 1; grid-row: calc(var(--i) + 2); text-align: left; }
-  .tcs-table tr[data-side="out"] td.tcs-num { grid-column: 2; grid-row: calc(var(--i) + 2); }
-  .tcs-table tr[data-side="in"] td.tcs-num { grid-column: 3; grid-row: calc(var(--i) + 2); }
-  .tcs-table tfoot td.tcs-num { grid-column: 4; grid-row: calc(var(--i) + 2); }
+  .tcs-table tr.tcs-head th.tcs-num { grid-column: 1; grid-row: calc(var(--i) + 2); text-align: left; display: flex; align-items: center; justify-content: flex-start; } /* label centred on its row's values */
+  .tcs-table tr[data-side="out"] td.tcs-num { grid-column: 2; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
+  .tcs-table tr[data-side="in"] td.tcs-num { grid-column: 3; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
+  .tcs-table tfoot td.tcs-num { grid-column: 4; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
   .tcs-table tr.tcs-head th.tcs-num, .tcs-table tbody td.tcs-num { border-bottom: 1px solid var(--surface); }
   .tcs-table tr.tcs-head th.tcs-last { border-bottom-left-radius: 8px; border-bottom-color: transparent; }
   .tcs-table tbody tr[data-side="out"] td.tcs-last, .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-color: transparent; }
   .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
   .tcs-table tbody tr[data-side="out"] > * { border-bottom: 1px solid var(--surface); }
   .tcs-table tbody tr[data-side="in"] td.tcs-num, .tcs-table tbody tr[data-side="in"] th.tcs-names { border-left: 1px solid var(--surface); }
-  .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding-left: 4px; padding-right: 0; display: flex; align-items: center; justify-content: center; } /* grid items ignore vertical-align */
+  .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding: 0 4px; display: flex; align-items: center; justify-content: center; } /* grid items ignore vertical-align */
   .tcs-table tbody th.tcs-names { display: flex; flex-direction: column; justify-content: center; align-items: center; }
   .tcs-table tfoot td.tcs-names, .tcs-table tfoot td.tcs-recc { display: none; }
-  .tcs-table tfoot td { padding-top: 5px; padding-bottom: 5px; text-align: right; padding-right: 2px; }
+  .tcs-table tfoot td { padding: 5px 4px; } /* the impact figures are centred under the record */
   .tcs-rec { font-size: 19px; }
 }
 .tl-lineup { gap: 8px; }
 .lu-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lu-stat { background: var(--surface-2); border-radius: 10px; padding: 6px 10px 7px; display: grid; gap: 0; text-align: center; }
 .lu-stat-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.lu-stat b { font-size: 30px; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lu-stat b { font-size: 22px; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .lu-change.up { background: var(--good-soft); } .lu-change.up b { color: var(--good); }
 .lu-change.down { background: var(--bad-soft); } .lu-change.down b { color: var(--bad); }
 .tl-lineup-note { margin-top: -2px; }
@@ -751,7 +751,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .pp-line { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
 .pp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-calc { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@media (max-width: 480px) { .pp-line { flex-direction: column; gap: 0; } .pp-side { padding: 6px 8px; } .pp-net { font-size: 20px; } .lu-stat b { font-size: 26px; } }
+@media (max-width: 480px) { .pp-line { flex-direction: column; gap: 0; } .pp-side { padding: 6px 8px; } .pp-net { font-size: 20px; } .lu-stat b { font-size: 20px; } }
 .pp-note { margin-top: 2px; }
 .impact-even { color: var(--muted); font-weight: 600; }
 

@@ -2045,6 +2045,23 @@ try {
         if (!pres.phone && (!pres.lastCol || !pres.rightmost)) fail(`trade lab at ${width}px: the record is not in the rightmost column`);
         if (pres.phone && (!pres.lastCol || pres.recLeft < pres.shadeRight - 0.6 || Math.abs(pres.recTop - pres.headTop) > 1.5 || pres.scrollable)) fail(`trade lab at ${width}px: the phone layout's record is misplaced or the table scrolls ${JSON.stringify({ recLeft: pres.recLeft, shadeRight: pres.shadeRight, recTop: pres.recTop, headTop: pres.headTop, scrollable: pres.scrollable })}`);
         if (pres.phone && pres.names.some((w) => w < 60)) fail(`trade lab at ${width}px: the side labels are too narrow ${pres.names}`);
+        // Refinements 2026-12-09: the production controls sit with Projected Production (top) and not in Projection Breakdown; on phones the impact figures are centred under the record and each
+        // category label is centred on its row's values; the Games in Your Lineup numbers are proportionate.
+        const ref = await pg.evaluate(() => {
+          const q = (e) => e.getBoundingClientRect(), c = (e) => ({ x: q(e).left + q(e).width / 2, y: q(e).top + q(e).height / 2 });
+          const imp = [...document.querySelectorAll('.tcs tfoot td[data-impact] > *')], rec = document.querySelector('.tcs [data-record]'), lbl = [...document.querySelectorAll('.tcs tr.tcs-head th.tcs-num')], val = [...document.querySelectorAll('.tcs tbody tr[data-side="out"] td.tcs-num')];
+          const txt = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+          return {
+            phone: innerWidth <= 560, inTop: !!document.querySelector('.tcs-section .impact-window'), inBreakdown: !!document.querySelector('.tl-production .impact-window, .tl-production .impact-custom'),
+            before: !!(document.querySelector('.tcs-section .impact-window').compareDocumentPosition(document.querySelector('.tl-production')) & Node.DOCUMENT_POSITION_FOLLOWING),
+            dx: Math.max(...imp.map((e) => Math.abs(c(e).x - c(rec).x))), dy: Math.max(...lbl.map((e, i) => { const t = txt(e), v = txt(val[i]); return Math.abs(t.top + t.height / 2 - (v.top + v.height / 2)); })),
+            fs: [...document.querySelectorAll('.lu-stat b')].map((e) => parseFloat(getComputedStyle(e).fontSize)),
+          };
+        });
+        if (!ref.inTop || ref.inBreakdown || !ref.before) fail(`trade lab at ${width}px: the production controls are not with Projected Production only ${JSON.stringify(ref)}`);
+        if (ref.phone && ref.dx > 1.5) fail(`trade lab at ${width}px: the impact figures are not centred under the record (off by ${ref.dx})`);
+        if (ref.phone && ref.dy > 1.5) fail(`trade lab at ${width}px: a category label is not vertically centred on its values (off by ${ref.dy})`);
+        if (ref.fs.length !== 3 || ref.fs.some((f) => f > 24 || f < 18)) fail(`trade lab at ${width}px: the Current / Proposed / Change numbers are ${ref.fs}px`);
         if (pres.recBg !== 'rgba(0, 0, 0, 0)') fail(`trade lab at ${width}px: the record cell is inside the shaded surface (${pres.recBg})`);
         const wantColor = { good: 'rgb(17, 132, 91)', bad: 'rgb(190, 18, 60)', even: 'rgb(15, 23, 42)' }[pres.state];
         if (pres.color !== wantColor || pres.bg !== 'rgba(0, 0, 0, 0)' || pres.fs < 18 || pres.rowspan !== '3') fail(`trade lab at ${width}px: the record style ${JSON.stringify(pres)}`);
@@ -2062,7 +2079,7 @@ try {
       if ((await pg.locator('.impact-window[aria-label="Production basis"] button[aria-pressed="true"]').allTextContents()).join() !== 'Season') fail('trade lab: Season is not the default production basis');
       if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom day box shows although Custom is not selected');
       const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
-      const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-custom')?.getBoundingClientRect(), card = document.querySelector('.tl-production'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
+      const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-custom')?.getBoundingClientRect(), card = document.querySelector('.tcs-section'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
       const geoSeason = await geo();
       // Stationary (2026-12-07): with the toggle mid-screen, choosing a basis whose statistics still have to load must not move the viewport (the results used to collapse to a one-line message and the browser clamped the scroll).
       await pg.evaluate(() => scrollBy(0, document.querySelector('.impact-window').getBoundingClientRect().top - 300));

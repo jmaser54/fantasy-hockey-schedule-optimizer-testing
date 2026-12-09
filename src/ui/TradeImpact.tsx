@@ -145,23 +145,64 @@ function Side({ label, total, row, lines }: { label: string; total: number | nul
   );
 }
 
+/**
+ * The production-basis controls (Season / Last Season / Custom and the Custom day count). They govern both Projected Production and Projection Breakdown, so they sit with Projected
+ * Production at the top (2026-12-09); the markup, options and behavior are unchanged from when they were in the Projection Breakdown header.
+ */
+function ProductionControls({ rate, onBasis, onCustomDays }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void }) {
+  // What was typed in the Custom box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Custom returns.
+  const [draft, setDraft] = useState(String(rate.customDays));
+  const draftValid = parseCustomDays(draft) !== null;
+  return (
+    <div className="impact-controls">
+        <div className="impact-window" role="group" aria-label="Production basis">
+          {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
+            <button key={b.id} type="button" data-label={b.label} className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
+              {b.label}
+            </button>
+          ))}
+        </div>
+        <div className="impact-custom-slot">
+      {rate.basis === 'custom' && (
+        <label className="impact-custom small">
+          <span className="impact-custom-last">Last</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Custom production days"
+            aria-invalid={!draftValid}
+            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
+            value={draft}
+            maxLength={3}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const n = parseCustomDays(e.target.value);
+              if (n !== null) onCustomDays(n);
+            }}
+            onBlur={() => setDraft(String(rate.customDays))}
+          />
+          <span className="impact-custom-days">Days</span>
+        </label>
+      )}
+        </div>
+        </div>
+  );
+}
+
 const seasonLabel = (s: string | undefined) => (s && s.length === 8 ? `${s.slice(0, 4)}–${s.slice(6)}` : '');
 
 /**
  * Projected production: each skater's rate under the selected production basis times his own remaining games, summed per side, with every player's calculation shown under the
  * total. Goalies are not part of it.
  */
-export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomDays, periodName, periodOver }: {
-  ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; periodName: string; periodOver: boolean;
+export function ProjectedProduction({ ins, outs, rater, rate, periodName, periodOver }: {
+  ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; periodName: string; periodOver: boolean;
 }) {
   const { state, openSettings, data } = useApp();
   const scoring = state.scoring;
   const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
   const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
   const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
-  // What was typed in the Custom box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Custom returns.
-  const [draft, setDraft] = useState(String(rate.customDays));
-  const draftValid = parseCustomDays(draft) !== null;
   const baseLabel = RATE_BASES.find((b) => b.id === rate.basis)!.label;
   const win = rate.basis === 'custom' && rate.anchor ? customWindow(rate.anchor, rate.customDays) : undefined;
   const detail =
@@ -240,38 +281,6 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
     <section className="tl-card tl-production">
       <div className="tl-card-head">
         <h3>Projection Breakdown</h3>
-        <div className="impact-controls">
-        <div className="impact-window" role="group" aria-label="Production basis">
-          {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
-            <button key={b.id} type="button" data-label={b.label} className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
-              {b.label}
-            </button>
-          ))}
-        </div>
-        <div className="impact-custom-slot">
-      {rate.basis === 'custom' && (
-        <label className="impact-custom small">
-          <span className="impact-custom-last">Last</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Custom production days"
-            aria-invalid={!draftValid}
-            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
-            value={draft}
-            maxLength={3}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              const n = parseCustomDays(e.target.value);
-              if (n !== null) onCustomDays(n);
-            }}
-            onBlur={() => setDraft(String(rate.customDays))}
-          />
-          <span className="impact-custom-days">Days</span>
-        </label>
-      )}
-        </div>
-        </div>
       </div>
       <div className="small muted impact-basis">
         <b>{baseLabel}</b> rate ({detail}) × games remaining in {periodName}
@@ -286,7 +295,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, onBasis, onCustomD
  * the user's total under them and the category record. A presentation of `projectedImpact`, the same function with the same players and categories as Projected Production below:
  * it adds no calculation. Shown only when that section shows its results; while another basis loads the last one stays on screen, dimmed.
  */
-export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; periodOver: boolean }) {
+export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; periodOver: boolean }) {
   const { state } = useApp();
   const scoring = state.scoring;
   const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
@@ -297,8 +306,18 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
   const key = `${[...inP, ...outP].map((x) => x.id).join('|')}#${scoring.skater.join(',')}`;
   const loading = !rater.ready || !rate.ready;
   const canShow = (inP.length > 0 || outP.length > 0) && isScoringComplete(scoring) && !!rater.file && !periodOver && summary.columns.length > 0;
-  if (loading) return shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null;
-  if (!canShow) return null;
+  // The heading and the production controls are always shown (they govern this section and Projection Breakdown); only the table depends on the results being ready.
+  const frame = (table: ReactNode) => (
+    <section className="tcs-section">
+      <div className="tl-card-head">
+        <h3>Projected Production</h3>
+        <ProductionControls rate={rate} onBasis={onBasis} onCustomDays={onCustomDays} />
+      </div>
+      {table}
+    </section>
+  );
+  if (loading) return frame(shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null);
+  if (!canShow) return frame(null);
   const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name">{p.name}</span>));
   const { wins, losses, ties } = summary.record;
   const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
@@ -307,8 +326,6 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
   const at = (i: number) => ({ '--i': i }) as CSSProperties;
   const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
   const node = (
-    <section className="tcs-section">
-      <h3>Projected Production</h3>
       <div className="table-wrap tcs" role="region" aria-label="Projected Production" tabIndex={0}>
         <table className="tcs-table">
           <tbody>
@@ -343,8 +360,7 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
           </tfoot>
         </table>
       </div>
-    </section>
   );
   shown.current = { key, node };
-  return node;
+  return frame(node);
 }
