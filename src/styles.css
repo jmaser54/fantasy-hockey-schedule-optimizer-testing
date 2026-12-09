@@ -1342,3 +1342,10 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 760px) {
   .mp-cols { grid-template-columns: 1fr; }
 }
+@media (max-width: 600px) {
+  /* Phones: tighter cells and an even column split so the scoreboard fits at 360px with any font (the page never scrolls sideways). */
+  .mp-table th, .mp-table td { padding: 6px 3px; }
+  .mp-table thead th:nth-child(1), .mp-table tbody th { width: 17%; }
+  .mp-table td, .mp-table thead th:not(:first-child) { font-size: 13px; }
+  .mp { overflow-x: clip; }
+}
