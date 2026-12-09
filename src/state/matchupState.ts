@@ -194,7 +194,8 @@ const sameVacated = (a: readonly VacatedSeat[], b: readonly VacatedSeat[]) => a.
  * else add nothing.
  */
 export function nextVacated(prev: ObservedState, next: ObservedState, actionType: string): VacatedSeat[] {
-  const kept = prev.matchup.me.vacated.filter((v) => seatNull(prev.manual, v.date, v.seat) && seatNull(next.manual, v.date, v.seat));
+  const carried = next.matchup.me.vacated; // the records as the action left them (an id migration rewrites them), not the previous ones
+  const kept = carried.filter((v) => seatNull(prev.manual, v.date, v.seat) && seatNull(next.manual, v.date, v.seat));
   const added: VacatedSeat[] = [];
   if (REMOVAL_ACTIONS.has(actionType)) {
     const before = new Set(prev.roster.map((e) => e.playerId));
@@ -206,7 +207,7 @@ export function nextVacated(prev: ObservedState, next: ObservedState, actionType
     }
   }
   const all = dedupeVacated([...kept, ...added]);
-  return sameVacated(all, prev.matchup.me.vacated) ? prev.matchup.me.vacated : all;
+  return sameVacated(all, carried) ? carried : all;
 }
 
 /** Apply the observer's result to the next state's matchup slice; the same object when nothing changed. */
@@ -274,4 +275,14 @@ export function clearOverrides(team: MatchupTeamState, dates?: readonly ISODate[
   const overrides = { ...team.overrides };
   for (const d of dates) delete overrides[d];
   return overrides;
+}
+
+/** The id rewrites the app's migration pass should dispatch: every matchup id that now resolves to a player under a different id. */
+export function matchupIdMigrations(m: MatchupState, resolve: (id: string) => { id: string } | undefined): { from: string; to: string }[] {
+  const out: { from: string; to: string }[] = [];
+  for (const from of matchupPlayerIds(m)) {
+    const p = resolve(from);
+    if (p && p.id !== from) out.push({ from, to: p.id });
+  }
+  return out;
 }

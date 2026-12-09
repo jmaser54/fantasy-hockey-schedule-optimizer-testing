@@ -9,7 +9,7 @@ import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, 
 import { isLeagueComplete } from '../domain/league.ts';
 import { describeGaps } from '../domain/setupGaps.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
-import { matchupPlayerIds } from '../state/matchupState.ts';
+import { matchupIdMigrations } from '../state/matchupState.ts';
 import type { ISODate, Player } from '../domain/types.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -366,10 +366,7 @@ function Ready(props: {
 
   // The same for the ids the matchup holds (the opponent's roster, roster-membership intervals, matchup lineups, vacancy records): rewritten once, everywhere.
   useEffect(() => {
-    for (const id of matchupPlayerIds(state.matchup)) {
-      const p = lookup.resolve(id);
-      if (p && p.id !== id) baseDispatch({ type: 'matchupReplaceId', from: id, to: p.id });
-    }
+    for (const { from, to } of matchupIdMigrations(state.matchup, lookup.resolve)) baseDispatch({ type: 'matchupReplaceId', from, to });
   }, [lookup, state.matchup, baseDispatch]);
 
   const teams = useMemo(() => new Map(data.teams.map((t) => [t.id, t])), [data.teams]);

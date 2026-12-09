@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baseReducer, deserialize, initialState, reducer, serialize, type Action, type AppState } from './appState.ts';
-import { emptyMatchup, normalizePlayerIntervals, pruneVacated } from './matchupState.ts';
+import { buildPlayerLookup } from '../data/load.ts';
+import { emptyMatchup, matchupIdMigrations, normalizePlayerIntervals, pruneVacated } from './matchupState.ts';
 
 const D1 = '2027-03-01';
 const D2 = '2027-03-02';
@@ -159,5 +160,77 @@ describe('matchup persistence', () => {
       const back = deserialize(JSON.stringify({ ...good, matchup: bad })).state;
       expect(back.matchup).toEqual(emptyMatchup());
     }
+  });
+});
+
+describe('matchup id migration pass (what the App effect dispatches)', () => {
+  const dir = (id: string, nhlId: number) => ({ id: `nhl-${nhlId}`, name: id, team: 'AAA', positions: ['C' as const], eligibilitySource: 'nhl' as const, nhlId });
+  const lookup = buildPlayerLookup([dir('A', 1), dir('B', 2), dir('X', 3)], []);
+
+  it('rewrites aliased ids in intervals, overrides, vacancy records and the opponent, leaving Games Optimizer state alone', () => {
+    let s = reducer(initialState(), { type: 'addPlayers', ids: ['nhl-1', 'nhl-2'] });
+    s = withLineup(s, D1, { C1: 'nhl-1', C2: 'nhl-2' });
+    s = reducer(s, { type: 'removePlayer', id: 'nhl-1' });
+    // Matchup data saved under old espn- aliases for players the directory now knows as nhl-.
+    const aliased = buildPlayerLookup([{ ...dir('A', 1), espnId: 11 }, { ...dir('X', 3), espnId: 33 }], []);
+    s = {
+      ...s,
+      matchup: {
+        me: {
+          intervals: [{ playerId: 'espn-11', from: D1, to: null }],
+          overrides: { [D2]: { start: ['espn-11'], sit: [], lineup: { C1: 'espn-11', C2: null } } },
+          vacated: [{ date: D1, seat: 'C1', playerId: 'espn-11' }],
+        },
+        opponent: {
+          name: 'Rivals',
+          roster: [{ playerId: 'espn-33', onIr: false }],
+          intervals: [{ playerId: 'espn-33', from: null, to: D2 }],
+          overrides: { [D1]: { start: [], sit: [], lineup: { C1: 'espn-33' } } },
+        },
+      },
+    };
+    const gameOptimizer = { roster: s.roster, manual: s.manual, scenario: s.scenario };
+    const migrations = matchupIdMigrations(s.matchup, aliased.resolve);
+    expect(migrations).toEqual(expect.arrayContaining([{ from: 'espn-11', to: 'nhl-1' }, { from: 'espn-33', to: 'nhl-3' }]));
+    expect(migrations).toHaveLength(2);
+    for (const m of migrations) s = reducer(s, { type: 'matchupReplaceId', ...m });
+    expect(s.matchup.me.intervals).toEqual([{ playerId: 'nhl-1', from: D1, to: null }]);
+    expect(s.matchup.me.overrides[D2]).toEqual({ start: ['nhl-1'], sit: [], lineup: { C1: 'nhl-1', C2: null } });
+    expect(s.matchup.me.vacated).toEqual([{ date: D1, seat: 'C1', playerId: 'nhl-1' }]);
+    expect(s.matchup.opponent.name).toBe('Rivals');
+    expect(s.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['nhl-3']);
+    expect(s.matchup.opponent.intervals).toEqual([{ playerId: 'nhl-3', from: null, to: D2 }]);
+    expect(s.matchup.opponent.overrides[D1]?.lineup).toEqual({ C1: 'nhl-3' });
+    expect(s.roster).toBe(gameOptimizer.roster);
+    expect(s.manual).toBe(gameOptimizer.manual);
+    expect(s.scenario).toBe(gameOptimizer.scenario);
+    // Nothing left to migrate, and ids that already resolve to themselves (or to nothing) are left alone.
+    expect(matchupIdMigrations(s.matchup, aliased.resolve)).toEqual([]);
+    expect(matchupIdMigrations({ ...emptyMatchup(), me: { ...emptyMatchup().me, intervals: [{ playerId: 'ghost', from: null, to: null }] } }, lookup.resolve)).toEqual([]);
+  });
+
+  it('merges when both ids are already present (no duplicate roster entry, no double seat)', () => {
+    let s = initialState();
+    s = {
+      ...s,
+      matchup: {
+        ...s.matchup,
+        opponent: { roster: [{ playerId: 'espn-11', onIr: false }, { playerId: 'nhl-1', onIr: false }], intervals: [], overrides: { [D1]: { start: [], sit: [], lineup: { C1: 'espn-11', C2: 'nhl-1' } } } },
+      },
+    };
+    const aliased = buildPlayerLookup([{ ...dir('A', 1), espnId: 11 }], []);
+    for (const m of matchupIdMigrations(s.matchup, aliased.resolve)) s = reducer(s, { type: 'matchupReplaceId', ...m });
+    expect(s.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['nhl-1']);
+    expect(s.matchup.opponent.overrides[D1]?.lineup).toEqual({ C1: 'nhl-1', C2: null });
+  });
+});
+
+describe('vacancy records follow id migration', () => {
+  it('replacePlayer rewrites a recorded id and keeps the record', () => {
+    let s = withLineup(base(), D1, { C1: 'a', C2: 'b' });
+    s = run(s, { type: 'removePlayer', id: 'a' });
+    s = { ...s, matchup: { ...s.matchup, me: { ...s.matchup.me, vacated: [{ date: D1, seat: 'C1', playerId: 'a' }] } } };
+    s = run(s, { type: 'addPlayers', ids: ['a'] }, { type: 'replacePlayer', from: 'a', to: 'a2' });
+    expect(vac(s)).toEqual([{ date: D1, seat: 'C1', playerId: 'a2' }]);
   });
 });
