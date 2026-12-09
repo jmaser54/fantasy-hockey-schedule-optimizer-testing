@@ -2008,14 +2008,14 @@ try {
       // Category comparison summary (2026-12-08): the same totals and changes as Projected Production, columns aligned, one scroll container, record = better / worse / unchanged.
       {
         const sm = await pg.locator('.tcs').evaluate((el) => {
-          const th = [...el.querySelectorAll('thead th.tcs-num')], imp = [...el.querySelectorAll('tfoot td[data-impact]')], r = (e) => e.getBoundingClientRect();
+          const th = [...el.querySelectorAll('tr.tcs-head th.tcs-num')], imp = [...el.querySelectorAll('tfoot td[data-impact]')], r = (e) => e.getBoundingClientRect();
           const side = (k) => [...el.querySelectorAll(`tbody tr[data-side="${k}"] td.tcs-num`)];
           return {
             cats: th.map((e) => e.textContent), out: side('out').map((e) => e.innerText), inn: side('in').map((e) => e.innerText), impact: imp.map((e) => e.innerText),
             tones: imp.map((e) => (e.querySelector('.delta-pos') ? 'good' : e.querySelector('.delta-neg') ? 'bad' : 'even')),
             bold: [side('out').map((e) => !!e.querySelector('b')), side('in').map((e) => !!e.querySelector('b'))],
             aligned: th.every((e, i) => Math.abs(r(e).left - r(imp[i]).left) < 0.6 && Math.abs(r(e).width - r(imp[i]).width) < 0.6 && Math.abs(r(e).left - r(side('out')[i]).left) < 0.6),
-            record: el.querySelector('[data-record]')?.textContent, tables: el.querySelectorAll('table').length, names: [...el.querySelectorAll('tbody th')].map((e) => e.innerText),
+            record: el.querySelector('[data-record]')?.textContent, tables: el.querySelectorAll('table').length, names: [...el.querySelectorAll('tbody tr[data-side] th.tcs-names')].map((e) => e.innerText),
             overflowPage: document.documentElement.scrollWidth > window.innerWidth + 1, scrollable: el.scrollWidth > el.clientWidth + 1,
           };
         });
@@ -2030,15 +2030,16 @@ try {
         });
         const cnt = (t) => sm.tones.filter((x) => x === t).length;
         if (sm.record !== `${cnt('good')}–${cnt('bad')}–${cnt('even')}`) fail(`trade lab at ${width}px: summary record ${sm.record} does not match the impact colors ${sm.tones}`);
-        // Presentation (2026-12-08): the headings, the record centred between the two player groups (one cell spanning both rows, no pill), its color from wins vs losses, no blue surface.
+        // Presentation (2026-12-08): the headings, the record in the last column, centred across the whole shaded table including the header (one cell spanning the header and both rows, no pill), its color from wins vs losses, no blue surface.
         const pres = await pg.locator('.tcs').evaluate((el) => {
-          const r = el.querySelector('[data-record]'), rc = r.getBoundingClientRect(), rows = [...el.querySelectorAll('tbody tr')].map((e) => e.getBoundingClientRect());
-          const names = [...el.querySelectorAll('tbody th')].map((e) => e.getBoundingClientRect());
-          return { mid: rc.top + rc.height / 2, groups: (names[0].top + names[1].bottom) / 2, rows: rows.length, color: getComputedStyle(r).color, bg: getComputedStyle(r).backgroundColor, fs: parseFloat(getComputedStyle(r).fontSize), state: r.dataset.state, cell: getComputedStyle(el.querySelector('tbody td.tcs-num')).backgroundColor, footBg: getComputedStyle(el.querySelector('tfoot td.tcs-num')).backgroundColor, h: el.closest('.tcs-section')?.querySelector('h3')?.textContent, hs: [...document.querySelectorAll('.tl-top h3')].map((h) => h.textContent), rowspan: el.querySelector('tbody td.tcs-recc')?.getAttribute('rowspan') };
+          const r = el.querySelector('[data-record]'), rc = r.getBoundingClientRect(), rows = [...el.querySelectorAll('tbody tr[data-side]')].map((e) => e.getBoundingClientRect());
+          const head = el.querySelector('tr.tcs-head').getBoundingClientRect(), cells = [...el.querySelectorAll('tr.tcs-head > *')], lastCell = cells[cells.length - 1].getBoundingClientRect(), tbl = el.querySelector('table').getBoundingClientRect();
+          return { lastCol: cells[cells.length - 1].querySelector('[data-record]') !== null, rightmost: Math.abs(lastCell.right - tbl.right) < 1, mid: rc.top + rc.height / 2, groups: (head.top + rows[1].bottom) / 2, rows: rows.length, color: getComputedStyle(r).color, bg: getComputedStyle(r).backgroundColor, fs: parseFloat(getComputedStyle(r).fontSize), state: r.dataset.state, cell: getComputedStyle(el.querySelector('tbody td.tcs-num')).backgroundColor, footBg: getComputedStyle(el.querySelector('tfoot td.tcs-num')).backgroundColor, h: el.closest('.tcs-section')?.querySelector('h3')?.textContent, hs: [...document.querySelectorAll('.tl-top h3')].map((h) => h.textContent), rowspan: el.querySelector('tbody td.tcs-recc')?.getAttribute('rowspan') };
         });
-        if (Math.abs(pres.mid - pres.groups) > 1.5) fail(`trade lab at ${width}px: the record is not centred between the two player groups (${pres.mid} vs ${pres.groups})`);
+        if (Math.abs(pres.mid - pres.groups) > 1.5) fail(`trade lab at ${width}px: the record is not centred across the whole shaded table (${pres.mid} vs ${pres.groups})`);
+        if (!pres.lastCol || !pres.rightmost) fail(`trade lab at ${width}px: the record is not in the rightmost column`);
         const wantColor = { good: 'rgb(17, 132, 91)', bad: 'rgb(190, 18, 60)', even: 'rgb(15, 23, 42)' }[pres.state];
-        if (pres.color !== wantColor || pres.bg !== 'rgba(0, 0, 0, 0)' || pres.fs < 18 || pres.rowspan !== '2') fail(`trade lab at ${width}px: the record style ${JSON.stringify(pres)}`);
+        if (pres.color !== wantColor || pres.bg !== 'rgba(0, 0, 0, 0)' || pres.fs < 18 || pres.rowspan !== '3') fail(`trade lab at ${width}px: the record style ${JSON.stringify(pres)}`);
         if (pres.cell === 'rgb(227, 239, 251)' || pres.footBg !== 'rgba(0, 0, 0, 0)') fail(`trade lab at ${width}px: the summary surface ${pres.cell} / impact row ${pres.footBg}`);
         if (pres.h !== 'Projected Production' || !pres.hs.includes('Projection Breakdown') || pres.hs.filter((h) => h === 'Projected Production').length !== 1) fail(`trade lab at ${width}px: section headings ${JSON.stringify(pres.hs)}`);
         if (!sm.aligned) fail(`trade lab at ${width}px: the summary's headings, totals and impact figures are not aligned`);

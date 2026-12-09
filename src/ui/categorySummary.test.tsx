@@ -32,14 +32,18 @@ describe('CategorySummary', () => {
     const { container } = renderSummary([inn], [out], ['g', 'a', 'fol']);
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(container.querySelectorAll('.table-wrap')).toHaveLength(1); // one scroll container: table and impact row scroll together
-    expect(cells(container, 'thead th.tcs-num')).toEqual(['G', 'A', 'FOL']);
-    expect(cells(container, 'tbody th')).toEqual(['Out Skater', 'In Skater']);
+    expect(cells(container, 'tr.tcs-head th.tcs-num')).toEqual(['G', 'A', 'FOL']);
+    expect(cells(container, 'tbody tr[data-side] th.tcs-names')).toEqual(['Out Skater', 'In Skater']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.0', '6.0', '8.0']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '3.0']);
     // every row has the same category columns (the record is one cell spanning both player rows), so nothing can misalign
-    expect(new Set([...container.querySelectorAll('thead tr, tbody tr, tfoot tr')].map((r) => r.querySelectorAll('.tcs-num').length)).size).toBe(1);
-    expect(container.querySelectorAll('tbody td.tcs-recc')).toHaveLength(1);
-    expect(container.querySelector('tbody td.tcs-recc')!.getAttribute('rowspan')).toBe('2');
+    expect(new Set([...container.querySelectorAll('tr.tcs-head, tbody tr[data-side], tfoot tr')].map((r) => r.querySelectorAll('.tcs-num').length)).size).toBe(1);
+    // the record is one cell in the LAST column of the header row, spanning the header and both player rows (centred across the whole shaded table)
+    expect(container.querySelectorAll('tbody td.tcs-recc[rowspan]')).toHaveLength(1);
+    const rc = container.querySelector('td.tcs-recc[rowspan]')!;
+    expect(rc.getAttribute('rowspan')).toBe('3');
+    expect(rc.parentElement!.classList.contains('tcs-head')).toBe(true);
+    expect(rc.parentElement!.lastElementChild).toBe(rc);
     expect(cells(container, 'tfoot td[data-impact]')).toEqual(['+4.0', '−3.0', '−5.0']);
     expect(container.querySelector('[data-record]')!.textContent).toBe('2–1–0');
     expect(container.querySelector('tfoot [data-record]')).toBeNull(); // the record is with the players, not in the impact row
@@ -58,7 +62,7 @@ describe('CategorySummary', () => {
   it('a tie bolds neither side and is neutral; several players per side list all names', () => {
     const a2 = impact('A Two', 2, { g: 10 });
     const { container } = renderSummary([impact('In One', 2, { g: 10 }), impact('In Two', 2, { g: 10 })], [out, a2], ['g']);
-    expect(cells(container, 'tbody th .tcs-name')).toEqual(['Out Skater', 'A Two', 'In One', 'In Two']);
+    expect(cells(container, 'tbody tr[data-side] th.tcs-names .tcs-name')).toEqual(['Out Skater', 'A Two', 'In One', 'In Two']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['4.0']); // 2 + 2 against 2 + 2
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['4.0']);
     expect(container.querySelectorAll('tbody b')).toHaveLength(0);

@@ -302,46 +302,40 @@ export function CategorySummary({ ins, outs, rater, rate, periodOver }: { ins: T
   const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name">{p.name}</span>));
   const { wins, losses, ties } = summary.record;
   const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
-  const last = summary.columns.length - 1;
   const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
   const node = (
     <section className="tcs-section">
       <h3>Projected Production</h3>
       <div className="table-wrap tcs" role="region" aria-label="Projected Production" tabIndex={0}>
         <table className="tcs-table">
-          <thead>
-            <tr>
-              <th className="tcs-recc" />
-              <th className="tcs-names"><span className="sr-only">Players</span></th>
-              {summary.columns.map((c, i) => (
-                <th key={c.id} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
-              ))}
-            </tr>
-          </thead>
           <tbody>
+            <tr className="tcs-head">
+              <th className="tcs-names"><span className="sr-only">Players</span></th>
+              {summary.columns.map((c) => (
+                <th key={c.id} scope="col" className="tcs-num" title={c.title}>{c.label}</th>
+              ))}
+              <td rowSpan={3} className="tcs-recc">
+                <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
+              </td>
+            </tr>
             {([['out', outP], ['in', inP]] as const).map(([side, list]) => (
               <tr key={side} data-side={side}>
-                {side === 'out' && (
-                  <td rowSpan={2} className="tcs-recc">
-                    <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
-                  </td>
-                )}
                 <th scope="row" className="tcs-names">{names(list)}</th>
-                {summary.columns.map((c, i) => (
-                  <td key={c.id} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
+                {summary.columns.map((c) => (
+                  <td key={c.id} className="tcs-num" data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
                 ))}
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="tcs-impact">
-              <td className="tcs-recc" />
               <td className="tcs-names" />
               {summary.columns.map((c) => (
                 <td key={c.id} className="tcs-num" data-cat={c.label} data-impact>
                   {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
                 </td>
               ))}
+              <td className="tcs-recc" />
             </tr>
           </tfoot>
         </table>
