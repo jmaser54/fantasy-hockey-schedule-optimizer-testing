@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { HISTORICAL_SEASONS, type SkaterPositionCode, type SkaterStatLine, type SkaterStatsFile } from '../data/format.ts';
 import { evaluateSavedRoster, loadSkaterStats } from '../data/evaluatorData.ts';
 import { STALE_AFTER_MS } from '../data/load.ts';
-import { formatShort } from '../domain/dates.ts';
+import { formatRange, formatShort } from '../domain/dates.ts';
 import {
   buildStatsIndex,
   benchmarkValue,
@@ -23,10 +23,13 @@ import {
 } from '../domain/evaluator.ts';
 import { withCategoryStats, type HatTricks } from '../domain/categoryStats.ts';
 import { effectivePositions } from '../domain/roster.ts';
+import { lastDaysWindow, parseWindowDays, resolveStatWindow, windowIssueText, WINDOW_DAYS_MAX, WINDOW_DAYS_MIN, type StatWindowSpec, type WindowIssue } from '../domain/statWindow.ts';
+import { buildWindowedStatsFile } from '../domain/windowStats.ts';
 import type { Player, Position } from '../domain/types.ts';
 import { describePosRank, ranksInOrder, type PositionRank } from '../domain/positionRank.ts';
-import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs } from '../state/evaluatorPrefs.ts';
+import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs, type StatsWindowKind } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
+import { useGameLogBatch } from './gameLogs.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
@@ -147,6 +150,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   };
   // My Players' Min GP (not saved; 0, the default, shows every player including those with no games). Player Rankings keeps its own saved Min GP (default 10, 1–84).
   const [rosterMinGp, setRosterMinGp] = useState(0);
+  // Player Rankings' Min GP inside a window (not saved; 0).
+  const [windowMinGp, setWindowMinGp] = useState(0);
   // Player Rankings' view settings (position, stat group, sort, rows shown), kept across season changes.
   const rankKept = useRef<Record<string, unknown>>({}).current;
   // My Players' sort, kept across season changes the same way (2026-12-08): the table remounts per season, so its sort lives here.
@@ -161,21 +166,45 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // is not shortened (and the browser's scroll clamped), and the position is put back once the new season's table is on screen.
   const scrollMemo = useRef<ScrollMemo | null>(null);
   const [holdHeight, setHoldHeight] = useState<number | null>(null);
-  const setSeason = (s: string) => {
+  const rememberPlace = () => {
     const m = readScroll();
     scrollMemo.current = m;
     setHoldHeight(m.panelHeight);
-    setPrefs((p) => ({ ...p, season: s === file.season ? null : s }));
+  };
+  // Choosing a season (the current one included) leaves any Last X days / Custom range window; the window's own settings stay saved for next time.
+  const setSeason = (s: string) => {
+    rememberPlace();
+    setPrefs((p) => ({ ...p, season: s === file.season ? null : s, window: null }));
   };
   const historical = HISTORICAL_SEASONS.find((h) => h.season === season);
   const raterLoaded = usePlayerRater(historical?.season);
+  // Statistical window (2026-12-10): Last X days or Custom range, current season only (a completed season never reads it). Its dates end on the latest complete game night, the same
+  // anchor as the Player Rater's PR7 / PR15 / PR30 and Trade Lab's rates.
+  const windowKind = historical ? null : prefs.window;
+  const anchor = raterLoaded.file?.gamesThrough ?? file.dataThrough ?? null;
+  const windowSpec = useMemo<StatWindowSpec | null>(
+    () => (windowKind === 'days' ? { kind: 'days', days: prefs.windowDays } : windowKind === 'range' ? { kind: 'range', from: prefs.windowFrom, to: prefs.windowTo } : null),
+    [windowKind, prefs.windowDays, prefs.windowFrom, prefs.windowTo],
+  );
+  const windowResolved = useMemo(() => (windowSpec ? resolveStatWindow(windowSpec, anchor) : null), [windowSpec, anchor]);
+  const windowIssue: WindowIssue | null = windowResolved && !windowResolved.ok ? windowResolved.issue : null;
+  const win = windowResolved?.ok ? { from: windowResolved.from, to: windowResolved.to } : null;
+  const selectWindow = (kind: StatsWindowKind) => {
+    rememberPlace();
+    // Custom range starts on the 30-day window ending on the latest complete night (like Trade Lab) until dates are typed.
+    setPrefs((p) => {
+      const d = anchor ? lastDaysWindow(anchor, 30) : null;
+      return { ...p, season: null, window: kind, ...(kind === 'range' && !p.windowFrom && !p.windowTo && d ? { windowFrom: d.from, windowTo: d.to } : {}) };
+    });
+  };
   // Different snapshot ids: never show ratings beside stats from another snapshot. The view asks for one refetch of both; if the ids still differ the Player
   // Rater stays unavailable here (the stat columns remain, the Research columns and goalies are left out). A completed season's rater is built with its stats and has no snapshot to compare.
   const idMismatch = !historical && raterLoaded.ready && !!raterLoaded.file && snapshotMismatch(file.snapshotId, raterLoaded.file.snapshotId);
   useEffect(() => {
     if (idMismatch) onSnapshotMismatch();
   }, [idMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rater = idMismatch ? undefined : raterLoaded;
+  // A window has no Player Rater columns (PR7 / PR15 / PR30 and the season rating are season-level) and no goalies (their rows are season totals): both are left out, as when the snapshots disagree.
+  const rater = idMismatch || windowKind ? undefined : raterLoaded;
   const [histStatus, setHistStatus] = useState<StatsStatus>({ state: 'loading' });
   const [histAttempt, setHistAttempt] = useState(0);
   // Completed seasons offer only Full season (default) and Per game; saved separately from the current-season benchmark.
@@ -191,7 +220,32 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       live = false;
     };
   }, [historical, histAttempt]);
-  const shown = !historical ? file : histStatus.state === 'ready' && histStatus.file.season === season ? histStatus.file : null;
+  // Game logs the window needs (2026-12-10). League max and Player Rankings read every skater; My Players with another benchmark reads your roster, the pinned players and the
+  // benchmark player; Roster max with none of your players having a game in the window reads everyone (it then falls back to league max).
+  const seasonSkaterIds = useMemo(() => new Set(file.skaters.map((k) => k.nhlId)), [file]);
+  const rosterNhlIds = useMemo(() => state.roster.flatMap((e) => { const n = resolve(e.playerId)?.nhlId; return n !== undefined && seasonSkaterIds.has(n) ? [n] : []; }), [state.roster, resolve, seasonSkaterIds]);
+  // The window (as dates) for which Roster max found none of your players with a game and so reads everyone; a different window starts over with just your roster.
+  const [escalatedFor, setEscalatedFor] = useState<string | null>(null);
+  const winKey = win ? `${win.from}|${win.to}` : null;
+  const rosterMaxEscalated = escalatedFor !== null && escalatedFor === winKey;
+  const needAll = page === 'rankings' || prefs.benchmark.kind === 'league-max' || (prefs.benchmark.kind === 'roster-max' && rosterMaxEscalated);
+  const neededIds = useMemo(() => {
+    if (!win) return [];
+    if (needAll) return file.skaters.map((k) => k.nhlId);
+    const ids = new Set([...rosterNhlIds, ...prefs.pinned.filter((id) => seasonSkaterIds.has(id))]);
+    if (prefs.benchmark.kind === 'player' && seasonSkaterIds.has(prefs.benchmark.nhlId)) ids.add(prefs.benchmark.nhlId);
+    return [...ids];
+  }, [win, needAll, file, rosterNhlIds, prefs.pinned, prefs.benchmark, seasonSkaterIds]);
+  const logs = useGameLogBatch(neededIds, !!win);
+  const windowed = useMemo(() => (win && logs.ready ? buildWindowedStatsFile(file, neededIds, logs.logOf, win.from, win.to) : null), [win, logs.ready, logs.logOf, file, neededIds]);
+  useEffect(() => {
+    // Roster max whose players have no game in the window falls back on league max, which needs everyone's log.
+    if (prefs.benchmark.kind !== 'roster-max' || !windowed || rosterMaxEscalated || rosterNhlIds.length === 0) return;
+    const rosterSet = new Set(rosterNhlIds);
+    if (!windowed.file.skaters.some((k) => rosterSet.has(k.nhlId))) setEscalatedFor(winKey);
+  }, [windowed, prefs.benchmark.kind, rosterMaxEscalated, rosterNhlIds, winKey]);
+  const windowLabel = win ? formatRange(win.from, win.to) : '';
+  const shown = windowKind ? (windowed?.file ?? null) : !historical ? file : histStatus.state === 'ready' && histStatus.file.season === season ? histStatus.file : null;
   // Per 60 is offered in a completed season whose snapshot has ice time (both do; it is assumed while the snapshot loads); where a season lacks it, that season shows Actuals and the saved choice is kept.
   const per60Supported = useMemo(() => !shown || seasonSupportsPer60(Object.values(shown.skaters)), [shown]);
   const histChoice = useMemo<BenchmarkChoice>(() => historicalBenchmark(prefs.benchmark, per60Supported), [prefs.benchmark, per60Supported]);
@@ -200,7 +254,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     const f = rater?.file;
     return historical || !f ? undefined : (id) => { const row = f.skaters[`nhl-${id}`]?.s; return row ? (row[17] ?? null) : null; };
   }, [rater?.file, historical]);
-  const statsFile = useMemo(() => (shown ? { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) } : null), [shown, hatTricks]);
+  // A window's lines already carry their category columns (hat tricks counted from the same game logs); a season's are filled in here.
+  const statsFile = useMemo(() => (shown ? (windowKind ? shown : { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) }) : null), [shown, hatTricks, windowKind]);
   const choice = historical ? histChoice : prefs.benchmark;
   const rosterMaxNeedsRoster = !historical && choice.kind === 'roster-max' && state.roster.length === 0;
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);
@@ -249,7 +304,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // Past seasons show the team(s) the player played for that season; the current season the directory team.
   const teamOf = (nhlId: number | undefined, line?: SkaterStatLine) =>
     (historical && line ? line.teams.join('/') : undefined) ?? (nhlId !== undefined ? directoryByNhlId.get(nhlId)?.team : undefined) ?? line?.teams.join('/') ?? '';
-  const label = seasonLabel(season);
+  const label = windowKind ? windowLabel : seasonLabel(season);
   const totals = result?.evaluation.benchmark.available === true && result.evaluation.benchmark.basis === 'full-season';
   // None benchmark (2026-11-29): the same raw totals, with each stat as one bold number.
   const raw = totals && choice.kind === 'none';
@@ -284,7 +339,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // Compare a player / Clear pinned players: the same control and the same shared pinned list on My Players and Player Rankings (2026-12-01).
   const compare = result && statsFile && (
     <div className="ev-cmp-row">
-      <ComparisonSearch skaters={statsFile.skaters} goalies={goalieHits} exclude={compareSearchExclude(prefs.pinned)} teamOf={teamOf} positionsOf={positionsOf} onAdd={pinFromSearch} />
+      <ComparisonSearch skaters={windowKind ? file.skaters : statsFile.skaters} goalies={goalieHits} exclude={compareSearchExclude(prefs.pinned)} teamOf={teamOf} positionsOf={positionsOf} onAdd={pinFromSearch} />
       {/* Always shown (2026-11-26): crimson outline when there is something to clear, neutral and disabled otherwise. */}
       <button
         type="button"
@@ -306,6 +361,10 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         {/* The "NHL stats updated <date>" line was removed (2026-11-26): the footer shows the data date. The stale warning stays. */}
         {historical ? (
           <span className="small muted">NHL {label} regular season (final)</span>
+        ) : windowKind ? (
+          <span className="small muted">
+            {win ? `${windowKind === 'days' ? `Last ${prefs.windowDays} ${prefs.windowDays === 1 ? 'day' : 'days'}` : 'Custom range'}: ${label}` : ''}
+          </span>
         ) : (
           stale && (
             <span className="badge warn" title={`NHL regular-season stats, fetched ${file.fetchedAt.replace('T', ' ').slice(0, 16)} UTC`}>
@@ -326,7 +385,32 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         historical={!!historical}
         per60={per60Supported}
         onSeason={setSeason}
+        window={{
+          kind: windowKind,
+          days: prefs.windowDays,
+          from: prefs.windowFrom,
+          to: prefs.windowTo,
+          anchor,
+          issue: windowIssue,
+          onKind: selectWindow,
+          onDays: (n) => setPrefs((p) => ({ ...p, windowDays: n })),
+          onRange: (from, to) => setPrefs((p) => ({ ...p, windowFrom: from, windowTo: to })),
+        }}
       />
+      {windowKind && (
+        <p className="small muted win-note">
+          Player Rater columns and goalies aren’t shown for a window: they are season figures. Nothing here is estimated; a window covers only games that have been played.
+        </p>
+      )}
+      {windowed && logs.failed > 0 && (
+        <div className="notice warn">
+          {logs.failed === 1 ? '1 player’s game log' : `${logs.failed} players’ game logs`} couldn’t be loaded, so {logs.failed === 1 ? 'that player is' : 'those players are'} left out of this window
+          {needAll ? ' and out of League max and the rankings' : ''}.{' '}
+          <button className="btn small" onClick={logs.retry}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {rosterMaxNeedsRoster ? (
         // Roster max with no roster (2026-12-10): the same panel Trade Lab and Lineup show, in place of the page; the controls above stay usable. A roster with no matching skater stats keeps the fallback line instead.
@@ -335,6 +419,14 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           <button className="btn primary" onClick={onGoRoster} style={{ marginTop: 8 }}>
             Add Players
           </button>
+        </div>
+      ) : windowKind && windowIssue ? (
+        <div className="notice warn">
+          <b>{windowKind === 'days' ? 'Last X days' : 'Custom range'}:</b> {windowIssueText(windowIssue, anchor)}
+        </div>
+      ) : windowKind && !result ? (
+        <div className="empty" style={holdHeight ? { minHeight: holdHeight } : undefined} role="status">
+          Loading game logs… {logs.loaded + logs.failed} of {logs.total}
         </div>
       ) : !result ? (
         histStatus.state === 'error' ? (
@@ -349,7 +441,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         )
       ) : page === 'roster' ? (
         <RosterPanel
-          key={season}
+          key={`${season}|${windowKind ?? ''}`}
             roster={result.evaluation.roster}
             comparisons={result.evaluation.comparisons}
             benchmark={result.evaluation.benchmark}
@@ -372,7 +464,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             positionsOf={positionsOf}
             totals={totals}
             raw={raw}
-            noGames={historical ? `No NHL games in ${label}` : undefined}
+            noGames={historical ? `No NHL games in ${label}` : windowKind ? `No games played in ${label}` : undefined}
+            unloadedIds={windowKind ? logs.failedIds : undefined}
             seasonText={label}
             rater={rater}
             compare={compare}
@@ -388,8 +481,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           raw={raw}
           rosterNhlIds={rankingsRosterIds}
           irNhlIds={irNhlIds}
-          minGamesPlayed={prefs.minGamesPlayed}
-          onMinGamesPlayed={(minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
+          // A window has its own Min GP, 0 by default and not saved: the season's saved Min GP would hide everyone from a 7-day window.
+          minGamesPlayed={windowKind ? windowMinGp : prefs.minGamesPlayed}
+          onMinGamesPlayed={windowKind ? setWindowMinGp : (minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
           teamOf={teamOf}
           pinned={prefs.pinned}
           onTogglePin={onTogglePin}
@@ -424,6 +518,18 @@ function BenchmarkBar(props: {
   /** A completed season offers Per 60 only when its snapshot has ice time (`seasonSupportsPer60`). */
   per60?: boolean;
   onSeason: (season: string) => void;
+  /** Last X days / Custom range (current season only; 2026-12-10). */
+  window: {
+    kind: StatsWindowKind | null;
+    days: number;
+    from: string;
+    to: string;
+    anchor: string | null;
+    issue: WindowIssue | null;
+    onKind: (kind: StatsWindowKind) => void;
+    onDays: (days: number) => void;
+    onRange: (from: string, to: string) => void;
+  };
 }) {
   const { choice, onChange, historical } = props;
   const benchmark: Benchmark = props.benchmark ?? { available: false, choice, reason: 'no-stats' };
@@ -527,16 +633,70 @@ function BenchmarkBar(props: {
           <label className="small muted" htmlFor="season-select">
             Season
           </label>
-          <select id="season-select" value={props.season} onChange={(e) => props.onSeason(e.target.value)}>
+          <select
+            id="season-select"
+            value={props.window.kind ? `window:${props.window.kind}` : props.season}
+            onChange={(e) => (e.target.value === 'window:days' ? props.window.onKind('days') : e.target.value === 'window:range' ? props.window.onKind('range') : props.onSeason(e.target.value))}
+          >
             {props.seasons.map((s) => (
               <option key={s} value={s}>
                 {seasonLabel(s)}
               </option>
             ))}
+            {/* Windows are of the current season, so they are offered only while it is selected (a completed season hides them and is never switched away from). */}
+            {!historical && <option value="window:days">Last X days</option>}
+            {!historical && <option value="window:range">Custom range</option>}
           </select>
         </span>
+        {!historical && props.window.kind === 'days' && <WindowDays days={props.window.days} onDays={props.window.onDays} />}
+        {!historical && props.window.kind === 'range' && <WindowRange from={props.window.from} to={props.window.to} max={props.window.anchor} invalid={!!props.window.issue} onRange={props.window.onRange} />}
       </div>
     </div>
+  );
+}
+
+/** Last X days: the number of calendar days (1–365), ending on the latest complete game night. */
+function WindowDays({ days, onDays }: { days: number; onDays: (n: number) => void }) {
+  const [draft, setDraft] = useState(String(days));
+  useEffect(() => setDraft(String(days)), [days]);
+  const valid = parseWindowDays(draft) !== null;
+  return (
+    <span className="bench-window">
+      <span className="small muted">Last</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={WINDOW_DAYS_MIN}
+        max={WINDOW_DAYS_MAX}
+        step={1}
+        aria-label="Last X days: number of days"
+        aria-invalid={!valid}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = parseWindowDays(e.target.value);
+          if (n !== null) onDays(n);
+        }}
+      />
+      <span className="small muted">days</span>
+      {!valid && <span className="badge bad">{WINDOW_DAYS_MIN}–{WINDOW_DAYS_MAX}</span>}
+    </span>
+  );
+}
+
+/** Custom range: exact From and To dates, both included; To is at most the latest complete game night. */
+function WindowRange({ from, to, max, invalid, onRange }: { from: string; to: string; max: string | null; invalid: boolean; onRange: (from: string, to: string) => void }) {
+  return (
+    <span className="bench-window">
+      <label className="small muted">
+        From
+        <input type="date" aria-label="Custom range: from date" aria-invalid={invalid} value={from} max={max ?? undefined} onChange={(e) => onRange(e.target.value, to)} />
+      </label>
+      <label className="small muted">
+        To
+        <input type="date" aria-label="Custom range: to date" aria-invalid={invalid} value={to} max={max ?? undefined} onChange={(e) => onRange(from, e.target.value)} />
+      </label>
+    </span>
   );
 }
 
@@ -868,6 +1028,8 @@ function RosterPanel(props: {
   raw: boolean;
   /** Reason text for players without games in a completed season. */
   noGames?: string;
+  /** Window only: players whose game log could not be loaded (their row says so rather than "no games"). */
+  unloadedIds?: ReadonlySet<number>;
   seasonText: string;
   /** Player Rater for the current season (undefined for past seasons: no Research columns). */
   rater?: RaterView;
@@ -1015,7 +1177,9 @@ function RosterPanel(props: {
           </>
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
-            {(s.status === 'no-games' && props.noGames) || REASON[s.status] || 'No stats'}
+            {s.status === 'no-games' && s.nhlId !== undefined && props.unloadedIds?.has(s.nhlId)
+              ? 'Game log couldn’t be loaded, so no stats for this window'
+              : (s.status === 'no-games' && props.noGames) || REASON[s.status] || 'No stats'}
           </td>
         )}
       </tr>

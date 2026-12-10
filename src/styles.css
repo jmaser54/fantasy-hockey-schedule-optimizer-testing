@@ -1339,3 +1339,17 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (min-width: 720px) { .mp-bd-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
+
+/* Stats Normalizer windows (2026-12-10): the Last X days / Custom range inputs sit beside the Season select. */
+.bench-window { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.bench-window input[type='number'] { width: 72px; box-sizing: border-box; height: 32px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.bench-window label { display: inline-flex; align-items: center; gap: 6px; }
+.bench-window input[type='date'] { width: 142px; box-sizing: border-box; height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
+.bench-window input[aria-invalid='true'] { border-color: var(--bad, #b3261e); }
+.win-note { margin: 0; }
+@media (max-width: 600px) {
+  .bench-window { flex: 1 1 100%; }
+  .bench-window input[type='number'], .bench-window input[type='date'] { font-size: 16px; height: 36px; }
+  .bench-window input[type='date'] { flex: 1 1 0; min-width: 0; width: auto; }
+  .bench-window label { flex: 1 1 0; min-width: 0; }
+}

@@ -40,14 +40,14 @@ describe('evaluator preference keys', () => {
 
 describe('parseEvaluatorPrefs', () => {
   it('defaults to no pinned players and the league-max benchmark', () => {
-    expect(parseEvaluatorPrefs(null)).toEqual({ version: 3, pinned: [], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
+    expect(parseEvaluatorPrefs(null)).toEqual({ version: 3, pinned: [], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season', window: null, windowDays: 30, windowFrom: '', windowTo: '' });
     expect(parseEvaluatorPrefs('not json')).toEqual(defaultEvaluatorPrefs());
     expect(parseEvaluatorPrefs('[1,2]')).toEqual(defaultEvaluatorPrefs());
   });
 
   it('round-trips pinned players and each benchmark choice', () => {
     for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }, { kind: 'per-game' as const }, { kind: 'none' as const }, { kind: 'player' as const, nhlId: 8478402 }, { kind: 'custom' as const, gamesPlayed: 60 }]) {
-      const prefs = { version: 3, pinned: [8478402, 8471675], benchmark, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
+      const prefs = { version: 3, pinned: [8478402, 8471675], benchmark, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const, window: null, windowDays: 30, windowFrom: '', windowTo: '' };
       expect(parseEvaluatorPrefs(serializeEvaluatorPrefs(prefs))).toEqual(prefs);
     }
   });
@@ -55,9 +55,9 @@ describe('parseEvaluatorPrefs', () => {
   it('remembers the selected season and completed-season benchmark; 2026-27 (null) stays the default', () => {
     const prefs = { ...defaultEvaluatorPrefs(), season: '20242025', historicalBasis: 'per-game' as const };
     expect(parseEvaluatorPrefs(serializeEvaluatorPrefs(prefs))).toEqual(prefs);
-    expect(defaultEvaluatorPrefs()).toMatchObject({ season: null, historicalBasis: 'full-season' });
+    expect(defaultEvaluatorPrefs()).toMatchObject({ season: null, historicalBasis: 'full-season', window: null, windowDays: 30, windowFrom: '', windowTo: '' });
     // A season no longer offered, or junk, falls back to the current season and Full season.
-    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, season: '19992000', historicalBasis: 'league-max' }))).toMatchObject({ season: null, historicalBasis: 'full-season' });
+    expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, season: '19992000', historicalBasis: 'league-max' }))).toMatchObject({ season: null, historicalBasis: 'full-season', window: null, windowDays: 30, windowFrom: '', windowTo: '' });
     // Saves from before this change have neither field.
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 2, pinned: [], benchmark: { kind: 'per-game' } }))).toMatchObject({ season: null, historicalBasis: 'full-season', benchmark: { kind: 'per-game' } });
   });
@@ -76,6 +76,10 @@ describe('parseEvaluatorPrefs', () => {
       minGamesPlayed: 0,
       season: null,
       historicalBasis: 'full-season',
+      window: null,
+      windowDays: 30,
+      windowFrom: '',
+      windowTo: '',
     });
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 1, benchmark: { kind: 'custom', gamesPlayed: 60 } })).benchmark).toEqual({ kind: 'custom', gamesPlayed: 60 });
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 1, benchmark: { kind: 'player', nhlId: 7 } })).benchmark).toEqual({ kind: 'player', nhlId: 7 });
@@ -84,7 +88,7 @@ describe('parseEvaluatorPrefs', () => {
 
   it('drops bad values field by field', () => {
     const p = parseEvaluatorPrefs(JSON.stringify({ pinned: [5, 5, 'x', -1, 2.5, 7], benchmark: { kind: 'custom', gamesPlayed: 0 } }));
-    expect(p).toEqual({ version: 3, pinned: [5, 7], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' });
+    expect(p).toEqual({ version: 3, pinned: [5, 7], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season', window: null, windowDays: 30, windowFrom: '', windowTo: '' });
     for (const bad of [-1, 85, 2.5, '5']) expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: bad })).minGamesPlayed).toBe(0);
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: 1 })).minGamesPlayed).toBe(1);
     expect(parseEvaluatorPrefs(JSON.stringify({ version: 3, minGamesPlayed: 0 })).minGamesPlayed).toBe(0); // 0 is a valid Min GP (everyone)
@@ -98,14 +102,14 @@ describe('parseEvaluatorPrefs', () => {
 
 describe('clearPinned', () => {
   it('removes every pinned player, however it was pinned, and keeps the other preferences', () => {
-    const prefs = { version: 3, pinned: [7, 8], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const };
+    const prefs = { version: 3, pinned: [7, 8], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 5, season: null, historicalBasis: 'full-season' as const, window: null, windowDays: 30, windowFrom: '', windowTo: '' };
     expect(clearPinned(prefs)).toEqual({ ...prefs, pinned: [] });
     expect(prefs.pinned).toEqual([7, 8]); // input untouched
     for (const benchmark of [{ kind: 'league-max' as const }, { kind: 'roster-max' as const }]) expect(clearPinned({ ...prefs, benchmark }).benchmark).toEqual(benchmark);
   });
 
   it('returns a benchmark player to the default, league max', () => {
-    expect(clearPinned({ version: 3, pinned: [7], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' as const }).benchmark).toEqual({ kind: 'league-max' });
+    expect(clearPinned({ version: 3, pinned: [7], benchmark: { kind: 'player', nhlId: 7 }, minGamesPlayed: 10, season: null, historicalBasis: 'full-season' as const, window: null, windowDays: 30, windowFrom: '', windowTo: '' }).benchmark).toEqual({ kind: 'league-max' });
   });
 });
 
@@ -125,7 +129,7 @@ describe('saving and loading evaluator preferences', () => {
     const rosterBefore = storage.getItem(STORAGE_KEY);
     expect(rosterBefore).toBe(serialize(state));
 
-    const prefs = { version: 3, pinned: [7], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 3, season: null, historicalBasis: 'full-season' as const };
+    const prefs = { version: 3, pinned: [7], benchmark: { kind: 'custom' as const, gamesPlayed: 40 }, minGamesPlayed: 3, season: null, historicalBasis: 'full-season' as const, window: null, windowDays: 30, windowFrom: '', windowTo: '' };
     expect(saveEvaluatorPrefs(prefs)).toBe(true);
     expect(loadEvaluatorPrefs()).toEqual(prefs);
     expect(storage.getItem(STORAGE_KEY)).toBe(rosterBefore);
@@ -185,5 +189,17 @@ describe('pinned players', () => {
     expect(loadEvaluatorPrefs().pinned).toEqual([11]);
     expect(store.getItem(STORAGE_KEY)).toBeNull();
     delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it('saves and restores the window choice, and loads an older save (none of these fields) as the whole season', () => {
+    const prefs = { ...parseEvaluatorPrefs(null), window: 'range' as const, windowDays: 14, windowFrom: '2026-11-01', windowTo: '2026-11-09' };
+    expect(parseEvaluatorPrefs(serializeEvaluatorPrefs(prefs))).toEqual(prefs);
+    const older = parseEvaluatorPrefs(JSON.stringify({ version: 3, pinned: [5], benchmark: { kind: 'per-game' }, minGamesPlayed: 4, season: null, historicalBasis: 'per-game' }));
+    expect(older).toMatchObject({ pinned: [5], benchmark: { kind: 'per-game' }, minGamesPlayed: 4, window: null, windowDays: 30, windowFrom: '', windowTo: '' });
+  });
+
+  it('tolerates unreadable window fields field by field without discarding the other preferences', () => {
+    const p = parseEvaluatorPrefs(JSON.stringify({ version: 3, pinned: [5], benchmark: { kind: 'per-60' }, minGamesPlayed: 4, window: 'weekly', windowDays: 9999, windowFrom: 5, windowTo: null }));
+    expect(p).toMatchObject({ pinned: [5], benchmark: { kind: 'per-60' }, minGamesPlayed: 4, window: null, windowDays: 30, windowFrom: '', windowTo: '' });
   });
 });

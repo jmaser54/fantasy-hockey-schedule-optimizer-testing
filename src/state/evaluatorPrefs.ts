@@ -1,4 +1,5 @@
 import { HISTORICAL_SEASONS } from '../data/format.ts';
+import { WINDOW_DAYS_DEFAULT, parseWindowDays } from '../domain/statWindow.ts';
 import { DEFAULT_BENCHMARK, DEFAULT_RANKING_MIN_GP, SEASON_GAMES, type BenchmarkChoice } from '../domain/evaluator.ts';
 
 /**
@@ -38,12 +39,23 @@ export interface EvaluatorPrefs {
   season: string | null;
   /** Completed seasons' benchmark: Full season (default) or Per game. The current-season benchmark is `benchmark`. */
   historicalBasis: HistoricalBasis;
+  /**
+   * The current season's window (2026-12-10): null = the whole season (the default), 'days' = Last X days (`windowDays`), 'range' = Custom range (`windowFrom`..`windowTo`, as typed).
+   * Only read while the current season is selected; a completed season ignores it (and it is kept). Saves from before this carry none of these and load as the whole season.
+   */
+  window: StatsWindowKind | null;
+  windowDays: number;
+  /** Custom range dates as typed (empty until entered); validated against the latest complete night where they are used. */
+  windowFrom: string;
+  windowTo: string;
 }
+
+export type StatsWindowKind = 'days' | 'range';
 
 export type HistoricalBasis = 'full-season' | 'per-game';
 
 export function defaultEvaluatorPrefs(): EvaluatorPrefs {
-  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season' };
+  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season', window: null, windowDays: WINDOW_DAYS_DEFAULT, windowFrom: '', windowTo: '' };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -81,7 +93,11 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   // A season that is no longer offered (or anything unreadable) falls back to the current season.
   const season = typeof data.season === 'string' && HISTORICAL_SEASONS.some((h) => h.season === data.season) ? data.season : null;
   const historicalBasis: HistoricalBasis = data.historicalBasis === 'per-game' ? 'per-game' : 'full-season';
-  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis };
+  const window: StatsWindowKind | null = data.window === 'days' || data.window === 'range' ? data.window : null;
+  const windowDays = typeof data.windowDays === 'number' ? (parseWindowDays(data.windowDays) ?? base.windowDays) : base.windowDays;
+  const windowFrom = typeof data.windowFrom === 'string' ? data.windowFrom : '';
+  const windowTo = typeof data.windowTo === 'string' ? data.windowTo : '';
+  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis, window, windowDays, windowFrom, windowTo };
 }
 
 /**
@@ -112,6 +128,10 @@ export function serializeEvaluatorPrefs(prefs: EvaluatorPrefs): string {
     minGamesPlayed: prefs.minGamesPlayed,
     season: prefs.season,
     historicalBasis: prefs.historicalBasis,
+    window: prefs.window,
+    windowDays: prefs.windowDays,
+    windowFrom: prefs.windowFrom,
+    windowTo: prefs.windowTo,
   });
 }
 
