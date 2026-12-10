@@ -44,8 +44,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
   const ids = useMemo(() => [...new Set([...meDays, ...oppDays].flatMap((d) => d.result.seats.flatMap((s) => (s.playerId ? [s.playerId] : []))))], [meDays, oppDays]);
   const nhlOf = (id: string) => resolve(id)?.nhlId;
   const nhlIds = ids.flatMap((id) => (nhlOf(id) !== undefined ? [nhlOf(id)!] : []));
-  const skaterNhl = ids.flatMap((id) => (nhlOf(id) !== undefined && !resolve(id)!.positions.includes('G') ? [nhlOf(id)!] : []));
-  const { rate, rater, rateOf, isDefenseman, gamesThrough } = useRateInfo(choice, skaterNhl);
+  const { rate, rater, rateOf, goalieOf, isDefenseman, gamesThrough } = useRateInfo(choice, nhlIds);
   const logs = useGameLogs(nhlIds);
   const loaded = rater.ready && logs.ready && rate.ready;
 
@@ -53,6 +52,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
     days,
     logs: new Map(ids.map((id) => [id, nhlOf(id) !== undefined ? logs.logOf(nhlOf(id)!) : undefined])),
     rates: new Map(ids.map((id) => [id, rateOf(nhlOf(id))])),
+    goalieRates: new Map(ids.map((id) => [id, goalieOf(nhlOf(id))])),
     isDefenseman: (id) => isDefenseman(nhlOf(id)),
     isGoalie: (id) => resolve(id)?.positions.every((p) => p === 'G') ?? false,
   });
@@ -65,7 +65,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
       out: new Set(board.skaters.filter((r) => r.opponent.missing.length > 0 && r.opponent.final !== null).map((r) => r.id)),
       in: new Set(board.skaters.filter((r) => r.me.missing.length > 0 && r.me.final !== null).map((r) => r.id)),
     };
-    return { board, partial, notes: coverageNotes(board, rate.basis, rate.customDays, rateOf, nhlOf, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
+    return { board, partial, notes: coverageNotes(board, rate.basis, rate.customDays, (id) => (resolve(id)?.positions.every((p) => p === 'G') ? goalieOf(nhlOf(id)) : rateOf(nhlOf(id))) !== undefined, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
   }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oppName = sim.opponentName?.trim() || 'Opponent';
@@ -108,7 +108,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
           )}
         </section>
 
-        {calc && calc.board.goalies.length > 0 && <Goalies board={calc.board} />}
+        {calc && calc.board.goalies.length > 0 && <Goalies board={calc.board} oppName={oppName} />}
         {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} />}
       </section>
     </div>
@@ -158,36 +158,58 @@ function MatchupBoard({ summary, oppName, partial }: { summary: CategorySummary;
  */
 function coverageNotes(
   board: Scoreboard, basis: RateBasis, customDays: number,
-  rateOf: (nhlId: number | undefined) => unknown, nhlOf: (id: string) => number | undefined, nameOf: (id: string) => string,
+  hasRate: (id: string) => boolean, nameOf: (id: string) => string,
 ): string[] {
   const notes: string[] = [];
   const where = basis === 'season' ? 'this season' : basis === 'last-season' ? `last season` : basis === 'days' ? `the last ${customDays} ${customDays === 1 ? 'day' : 'days'}` : 'that range';
   const ids = new Set<string>();
   for (const r of board.skaters) for (const id of [...r.me.missing, ...r.opponent.missing]) ids.add(id);
-  const noGames = [...ids].filter((id) => rateOf(nhlOf(id)) === undefined).map(nameOf);
-  const noData = [...ids].filter((id) => rateOf(nhlOf(id)) !== undefined).map(nameOf);
+  for (const g of board.goalies) for (const id of [...g.me.missing, ...g.opponent.missing]) ids.add(id);
+  const noGames = [...ids].filter((id) => !hasRate(id)).map(nameOf);
+  const noData = [...ids].filter((id) => hasRate(id)).map(nameOf);
   if (noGames.length > 0) {
-    notes.push(`${noGames.join(', ')} ${noGames.length === 1 ? 'has' : 'have'} no games in ${where}, so ${noGames.length === 1 ? 'that player’s' : 'those players’'} projections are left out, not counted as zero.`);
+    notes.push(`${noGames.join(', ')} ${noGames.length === 1 ? 'has' : 'have'} no games in ${where}, so ${noGames.length === 1 ? 'that player’s' : 'those players’'} statistics are left out, not counted as zero.`);
   }
   if (noData.length > 0) notes.push(`${noData.join(', ')}: some statistics are unavailable, so those figures are left out, not counted as zero.`);
   const partial = board.skaters.filter((r) => (r.me.missing.length > 0 && r.me.final !== null) || (r.opponent.missing.length > 0 && r.opponent.final !== null));
-  if (partial.length > 0) notes.push(`Totals marked * are incomplete (${partial.map((r) => r.label).join(', ')}): they decide no winner and are not in the record.`);
+  if (partial.length > 0) notes.push(`Totals marked * are incomplete (${partial.map((r) => r.label).join(', ')}): the comparison uses the players with data.`);
   const none = board.skaters.filter((r) => r.me.final === null || r.opponent.final === null);
   if (none.length > 0) notes.push(`n/a: no ${none.map((r) => r.label).join(', ')} statistics are available for ${basis === 'last-season' ? 'last season' : where}.`);
   return notes;
 }
 
-/** Goalie categories are undetermined: whether and how much a goalie plays is not known, so nothing is counted, projected, averaged or decided for them. Shown quietly, as a list. */
-function Goalies({ board }: { board: Scoreboard }) {
+/**
+ * Goalie categories: the numbers behind them for both teams, with the outcome Undetermined (no winner, no emphasis, not in the record). They are the goalies' own statistics under the
+ * chosen basis, never a projection of starts: SV% and GAA combine the goalies' saves / shots against and goals against / time on ice; every other category is a rate per goalie game played.
+ */
+function Goalies({ board, oppName }: { board: Scoreboard; oppName: string }) {
+  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => {
+    if (v.value === null) return <span className="muted">n/a</span>;
+    const text = g.id === 'svpct' ? v.value.toFixed(3) : g.id === 'gaa' ? v.value.toFixed(2) : `${v.value.toFixed(2)} / GP`;
+    return <>{text}{v.missing.length > 0 ? '*' : ''}</>;
+  };
   return (
     <section className="mp-goalie-cats" aria-label="Goalie categories">
-      <h3>Goalie categories</h3>
-      <ul className="mp-goalie-list">
-        {board.goalies.map((g) => (
-          <li key={g.id} title={g.title} data-cat={g.label}>{g.label}</li>
-        ))}
-      </ul>
-      <p className="small muted">Undetermined. Goalie starts and results aren’t known in advance, so no winner or projected total is shown.</p>
+      <h3>Goalie categories <span className="small">· Undetermined</span></h3>
+      <table className="mp-goalie-table">
+        <thead>
+          <tr>
+            <th scope="col"><span className="sr-only">Category</span></th>
+            <th scope="col" className="n">{oppName}</th>
+            <th scope="col" className="n">You</th>
+          </tr>
+        </thead>
+        <tbody>
+          {board.goalies.map((g) => (
+            <tr key={g.id} data-cat={g.label} data-outcome={g.outcome}>
+              <th scope="row" title={g.title}>{g.label}</th>
+              <td className="n" data-side="out">{val(g, g.opponent)}</td>
+              <td className="n" data-side="in">{val(g, g.me)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted">No winner is declared and these are not in the record. SV% and GAA combine the goalies’ saves, shots against, goals against and time on ice; the other categories are per game played (no goalie starts are projected).</p>
     </section>
   );
 }

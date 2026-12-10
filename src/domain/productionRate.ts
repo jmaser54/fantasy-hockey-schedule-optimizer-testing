@@ -14,9 +14,11 @@
  */
 import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
 import { GAMELOG_SKATER_VALUES } from '../data/format.ts';
+import { goalieFromRow } from './playerRater.ts';
 import { WINDOW_DAYS_DEFAULT, WINDOW_DAYS_MAX, WINDOW_DAYS_MIN, lastDaysWindow, parseWindowDays, resolveStatWindow } from './statWindow.ts';
 import { rateSample, type Comps, type Sample } from './tradeImpact.ts';
 import type { ISODate } from './types.ts';
+import { windowedGoalieLine } from './windowStats.ts';
 
 /** Season, Last season, and the two date windows (2026-12-10): Last X days (the former Custom) and Custom range. */
 export type RateBasis = 'season' | 'last-season' | 'days' | 'range';
@@ -102,4 +104,39 @@ export function rateSampleFor(sel: RateSelection, src: RateSources, nhlId: numbe
   const w = resolveStatWindow(sel.basis === 'days' ? { kind: 'days', days: sel.customDays } : { kind: 'range', from: sel.from ?? '', to: sel.to ?? '' }, src.current?.gamesThrough);
   if (!w.ok) return undefined;
   return sampleFromGameLog(src.gameLog?.(nhlId), w.from, w.to);
+}
+
+/** A goalie's totals under the selected basis (the canonical goalie row / window line): games played and the components, each null when the data lacks it. */
+export interface GoalieSample {
+  gp: number;
+  gs: number | null;
+  w: number | null;
+  l: number | null;
+  otl: number | null;
+  sv: number | null;
+  sa: number | null;
+  ga: number | null;
+  /** Seconds on ice. */
+  toi: number | null;
+  so: number | null;
+}
+
+/**
+ * One goalie's totals under the selected basis (2026-12-10): Season and Last season read the Player Rater file's goalie `s` row, Last X days and Custom range sum his played games in the
+ * shared window (`windowedGoalieLine`, the Stats Normalizer's own function). Undefined with no game in the basis: unavailable, never zero and never another basis.
+ */
+export function goalieSampleFor(sel: RateSelection, src: RateSources, nhlId: number | undefined): GoalieSample | undefined {
+  if (nhlId === undefined) return undefined;
+  const fromFile = (file: PlayerRaterFile | undefined): GoalieSample | undefined => {
+    const row = file?.goalies[`nhl-${nhlId}`]?.s;
+    if (!row || !(row[0] >= 1)) return undefined;
+    const t = goalieFromRow(row);
+    return { gp: t.gp, gs: t.gs ?? null, w: t.w ?? null, l: t.l ?? null, otl: t.otl ?? null, sv: t.sv ?? null, sa: t.sa ?? null, ga: t.ga ?? null, toi: t.toi ?? null, so: t.so ?? null };
+  };
+  if (sel.basis === 'season') return fromFile(src.current);
+  if (sel.basis === 'last-season') return fromFile(src.last);
+  const w = resolveStatWindow(sel.basis === 'days' ? { kind: 'days', days: sel.customDays } : { kind: 'range', from: sel.from ?? '', to: sel.to ?? '' }, src.current?.gamesThrough);
+  if (!w.ok) return undefined;
+  const line = windowedGoalieLine(src.gameLog?.(nhlId), w.from, w.to);
+  return line && { gp: line.gp, gs: line.gs, w: line.w, l: line.l, otl: line.otl, sv: line.sv, sa: line.sa, ga: line.ga, toi: line.toi, so: line.so };
 }

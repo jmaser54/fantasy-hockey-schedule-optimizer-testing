@@ -1,4 +1,4 @@
-import { availableBases, effectiveBasis, rateSampleFor, rateSelectionOf, seasonAvailable } from '../domain/productionRate.ts';
+import { availableBases, effectiveBasis, goalieSampleFor, rateSampleFor, rateSelectionOf, seasonAvailable } from '../domain/productionRate.ts';
 import type { Sample } from '../domain/tradeImpact.ts';
 import { rateInfoOf, type RateChoice } from './TradeImpact.tsx';
 import { usePlayerRater } from './usePlayerRater.ts';
@@ -18,6 +18,7 @@ export function useRateInfo(choice: RateChoice, nhlIds: number[]) {
   const { ready, sources, lastSeason } = useRateSources(sel, rater.file, nhlIds);
   const rate = rateInfoOf(sel, basis, availableBases(seasonData), seasonData, lastSeason, ready, rater.file?.gamesThrough);
   const rateOf = (nhlId: number | undefined): Sample | undefined => rateSampleFor(sel, sources, nhlId);
+  const goalieOf = (nhlId: number | undefined) => goalieSampleFor(sel, sources, nhlId);
   const isDefenseman = (nhlId: number | undefined) => nhlId !== undefined && rater.file?.skaters[`nhl-${nhlId}`]?.pos === 'D';
-  return { rate, rater, rateOf, isDefenseman, gamesThrough: rater.file?.gamesThrough ?? null };
+  return { rate, rater, rateOf, goalieOf, isDefenseman, gamesThrough: rater.file?.gamesThrough ?? null };
 }

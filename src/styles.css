@@ -1350,8 +1350,10 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-goalie-cats { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--muted); }
 .mp-goalie-cats h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 .mp-goalie-cats p { margin: 0; }
-.mp-goalie-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.mp-goalie-list li { padding: 1px 8px; border: 1px dashed var(--border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mp-goalie-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mp-goalie-table th, .mp-goalie-table td { padding: 3px 6px; text-align: left; font-weight: 500; font-size: 13px; border-bottom: 1px solid var(--border); }
+.mp-goalie-table thead th { font-size: 12px; color: var(--muted); }
+.mp-goalie-table .n { text-align: right; }
 .mp-bd-sides { grid-template-columns: minmax(0, 1fr); }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }

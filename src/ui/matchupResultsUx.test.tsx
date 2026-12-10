@@ -10,8 +10,9 @@ import { MatchupView } from './Matchup.tsx';
 
 // gp g a pts ppp shp sog hit blk pim pm fow toi ppg shg gwg fol hat
 const row = (gp: number, g: number): [number, ...number[]] => [gp, g, 0, g, 0, 0, gp * 3, 0, 0, 0, 0, 0, gp * 1200, 0, 0, 0, 0, 0];
-const file = (skaters: Record<number, [number, ...number[]]>): PlayerRaterFile =>
-  ({ gamesThrough: '2027-02-28', skaters: Object.fromEntries(Object.entries(skaters).map(([id, s]) => [`nhl-${id}`, { pos: 'F', s }])), goalies: {} }) as unknown as PlayerRaterFile;
+// goalie row: gp gs w sv sa ga toi so l otl
+const file = (skaters: Record<number, [number, ...number[]]>, goalies: Record<number, [number, ...number[]]> = { 21: [10, 10, 6, 250, 270, 20, 36000, 2, 3, 1], 22: [10, 10, 3, 200, 240, 30, 36000, 1, 6, 1] }): PlayerRaterFile =>
+  ({ gamesThrough: '2027-02-28', skaters: Object.fromEntries(Object.entries(skaters).map(([id, s]) => [`nhl-${id}`, { pos: 'F', s }])), goalies: Object.fromEntries(Object.entries(goalies).map(([id, s]) => [`nhl-${id}`, { s }])) }) as unknown as PlayerRaterFile;
 
 // The files each basis reads from; tests set them. nhl ids: a 1, b 2 (mine); x 11, y 12 (opponent).
 const rater = vi.hoisted(() => ({ current: undefined as unknown, last: undefined as unknown }));
@@ -67,12 +68,14 @@ describe('Last Season with players the data does not cover (regression)', () => 
     click('Last season');
     expect(cell('in', 'G')).toBe('2.0*'); // a's last-season 1 goal per game x 2 days; b's season rate (2.0) was not substituted and he is not counted as 0
     expect(cell('out', 'G')).not.toMatch(/\*|n\/a/); // the opponent side is complete
-    expect(notes().join(' ')).toMatch(/Bruno Baker has no games in last season, so that player’s projections are left out, not counted as zero/);
-    expect(notes().join(' ')).toMatch(/marked \* are incomplete/);
-    // no winner, no delta, nothing in the record for an incomplete category
-    expect(document.querySelector('.mp-team[data-side="in"] li[data-cat="G"] [data-impact]')?.textContent).toBe('n/a');
-    expect(document.querySelector('[data-record]')?.textContent).toBe('0–0–0');
-    expect(document.querySelector('.mp-team li[data-cat="G"] b')).toBeNull();
+    expect(notes().join(' ')).toMatch(/Bruno Baker has no games in last season, so that player’s statistics are left out, not counted as zero/);
+    expect(notes().join(' ')).toMatch(/marked \* are incomplete .*the comparison uses the players with data/);
+    // the incomplete category is still compared on its usable totals: 2.0 against 6.0 is a loss by 4.0, and it counts in the record
+    expect(document.querySelector('.mp-team[data-side="in"] li[data-cat="G"] [data-impact]')?.textContent).toMatch(/4\.0/);
+    expect(document.querySelector('.mp-team[data-side="out"] li[data-cat="G"] b')?.textContent).toBe('6.0');
+    const [w, l, t] = (document.querySelector('[data-record]')?.textContent ?? '').split('–').map(Number);
+    expect(l).toBeGreaterThanOrEqual(1);
+    expect(w! + l! + t!).toBeGreaterThan(0);
   });
 
   it('the same for the OPPONENT side', () => {
@@ -119,21 +122,40 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     expect(cell('in', 'G')).toBe('6.0');
   });
 
-  it('goalie categories are listed as undetermined: no values, no winner, no averages', () => {
-    rater.current = file(season);
-    rater.last = file(season);
+  const goalieSeason = { 21: [10, 10, 6, 250, 270, 20, 36000, 2, 3, 1], 22: [10, 10, 3, 200, 240, 30, 36000, 1, 6, 1] } as Record<number, [number, ...number[]]>;
+  const gcell = (side: 'in' | 'out', cat: string) => document.querySelector(`.mp-goalie-table tr[data-cat="${cat}"] td[data-side="${side}"]`)?.textContent;
+
+  it('goalie categories show each team\'s actual values, labelled Undetermined: no winner, no emphasis, not in the record', () => {
+    rater.current = file(season, goalieSeason);
+    rater.last = file(season, goalieSeason);
     simulate();
     run();
     const box = screen.getByLabelText('Goalie categories');
     expect(box.textContent).toMatch(/Undetermined/);
-    expect([...box.querySelectorAll('li')].length).toBeGreaterThan(0);
-    expect(box.querySelector('table, b, strong')).toBeNull();
-    expect(document.querySelector('.mp-goalies')).toBeNull();
-    expect(screen.queryByText(/to date/)).toBeNull();
-    expect(box.textContent).not.toMatch(/\d/); // no numbers at all
-    // the record counts skater categories only
+    expect(gcell('in', 'W')).toBe('0.60 / GP'); // 6 wins / 10 GP
+    expect(gcell('out', 'W')).toBe('0.30 / GP');
+    expect(gcell('in', 'SV%')).toBe((250 / 270).toFixed(3));
+    expect(gcell('out', 'SV%')).toBe((200 / 240).toFixed(3));
+    expect(gcell('in', 'GAA')).toBe('2.00'); // 20 x 3600 / 36000
+    expect(gcell('out', 'GAA')).toBe('3.00');
+    expect(gcell('in', 'SO')).toBe('0.20 / GP');
+    expect([...document.querySelectorAll('.mp-goalie-table tbody tr')].every((r) => r.getAttribute('data-outcome') === 'Undetermined')).toBe(true);
+    expect(box.querySelector('b, strong, .delta-pos, .delta-neg, [data-impact]')).toBeNull(); // no winner styling, no difference
+    // the record counts the skater categories only
     const [w, l, t] = (document.querySelector('[data-record]')?.textContent ?? '').split('–').map(Number);
     expect(w! + l! + t!).toBeLessThanOrEqual(cats().length);
+  });
+
+  it('Last season reads last season\'s goalie row; a goalie with none is left out and named, never filled from this season', () => {
+    rater.current = file(season, goalieSeason);
+    rater.last = file(season, { 22: [10, 10, 5, 210, 240, 20, 36000, 0, 4, 1] }); // Gus Keeper (21) has no last-season row
+    simulate();
+    run();
+    click('Last season');
+    expect(gcell('in', 'W')).toBe('n/a');
+    expect(gcell('out', 'W')).toBe('0.50 / GP'); // last season's 5 wins / 10 GP, not this season's 0.30
+    expect(gcell('out', 'SO')).toBe('0.00 / GP'); // a real zero stays 0
+    expect(notes().join(' ')).toMatch(/Gus Keeper has no games in last season/);
   });
 
   it('the scoreboard is one block per team (side by side on a wide screen, stacked on a phone by CSS)', () => {

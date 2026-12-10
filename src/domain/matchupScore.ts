@@ -6,7 +6,7 @@
  *    null value is unavailable (never a guess).
  *  - date > gamesThrough: PROJECTED, his production rate x 1 seated game (lineup-aware, unlike Trade Lab's capacity-ignoring projection, which is unchanged).
  * Projected final = To date + Remaining. Totals reuse Trade Lab's category definitions (`categoryTotal`, `perGameValue`) and its winner / record logic (`categorySummary`): a team's total
- * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. A player the data does not cover is left out and listed (`missing`), never counted as 0; a partly covered category decides no winner. Goalie categories are undetermined: not counted, projected or compared.
+ * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. A player the data does not cover is left out and listed (`missing`), never counted as 0; a partly covered category decides no winner. Goalie categories show actual per-goalie-game / combined-ratio values and are undetermined: never projected, compared or in the record.
  * This is not the league's official score: it is built from the NHL data the app has and the lineups the user entered.
  */
 import type { GameLogFile } from '../data/format.ts';
@@ -15,6 +15,7 @@ import { eachDate } from './dates.ts';
 import { categorySummary, categoryTotal, categoryTraits, perGameValue, type CategorySummary, type Comps, type PlayerLine, type ProjectedRow, type Sample } from './tradeImpact.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
 import type { TeamDay } from './matchupLineup.ts';
+import type { GoalieSample } from './productionRate.ts';
 import type { ISODate } from './types.ts';
 
 type N = number | null;
@@ -26,6 +27,8 @@ export interface TeamScoreInput {
   logs: ReadonlyMap<string, GameLogFile | undefined>;
   /** The production rate of the chosen basis, by player id (absent: unavailable). Skaters only. */
   rates: ReadonlyMap<string, Sample | undefined>;
+  /** A goalie's totals under the chosen basis, by player id (absent: unavailable). Goalies only. */
+  goalieRates: ReadonlyMap<string, GoalieSample | undefined>;
   isDefenseman: (id: string) => boolean;
   isGoalie: (id: string) => boolean;
 }
@@ -174,14 +177,64 @@ function atoiCategory(team: TeamScoreInput, acc: Map<string, PlayerAcc>): TeamCa
 }
 
 /**
- * A goalie category of the league. Goalies are UNDETERMINED in a matchup (the owner's decision, 2026-12-10): whether and how often a goalie plays is not knowable here, so nothing is
- * counted, projected or averaged for them and no side wins; the board only lists the categories.
+ * One team's value in a goalie category (2026-12-10): the goalies seated on a night their team plays, each counted once, from their totals under the selected production basis. Never a
+ * projection: no goalie starts are forecast. `ratio` categories (SV%, GAA) are built from the combined components; `perGame` categories are the combined total per goalie game played.
+ * Null: no usable data. `missing` lists the seated goalies the data does not cover for this category (never counted as zero).
+ */
+export interface GoalieValue {
+  value: N;
+  missing: string[];
+}
+/**
+ * A goalie category of the league. Its outcome is UNDETERMINED (owner decision): the values are shown for both teams but no side wins and the category is never in the record.
+ * SV% = saves / shots against; GAA = goals against x 3600 / seconds on ice (both over the combined goalies' components, never an average of their ratios); every other category
+ * (GS, W, L, OTL, SV, GA, SO) is the combined total divided by the combined games played of the goalies that have it, a per-goalie-game rate.
  */
 export interface GoalieColumn {
   id: GoalieCategory;
   label: string;
   title: string;
   lower: boolean;
+  unit: 'ratio' | 'perGame';
+  me: GoalieValue;
+  opponent: GoalieValue;
+  outcome: 'Undetermined';
+}
+
+/** The goalies seated on a night their team has a game (each once), in first-seated order. */
+function seatedGoalies(team: TeamScoreInput): string[] {
+  const ids = new Set<string>();
+  for (const day of team.days) {
+    for (const { seat, playerId } of day.result.seats) {
+      if (!playerId || !team.isGoalie(playerId) || !seat.accepts.includes('G')) continue;
+      if (day.result.players.find((p) => p.playerId === playerId)?.game) ids.add(playerId);
+    }
+  }
+  return [...ids];
+}
+
+/** A team's value in one goalie category from the combined components of its seated goalies. */
+function goalieValue(id: GoalieCategory, team: TeamScoreInput, goalies: readonly string[]): GoalieValue {
+  const missing: string[] = [];
+  let num = 0;
+  let den = 0;
+  let used = 0;
+  for (const gid of goalies) {
+    const g = team.goalieRates.get(gid);
+    const parts: [N, N] | null =
+      !g ? null
+      : id === 'svpct' ? [g.sv, g.sa]
+      : id === 'gaa' ? (g.ga === null ? null : [g.ga * 3600, g.toi])
+      : [g[id], g.gp];
+    if (!parts || parts[0] === null || parts[1] === null) {
+      missing.push(gid);
+      continue;
+    }
+    num += parts[0];
+    den += parts[1];
+    used++;
+  }
+  return { value: used > 0 && den > 0 ? num / den : null, missing };
 }
 
 export interface Scoreboard {
@@ -220,27 +273,23 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
     rows.push({
       id, label, title, kind, lower: traits.lower,
       out: kind === 'average' ? null : theirs.final, incoming: kind === 'average' ? null : mine.final,
-      net: kind === 'average' || mine.missing.length > 0 || theirs.missing.length > 0 || mine.final === null || theirs.final === null ? null : mine.final - theirs.final,
+      net: kind === 'average' || mine.final === null || theirs.final === null ? null : mine.final - theirs.final,
       outLines: kind === 'average' ? [lineOf('opponent', theirs.final)] : [], inLines: kind === 'average' ? [lineOf('me', mine.final)] : [], missing: [],
     });
   }
-  const raw = categorySummary(rows);
-  // A category either side is only partly covered by the data decides nothing: no delta, no winner, not in the record.
-  const partial = new Set(skaters.filter((r) => r.me.missing.length > 0 || r.opponent.missing.length > 0).map((r) => r.id));
-  const columns = raw.columns.map((c) => (partial.has(c.id) ? { ...c, delta: null, winner: null } : c));
-  const summary: CategorySummary = {
-    columns,
-    record: {
-      wins: columns.filter((c) => c.winner === 'in').length,
-      losses: columns.filter((c) => c.winner === 'out').length,
-      ties: columns.filter((c) => c.delta?.tone === 'even').length,
-    },
-  };
+  // Each category is compared on its usable totals (a side's partial total included; `missing` and the page's asterisk disclose it): a missing player never blocks a winner or the record.
+  const summary = categorySummary(rows);
   const decided = summary.record.wins + summary.record.losses + summary.record.ties;
   const record = { ...summary.record, undetermined: skaters.length - decided };
+  const gMe = seatedGoalies(me);
+  const gOpp = seatedGoalies(opponent);
   const goalies: GoalieColumn[] = input.goalieCategories.map((id) => {
     const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
-    return { id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true };
+    return {
+      id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true,
+      unit: id === 'svpct' || id === 'gaa' ? 'ratio' : 'perGame',
+      me: goalieValue(id, me, gMe), opponent: goalieValue(id, opponent, gOpp), outcome: 'Undetermined',
+    };
   });
   return { skaters, summary, record, goalies, gamesThrough };
 }
