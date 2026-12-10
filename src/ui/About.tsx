@@ -18,7 +18,6 @@ export function AboutView() {
         <p style={{ margin: 0 }}>
           Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games.
         </p>
-        <p style={{ margin: 0 }}>No proprietary overall scores or arbitrary player grades. Just data.</p>
         <p style={{ margin: 0 }}>Created by Jeff Maser.</p>
       </div>
     </section>

@@ -1203,7 +1203,6 @@ try {
       'Managers can explore how their rosters align with upcoming NHL schedules across multiple time horizons, compare games by team and date, identify lineup opportunities, and evaluate how their custom roster and league settings shape their options.',
       'The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.',
       'Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games.',
-      'No proprietary overall scores or arbitrary player grades. Just data.',
       'Created by Jeff Maser.',
     ];
     const aboutText = (await aboutPage.locator('.about p').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());

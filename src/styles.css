@@ -921,7 +921,7 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
    area's destinations are the tab row beneath. */
 .tabbar .area-row { display: flex; align-items: center; gap: 12px; padding-top: 6px; }
 .areas { display: flex; gap: 4px; margin-right: auto; min-width: 0; }
-.area { border: 0; background: none; padding: 5px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.area { border: 0; background: none; padding: 7px 12px; border-radius: 8px; font-size: 16px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .area:hover { color: var(--text); background: var(--surface-2); }
 .area[aria-current='true'] { color: var(--accent); background: var(--accent-soft); }
 /* League Settings is a My Team page (2026-11-26), set to the old dialog's width. On phones the lineup-slot
@@ -1008,7 +1008,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .tabbar .area-row { padding-top: 6px; gap: 8px; }
   /* Phones: each area name on two lines ("Games / Optimizer"), so all three fit. */
   .areas { gap: 2px; }
-  .area { width: min-content; padding: 5px 4px; font-size: 12px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
+  .area { width: min-content; padding: 6px 4px; font-size: 13px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
   .tabbar .area-row { gap: 4px; }
   .areas { gap: 0; }
   /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
@@ -1359,4 +1359,8 @@ html.card-open, html.card-open body { overflow: hidden; }
   .bench-window input[type='number'], .bench-window input[type='date'] { font-size: 16px; height: 36px; }
   .bench-window input[type='date'] { flex: 1 1 0; min-width: 0; width: auto; }
   .bench-window label { flex: 1 1 0; min-width: 0; }
+}
+/* Very narrow phones (≤ 340px): the five area names keep their former size so they fit a 320px screen. */
+@media (max-width: 340px) {
+  .area { font-size: 12px; }
 }
