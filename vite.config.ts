@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fillSiteUrls, seoFiles } from './src/build/siteUrl.ts';
+import { buildSeasonGamesFromDisk, seasonGamesExpected } from './src/build/seasonGames.ts';
+import { SEASON_GAMES_PATH } from './src/build/seasonGamesFormat.ts';
 
 /**
  * Screenshot import (Upload Image) runs Tesseract.js in the browser. Its worker, WASM core and English
@@ -61,10 +63,48 @@ function siteUrls(): Plugin {
   };
 }
 
+/**
+ * The combined current-season game file (2026-12-10; src/build/seasonGames.ts): derived at build time from the committed game logs after they are verified against
+ * data/release.json, so the Stats Normalizer's Last X days / Custom range read one file instead of one per player. FAIL CLOSED: when the checkout has game logs and the file cannot be
+ * derived and validated, the build fails (and so the deploy: the site already published stays as it is). In dev it is derived on request.
+ */
+function seasonGames(): Plugin {
+  let root = process.cwd();
+  return {
+    name: 'season-games',
+    configResolved(c) {
+      root = c.root;
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!(req.url ?? '').split('?')[0]!.endsWith(`/${SEASON_GAMES_PATH}`)) return next();
+        try {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(buildSeasonGamesFromDisk(root).text);
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String((err as Error).message));
+        }
+      });
+    },
+    generateBundle() {
+      if (!seasonGamesExpected(root)) return;
+      let built: ReturnType<typeof buildSeasonGamesFromDisk>;
+      try {
+        built = buildSeasonGamesFromDisk(root);
+      } catch (err) {
+        this.error(`The current-season game file could not be derived or validated, so the site is not built: ${(err as Error).message}`);
+      }
+      this.emitFile({ type: 'asset', fileName: SEASON_GAMES_PATH, source: built.text });
+      console.log(`season-games: ${built.stats.players} players (${built.stats.skaters} skaters, ${built.stats.goalies} goalies), ${built.stats.rows} played games, ${built.stats.bytes} bytes, snapshot ${built.file.snapshotId}`);
+    },
+  };
+}
+
 export default defineConfig({
   // GitHub Pages serves the app from /<repo>/; the deploy workflow sets BASE_PATH.
   base: process.env.BASE_PATH || '/',
-  plugins: [react(), ocrAssets(), siteUrls()],
+  plugins: [react(), ocrAssets(), siteUrls(), seasonGames()],
   test: {
     globals: true,
     environment: 'node',
