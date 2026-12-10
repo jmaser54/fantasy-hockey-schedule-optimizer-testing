@@ -2496,6 +2496,26 @@ try {
       if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
       await overflow('results');
+      // 2026-12-10: the global period bar is at the top of the results too; every scoreboard category opens its calculation; the production choice survives leaving the planner and coming back.
+      {
+        const bar = await pg.evaluate(() => { const b = document.querySelector('.periodbar'), h = [...document.querySelectorAll('h2')].find((e) => e.textContent === 'Matchup Projections'); return { modes: b ? [...b.querySelectorAll('.mode-toggle button')].map((x) => x.textContent) : [], above: !!(b && h && (b.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)) }; });
+        if (bar.modes.join('|') !== 'This Week|Next Week|Playoffs|Custom' || !bar.above) fail(`matchup ${w}px: the global period bar is not at the top of the results: ${JSON.stringify(bar)}`);
+        const heads = await pg.locator('.tcs-table tr.tcs-head button.tcs-cat').count();
+        if (heads < 8) fail(`matchup ${w}px: only ${heads} scoreboard categories open a breakdown`);
+        await pg.locator('.tcs-table tr.tcs-head th.tcs-ref button.tcs-cat').first().click();
+        const bd = await pg.locator('#mp-breakdown .pp-cat').innerText();
+        if (!bd.endsWith('*') || !(await pg.locator('#mp-breakdown').innerText()).includes('Not projected')) fail(`matchup ${w}px: a goalie category did not open its breakdown (${bd})`);
+        const sides = await pg.locator('.tcs-table tbody tr[data-side] th.tcs-names').allInnerTexts();
+        if (sides[0].trim() !== 'You') fail(`matchup ${w}px: the user's team is not listed first: ${sides}`);
+        await overflow('results with a breakdown open');
+        await pg.locator('.impact-window button', { hasText: 'Last season' }).click();
+        await pg.locator('.areas .area', { hasText: 'Trade Lab' }).click();
+        await pg.locator('.areas .area', { hasText: 'Matchup Planner' }).click();
+        await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
+        const kept = await pg.locator('.impact-window button[aria-pressed="true"]').allInnerTexts();
+        if (kept.join() !== 'Last season') fail(`matchup ${w}px: the production-rate choice was reset after leaving and returning: ${kept}`);
+        await pg.locator('.impact-window button', { hasText: 'Season' }).first().click();
+      }
       // Leaving and returning (and a refresh) lands on the same results; editing keeps them, flagged, until simulated again.
       await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });

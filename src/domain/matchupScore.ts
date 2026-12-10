@@ -6,7 +6,7 @@
  *    null value is unavailable (never a guess).
  *  - date > gamesThrough: PROJECTED, his production rate x 1 seated game (lineup-aware, unlike Trade Lab's capacity-ignoring projection, which is unchanged).
  * Projected final = To date + Remaining. Totals reuse Trade Lab's category definitions (`categoryTotal`, `perGameValue`) and its winner / record logic (`categorySummary`): a team's total
- * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. A player the data does not cover is left out and listed (`missing`), never counted as 0; a partly covered category decides no winner. Goalie categories show actual per-goalie-game / combined-ratio values and are undetermined: never projected, compared or in the record.
+ * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. A player the data does not cover is left out and listed (`missing`), never counted as 0; a partly covered category decides no winner. Goalie categories show actual per-goalie-game / combined-ratio values (the goalies' accumulated matchup statistics once days have been played, else their production-basis totals) and are not projected: never projected, compared or in the record.
  * This is not the league's official score: it is built from the NHL data the app has and the lineups the user entered.
  */
 import type { GameLogFile } from '../data/format.ts';
@@ -16,6 +16,7 @@ import { categorySummary, categoryTotal, categoryTraits, perGameValue, type Cate
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
 import type { TeamDay } from './matchupLineup.ts';
 import type { GoalieSample } from './productionRate.ts';
+import { windowedGoalieLine } from './windowStats.ts';
 import type { ISODate } from './types.ts';
 
 type N = number | null;
@@ -198,40 +199,86 @@ export interface GoalieColumn {
   unit: 'ratio' | 'perGame';
   me: GoalieValue;
   opponent: GoalieValue;
-  outcome: 'Undetermined';
+  outcome: 'Not projected';
 }
 
-/** The goalies seated on a night their team has a game (each once), in first-seated order. */
-function seatedGoalies(team: TeamScoreInput): string[] {
-  const ids = new Set<string>();
+/**
+ * Where the goalie numbers come from (2026-12-10). `matchup`: the selected period already has elapsed days, so each goalie's numbers are the actual statistics he accumulated on the elapsed
+ * days he was seated for a game of his team (his game-log rows; nothing after `gamesThrough`, no projection). `reference`: no day of the period has been played, so they are his totals under
+ * the selected production basis (the earlier behaviour). Either way they are actual statistics, never projected, and never in the winners or the record.
+ */
+export type GoalieBasis = 'matchup' | 'reference';
+
+/** One seated goalie and the totals his numbers are built from. `sample` undefined: no usable data (a basis with no games, or an unavailable game-log night): left out, never zero. */
+export interface GoalieLine {
+  id: string;
+  sample: GoalieSample | undefined;
+  /** The dates counted: the elapsed days he was seated for a game (matchup basis) or every such day of the period (reference basis). */
+  dates: ISODate[];
+}
+
+/** The goalies seated on a night their team has a game (each once, in first-seated order) with those dates; `through` limits the dates to the elapsed days. */
+function seatedGoalies(team: TeamScoreInput, through: ISODate | null): Map<string, ISODate[]> {
+  const out = new Map<string, ISODate[]>();
   for (const day of team.days) {
+    if (through !== null && day.date > through) continue;
     for (const { seat, playerId } of day.result.seats) {
       if (!playerId || !team.isGoalie(playerId) || !seat.accepts.includes('G')) continue;
-      if (day.result.players.find((p) => p.playerId === playerId)?.game) ids.add(playerId);
+      if (!day.result.players.find((p) => p.playerId === playerId)?.game) continue;
+      const dates = out.get(playerId) ?? [];
+      if (!dates.includes(day.date)) dates.push(day.date);
+      out.set(playerId, dates);
     }
   }
-  return [...ids];
+  return out;
+}
+
+const COMPONENTS = ['gs', 'w', 'l', 'otl', 'sv', 'sa', 'ga', 'toi', 'so'] as const;
+
+/**
+ * A goalie's actual totals over the given elapsed dates, from his game log with the same per-game extraction as the Stats Normalizer's windows (`windowedGoalieLine`): a played game adds its
+ * components (a component missing from a played game makes only that component null), a night with no row or a missed one is a non-appearance (adds nothing), and a night the data does not
+ * cover (`u`, a missing log or a skater's log) makes the whole sample unavailable (undefined), never zero. A goalie who did not play has a real zero sample (0 games).
+ */
+function matchupGoalieSample(log: GameLogFile | undefined, dates: readonly ISODate[]): GoalieSample | undefined {
+  if (!log || log.kind !== 'G') return undefined;
+  const sample: GoalieSample = { gp: 0, gs: 0, w: 0, l: 0, otl: 0, sv: 0, sa: 0, ga: 0, toi: 0, so: 0 };
+  for (const date of dates) {
+    const row = log.games.find((r) => r[0] === date);
+    if (!row || row[4] === 'm') continue;
+    if (row[4] === 'u') return undefined;
+    const line = windowedGoalieLine(log, date, date);
+    if (!line) continue;
+    sample.gp += line.gp;
+    for (const k of COMPONENTS) sample[k] = sample[k] === null || line[k] === null ? null : sample[k]! + line[k]!;
+  }
+  return sample;
+}
+
+/** One goalie category's numerator and denominator from his totals: SV% = saves / shots against; GAA = goals against x 3600 / seconds; any other = total / games played. Null: a part is missing. */
+export function goalieParts(id: GoalieCategory, g: GoalieSample | undefined): { num: number; den: number } | null {
+  const parts: [N, N] | null =
+    !g ? null
+    : id === 'svpct' ? [g.sv, g.sa]
+    : id === 'gaa' ? (g.ga === null ? null : [g.ga * 3600, g.toi])
+    : [g[id], g.gp];
+  return !parts || parts[0] === null || parts[1] === null ? null : { num: parts[0], den: parts[1] };
 }
 
 /** A team's value in one goalie category from the combined components of its seated goalies. */
-function goalieValue(id: GoalieCategory, team: TeamScoreInput, goalies: readonly string[]): GoalieValue {
+function goalieValue(id: GoalieCategory, lines: readonly GoalieLine[]): GoalieValue {
   const missing: string[] = [];
   let num = 0;
   let den = 0;
   let used = 0;
-  for (const gid of goalies) {
-    const g = team.goalieRates.get(gid);
-    const parts: [N, N] | null =
-      !g ? null
-      : id === 'svpct' ? [g.sv, g.sa]
-      : id === 'gaa' ? (g.ga === null ? null : [g.ga * 3600, g.toi])
-      : [g[id], g.gp];
-    if (!parts || parts[0] === null || parts[1] === null) {
-      missing.push(gid);
+  for (const line of lines) {
+    const parts = goalieParts(id, line.sample);
+    if (!parts) {
+      missing.push(line.id);
       continue;
     }
-    num += parts[0];
-    den += parts[1];
+    num += parts.num;
+    den += parts.den;
     used++;
   }
   return { value: used > 0 && den > 0 ? num / den : null, missing };
@@ -245,6 +292,9 @@ export interface Scoreboard {
   /** "3–4–2": my wins, losses, ties of the categories both teams have totals for. */
   record: { wins: number; losses: number; ties: number; undetermined: number };
   goalies: GoalieColumn[];
+  /** Which goalie numbers these are (see `GoalieBasis`) and the seated goalies' own totals behind them, for the breakdown. */
+  goalieBasis: GoalieBasis;
+  goalieLines: { me: GoalieLine[]; opponent: GoalieLine[] };
   /** The "data through" date and whether anything on the board is actual yet. */
   gamesThrough: ISODate | null;
 }
@@ -281,17 +331,24 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
   const summary = categorySummary(rows);
   const decided = summary.record.wins + summary.record.losses + summary.record.ties;
   const record = { ...summary.record, undetermined: skaters.length - decided };
-  const gMe = seatedGoalies(me);
-  const gOpp = seatedGoalies(opponent);
+  // Matchup basis when any day of the period is already over (the same `gamesThrough` cut as the skaters' actuals), else the production basis's reference totals.
+  const elapsed = gamesThrough !== null && [...me.days, ...opponent.days].some((d) => d.date <= gamesThrough);
+  const goalieBasis: GoalieBasis = elapsed ? 'matchup' : 'reference';
+  const linesOf = (team: TeamScoreInput): GoalieLine[] =>
+    [...seatedGoalies(team, elapsed ? gamesThrough : null)].map(([id, dates]) => ({
+      id, dates,
+      sample: elapsed ? matchupGoalieSample(team.logs.get(id), dates) : team.goalieRates.get(id),
+    }));
+  const goalieLines = { me: linesOf(me), opponent: linesOf(opponent) };
   const goalies: GoalieColumn[] = input.goalieCategories.map((id) => {
     const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
     return {
       id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true,
       unit: id === 'svpct' || id === 'gaa' ? 'ratio' : 'perGame',
-      me: goalieValue(id, me, gMe), opponent: goalieValue(id, opponent, gOpp), outcome: 'Undetermined',
+      me: goalieValue(id, goalieLines.me), opponent: goalieValue(id, goalieLines.opponent), outcome: 'Not projected',
     };
   });
-  return { skaters, summary, record, goalies, gamesThrough };
+  return { skaters, summary, record, goalies, goalieBasis, goalieLines, gamesThrough };
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +372,7 @@ export interface PlayerContribution {
 
 /**
  * Each skater's contribution to each category, from the same attribution as `buildScoreboard` (a player counts only on the dates he is seated with a game): the team's total in a counting
- * category is the sum of these, and its ATOI the games-weighted pool of them. Goalies are not here (their categories are undetermined).
+ * category is the sum of these, and its ATOI the games-weighted pool of them. Goalies are not here (their categories are not projected; see `Scoreboard.goalieLines`).
  */
 export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate | null, skaterCategories: readonly string[]): PlayerContribution[] {
   const acc = accumulate(team, gamesThrough);

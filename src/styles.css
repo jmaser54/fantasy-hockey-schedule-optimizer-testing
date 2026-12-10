@@ -650,7 +650,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tcs-table th, .tcs-table td { padding: 5px 8px; border-bottom: 0; background: transparent; text-align: right; }
 .tcs-table tr.tcs-head th { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
 .tcs-table tbody th, .tcs-table tbody td { background: var(--bg); }
-.tcs-table tbody tr[data-side="out"] > * { border-bottom: 1px solid var(--surface); }
+.tcs-table tbody tr[data-pos="first"] > * { border-bottom: 1px solid var(--surface); }
 .tcs-table .tcs-names { position: sticky; z-index: 1; text-align: left; }
 .tcs-table .tcs-recc { width: 84px; min-width: 84px; max-width: 84px; text-align: center; vertical-align: middle; padding-left: 6px; padding-right: 6px; }
 .tcs-table .tcs-names { left: 0; white-space: normal; min-width: 116px; max-width: 150px; }
@@ -661,9 +661,9 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tcs-rec.good { color: var(--good); }
 .tcs-rec.bad { color: #be123c; } /* the planner's crimson (as in the lineup's avoidable-benching marks) */
 .tcs-table tr.tcs-head th.tcs-names { border-top-left-radius: 8px; }
-.tcs-table tbody tr[data-side="in"] th.tcs-names { border-bottom-left-radius: 8px; }
+.tcs-table tbody tr[data-pos="last"] th.tcs-names { border-bottom-left-radius: 8px; }
 .tcs-table tr.tcs-head th.tcs-last { border-top-right-radius: 8px; }
-.tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
+.tcs-table tbody tr[data-pos="last"] td.tcs-last { border-bottom-right-radius: 8px; }
 .tcs-table tbody td.tcs-recc { background: transparent; } /* the record sits outside the shaded surface, in its own column */
 .tcs-table tbody td.tcs-num { font-size: 14px; }
 .tcs-table tbody td.tcs-recc { vertical-align: middle; }
@@ -678,21 +678,21 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
   .tcs-table tbody, .tcs-table tfoot, .tcs-table tr { display: contents; }
   .tcs-table th, .tcs-table td { text-align: center; min-width: 0; max-width: none; width: auto; position: static; border-radius: 0; }
   .tcs-table .tcs-names, .tcs-table .tcs-recc { min-width: 0; max-width: none; width: auto; position: static; }
-  .tcs-table tr.tcs-head th.tcs-last, .tcs-table tbody tr[data-side="in"] td.tcs-last, .tcs-table tbody tr[data-side="in"] th.tcs-names, .tcs-table tr.tcs-head th.tcs-names { border-radius: 0; }
+  .tcs-table tr.tcs-head th.tcs-last, .tcs-table tbody tr[data-pos="last"] td.tcs-last, .tcs-table tbody tr[data-pos="last"] th.tcs-names, .tcs-table tr.tcs-head th.tcs-names { border-radius: 0; }
   .tcs-table tr.tcs-head th.tcs-names { grid-column: 1; grid-row: 1; border-top-left-radius: 8px; }
-  .tcs-table tr[data-side="out"] th.tcs-names { grid-column: 2; grid-row: 1; }
-  .tcs-table tr[data-side="in"] th.tcs-names { grid-column: 3; grid-row: 1; border-top-right-radius: 8px; }
+  .tcs-table tr[data-pos="first"] th.tcs-names { grid-column: 2; grid-row: 1; }
+  .tcs-table tr[data-pos="last"] th.tcs-names { grid-column: 3; grid-row: 1; border-top-right-radius: 8px; }
   .tcs-table tbody th.tcs-names { text-align: center; vertical-align: middle; border-bottom: 1px solid var(--surface); }
   .tcs-table tr.tcs-head th.tcs-num { grid-column: 1; grid-row: calc(var(--i) + 2); text-align: left; display: flex; align-items: center; justify-content: flex-start; } /* label centred on its row's values */
-  .tcs-table tr[data-side="out"] td.tcs-num { grid-column: 2; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
-  .tcs-table tr[data-side="in"] td.tcs-num { grid-column: 3; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
+  .tcs-table tr[data-pos="first"] td.tcs-num { grid-column: 2; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
+  .tcs-table tr[data-pos="last"] td.tcs-num { grid-column: 3; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
   .tcs-table tfoot td.tcs-num { grid-column: 4; grid-row: calc(var(--i) + 2); display: flex; align-items: center; justify-content: center; }
   .tcs-table tr.tcs-head th.tcs-num, .tcs-table tbody td.tcs-num { border-bottom: 1px solid var(--surface); }
   .tcs-table tr.tcs-head th.tcs-last { border-bottom-left-radius: 8px; border-bottom-color: transparent; }
-  .tcs-table tbody tr[data-side="out"] td.tcs-last, .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-color: transparent; }
-  .tcs-table tbody tr[data-side="in"] td.tcs-last { border-bottom-right-radius: 8px; }
-  .tcs-table tbody tr[data-side="out"] > * { border-bottom: 1px solid var(--surface); }
-  .tcs-table tbody tr[data-side="in"] td.tcs-num, .tcs-table tbody tr[data-side="in"] th.tcs-names { border-left: 1px solid var(--surface); }
+  .tcs-table tbody tr[data-pos="first"] td.tcs-last, .tcs-table tbody tr[data-pos="last"] td.tcs-last { border-bottom-color: transparent; }
+  .tcs-table tbody tr[data-pos="last"] td.tcs-last { border-bottom-right-radius: 8px; }
+  .tcs-table tbody tr[data-pos="first"] > * { border-bottom: 1px solid var(--surface); }
+  .tcs-table tbody tr[data-pos="last"] td.tcs-num, .tcs-table tbody tr[data-pos="last"] th.tcs-names { border-left: 1px solid var(--surface); }
   .tcs-table tbody td.tcs-recc { grid-column: 4; grid-row: 1; background: transparent; padding: 0 4px; display: flex; align-items: center; justify-content: center; } /* grid items ignore vertical-align */
   .tcs-table tbody th.tcs-names { display: flex; flex-direction: column; justify-content: center; align-items: center; }
   .tcs-table tfoot td.tcs-names, .tcs-table tfoot td.tcs-recc { display: none; }
@@ -1368,3 +1368,15 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 340px) {
   .area { font-size: 12px; }
 }
+
+/* Matchup Planner scoreboard (2026-12-10): team-specific markers, selectable category labels, notes. A marker sits at the far right of its own team's cell. */
+.tcs-table td.tcs-num { position: relative; }
+.tcs-flag { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; font-style: normal; color: var(--muted); line-height: 1; }
+@media (min-width: 601px) { .tcs-table.tcs-flags tbody td.tcs-num { padding-right: 24px; } }
+.tcs-cat { border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; padding: 6px 4px; min-height: 32px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; border-radius: 6px; }
+.tcs-cat:hover { color: var(--text); background: var(--surface-2); }
+.tcs-cat[aria-pressed='true'] { color: var(--accent); text-decoration-style: solid; }
+.mp-hint { margin: 0; }
+.pp-missing em { font-style: italic; }
+.pp-combined { border-top: 1px dashed var(--border); padding-top: 4px; }
+.pp-net.pp-np { font-size: 13px; font-weight: 600; letter-spacing: 0; }

@@ -338,33 +338,43 @@ export interface ReferenceColumn {
   title: string;
   out: ReactNode;
   incoming: ReactNode;
+  /** The side's value is incomplete (a player has no statistics): `**` at the far right of its cell. */
+  outFlag?: boolean;
+  inFlag?: boolean;
 }
 /**
- * `partial` marks a side's total in a category as incomplete (an asterisk after the number); `reference` appends categories that are shown but decide nothing (the Matchup Planner's goalie
- * categories: no bold, no difference, never in the record), each marked with an asterisk that the page's note explains. Trade Lab passes neither.
+ * `partial` marks a side's total in a category as an incomplete projection (`**` at the far right of that team's own cell; the page's note explains it); `reference` appends categories that are
+ * shown but decide nothing (the Matchup Planner's goalie categories: not projected, no bold, no difference, never in the record), each labelled with a single `*` that the page's note
+ * explains. `first` is the team listed first (the left column on a phone, the top row on a desktop): the Matchup Planner lists the user's team first. `onPick` makes every category label a
+ * button that selects its calculation breakdown (`pickedId` is the selected one; goalie categories are `goalie:<id>`). Trade Lab passes none of these.
  */
-export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [] }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[] }) {
+export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [], first = 'out', onPick, pickedId }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[]; first?: 'out' | 'in'; onPick?: (id: string) => void; pickedId?: string }) {
   const { wins, losses, ties } = summary.record;
-  const total = (v: number | null, id: string, bold: boolean, part = false) =>
-    v === null ? <span className="muted">n/a</span> : part ? <span className="tcs-partial" title="Incomplete: some players have no data">{formatValue(id, v, 'total')}*</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total');
+  const flag = (id: string, side: 'out' | 'in') => (partial?.[side].has(id) ? <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete projection)</span></> : null);
+  const total = (v: number | null, id: string, bold: boolean) =>
+    v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total');
   const last = summary.columns.length + reference.length - 1;
   // The category's position, so the phone layout (categories as rows) can place each cell by CSS without a second copy of the table.
   const at = (i: number) => ({ '--i': i }) as CSSProperties;
   const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
+  const sides = (first === 'in' ? [['in', incoming], ['out', out]] : [['out', out], ['in', incoming]]) as ['out' | 'in', ReactNode][];
+  const head = (id: string, text: ReactNode, title: string) =>
+    onPick ? <button type="button" className="tcs-cat" aria-pressed={pickedId === id} aria-label={`Show how ${title} is calculated`} onClick={() => onPick(id)}>{text}</button> : text;
   return (
     <div className="table-wrap tcs" role="region" aria-label={label} tabIndex={0}>
-      <table className="tcs-table">
+      <table className={`tcs-table${onPick ? ' tcs-flags' : ''}`}>
         <tbody>
           <tr className="tcs-head">
             <th className="tcs-names"><span className="sr-only">Players</span></th>
             {summary.columns.map((c, i) => (
-              <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
+              <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{head(c.id, c.label, c.title)}</th>
             ))}
             {reference.map((c, j) => {
               const i = summary.columns.length + j;
               return (
-                <th key={c.id} scope="col" style={at(i)} className={`tcs-num tcs-ref${i === last ? ' tcs-last' : ''}`} title={`${c.title}: undetermined`}>
-                  {c.label}<span className="tcs-mark" aria-hidden="true">*</span><span className="sr-only"> (undetermined, for reference)</span>
+                <th key={c.id} scope="col" style={at(i)} className={`tcs-num tcs-ref${i === last ? ' tcs-last' : ''}`} title={`${c.title}: not projected`}>
+                  {onPick ? <button type="button" className="tcs-cat" aria-pressed={pickedId === `goalie:${c.id}`} aria-label={`Show how ${c.title} is calculated`} onClick={() => onPick(`goalie:${c.id}`)}>{c.label}<span className="tcs-mark" aria-hidden="true">*</span></button> : <>{c.label}<span className="tcs-mark" aria-hidden="true">*</span></>}
+                  <span className="sr-only"> (actual statistics, not projected)</span>
                 </th>
               );
             })}
@@ -372,14 +382,14 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
               <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
             </td>
           </tr>
-          {([['out', out], ['in', incoming]] as const).map(([side, names]) => (
-            <tr key={side} data-side={side}>
+          {sides.map(([side, names], row) => (
+            <tr key={side} data-side={side} data-pos={row === 0 ? 'first' : 'last'}>
               <th scope="row" className="tcs-names">{names}</th>
               {summary.columns.map((c, i) => (
-                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side, !!partial?.[side].has(c.id))}</td>
+                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}{flag(c.id, side)}</td>
               ))}
               {reference.map((c, j) => (
-                <td key={c.id} style={at(summary.columns.length + j)} className={`tcs-num tcs-ref${summary.columns.length + j === last ? ' tcs-last' : ''}`} data-cat={c.label} data-undetermined>{side === 'out' ? c.out : c.incoming}</td>
+                <td key={c.id} style={at(summary.columns.length + j)} className={`tcs-num tcs-ref${summary.columns.length + j === last ? ' tcs-last' : ''}`} data-cat={c.label} data-not-projected>{side === 'out' ? c.out : c.incoming}{(side === 'out' ? c.outFlag : c.inFlag) && <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete)</span></>}</td>
               ))}
             </tr>
           ))}
@@ -393,7 +403,7 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
               </td>
             ))}
             {reference.map((c, j) => (
-              <td key={c.id} style={at(summary.columns.length + j)} className="tcs-num tcs-ref" data-cat={c.label} data-undetermined><span className="muted" title="Undetermined">—</span></td>
+              <td key={c.id} style={at(summary.columns.length + j)} className="tcs-num tcs-ref" data-cat={c.label} data-not-projected><span className="muted" title="Not projected">—</span></td>
             ))}
             <td className="tcs-recc" />
           </tr>

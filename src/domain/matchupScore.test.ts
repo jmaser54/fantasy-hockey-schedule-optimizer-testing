@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow } from '../data/format.ts';
 import { expandSeats } from './optimizer.ts';
 import { teamDays, type TeamRoster } from './matchupLineup.ts';
-import { buildScoreboard, playerContributions, type TeamScoreInput } from './matchupScore.ts';
+import { buildScoreboard, goalieParts, playerContributions, type TeamScoreInput } from './matchupScore.ts';
 import type { GoalieSample } from './productionRate.ts';
 import { player, sched, slots } from './testUtils.ts';
 
@@ -150,7 +150,7 @@ describe('goalies: actual values, outcome undetermined', () => {
   it('both teams have values; no winner, no delta and no goalie category in the record', () => {
     const sb = board(goalieTeam([gkA], new Map([['gkA', g({ w: 9 })]])), goalieTeam([gkB], new Map([['gkB', g({ w: 1 })]])));
     expect(by(sb, 'w').me.value).toBeGreaterThan(by(sb, 'w').opponent.value!);
-    expect(sb.goalies.every((x) => x.outcome === 'Undetermined')).toBe(true);
+    expect(sb.goalies.every((x) => x.outcome === 'Not projected')).toBe(true);
     expect(sb.goalies.every((x) => !('winner' in x) && !('delta' in x))).toBe(true);
     expect(sb.summary.columns).toHaveLength(1); // skater categories only
     expect(sb.record).toEqual({ wins: 0, losses: 0, ties: 1, undetermined: 0 }); // only the skater 'g' (0 = 0)
@@ -272,5 +272,78 @@ describe('playerContributions', () => {
     const me = team(roster(a), { logs: new Map(), rates: new Map() });
     const c = playerContributions(me, D1, ['g'])[0]!;
     expect(c.categories.g).toEqual({ toDate: null, remaining: null, final: null, rate: null });
+  });
+});
+
+describe('goalies: actual accumulated matchup statistics once days have been played (2026-12-10)', () => {
+  // goalie row values: gs w l otl sv sa ga toi so
+  const gRow = (date: string, status: 'p' | 'm' | 'u', v: (number | null)[] = []): GameLogRow => [date, 'OPP', 1, 'GKA', status, ...v] as GameLogRow;
+  const gLog = (nhlId: number, games: GameLogRow[]): GameLogFile => ({ version: 1, season: '20262027', statsFetchedAt: '', gamesThrough: D2, nhlId, kind: 'G', games });
+  const ref = (o: Partial<GoalieSample> = {}): GoalieSample => ({ gp: 10, gs: 10, w: 6, l: 3, otl: 1, sv: 250, sa: 270, ga: 20, toi: 36000, so: 2, ...o });
+  const seats1 = expandSeats(slots({ G: ['G'] }));
+  const goalieTeam = (ps: ReturnType<typeof player>[], logs: Map<string, GameLogFile | undefined>, goalieRates: Map<string, GoalieSample | undefined> = new Map()): TeamScoreInput => ({
+    days: teamDays(dates, { roster: roster(...ps), base: {}, overrides: {} }, seats1, schedule),
+    logs, rates: new Map(), goalieRates, isDefenseman: () => false, isGoalie: () => true,
+  });
+  const ids = ['gs', 'w', 'sv', 'ga', 'so', 'svpct', 'gaa'] as const;
+  const board = (through: string | null, me: TeamScoreInput, opp: TeamScoreInput) => buildScoreboard({ gamesThrough: through, skaterCategories: ['g'], goalieCategories: [...ids], me, opponent: opp });
+  const by = (sb: ReturnType<typeof board>, id: string) => sb.goalies.find((x) => x.id === id)!;
+  const empty = goalieTeam([], new Map());
+
+  it('elapsed days: the goalie\'s own accumulated game-log totals, not his season totals; nothing after gamesThrough is counted', () => {
+    // D1: 30 saves on 32 shots, 2 GA, 3600 s, a win; D2 (after gamesThrough, a future day) is in the log's future only through the schedule
+    const log = gLog(21, [gRow(D1, 'p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])]);
+    const sb = board(D1, goalieTeam([gkA], new Map([['gkA', log]]), new Map([['gkA', ref()]])), empty);
+    expect(sb.goalieBasis).toBe('matchup');
+    expect(by(sb, 'svpct').me.value).toBeCloseTo(30 / 32, 12);
+    expect(by(sb, 'gaa').me.value).toBeCloseTo((2 * 3600) / 3600, 12);
+    expect(by(sb, 'w').me.value).toBe(1); // 1 win / 1 GP, not the season's 6 / 10
+    expect(sb.goalieLines.me).toHaveLength(1);
+    expect(sb.goalieLines.me[0]!.dates).toEqual([D1]); // only the elapsed day: D2 and D3 are not projected
+    expect(sb.goalieLines.me[0]!.sample).toMatchObject({ gp: 1, sv: 30, sa: 32, ga: 2, toi: 3600, w: 1 });
+  });
+
+  it('SV% and GAA come from the combined components of several elapsed games and goalies, never an average of ratios', () => {
+    const logA = gLog(21, [gRow(D1, 'p', [1, 1, 0, 0, 30, 32, 2, 3600, 0]), gRow(D2, 'p', [1, 0, 1, 0, 20, 30, 10, 3600, 0])]);
+    const sb = board(D2, goalieTeam([gkA], new Map([['gkA', logA]])), empty);
+    expect(by(sb, 'svpct').me.value).toBeCloseTo(50 / 62, 12);
+    expect(by(sb, 'svpct').me.value).not.toBeCloseTo((30 / 32 + 20 / 30) / 2, 4);
+    expect(by(sb, 'gaa').me.value).toBeCloseTo((12 * 3600) / 7200, 12); // 6.00
+    expect(by(sb, 'w').me.value).toBe(0.5); // 1 win / 2 GP
+    expect(goalieParts('svpct', sb.goalieLines.me[0]!.sample)).toEqual({ num: 50, den: 62 });
+    expect(goalieParts('gaa', sb.goalieLines.me[0]!.sample)).toEqual({ num: 12 * 3600, den: 7200 });
+  });
+
+  it('a goalie seated on an elapsed night who did not appear is a real zero sample (0 GP), not missing; his value is n/a, not 0', () => {
+    const sb = board(D1, goalieTeam([gkA], new Map([['gkA', gLog(21, [gRow(D1, 'm')])]])), empty);
+    expect(sb.goalieLines.me[0]!.sample).toMatchObject({ gp: 0, sv: 0, sa: 0 });
+    expect(by(sb, 'w').me).toEqual({ value: null, missing: [] }); // nothing to divide by: n/a, and nobody is "missing"
+  });
+
+  it('an unavailable night (u), a missing log or a skater log leaves the goalie out and named; it is never zero', () => {
+    for (const log of [gLog(21, [gRow(D1, 'u')]), undefined, skaterLog(21, [])]) {
+      const sb = board(D1, goalieTeam([gkA], new Map([['gkA', log]]), new Map([['gkA', ref()]])), empty);
+      expect(sb.goalieLines.me[0]!.sample).toBeUndefined(); // the basis totals are NOT substituted once days have been played
+      expect(by(sb, 'w').me).toEqual({ value: null, missing: ['gkA'] });
+    }
+  });
+
+  it('no day has been played (data not through the first day, or none): the production-basis reference totals as before', () => {
+    for (const through of [null, '2027-02-28']) {
+      const sb = board(through, goalieTeam([gkA], new Map([['gkA', gLog(21, [gRow(D1, 'p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])])]]), new Map([['gkA', ref()]])), empty);
+      expect(sb.goalieBasis).toBe('reference');
+      expect(by(sb, 'w').me.value).toBeCloseTo(0.6, 12); // the season's 6 / 10, not the log
+      expect(sb.goalieLines.me[0]!.dates).toEqual([D1, D2, D3]);
+    }
+  });
+
+  it('goalies stay out of winners and the record, and the skater comparison is the same on either goalie basis', () => {
+    const me = (g: ReturnType<typeof board>) => [g.record, g.summary.columns.map((c) => [c.id, c.out, c.incoming, c.winner])];
+    const skaterMe = team(roster(a), { logs: new Map([['a', skaterLog(1, [sRow(D1, 'p', skaterVals(2, 1200))])]]), rates: new Map([['a', rate(5, 12000)]]) });
+    const skaterOpp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', rate(10, 15000)]]) });
+    const withGoalies = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g'], goalieCategories: ['w', 'svpct'], me: { ...skaterMe, days: skaterMe.days }, opponent: skaterOpp });
+    const without = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g'], goalieCategories: [], me: skaterMe, opponent: skaterOpp });
+    expect(me(withGoalies)).toEqual(me(without));
+    expect(withGoalies.goalies.every((x) => x.outcome === 'Not projected' && !('winner' in x))).toBe(true);
   });
 });

@@ -14,6 +14,8 @@ import { expandSeats, type Seat } from '../domain/optimizer.ts';
 import { sameMatchupInputs } from '../state/simSnapshot.ts';
 import type { ISODate } from '../domain/types.ts';
 import { PlayerSearch } from './common.tsx';
+import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
+import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
@@ -29,9 +31,10 @@ const STAGES: { id: Stage; label: string }[] = [
 
 /**
  * `onLeaveFor` tells the app which stage the user left for their own roster / lineup, and `returnStage` is that stage when they come back (the app keeps it only for that detour and clears it
- * through `onReturnHandled`), so the planner reopens where it was. Both are optional.
+ * through `onReturnHandled`), so the planner reopens where it was. `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory, like the return stage), so it survives
+ * leaving the planner and coming back; a new matchup resets it. All are optional.
  */
-export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage, onLeaveFor, onReturnHandled }: { onGoSettings: () => void; onGoRoster: () => void; onGoLineup: () => void; returnStage?: Stage | null; onLeaveFor?: (stage: Stage) => void; onReturnHandled?: () => void }) {
+export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage, onLeaveFor, onReturnHandled, rateChoice, onRateChoice }: { onGoSettings: () => void; onGoRoster: () => void; onGoLineup: () => void; returnStage?: Stage | null; onLeaveFor?: (stage: Stage) => void; onReturnHandled?: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode, toast } = root;
   const sim = state.matchup.sim;
@@ -77,6 +80,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     if (!confirm('Start a new matchup? This clears the opponent, their lineups and the saved results.')) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
+    onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
     setStage('roster');
     toast('New matchup started.');
   };
@@ -95,7 +99,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     </div>
   );
   if (stage === 'results' && sim) {
-    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} />;
+    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
   }
 
   const oppName = opp.name?.trim() || 'Opponent';

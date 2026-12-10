@@ -24,6 +24,8 @@ import { RosterView } from './Roster.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
 import { MatchupView, type Stage as MatchupStage } from './Matchup.tsx';
+import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
+import type { RateChoice } from './TradeImpact.tsx';
 import { useAutoPeriod } from './useAutoPeriod.ts';
 import { samePeriod } from '../state/simSnapshot.ts';
 
@@ -81,6 +83,8 @@ export function App() {
   // The Matchup Planner stage the user left to edit their own roster or lineup (not saved anywhere): while set, those two pages offer a way back to it. It ends when the user goes anywhere
   // else, so ordinary navigation to My Roster or Lineup is unaffected.
   const [mpReturn, setMpReturn] = useState<MatchupStage | null>(null);
+  // The Matchup Planner's production-rate selection lives here (in memory, like `mpReturn`) so leaving the planner and coming back keeps it; Trade Lab keeps its own.
+  const [mpRate, setMpRate] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
   useEffect(() => {
     if (mpReturn && tab !== 'roster' && tab !== 'lineup' && tab !== 'matchup') setMpReturn(null);
   }, [tab, mpReturn]);
@@ -276,7 +280,7 @@ export function App() {
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
-            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} onGoRoster={() => go('roster')} onGoLineup={() => go('lineup')} returnStage={mpReturn} onLeaveFor={setMpReturn} onReturnHandled={() => setMpReturn(null)} />}
+            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} onGoRoster={() => go('roster')} onGoLineup={() => go('lineup')} returnStage={mpReturn} rateChoice={mpRate} onRateChoice={setMpRate} onLeaveFor={setMpReturn} onReturnHandled={() => setMpReturn(null)} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
           </Ready>
@@ -526,7 +530,7 @@ function Ready(props: {
     setPeriodMode: setMode,
   };
   const controls: PeriodControls = { mode, setMode, customPeriods, setCustomPeriods, customTotal, setCustomTotal };
-  // The Matchup Planner places the period bar itself: it belongs to the roster and lineup stages, not to the results (which are of the period that was simulated).
+  // The Matchup Planner places the period bar itself, at the top of every stage (2026-12-10: the results too; they stay those of the period that was simulated, and changing the period flags them as changed).
   if (props.onMatchup) ctx.periodBar = <PeriodBar {...controls} hasWindow={!!selected} />;
   return (
     <Ctx.Provider value={ctx}>

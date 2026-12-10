@@ -3,11 +3,12 @@
  * and a Projection Breakdown that shows each skater's own share of a category from the games he is actually in the lineup for. Everything is calculated from the saved simulation
  * (`state.matchup.sim`: the exact lineups of both teams), never from the inputs being edited, so the page stays the simulated result until the user simulates again.
  */
-import { useMemo, useState, type ReactNode } from 'react';
-import { formatRange } from '../domain/dates.ts';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatRange, formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import { buildScoreboard, playerContributions, type CategoryShare, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
+import { buildScoreboard, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
+import type { GoalieCategory } from '../domain/scoring.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
@@ -29,14 +30,28 @@ export interface MatchupResultsProps {
   onSimulateAgain: () => void;
   /** The Matchup Planner's four-option navigation, the same on every stage. */
   nav: ReactNode;
+  /** The global period bar, at the top like every other page (the results themselves stay those of the simulated period). */
+  periodBar?: ReactNode;
+  /** The production-rate choice, owned by the app so it survives leaving and returning (a local one is used when not given). */
+  rateChoice?: RateChoice;
+  onRateChoice?: (c: RateChoice) => void;
 }
 
-export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav }: MatchupResultsProps) {
+export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
   const { state, data, resolve } = useApp();
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const meDays = useMemo(() => simTeamDays(sim.me, seats, data.schedule, resolve), [sim.me, seats, data.schedule, resolve]);
   const oppDays = useMemo(() => simTeamDays(sim.opponent, seats, data.schedule, resolve), [sim.opponent, seats, data.schedule, resolve]);
-  const [choice, setChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
+  const [localChoice, setLocalChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
+  const choice = rateChoice ?? localChoice;
+  const setChoice = onRateChoice ?? setLocalChoice;
+  // The category whose calculation is shown (selected from the scoreboard's labels or the breakdown's own picker); goalie categories are `goalie:<id>`.
+  const [picked, setPicked] = useState<string | null>(null);
+  const breakdown = useRef<HTMLElement | null>(null);
+  const pick = (id: string) => {
+    setPicked(id);
+    breakdown.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  };
 
   // Everyone seated on any date needs a rate (skaters) or a game log (all, for what has happened, goalies included).
   const ids = useMemo(() => [...new Set([...meDays, ...oppDays].flatMap((d) => d.result.seats.flatMap((s) => (s.playerId ? [s.playerId] : []))))], [meDays, oppDays]);
@@ -63,12 +78,13 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
       out: new Set(board.skaters.filter((r) => r.opponent.missing.length > 0 && r.opponent.final !== null).map((r) => r.id)),
       in: new Set(board.skaters.filter((r) => r.me.missing.length > 0 && r.me.final !== null).map((r) => r.id)),
     };
-    return { board, partial, notes: coverageNotes(board, rate.basis, rate.customDays, (id) => (resolve(id)?.positions.every((p) => p === 'G') ? goalieOf(nhlOf(id)) : rateOf(nhlOf(id))) !== undefined, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
+    return { board, partial, notes: coverageNotes(board, partial, (id) => (resolve(id)?.positions.every((p) => p === 'G') ? goalieOf(nhlOf(id)) : rateOf(nhlOf(id))) !== undefined, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
   }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oppName = sim.opponentName?.trim() || 'Opponent';
   return (
     <div className="stack trade-lab tl-results mp-results">
+      {periodBar}
       <section className="tl-top">
         <div className="tl-top-head">
           <h2>Matchup Projections</h2>
@@ -79,7 +95,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
         </p>
         {pending && (
           <div className="tl-pending" role="status">
-            <span>Your lineups or opponent have changed since this simulation. These are the previous results.</span>
+            <span>Your period, lineups or opponent have changed since this simulation. These are the previous results.</span>
             <button className="btn small primary" disabled={!canSimulate} onClick={onSimulateAgain}>Simulate Again</button>
           </div>
         )}
@@ -94,49 +110,63 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
             <>
-              <CategoryTable summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} />
+              <CategoryTable first="in" summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} onPick={pick} pickedId={picked ?? undefined} />
+              <div className="small muted mp-hint">Select a category to see how it is calculated.</div>
+              {calc.notes.missing && <div className="small muted pp-note pp-missing" role="note"><em>{calc.notes.missing}</em></div>}
               {calc.board.goalies.length > 0 && (
                 <div className="small muted pp-note" role="note" data-goalie-note>
-                  <span aria-hidden="true">* </span>Goalie statistics are shown for reference and are undetermined: they are not included in matchup winners or the matchup record. SV% and GAA combine the goalies’ saves, shots against, goals against and time on ice; the other goalie categories are per game played, with no goalie starts projected.
+                  <span aria-hidden="true">* </span>{calc.board.goalieBasis === 'matchup' ? GOALIE_NOTE_MATCHUP : GOALIE_NOTE_REFERENCE}
                 </div>
               )}
-              {calc.notes.map((n) => (
+              {calc.notes.incomplete && (
+                <div className="small muted pp-note" role="note" data-incomplete-note>
+                  <span aria-hidden="true">** </span>{INCOMPLETE_NOTE}
+                </div>
+              )}
+              {calc.notes.other.map((n) => (
                 <div key={n} className="small muted pp-note" role="note">{n}</div>
               ))}
             </>
           )}
         </section>
 
-        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} />}
+        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
 }
 
+export const GOALIE_NOTE_REFERENCE = 'Goalie statistics are actual stats shown for reference and are not projected; they are not included in the matchup record.';
+export const GOALIE_NOTE_MATCHUP = 'Goalie statistics are actual accumulated matchup statistics, not projections, and are excluded from the matchup record.';
+export const INCOMPLETE_NOTE = 'Projection is incomplete because one or more rostered players have no statistics for the selected production-rate period. Available player statistics are included; missing statistics are not counted as zero.';
+
+/** The selected production basis in words ("last season", "the last 30 days"). */
+const basisWords = (basis: RateBasis, customDays: number) => (basis === 'season' ? 'this season' : basis === 'last-season' ? 'last season' : basis === 'days' ? `the last ${customDays} ${customDays === 1 ? 'day' : 'days'}` : 'the custom range');
+
 /**
- * What the data does not cover, in words. Players left out of a category (no games under the chosen basis, or a night without game data) are never counted as zero: the totals above
- * are the players the data covers, marked *, and decide nothing. A category no player has data for is n/a.
+ * What the data does not cover, in words, in the order they sit under the scoreboard. `missing`: the italic explanation of players without games in the selected production-rate period (named;
+ * it is about projections, so actual statistics from elapsed days are not implied to be excluded); `incomplete`: whether any value carries `**`; `other`: unavailable data and n/a categories.
+ * Players left out of a category are never counted as zero: the totals are the players the data covers and the comparison uses them. A category no player has data for is n/a.
  */
 function coverageNotes(
-  board: Scoreboard, basis: RateBasis, customDays: number,
+  board: Scoreboard, partial: { out: ReadonlySet<string>; in: ReadonlySet<string> },
   hasRate: (id: string) => boolean, nameOf: (id: string) => string,
-): string[] {
-  const notes: string[] = [];
-  const where = basis === 'season' ? 'this season' : basis === 'last-season' ? `last season` : basis === 'days' ? `the last ${customDays} ${customDays === 1 ? 'day' : 'days'}` : 'that range';
-  const ids = new Set<string>();
-  for (const r of board.skaters) for (const id of [...r.me.missing, ...r.opponent.missing]) ids.add(id);
-  for (const g of board.goalies) for (const id of [...g.me.missing, ...g.opponent.missing]) ids.add(id);
-  const noGames = [...ids].filter((id) => !hasRate(id)).map(nameOf);
-  const noData = [...ids].filter((id) => hasRate(id)).map(nameOf);
-  if (noGames.length > 0) {
-    notes.push(`${noGames.join(', ')} ${noGames.length === 1 ? 'has' : 'have'} no games in ${where}, so ${noGames.length === 1 ? 'that player’s' : 'those players’'} statistics are left out, not counted as zero.`);
-  }
-  if (noData.length > 0) notes.push(`${noData.join(', ')}: some statistics are unavailable, so those figures are left out, not counted as zero.`);
-  const partial = board.skaters.filter((r) => (r.me.missing.length > 0 && r.me.final !== null) || (r.opponent.missing.length > 0 && r.opponent.final !== null));
-  if (partial.length > 0) notes.push(`Totals marked * are incomplete (${partial.map((r) => r.label).join(', ')}): the comparison uses the players with data.`);
+): { missing: string | null; incomplete: boolean; other: string[] } {
+  const other: string[] = [];
+  const skaterIds = new Set<string>();
+  for (const r of board.skaters) for (const id of [...r.me.missing, ...r.opponent.missing]) skaterIds.add(id);
+  const goalieIds = new Set<string>();
+  for (const g of board.goalies) for (const id of [...g.me.missing, ...g.opponent.missing]) goalieIds.add(id);
+  // A goalie's numbers come from the production basis only before any matchup day is played; afterwards a gap is unavailable game data, not a basis with no games.
+  const noGamesIds = new Set([...skaterIds, ...(board.goalieBasis === 'reference' ? goalieIds : [])].filter((id) => !hasRate(id)));
+  const noGames = [...noGamesIds].map(nameOf);
+  const noData = [...new Set([...skaterIds, ...goalieIds])].filter((id) => !noGamesIds.has(id)).map(nameOf);
+  const missing = noGames.length > 0 ? `Players without games during the selected historical production-rate period (${noGames.join(', ')}) are excluded from projections, not counted as zero.` : null;
+  if (noData.length > 0) other.push(`${noData.join(', ')}: some statistics are unavailable, so those figures are left out, not counted as zero.`);
   const none = board.skaters.filter((r) => r.me.final === null || r.opponent.final === null);
-  if (none.length > 0) notes.push(`n/a: no ${none.map((r) => r.label).join(', ')} statistics are available for ${basis === 'last-season' ? 'last season' : where}.`);
-  return notes;
+  if (none.length > 0) other.push(`n/a: no ${none.map((r) => r.label).join(', ')} statistics are available for the selected production-rate period.`);
+  const incomplete = partial.out.size > 0 || partial.in.size > 0 || (board.goalieBasis === 'reference' && board.goalies.some((g) => (g.me.missing.length > 0 && g.me.value !== null) || (g.opponent.missing.length > 0 && g.opponent.value !== null)));
+  return { missing, incomplete, other };
 }
 
 /**
@@ -145,13 +175,14 @@ function coverageNotes(
  * a rate per goalie game played.
  */
 function goalieColumns(board: Scoreboard): ReferenceColumn[] {
-  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => {
-    if (v.value === null) return <span className="muted">n/a</span>;
-    const text = g.id === 'svpct' ? v.value.toFixed(3) : g.id === 'gaa' ? v.value.toFixed(2) : `${v.value.toFixed(2)}/GP`;
-    return <span className="tcs-partial">{text}{v.missing.length > 0 ? '*' : ''}</span>;
-  };
-  return board.goalies.map((g) => ({ id: g.id, label: g.label, title: g.title, out: val(g, g.opponent), incoming: val(g, g.me) }));
+  // `**` explains a gap in the selected production-rate period, so only the reference basis carries it; a goalie whose matchup game data is unavailable is named in the note instead.
+  const marked = (v: { value: number | null; missing: string[] }) => board.goalieBasis === 'reference' && v.missing.length > 0 && v.value !== null;
+  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => (v.value === null ? <span className="muted">n/a</span> : <span>{goalieText(g.id, v.value)}</span>);
+  return board.goalies.map((g) => ({ id: g.id, label: g.label, title: g.title, out: val(g, g.opponent), incoming: val(g, g.me), outFlag: marked(g.opponent), inFlag: marked(g.me) }));
 }
+
+/** A goalie category value as the scoreboard shows it: SV% to three places, GAA to two, every other category per goalie game played. */
+const goalieText = (id: string, v: number) => (id === 'svpct' ? v.toFixed(3) : id === 'gaa' ? v.toFixed(2) : `${v.toFixed(2)}/GP`);
 
 /** One skater's calculation in a category: what he did in the lineup so far, plus his rate times the lineup games still to play. */
 function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | undefined, p: PlayerContribution): string {
@@ -166,21 +197,38 @@ function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | unde
 
 const gamesText = (p: PlayerContribution) => [p.actualGames ? `${p.actualGames} played` : '', p.remainingGames ? `${p.remainingGames} to play` : ''].filter(Boolean).join(', ');
 
-/** Projection Breakdown: pick a category, then see each team's players in it, highest first, with the games they are actually in the lineup for. */
-function Breakdown({ board, mine, theirs, oppName, periodName }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string }) {
+/** One goalie's calculation in a goalie category, from the same totals and the same `goalieParts` the scoreboard value is built from. */
+function goalieCalc(id: GoalieCategory, title: string, line: GoalieLine, basis: 'matchup' | 'reference', words: string): { text: string; muted: boolean } {
+  const g = line.sample;
+  const parts = goalieParts(id, g);
+  if (!g) return { text: basis === 'matchup' ? 'Game data unavailable' : `No games in ${words}`, muted: true };
+  if (!parts) return { text: 'n/a: a statistic is missing', muted: true };
+  if (basis === 'matchup' && g.gp === 0) return { text: 'Did not play (0 GP)', muted: true };
+  const n = (x: number) => x.toLocaleString('en-US');
+  if (id === 'svpct') return { text: parts.den > 0 ? `${n(parts.num)} saves ÷ ${n(parts.den)} shots against = ${(parts.num / parts.den).toFixed(3)}` : 'No shots against', muted: parts.den === 0 };
+  if (id === 'gaa') return { text: parts.den > 0 ? `${n(g.ga!)} goals against × 3,600 ÷ ${n(parts.den)} s on ice = ${(parts.num / parts.den).toFixed(2)}` : 'No time on ice', muted: parts.den === 0 };
+  return { text: parts.den > 0 ? `${title}: ${n(parts.num)} ÷ ${n(parts.den)} GP = ${(parts.num / parts.den).toFixed(2)}/GP` : 'No games played', muted: parts.den === 0 };
+}
+
+/**
+ * Category Breakdown: pick a category (from the scoreboard's labels or here), then see each team's players in it. Skater categories show his actual to-date part plus his rate times the lineup
+ * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
+ */
+function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
-  const [picked, setPicked] = useState<string | null>(null);
-  const row = board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
-  const col = board.summary.columns.find((c) => c.id === row.id);
+  const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
+  const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
+  const col = row ? board.summary.columns.find((c) => c.id === row.id) : undefined;
   const side = (label: string, kind: 'in' | 'out', team: TeamCategory, list: PlayerContribution[]) => {
+    const r = row!;
     const lines = list
-      .filter((p) => p.categories[row.id])
-      .sort((a, b) => (b.categories[row.id]!.final ?? -Infinity) - (a.categories[row.id]!.final ?? -Infinity));
+      .filter((p) => p.categories[r.id])
+      .sort((a, b) => (b.categories[r.id]!.final ?? -Infinity) - (a.categories[r.id]!.final ?? -Infinity));
     return (
       <div className={`pp-side pp-${kind}`}>
         <div className="pp-total">
           <span className="pp-side-label">{label}</span>
-          <b>{team.final === null ? <span className="muted">n/a</span> : fmt(row.id, row.kind, team.final)}</b>
+          <b>{team.final === null ? <span className="muted">n/a</span> : fmt(r.id, r.kind, team.final)}</b>
         </div>
         {lines.length === 0 ? (
           <div className="small muted">No one in the lineup</div>
@@ -193,7 +241,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName }: { board: Scoreb
                   <span className="pp-name">
                     <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} /> <span className="small muted">{gamesText(p)}</span>
                   </span>
-                  <span className={`pp-calc${p.categories[row.id]!.final === null ? ' muted' : ''}`}>{calcText(row.id, row.kind, p.categories[row.id], p)}</span>
+                  <span className={`pp-calc${p.categories[r.id]!.final === null ? ' muted' : ''}`}>{calcText(r.id, r.kind, p.categories[r.id], p)}</span>
                 </li>
               );
             })}
@@ -202,27 +250,90 @@ function Breakdown({ board, mine, theirs, oppName, periodName }: { board: Scoreb
       </div>
     );
   };
+  const goalieSide = (g: Scoreboard['goalies'][number], label: string, kind: 'in' | 'out') => {
+    const value = kind === 'in' ? g.me : g.opponent;
+    const lines = kind === 'in' ? board.goalieLines.me : board.goalieLines.opponent;
+    const nums = lines.map((l) => goalieParts(g.id, l.sample)).filter((x): x is { num: number; den: number } => x !== null);
+    const sum = nums.reduce((t, x) => ({ num: t.num + x.num, den: t.den + x.den }), { num: 0, den: 0 });
+    return (
+      <div className={`pp-side pp-${kind}`}>
+        <div className="pp-total">
+          <span className="pp-side-label">{label}</span>
+          <b>{value.value === null ? <span className="muted">n/a</span> : goalieText(g.id, value.value)}</b>
+        </div>
+        {lines.length === 0 ? (
+          <div className="small muted">{board.goalieBasis === 'matchup' ? 'No goalie was in the lineup for a game on the days already played' : 'No goalie in the lineup'}</div>
+        ) : (
+          <ul className="pp-lines">
+            {lines.map((l) => {
+              const pl = resolve(l.id);
+              const c = goalieCalc(g.id, g.title, l, board.goalieBasis, words);
+              return (
+                <li key={l.id} className="pp-line">
+                  <span className="pp-name">
+                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? l.id} /> {l.sample && <span className="small muted">{l.sample.gp} GP</span>}
+                  </span>
+                  <span className={`pp-calc${c.muted ? ' muted' : ''}`}>{c.text}</span>
+                </li>
+              );
+            })}
+            {nums.length > 1 && sum.den > 0 && (
+              <li className="pp-line pp-combined">
+                <span className="pp-name small muted">Combined</span>
+                <span className="pp-calc">{g.id === 'svpct' || g.id === 'gaa' ? `${sum.num.toLocaleString('en-US')} ÷ ${sum.den.toLocaleString('en-US')}` : `${sum.num.toLocaleString('en-US')} ÷ ${sum.den.toLocaleString('en-US')} GP`} = {goalieText(g.id, sum.num / sum.den)}</span>
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    );
+  };
   return (
-    <section className="tl-card tl-production">
+    <section className="tl-card tl-production" ref={sectionRef} id="mp-breakdown">
       <div className="tl-card-head">
-        <h3>Projection Breakdown</h3>
+        <h3>Category Breakdown</h3>
       </div>
       <div className="segmented mp-cats" role="group" aria-label="Category">
         {board.skaters.map((r) => (
-          <button key={r.id} type="button" title={r.title} aria-pressed={r.id === row.id} onClick={() => setPicked(r.id)}>{r.label}</button>
+          <button key={r.id} type="button" title={r.title} aria-pressed={!goalie && r.id === row?.id} onClick={() => onPick(r.id)}>{r.label}</button>
+        ))}
+        {board.goalies.map((g) => (
+          <button key={g.id} type="button" title={`${g.title} (not projected)`} aria-pressed={goalie?.id === g.id} onClick={() => onPick(`goalie:${g.id}`)}>{g.label}*</button>
         ))}
       </div>
-      <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the lineup for ({periodName}).</div>
-      <div className="pp-row" data-cat={row.label}>
-        <div className="pp-head">
-          <span className="pp-cat">{row.title}</span>
-          <span className="pp-net">{col?.delta ? <span className={toneClass(col.delta.tone)}>{col.delta.text}</span> : <span className="muted">n/a</span>}</span>
-        </div>
-        <div className="pp-sides mp-bd-sides">
-          {side(oppName, 'out', row.opponent, theirs)}
-          {side('You', 'in', row.me, mine)}
-        </div>
-      </div>
+      {goalie ? (
+        <>
+          <div className="small muted impact-basis mp-basis">
+            {board.goalieBasis === 'matchup'
+              ? `Actual statistics the goalies accumulated on the matchup days already played${board.gamesThrough ? ` (through ${formatShort(board.gamesThrough)})` : ''}. Not projected: nothing after those days is counted.`
+              : `Actual statistics under the selected production basis (${words}), for reference: no day of ${periodName} has been played. Not projected.`}
+          </div>
+          <div className="pp-row" data-cat={goalie.label}>
+            <div className="pp-head">
+              <span className="pp-cat">{goalie.title}*</span>
+              <span className="pp-net pp-np muted">Not projected</span>
+            </div>
+            <div className="pp-sides mp-bd-sides">
+              {goalieSide(goalie, 'You', 'in')}
+              {goalieSide(goalie, oppName, 'out')}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the lineup for ({periodName}).</div>
+          <div className="pp-row" data-cat={row!.label}>
+            <div className="pp-head">
+              <span className="pp-cat">{row!.title}</span>
+              <span className="pp-net">{col?.delta ? <span className={toneClass(col.delta.tone)}>{col.delta.text}</span> : <span className="muted">n/a</span>}</span>
+            </div>
+            <div className="pp-sides mp-bd-sides">
+              {side('You', 'in', row!.me, mine)}
+              {side(oppName, 'out', row!.opponent, theirs)}
+            </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }
