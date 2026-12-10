@@ -591,7 +591,9 @@ try {
   const teamTabs = (await page.locator('.team-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (teamTabs.join('|') !== 'My Roster|League Settings') fail(`Settings tabs: ${teamTabs.join(', ')}`);
   if (!(await page.getByRole('tab', { name: /^My Roster/ }).getAttribute('aria-selected')) || !page.url().endsWith('#roster')) fail('Settings did not open on My Roster (#roster)');
-  if (!(await page.getByLabel('Paste player names').isVisible())) fail('paste mode is not the default on the roster page');
+  // Roster input (2026-12-10): Search Players, Upload Image, Paste Roster, in that order, with Search Players the default.
+  if ((await page.getByRole('tab', { name: /Search Players|Upload Image|Paste Roster/ }).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') !== 'Search Players|Upload Image|Paste Roster') fail('the roster input toggle is not in the order Search Players, Upload Image, Paste Roster');
+  if ((await page.getByRole('tab', { name: 'Search Players' }).getAttribute('aria-selected')) !== 'true' || !(await page.getByLabel('Search players').first().isVisible())) fail('Search Players is not the default on the roster page');
   // Upload Image: the panel opens and the self-hosted OCR engine files are served (OCR itself isn't run here).
   await page.getByRole('tab', { name: 'Upload Image' }).click();
   if (!(await page.getByRole('button', { name: 'Choose Screenshots' }).isVisible())) fail('Upload Image panel did not open');
@@ -2185,7 +2187,7 @@ try {
       await pg.waitForTimeout(500);
       const geoCustom = await geo();
       if (await pg.evaluate(() => window.__moved)) fail(`trade lab at ${width}px: choosing Custom moved the viewport`);
-      if (!/^(3\d\/){3}3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (!/^((2[89]|3\d)\/){3}(2[89]|3\d)$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
       if (width >= 700 && (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc)) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
       // Option A (2026-12-10): on a wide screen the day count sits to the right of the one-row toggle; on a phone the toggle is a 2x2 grid with the day count in a row below it, inside the card.
       if ((width >= 700 ? geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 : geoCustom.customTop < geoCustom.tTop + 60) || geoCustom.customRight > geoCustom.inner) fail(`trade lab at ${width}px: the day count is not beside (wide) or below (phone) the toggle, inside the card ${JSON.stringify(geoCustom)}`);
@@ -2447,10 +2449,10 @@ try {
       if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
       const d = await pg.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((x) => x.textContent), title: document.title, period: document.querySelector('.periodbar')?.innerText ?? '', stages: [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent.trim()) }));
       if (d.h1.length !== 1 || d.h1[0] !== 'Matchup Planner' || d.title !== 'Matchup Planner · Playoff Planner') fail(`matchup heading/title: ${JSON.stringify(d.h1)} ${d.title}`);
-      if (d.stages.join('|') !== 'Opponent Roster|Daily Lineup|Results') fail(`matchup stages: ${d.stages}`);
+      if (d.stages.join('|') !== 'Opponent Roster|Daily Lineup|Matchup Projections') fail(`matchup stages: ${d.stages}`);
       if (/Full Playoffs/.test(d.period)) fail('Full Playoffs is offered in the Matchup Planner');
       if (!(await pg.locator('.periodbar .segmented button[aria-pressed=true], .periodbar .segmented .on, .periodbar .segmented .active').filter({ hasText: 'This Week' }).count())) fail('the Matchup Planner does not open on This Week');
-      if (await pg.getByRole('button', { name: 'Results', exact: true }).isEnabled()) fail('Results is available before anything is simulated');
+      if (await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).isEnabled()) fail('Matchup Projections is available before anything is simulated');
       // Stage 1: the name takes spaces; the user's own roster is not listed.
       await pg.getByLabel('Opponent name').fill('Smoke Rivals FC');
       if ((await pg.getByLabel('Opponent name').inputValue()) !== 'Smoke Rivals FC') fail('the opponent name does not keep spaces');
@@ -2478,22 +2480,33 @@ try {
         await pg.getByLabel(starLabel, { exact: true }).first().click(); // back to how it was
       }
       await overflow('lineup stage');
+      // Four options on every stage; My Set Lineup leaves for the user's own lineup with a way back to this stage (2026-12-10).
+      if ((await pg.locator('.mp-nav button').allInnerTexts()).join('|') !== 'Opponent Roster|Daily Lineup|Matchup Projections|New Matchup') fail('the Matchup Planner navigation is not the same four options on the lineup stage');
+      {
+        await pg.getByRole('button', { name: /^My Set Lineup/ }).click();
+        const back = pg.getByRole('button', { name: /Back to Matchup Planner/ });
+        await back.waitFor({ timeout: 10_000 }).catch(() => fail('no way back to the Matchup Planner on the user\'s own lineup page'));
+        await back.click();
+        await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 }).catch(() => fail('returning from My Set Lineup did not reopen the Daily Lineup stage'));
+        if ((await pg.locator('.mp-stages button[aria-pressed="true"]').allInnerTexts()).join() !== 'Daily Lineup') fail('the Daily Lineup stage is not selected after returning');
+        await pg.getByRole('button', { name: /^My Roster/ }).waitFor({ timeout: 5_000 }).catch(() => {});
+      }
       // Stage 3: simulate, results only.
       await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
-      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
       await overflow('results');
       // Leaving and returning (and a refresh) lands on the same results; editing keeps them, flagged, until simulated again.
       await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
-      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       await pg.reload({ waitUntil: 'domcontentloaded' });
-      await pg.getByRole('heading', { name: 'Matchup Results' }).waitFor({ timeout: 30_000 });
+      await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       if (w === 1280) {
-        await pg.getByRole('button', { name: 'Edit Roster' }).click();
+        await pg.getByRole('button', { name: 'Opponent Roster', exact: true }).click();
         await pg.getByLabel('Opponent name').fill('Changed Name');
-        await pg.getByRole('button', { name: 'Results', exact: true }).click();
+        await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).click();
         if (!(await pg.getByText(/Smoke Rivals FC/).count()) || !(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
         await pg.getByRole('button', { name: 'Simulate Again' }).click();
         await pg.getByText(/You vs Changed Name/).waitFor({ timeout: 30_000 });
@@ -2503,7 +2516,7 @@ try {
       if (errors.length) fail(`matchup page errors: ${errors.join('; ')}`);
       await ctx.close();
     }
-    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Results), This Week default, name with spaces, opponent-only roster and lineup (opponent stars, no IR controls, no NHL games disclosure), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
+    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Matchup Projections) with New Matchup, This Week default, name with spaces, opponent-only roster and lineup (opponent stars, no IR controls, no NHL games disclosure), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).
@@ -3225,6 +3238,7 @@ try {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch });
       const pg = await ctx.newPage();
       await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.getByRole('tab', { name: 'Paste Roster' }).click();
       await pg.getByLabel('Paste player names').waitFor({ timeout: 30_000 });
       await pg.getByLabel('Paste player names').fill(fixture);
       await pg.getByRole('button', { name: 'Add Players', exact: true }).first().click();

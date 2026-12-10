@@ -31,16 +31,16 @@ interface ImportOutcome {
 
 type InputMode = 'paste' | 'image' | 'search';
 const INPUT_MODES: { id: InputMode; label: string }[] = [
-  { id: 'paste', label: 'Paste Roster' },
-  { id: 'image', label: 'Upload Image' },
   { id: 'search', label: 'Search Players' },
+  { id: 'image', label: 'Upload Image' },
+  { id: 'paste', label: 'Paste Roster' },
 ];
 
 /** `onGoLineup` is optional: the Matchup Planner's opponent roster has no lineup page to go to (no button then). */
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const { state, dispatch, resolve, toast, team } = useApp();
   const owner = team?.labels?.owner ?? 'your';
-  const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'paste');
+  const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'search');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   // Entry tools (2026-11-26): always shown while the roster is empty; once it has players they fold into one
   // "Add Players" button, and reopen until Done or a paste/screenshot import that fully succeeds.

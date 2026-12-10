@@ -332,10 +332,22 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
  * The category comparison table (Trade Lab's Projected Production, and the Matchup Planner's results in the same form): one row for each side, each category's total, the change under them and the
  * record. `summary` is `categorySummary`'s result (the "in" side is the user's team); `out` and `incoming` are the row headers.
  */
-export function CategoryTable({ summary, out, incoming, label = 'Projected Production' }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string }) {
+export interface ReferenceColumn {
+  id: string;
+  label: string;
+  title: string;
+  out: ReactNode;
+  incoming: ReactNode;
+}
+/**
+ * `partial` marks a side's total in a category as incomplete (an asterisk after the number); `reference` appends categories that are shown but decide nothing (the Matchup Planner's goalie
+ * categories: no bold, no difference, never in the record), each marked with an asterisk that the page's note explains. Trade Lab passes neither.
+ */
+export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [] }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[] }) {
   const { wins, losses, ties } = summary.record;
-  const total = (v: number | null, id: string, bold: boolean) => (v === null ? <span className="muted">n/a</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total'));
-  const last = summary.columns.length - 1;
+  const total = (v: number | null, id: string, bold: boolean, part = false) =>
+    v === null ? <span className="muted">n/a</span> : part ? <span className="tcs-partial" title="Incomplete: some players have no data">{formatValue(id, v, 'total')}*</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : formatValue(id, v, 'total');
+  const last = summary.columns.length + reference.length - 1;
   // The category's position, so the phone layout (categories as rows) can place each cell by CSS without a second copy of the table.
   const at = (i: number) => ({ '--i': i }) as CSSProperties;
   const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
@@ -348,6 +360,14 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
             {summary.columns.map((c, i) => (
               <th key={c.id} scope="col" style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} title={c.title}>{c.label}</th>
             ))}
+            {reference.map((c, j) => {
+              const i = summary.columns.length + j;
+              return (
+                <th key={c.id} scope="col" style={at(i)} className={`tcs-num tcs-ref${i === last ? ' tcs-last' : ''}`} title={`${c.title}: undetermined`}>
+                  {c.label}<span className="tcs-mark" aria-hidden="true">*</span><span className="sr-only"> (undetermined, for reference)</span>
+                </th>
+              );
+            })}
             <td rowSpan={3} className="tcs-recc">
               <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
             </td>
@@ -356,7 +376,10 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
             <tr key={side} data-side={side}>
               <th scope="row" className="tcs-names">{names}</th>
               {summary.columns.map((c, i) => (
-                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}</td>
+                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side, !!partial?.[side].has(c.id))}</td>
+              ))}
+              {reference.map((c, j) => (
+                <td key={c.id} style={at(summary.columns.length + j)} className={`tcs-num tcs-ref${summary.columns.length + j === last ? ' tcs-last' : ''}`} data-cat={c.label} data-undetermined>{side === 'out' ? c.out : c.incoming}</td>
               ))}
             </tr>
           ))}
@@ -368,6 +391,9 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
               <td key={c.id} style={at(i)} className="tcs-num" data-cat={c.label} data-impact>
                 {c.delta ? <span className={`tcs-delta ${toneClass(c.delta.tone)}`}>{c.delta.text}</span> : <span className="muted">n/a</span>}
               </td>
+            ))}
+            {reference.map((c, j) => (
+              <td key={c.id} style={at(summary.columns.length + j)} className="tcs-num tcs-ref" data-cat={c.label} data-undetermined><span className="muted" title="Undetermined">—</span></td>
             ))}
             <td className="tcs-recc" />
           </tr>

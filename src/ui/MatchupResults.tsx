@@ -3,10 +3,9 @@
  * and a Projection Breakdown that shows each skater's own share of a category from the games he is actually in the lineup for. Everything is calculated from the saved simulation
  * (`state.matchup.sim`: the exact lineups of both teams), never from the inputs being edited, so the page stays the simulated result until the user simulates again.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { formatRange } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import type { CategorySummary } from '../domain/tradeImpact.ts';
 import { buildScoreboard, playerContributions, type CategoryShare, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
@@ -15,7 +14,7 @@ import { formatValue } from '../domain/tradeImpact.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
-import { ProductionControls, type RateChoice } from './TradeImpact.tsx';
+import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
 import { useRateInfo } from './useRateInfo.ts';
 
@@ -28,12 +27,11 @@ export interface MatchupResultsProps {
   pending: boolean;
   canSimulate: boolean;
   onSimulateAgain: () => void;
-  onEditRoster: () => void;
-  onEditLineups: () => void;
-  onNew: () => void;
+  /** The Matchup Planner's four-option navigation, the same on every stage. */
+  nav: ReactNode;
 }
 
-export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onEditRoster, onEditLineups, onNew }: MatchupResultsProps) {
+export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav }: MatchupResultsProps) {
   const { state, data, resolve } = useApp();
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const meDays = useMemo(() => simTeamDays(sim.me, seats, data.schedule, resolve), [sim.me, seats, data.schedule, resolve]);
@@ -73,13 +71,9 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
     <div className="stack trade-lab tl-results mp-results">
       <section className="tl-top">
         <div className="tl-top-head">
-          <h2>Matchup Results</h2>
-          <div className="tl-top-actions">
-            <button className="btn small primary" onClick={onEditLineups}>Edit Lineups</button>
-            <button className="btn small" onClick={onEditRoster}>Edit Roster</button>
-            <button className="btn small ghost" onClick={onNew}>New Matchup</button>
-          </div>
+          <h2>Matchup Projections</h2>
         </div>
+        {nav}
         <p className="tl-lead">
           {sim.period.name} · {formatRange(sim.period.start, sim.period.end)} · You vs {oppName}
         </p>
@@ -100,7 +94,12 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
             <>
-              <MatchupBoard summary={calc.board.summary} oppName={oppName} partial={calc.partial} />
+              <CategoryTable summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} />
+              {calc.board.goalies.length > 0 && (
+                <div className="small muted pp-note" role="note" data-goalie-note>
+                  <span aria-hidden="true">* </span>Goalie statistics are shown for reference and are undetermined: they are not included in matchup winners or the matchup record. SV% and GAA combine the goalies’ saves, shots against, goals against and time on ice; the other goalie categories are per game played, with no goalie starts projected.
+                </div>
+              )}
               {calc.notes.map((n) => (
                 <div key={n} className="small muted pp-note" role="note">{n}</div>
               ))}
@@ -108,46 +107,8 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
           )}
         </section>
 
-        {calc && calc.board.goalies.length > 0 && <Goalies board={calc.board} oppName={oppName} />}
         {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} />}
       </section>
-    </div>
-  );
-}
-
-/**
- * The matchup's category scoreboard: one block per team with a row per category, side by side on a wide screen and stacked on a phone (no sideways scrolling, no cramped columns). It reads
- * Trade Lab's `categorySummary` (the same winners, deltas and record). A total marked * is incomplete (players the data does not cover are left out) and decides nothing.
- */
-function MatchupBoard({ summary, oppName, partial }: { summary: CategorySummary; oppName: string; partial: { out: ReadonlySet<string>; in: ReadonlySet<string> } }) {
-  const { wins, losses, ties } = summary.record;
-  const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
-  const total = (id: string, v: number | null, bold: boolean, part: boolean) =>
-    v === null ? <span className="muted">n/a</span> : part ? <span className="tcs-partial" title="Incomplete: some players have no data">{formatValue(id, v, 'total')}*</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : <>{formatValue(id, v, 'total')}</>;
-  const team = (side: 'out' | 'in', name: string) => (
-    <section className={`pp-side pp-${side} mp-team`} data-side={side} aria-label={name}>
-      <h4 className="pp-side-label">{name}</h4>
-      <ul className="mp-team-rows">
-        {summary.columns.map((c) => (
-          <li key={c.id} data-cat={c.label} title={c.title}>
-            <span className="mp-cat">{c.label}</span>
-            <span className="mp-val">{total(c.id, side === 'out' ? c.out : c.incoming, c.winner === side, partial[side].has(c.id))}</span>
-            {side === 'in' && (c.delta ? <span className={`mp-delta ${toneClass(c.delta.tone)}`} data-impact>{c.delta.text}</span> : <span className="mp-delta muted" data-impact>n/a</span>)}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-  return (
-    <div className="mp-board" role="region" aria-label="Projected Production">
-      <div className="mp-board-top">
-        <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
-        <span className="small muted">your categories won–lost–tied</span>
-      </div>
-      <div className="mp-teams">
-        {team('out', oppName)}
-        {team('in', 'You')}
-      </div>
     </div>
   );
 }
@@ -179,39 +140,17 @@ function coverageNotes(
 }
 
 /**
- * Goalie categories: the numbers behind them for both teams, with the outcome Undetermined (no winner, no emphasis, not in the record). They are the goalies' own statistics under the
- * chosen basis, never a projection of starts: SV% and GAA combine the goalies' saves / shots against and goals against / time on ice; every other category is a rate per goalie game played.
+ * Goalie categories as extra columns of the main scoreboard table: the numbers behind them for both teams, for reference only (no winner, no bold, no difference, never in the record). They are
+ * the goalies' own statistics under the chosen basis, never a projection of starts: SV% and GAA combine the goalies' saves / shots against and goals against / time on ice; every other category is
+ * a rate per goalie game played.
  */
-function Goalies({ board, oppName }: { board: Scoreboard; oppName: string }) {
+function goalieColumns(board: Scoreboard): ReferenceColumn[] {
   const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => {
     if (v.value === null) return <span className="muted">n/a</span>;
-    const text = g.id === 'svpct' ? v.value.toFixed(3) : g.id === 'gaa' ? v.value.toFixed(2) : `${v.value.toFixed(2)} / GP`;
-    return <>{text}{v.missing.length > 0 ? '*' : ''}</>;
+    const text = g.id === 'svpct' ? v.value.toFixed(3) : g.id === 'gaa' ? v.value.toFixed(2) : `${v.value.toFixed(2)}/GP`;
+    return <span className="tcs-partial">{text}{v.missing.length > 0 ? '*' : ''}</span>;
   };
-  return (
-    <section className="mp-goalie-cats" aria-label="Goalie categories">
-      <h3>Goalie categories <span className="small">· Undetermined</span></h3>
-      <table className="mp-goalie-table">
-        <thead>
-          <tr>
-            <th scope="col"><span className="sr-only">Category</span></th>
-            <th scope="col" className="n">{oppName}</th>
-            <th scope="col" className="n">You</th>
-          </tr>
-        </thead>
-        <tbody>
-          {board.goalies.map((g) => (
-            <tr key={g.id} data-cat={g.label} data-outcome={g.outcome}>
-              <th scope="row" title={g.title}>{g.label}</th>
-              <td className="n" data-side="out">{val(g, g.opponent)}</td>
-              <td className="n" data-side="in">{val(g, g.me)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="small muted">No winner is declared and these are not in the record. SV% and GAA combine the goalies’ saves, shots against, goals against and time on ice; the other categories are per game played (no goalie starts are projected).</p>
-    </section>
-  );
+  return board.goalies.map((g) => ({ id: g.id, label: g.label, title: g.title, out: val(g, g.opponent), incoming: val(g, g.me) }));
 }
 
 /** One skater's calculation in a category: what he did in the lineup so far, plus his rate times the lineup games still to play. */

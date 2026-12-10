@@ -2,7 +2,7 @@
  * Matchup Planner (2026-12-09; redesigned 2026-12-10 into three stages): the user's team against one opponent over a period.
  *  1. Opponent Roster: the opponent's player pool (the app's own roster entry, in a scoped context) and the optional team name.
  *  2. Daily Lineup: the opponent's lineup for each date, in the Set Lineup editor, scoped to the opponent. The user's own team is their Games Optimizer roster and lineups, edited there.
- *  3. Results: the last simulated matchup, in Trade Lab's results form (MatchupResults.tsx).
+ *  3. Matchup Projections: the last simulated matchup, in Trade Lab's results form (MatchupResults.tsx).
  * Everything here is matchup-only state (`state.matchup`); the saved roster, Games Optimizer's lineups and Trade Lab are never written. The reused editor pieces run in scoped contexts (matchupScope.ts).
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -20,19 +20,26 @@ import { MatchupResults } from './MatchupResults.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, type TeamModel } from './matchupScope.ts';
 
-type Stage = 'roster' | 'lineup' | 'results';
+export type Stage = 'roster' | 'lineup' | 'results';
 const STAGES: { id: Stage; label: string }[] = [
   { id: 'roster', label: 'Opponent Roster' },
   { id: 'lineup', label: 'Daily Lineup' },
-  { id: 'results', label: 'Results' },
+  { id: 'results', label: 'Matchup Projections' },
 ];
 
-export function MatchupView({ onGoSettings, onGoRoster, onGoLineup }: { onGoSettings: () => void; onGoRoster: () => void; onGoLineup: () => void }) {
+/**
+ * `onLeaveFor` tells the app which stage the user left for their own roster / lineup, and `returnStage` is that stage when they come back (the app keeps it only for that detour and clears it
+ * through `onReturnHandled`), so the planner reopens where it was. Both are optional.
+ */
+export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage, onLeaveFor, onReturnHandled }: { onGoSettings: () => void; onGoRoster: () => void; onGoLineup: () => void; returnStage?: Stage | null; onLeaveFor?: (stage: Stage) => void; onReturnHandled?: () => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode, toast } = root;
   const sim = state.matchup.sim;
   // Opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
-  const [stage, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
+  const [stage, setStage] = useState<Stage>(() => (returnStage && (returnStage !== 'results' || sim) ? returnStage : sim ? 'results' : 'roster'));
+  useEffect(() => {
+    if (returnStage) onReturnHandled?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!sim && stage === 'results') setStage('roster');
   }, [sim, stage]);
@@ -74,40 +81,33 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup }: { onGoSett
     toast('New matchup started.');
   };
 
+  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart).
+  const nav = (
+    <div className="mp-nav">
+      <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
+        {STAGES.map((st) => (
+          <button key={st.id} type="button" aria-pressed={stage === st.id} disabled={st.id === 'results' && !sim} onClick={() => setStage(st.id)}>
+            {st.label}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>
+    </div>
+  );
   if (stage === 'results' && sim) {
-    return (
-      <MatchupResults
-        sim={sim}
-        pending={pending}
-        canSimulate={canSimulate}
-        onSimulateAgain={simulate}
-        onEditRoster={() => setStage('roster')}
-        onEditLineups={() => setStage('lineup')}
-        onNew={startNew}
-      />
-    );
+    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} />;
   }
 
   const oppName = opp.name?.trim() || 'Opponent';
-  const switcher = (
-    <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
-      {STAGES.map((s) => (
-        <button key={s.id} type="button" aria-pressed={stage === s.id} disabled={s.id === 'results' && !sim} onClick={() => setStage(s.id)}>
-          {s.label}
-        </button>
-      ))}
-    </div>
-  );
   const header = (title: string, lead: string, link: { label: string; go: () => void }) => (
     <section className="tl-top">
       <div className="tl-top-head">
         <h2>{title}</h2>
         <div className="tl-top-actions">
-          <button className="btn small" onClick={link.go}>{link.label}</button>
-          {(poolSize > 0 || sim) && <button className="btn small ghost" onClick={startNew}>New Matchup</button>}
+          <button className="btn mp-mine" onClick={link.go}>{link.label}</button>
         </div>
       </div>
-      {switcher}
+      {nav}
       <p className="tl-lead">{lead}</p>
     </section>
   );
@@ -116,9 +116,6 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup }: { onGoSett
       <div className="tl-cta-text">
         {pending ? <span className="muted">Changes since the last simulation.</span> : <span className="muted">{hint}</span>}
       </div>
-      {sim && (
-        <button className="btn small" onClick={() => setStage('results')}>Last Results</button>
-      )}
       {next && (
         <button className="btn primary tl-simulate" disabled={next.disabled} onClick={next.go}>{next.label}</button>
       )}
@@ -132,7 +129,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup }: { onGoSett
     return (
       <div className="stack mp trade-lab tl-build">
         {periodBar}
-        {header('Matchup Planner', 'Add every player your opponent could use this matchup.', { label: 'My Roster →', go: onGoRoster })}
+        {header('Matchup Planner', 'Add every player your opponent could use this matchup.', { label: 'My Roster →', go: () => { onLeaveFor?.('roster'); onGoRoster(); } })}
         <section className="tl-card mp-opp-name">
           <label className="tl-card-head" htmlFor="mp-opp-name">
             <h3>Opponent</h3>
@@ -150,7 +147,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup }: { onGoSett
   return (
     <div className="stack mp trade-lab tl-build">
       {periodBar}
-      {header('Opponent Lineup', `${oppName}’s lineup for each date. Your own lineups come from Games Optimizer.`, { label: 'My Set Lineup →', go: onGoLineup })}
+      {header('Opponent Lineup', `${oppName}’s lineup for each date. Your own lineups come from Games Optimizer.`, { label: 'My Set Lineup →', go: () => { onLeaveFor?.('lineup'); onGoLineup(); } })}
       {dates.length === 0 ? (
         <div className="empty">Enter a start and end date for your period above.</div>
       ) : poolSize === 0 ? (

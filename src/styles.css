@@ -717,7 +717,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .impact-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 /* The toggle never wraps or resizes its labels: nowrap, and each button is as wide as its bold (selected) label so picking a basis does not change its width. */
 .impact-window { flex: none; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.impact-window button { display: inline-flex; flex-direction: column; align-items: center; white-space: nowrap; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 3px 9px; cursor: pointer; min-height: 30px; justify-content: center; }
+.impact-window button { display: inline-flex; flex-direction: column; align-items: center; white-space: nowrap; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 2px 8px; cursor: pointer; min-height: 28px; justify-content: center; }
 .impact-window button::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
 .impact-window button + button { border-left: 1px solid var(--border); }
 .impact-window button.on { background: var(--accent); color: #fff; font-weight: 600; }
@@ -734,7 +734,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 @media (max-width: 600px) {
   .impact-controls { display: grid; gap: 6px; width: 100%; }
   .impact-window { display: grid; grid-template-columns: 1fr 1fr; width: 100%; box-sizing: border-box; }
-  .impact-window button { min-height: 34px; font-size: 13px; padding: 3px 6px; }
+  .impact-window button { min-height: 32px; font-size: 13px; padding: 2px 6px; }
   .impact-window button:nth-child(n + 3) { border-top: 1px solid var(--border); }
   .impact-window button:nth-child(even) { border-left: 1px solid var(--border); }
   .impact-window button:nth-child(odd) { border-left: 0; }
@@ -1331,29 +1331,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
 .mp-cats { flex-wrap: wrap; }
 .tl-pending { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 14px; }
-/* The scoreboard (2026-12-10): a block per team, side by side on a wide screen, stacked on a phone. Rows are the categories, identical in both blocks so they line up. */
-.mp-board { display: grid; gap: 6px; min-width: 0; }
-.mp-board-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.mp-teams { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-@media (min-width: 561px) { .mp-teams { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; } }
-.mp-team { padding: 6px 12px 8px; gap: 2px; }
-.mp-team h4 { margin: 0 0 2px; }
-.mp-team-rows { list-style: none; margin: 0; padding: 0; display: grid; }
-.mp-team-rows li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-top: 1px solid rgba(0, 0, 0, 0.06); font-variant-numeric: tabular-nums; }
-.mp-team-rows li:first-child { border-top: 0; }
-.mp-cat { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
-.mp-val { font-size: 15px; text-align: right; }
-.mp-val b { font-weight: 800; }
-.mp-delta { min-width: 52px; text-align: right; font-size: 13px; font-weight: 700; font-style: italic; }
+/* Navigation (2026-12-10): the three stages and New Matchup, the same on every stage; New Matchup is an action, styled apart. */
+.mp-nav { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.mp-nav .mp-stages { flex: 1 1 320px; width: auto; }
+.mp-new { flex: none; min-height: 38px; border-color: var(--bad); color: var(--bad); background: transparent; font-weight: 600; }
+.mp-new:hover { background: var(--bad-soft); }
+.mp-mine { min-height: 44px; padding: 8px 16px; font-weight: 600; border-color: var(--accent); color: var(--accent); background: var(--surface); } /* edit-my-own-team links: easy to see and tap, quieter than the primary actions */
+.mp-return { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.mp-return .btn { min-height: 44px; }
 .tcs-partial { font-style: normal; }
-/* Goalie categories are undetermined: listed quietly, never as a result. */
-.mp-goalie-cats { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--muted); }
-.mp-goalie-cats h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
-.mp-goalie-cats p { margin: 0; }
-.mp-goalie-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.mp-goalie-table th, .mp-goalie-table td { padding: 3px 6px; text-align: left; font-weight: 500; font-size: 13px; border-bottom: 1px solid var(--border); }
-.mp-goalie-table thead th { font-size: 12px; color: var(--muted); }
-.mp-goalie-table .n { text-align: right; }
+.tcs-table .tcs-ref { font-style: italic; color: var(--muted); }
+.tcs-table th.tcs-ref { font-weight: 600; border-left: 1px dashed var(--border); }
+.tcs-mark { margin-left: 1px; }
 .mp-bd-sides { grid-template-columns: minmax(0, 1fr); }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }

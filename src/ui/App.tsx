@@ -23,7 +23,7 @@ import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
-import { MatchupView } from './Matchup.tsx';
+import { MatchupView, type Stage as MatchupStage } from './Matchup.tsx';
 import { useAutoPeriod } from './useAutoPeriod.ts';
 import { samePeriod } from '../state/simSnapshot.ts';
 
@@ -78,6 +78,12 @@ export function App() {
   const [state, dispatch] = useReducer(reducer, initial);
   const [status, setStatus] = useState<DataStatus>({ state: 'loading' });
   const [tab, setTab] = useState<TabId>(tabFromHash);
+  // The Matchup Planner stage the user left to edit their own roster or lineup (not saved anywhere): while set, those two pages offer a way back to it. It ends when the user goes anywhere
+  // else, so ordinary navigation to My Roster or Lineup is unaffected.
+  const [mpReturn, setMpReturn] = useState<MatchupStage | null>(null);
+  useEffect(() => {
+    if (mpReturn && tab !== 'roster' && tab !== 'lineup' && tab !== 'matchup') setMpReturn(null);
+  }, [tab, mpReturn]);
   const [about, setAbout] = useState(isAboutHash);
   const [contactOpen, setContactOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
@@ -260,11 +266,17 @@ export function App() {
             {about && <AboutView />}
             {!about && tab === 'rankings' && <RankingsView onGoRoster={() => go('roster')} />}
             {!about && tab === 'grid' && <GridView />}
+            {!about && mpReturn && (tab === 'roster' || tab === 'lineup') && (
+              <div className="mp-return">
+                <button className="btn primary" onClick={() => go('matchup')}>← Back to Matchup Planner</button>
+                <span className="small muted">Your changes here are included when you return.</span>
+              </div>
+            )}
             {!about && tab === 'roster' && <RosterView onGoLineup={() => go('lineup')} />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
-            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} onGoRoster={() => go('roster')} onGoLineup={() => go('lineup')} />}
+            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} onGoRoster={() => go('roster')} onGoLineup={() => go('lineup')} returnStage={mpReturn} onLeaveFor={setMpReturn} onReturnHandled={() => setMpReturn(null)} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
           </Ready>

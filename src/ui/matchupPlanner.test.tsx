@@ -30,13 +30,13 @@ const addToOpponent = (box: Partial<HarnessBox>, ...ids: string[]) => act(() => 
 const mine = (s: AppState) => JSON.stringify({ roster: s.roster, manual: s.manual, scenario: s.scenario, tradeSim: s.tradeSim, league: s.league });
 
 describe('Matchup Planner: three stages', () => {
-  it('opens on the opponent roster with Results unavailable until something is simulated; the three stages are separate screens', () => {
+  it('opens on the opponent roster with Matchup Projections unavailable until something is simulated; the three stages are separate screens', () => {
     const { box } = mount();
     expect(heading()[0]).toBe('Matchup Planner');
-    expect(screen.getByRole('button', { name: 'Results' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('Opponent name')).toBeTruthy();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull(); // no lineup editor on the roster stage
-    expect(screen.queryByText('Matchup Results')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Matchup Projections' })).toBeNull();
     addToOpponent(box, 'x', 'y');
     click('Daily Lineup');
     expect(heading()[0]).toBe('Opponent Lineup');
@@ -136,7 +136,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   };
   it('Simulate Matchup shows a results-only page and saves the snapshot with the period', () => {
     const { box } = simulated();
-    expect(heading()[0]).toBe('Matchup Results');
+    expect(heading()[0]).toBe('Matchup Projections');
     expect(screen.queryByLabelText('Opponent name')).toBeNull();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
     expect(screen.getByText(/This Week · .* You vs Rivals FC/)).toBeTruthy();
@@ -151,12 +151,12 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     const sim = JSON.stringify(box.state!.matchup.sim);
     again(false);
     again(true);
-    expect(heading()[0]).toBe('Matchup Results');
+    expect(heading()[0]).toBe('Matchup Projections');
     expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy();
     unmount();
     const saved = deserialize(serialize(box.state!)).state;
     mount(saved);
-    expect(heading()[0]).toBe('Matchup Results');
+    expect(heading()[0]).toBe('Matchup Projections');
     expect(JSON.stringify(saved.matchup.sim)).toBe(sim);
   });
   it('editing the inputs keeps the previous results and says so; only an explicit simulation replaces them', () => {
@@ -164,13 +164,13 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     const sim = JSON.stringify(box.state!.matchup.sim);
     expect(screen.queryByRole('status', { name: '' })).toBeNull();
     expect(document.querySelector('.tl-pending')).toBeNull(); // nothing changed yet
-    click('Edit Roster');
+    click('Opponent Roster');
     addToOpponent(box, 'z');
     fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Other Team' } });
     expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim); // editing never rewrites the saved simulation
     again(false);
     again(true);
-    expect(heading()[0]).toBe('Matchup Results'); // still lands on the last results
+    expect(heading()[0]).toBe('Matchup Projections'); // still lands on the last results
     expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy(); // the previous opponent, not the edited name
     expect(document.querySelector('.tl-pending')?.textContent).toMatch(/have changed since this simulation/);
     click('Simulate Again');
@@ -182,28 +182,28 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   });
   it('an edited opponent lineup also counts as a change, and changing it back does not', () => {
     const { box } = simulated();
-    click('Edit Lineups');
+    click('Daily Lineup');
     act(() => box.dispatch!({ type: 'matchupSetOverride', team: 'opponent', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'y', 'C#1': null, 'G#0': null } } }));
-    click('Last Results');
+    click('Matchup Projections');
     expect(document.querySelector('.tl-pending')).not.toBeNull();
-    click('Edit Lineups');
+    click('Daily Lineup');
     act(() => box.dispatch!({ type: 'matchupClearOverrides', team: 'opponent', dates: ['2027-03-01'] }));
-    click('Last Results');
+    click('Matchup Projections');
     expect(document.querySelector('.tl-pending')).toBeNull();
   });
   it('from the results the user can go back to the roster or the lineups, and start a new matchup (which clears the saved result)', () => {
     const { box } = simulated();
-    click('Edit Lineups');
+    click('Daily Lineup');
     expect(heading()[0]).toBe('Opponent Lineup');
-    click('Last Results');
-    click('Edit Roster');
+    click('Matchup Projections');
+    click('Opponent Roster');
     expect(heading()[0]).toBe('Matchup Planner');
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
     expect(box.state!.matchup.sim).toBeUndefined();
     expect(box.state!.matchup.opponent.roster).toEqual([]);
     expect(box.setPeriodMode).toHaveBeenCalledWith('thisWeek');
-    expect(screen.getByRole('button', { name: 'Results' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
     expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('');
   });
   it('declining the New Matchup confirmation changes nothing', () => {
@@ -212,7 +212,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     click('New Matchup');
     expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim);
-    expect(heading()[0]).toBe('Matchup Results');
+    expect(heading()[0]).toBe('Matchup Projections');
   });
   it('Games Optimizer state is isolated: simulating, editing and starting over never change the saved roster, lineups or trade', () => {
     const { box } = mount();
@@ -220,7 +220,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     addToOpponent(box, 'x', 'y');
     click('Daily Lineup');
     click('Simulate Matchup');
-    click('Edit Roster');
+    click('Opponent Roster');
     addToOpponent(box, 'z');
     expect(mine(box.state!)).toBe(before);
     vi.spyOn(window, 'confirm').mockReturnValue(true);

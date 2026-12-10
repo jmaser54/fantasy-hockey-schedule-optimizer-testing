@@ -43,8 +43,10 @@ function simulate(): Partial<HarnessBox> {
   return box;
 }
 const run = () => click('Simulate Matchup');
-const cell = (side: 'in' | 'out', cat: string) => document.querySelector(`.mp-team[data-side="${side}"] li[data-cat="${cat}"] .mp-val`)?.textContent;
-const cats = () => [...document.querySelectorAll('.mp-team[data-side="in"] li')].map((li) => li.getAttribute('data-cat')!);
+const cellEl = (side: 'in' | 'out', cat: string) => document.querySelector(`.tcs-table tbody tr[data-side="${side}"] td[data-cat="${cat}"]`);
+const cell = (side: 'in' | 'out', cat: string) => cellEl(side, cat)?.textContent;
+const deltaOf = (cat: string) => document.querySelector(`.tcs-table tfoot td[data-impact][data-cat="${cat}"]`)?.textContent;
+const cats = () => [...document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num:not(.tcs-ref)')].map((th) => th.textContent!);
 const notes = () => [...document.querySelectorAll('.pp-note')].map((n) => n.textContent ?? '');
 
 describe('Last Season with players the data does not cover (regression)', () => {
@@ -71,8 +73,8 @@ describe('Last Season with players the data does not cover (regression)', () => 
     expect(notes().join(' ')).toMatch(/Bruno Baker has no games in last season, so that player’s statistics are left out, not counted as zero/);
     expect(notes().join(' ')).toMatch(/marked \* are incomplete .*the comparison uses the players with data/);
     // the incomplete category is still compared on its usable totals: 2.0 against 6.0 is a loss by 4.0, and it counts in the record
-    expect(document.querySelector('.mp-team[data-side="in"] li[data-cat="G"] [data-impact]')?.textContent).toMatch(/4\.0/);
-    expect(document.querySelector('.mp-team[data-side="out"] li[data-cat="G"] b')?.textContent).toBe('6.0');
+    expect(deltaOf('G')).toMatch(/4\.0/);
+    expect(cellEl('out', 'G')?.querySelector('b')?.textContent).toBe('6.0');
     const [w, l, t] = (document.querySelector('[data-record]')?.textContent ?? '').split('–').map(Number);
     expect(l).toBeGreaterThanOrEqual(1);
     expect(w! + l! + t!).toBeGreaterThan(0);
@@ -97,7 +99,7 @@ describe('Last Season with players the data does not cover (regression)', () => 
     click('Last season');
     expect(cell('in', 'G')).toBe('0.0');
     expect(cell('out', 'G')).not.toMatch(/\*|n\/a/);
-    expect(document.querySelector('.mp-team[data-side="out"] li[data-cat="G"] b')).not.toBeNull(); // the opponent wins goals
+    expect(cellEl('out', 'G')?.querySelector('b')).not.toBeNull(); // the opponent wins goals
     expect(notes().join(' ')).not.toMatch(/no games in|incomplete/);
   });
 
@@ -123,27 +125,51 @@ describe('Matchup Planner interface (2026-12-10)', () => {
   });
 
   const goalieSeason = { 21: [10, 10, 6, 250, 270, 20, 36000, 2, 3, 1], 22: [10, 10, 3, 200, 240, 30, 36000, 1, 6, 1] } as Record<number, [number, ...number[]]>;
-  const gcell = (side: 'in' | 'out', cat: string) => document.querySelector(`.mp-goalie-table tr[data-cat="${cat}"] td[data-side="${side}"]`)?.textContent;
+  const gcell = (side: 'in' | 'out', cat: string) => cellEl(side, cat)?.textContent;
 
   it('goalie categories show each team\'s actual values, labelled Undetermined: no winner, no emphasis, not in the record', () => {
     rater.current = file(season, goalieSeason);
     rater.last = file(season, goalieSeason);
     simulate();
     run();
-    const box = screen.getByLabelText('Goalie categories');
-    expect(box.textContent).toMatch(/Undetermined/);
-    expect(gcell('in', 'W')).toBe('0.60 / GP'); // 6 wins / 10 GP
-    expect(gcell('out', 'W')).toBe('0.30 / GP');
+    // goalie categories are columns of the SAME main table (rows of the phone layout), after the skater categories
+    const table = document.querySelector('.tcs-table')!;
+    const heads = [...table.querySelectorAll('tr.tcs-head th.tcs-num')].map((th) => th.textContent!.replace(/\s*\(.*\)$/, ''));
+    expect(heads.slice(-4)).toEqual(['W*', 'SV%*', 'GAA*', 'SO*']);
+    expect(document.querySelectorAll('.mp-goalie-table, [aria-label="Goalie categories"]')).toHaveLength(0); // no separate table below
+    expect(gcell('in', 'W')).toBe('0.60/GP'); // 6 wins / 10 GP
+    expect(gcell('out', 'W')).toBe('0.30/GP');
     expect(gcell('in', 'SV%')).toBe((250 / 270).toFixed(3));
     expect(gcell('out', 'SV%')).toBe((200 / 240).toFixed(3));
     expect(gcell('in', 'GAA')).toBe('2.00'); // 20 x 3600 / 36000
     expect(gcell('out', 'GAA')).toBe('3.00');
-    expect(gcell('in', 'SO')).toBe('0.20 / GP');
-    expect([...document.querySelectorAll('.mp-goalie-table tbody tr')].every((r) => r.getAttribute('data-outcome') === 'Undetermined')).toBe(true);
-    expect(box.querySelector('b, strong, .delta-pos, .delta-neg, [data-impact]')).toBeNull(); // no winner styling, no difference
-    // the record counts the skater categories only
+    expect(gcell('in', 'SO')).toBe('0.20/GP');
+    // undetermined: no winner styling, no difference, not in the record
+    const goalieCells = [...table.querySelectorAll('td[data-undetermined]')];
+    expect(goalieCells.length).toBeGreaterThanOrEqual(12);
+    for (const c of goalieCells) expect(c.querySelector('b, strong, .delta-pos, .delta-neg')).toBeNull();
+    for (const c of table.querySelectorAll('tfoot td[data-undetermined]')) expect(c.textContent).toBe('—');
     const [w, l, t] = (document.querySelector('[data-record]')?.textContent ?? '').split('–').map(Number);
     expect(w! + l! + t!).toBeLessThanOrEqual(cats().length);
+    // the asterisk on the goalie rows is explained by the note below the table, which starts with the same asterisk
+    const note = document.querySelector('[data-goalie-note]')!;
+    expect(note.textContent).toMatch(/^\* Goalie statistics are shown for reference and are undetermined: they are not included in matchup winners or the matchup record/);
+    expect(table.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('goalie values do not change winners or the record: removing every goalie leaves the same skater comparison', () => {
+    rater.current = file(season, goalieSeason);
+    rater.last = file(season);
+    simulate();
+    run();
+    const rec = document.querySelector('[data-record]')?.textContent;
+    const deltas = cats().map(deltaOf);
+    cleanup();
+    rater.current = file(season, {});
+    simulate();
+    run();
+    expect(document.querySelector('[data-record]')?.textContent).toBe(rec);
+    expect(cats().map(deltaOf)).toEqual(deltas);
   });
 
   it('Last season reads last season\'s goalie row; a goalie with none is left out and named, never filled from this season', () => {
@@ -153,28 +179,29 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     run();
     click('Last season');
     expect(gcell('in', 'W')).toBe('n/a');
-    expect(gcell('out', 'W')).toBe('0.50 / GP'); // last season's 5 wins / 10 GP, not this season's 0.30
-    expect(gcell('out', 'SO')).toBe('0.00 / GP'); // a real zero stays 0
+    expect(gcell('out', 'W')).toBe('0.50/GP'); // last season's 5 wins / 10 GP, not this season's 0.30
+    expect(gcell('out', 'SO')).toBe('0.00/GP'); // a real zero stays 0
     expect(notes().join(' ')).toMatch(/Gus Keeper has no games in last season/);
   });
 
-  it('the scoreboard is one block per team (side by side on a wide screen, stacked on a phone by CSS)', () => {
+  it('the scoreboard is the established comparison table: a row per team, a column per category, the difference under them and the record; no stacked team cards', () => {
     rater.current = file(season);
     rater.last = file(season);
     simulate();
     run();
-    const blocks = document.querySelectorAll('.mp-teams > .mp-team');
-    expect([...blocks].map((b) => b.getAttribute('data-side'))).toEqual(['out', 'in']);
-    expect(document.querySelector('.mp-results table.tcs-table')).toBeNull();
-    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
-    expect(css).toMatch(/\.mp-teams \{[^}]*grid-template-columns: minmax\(0, 1fr\);/); // stacked by default (phone)
-    expect(css).toMatch(/@media \(min-width: 561px\) \{ \.mp-teams \{ grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/); // side by side from 561px
+    expect(document.querySelectorAll('.tcs-table tbody tr[data-side]')).toHaveLength(2);
+    expect([...document.querySelectorAll('.tcs-table tbody tr[data-side] th.tcs-names')].map((e) => e.textContent)).toEqual(['Opponent', 'You']);
+    expect(document.querySelector('.mp-teams, .mp-team, .mp-board')).toBeNull();
+    expect(screen.queryByText(/won–lost–tied/)).toBeNull();
+    expect(document.querySelector('[data-record]')).not.toBeNull();
+    expect(cell('in', 'G')).toBe(cell('out', 'G')); // a tie: neither is bold (winner styling is covered by the Last season zero test)
+    expect(cellEl('in', 'G')?.querySelector('b')).toBeNull();
   });
 
   it('the production selector is modestly smaller on a desktop and a phone, with its four choices; no empty row is reserved under it', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
-    expect(css).toMatch(/\.impact-window button \{[^}]*min-height: 30px;/);
-    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*?\.impact-window button \{ min-height: 34px;/); // still a comfortable touch target
+    expect(css).toMatch(/\.impact-window button \{[^}]*min-height: 28px;/);
+    expect(css).toMatch(/@media \(max-width: 600px\) \{[\s\S]*?\.impact-window button \{ min-height: 32px;/); // still a comfortable touch target
     expect(css).toMatch(/\.impact-slot:empty \{ display: none;/);
     expect(css).not.toMatch(/margin-top: -\d+px; \}\s*\n\.tl-production/); // no negative-margin spacing hack
     expect(css).not.toMatch(/\.impact-basis \{ margin-top: -/);
