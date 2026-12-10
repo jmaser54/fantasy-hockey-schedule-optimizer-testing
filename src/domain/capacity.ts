@@ -32,8 +32,9 @@ export function groupCapacity(slots: readonly LineupSlot[]): { skaters: number; 
   let skaters = 0;
   let goalies = 0;
   for (const s of slots) {
-    if (isSkater(s.accepts)) skaters += s.count;
-    if (isGoalie(s.accepts)) goalies += s.count;
+    const n = Number.isNaN(s.count) ? 0 : s.count;
+    if (isSkater(s.accepts)) skaters += n;
+    if (isGoalie(s.accepts)) goalies += n;
   }
   return { skaters, goalies };
 }

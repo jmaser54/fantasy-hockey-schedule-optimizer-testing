@@ -26,10 +26,18 @@ export function leagueGaps(league: LeagueConfig, scoring: ScoringSettings): Setu
   league.slots.forEach((s, i) => {
     const name = s.label.trim() || 'Unnamed slot';
     if (!s.label.trim()) gaps.push({ id: `slot:${i}:name`, label: 'Slot name', detail: 'every lineup slot needs a name' });
-    if (invalidInt(s.count, 0)) gaps.push({ id: `slot:${i}:count`, label: `${name} count`, detail: Number.isNaN(s.count) ? 'enter a number (0 if none)' : 'must be 0 or more' });
+    // A blank count is zero (2026-12-10): only a wrong number is a gap here. A league with no active seat at all is reported below.
+    if (!Number.isNaN(s.count) && invalidInt(s.count, 0)) gaps.push({ id: `slot:${i}:count`, label: `${name} count`, detail: 'must be 0 or more' });
     else if (s.count > 0 && s.accepts.length === 0) gaps.push({ id: `slot:${i}:positions`, label: `${name} positions`, detail: 'choose at least one position' });
   });
-  const filled = !invalidInt(league.rosterSize, 1) && league.slots.every((s) => !invalidInt(s.count, 0));
+  const countsOk = league.slots.every((s) => Number.isNaN(s.count) || !invalidInt(s.count, 0));
+  if (countsOk && activeSlotCount(league) === 0) {
+    // No seat at all: the section is incomplete. Outline the blank counts where there are any, otherwise name the section.
+    const blanks = league.slots.flatMap((s, i) => (Number.isNaN(s.count) ? [i] : []));
+    if (blanks.length) for (const i of blanks) gaps.push({ id: `slot:${i}:count`, label: `${league.slots[i]!.label.trim() || 'Unnamed slot'} count`, detail: 'enter at least one lineup slot' });
+    else gaps.push({ id: 'active-slots', label: 'Lineup slots', detail: 'add at least one active lineup slot' });
+  }
+  const filled = !invalidInt(league.rosterSize, 1) && countsOk;
   if (filled && activeSlotCount(league) > league.rosterSize) gaps.push({ id: 'active-slots', label: 'Lineup slots', detail: 'active slots exceed Roster Size' });
   if (!scoring.skater.length) gaps.push({ id: 'scoring', label: 'Scoring Categories', detail: 'choose at least one skater category' });
   else if (!isScoringComplete(scoring)) gaps.push({ id: 'scoring', label: 'Scoring Categories', detail: 'review them and press Save to confirm' });

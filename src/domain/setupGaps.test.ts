@@ -28,14 +28,15 @@ describe('League Settings gaps: what the amber "!" is waiting for', () => {
     l = { ...l, rosterSize: 20 };
     expect(step()).not.toContain('rosterSize');
     expect(step()).toContain('irSlots');
+    expect(step()).toContain('slot:0:count');
     l = { ...l, irSlots: 2 };
     expect(step()).not.toContain('irSlots');
     l = { ...l, slots: l.slots.map((s, i) => (i === 0 ? { ...s, count: 2 } : s)) };
-    expect(step()).not.toContain('slot:0:count');
-    expect(step()).toContain('slot:1:count');
-    l = { ...l, slots: l.slots.map((s) => ({ ...s, count: Number.isNaN(s.count) ? 1 : s.count })) };
-    // 2 + 1 per other slot must fit the roster size 20: complete now.
+    // While no slot has a seat the blank counts are outlined (checked above); one seat is enough, a blank count is zero (2026-12-10).
     expect(step()).toEqual([]);
+    // Blank counts next to entered ones stay blank (zero); a wrong number is still named.
+    l = { ...l, slots: l.slots.map((s, i) => (i === 1 ? { ...s, count: -1 } : s)) };
+    expect(step()).toEqual(['slot:1:count']);
   });
   it('categories: unconfirmed, none chosen, and confirmed', () => {
     const l = league();
@@ -74,7 +75,8 @@ describe('League Settings gaps: what the amber "!" is waiting for', () => {
   it('the page note uses the owner wording: section names only, then how to finish', () => {
     expect(stillNeededMessage(leagueSetupGaps(initialState()))).toBe('Still needed: Roster Size, IR Slots, Daily Lineup Slots, Scoring Categories. Press save to confirm.');
     // Any slot problem reads as the section's own title, once; only the incomplete sections are named.
-    expect(stillNeededMessage(leagueGaps(league({}, (i) => (i < 2 ? NaN : 1)), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
+    expect(stillNeededMessage(leagueGaps(league({}, () => NaN), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
+    expect(stillNeededMessage(leagueGaps(league({}, () => 0), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
     expect(stillNeededMessage(leagueGaps(league({ rosterSize: 3 }), CONFIRMED))).toBe('Still needed: Daily Lineup Slots. Press save to confirm.');
     expect(stillNeededMessage(leagueGaps(league({ rosterSize: NaN }), DEFAULT_SCORING))).toBe('Still needed: Roster Size, Scoring Categories. Press save to confirm.');
     // The words are new; the gap logic underneath is the one tested above.

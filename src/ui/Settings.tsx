@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { defaultPositionsOf, draftPositions, eligibilityKey, searchDirectory, setOverride, SKATER_POSITIONS, isGoaliePositions, type EligibilityOverrides } from '../domain/eligibility.ts';
 import { leagueGaps, stillNeededMessage } from '../domain/setupGaps.ts';
-import { DEFAULT_LEAGUE, DEFAULT_PERIODS, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
+import { DEFAULT_LEAGUE, DEFAULT_PERIODS, hasNoPositionSlots, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSettings } from '../domain/scoring.ts';
 import type { LeagueConfig, Period, Player } from '../domain/types.ts';
 import { useApp } from './context.ts';
@@ -64,14 +64,27 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
   const hasErrors = leagueErrors.length > 0 || periodErrors.some(Boolean) || periods.length === 0 || !!scoringError;
 
   // Saving confirms the scoring categories shown (the user has reviewed them on this page).
-  const save = () => {
+  const [flexAsk, setFlexAsk] = useState(false);
+  // A blank slot count is zero (2026-12-10). A usable league is saved with its blanks as 0; an unfinished draft keeps them blank, as before.
+  const usableLeague = (l: LeagueConfig): LeagueConfig => (isLeagueComplete(l) ? { ...l, slots: l.slots.map((s) => (Number.isNaN(s.count) ? { ...s, count: 0 } : s)) } : l);
+  const effective = (l: LeagueConfig) => JSON.stringify(l.slots.map((s) => [s.id, Number.isNaN(s.count) ? 0 : s.count, s.accepts]));
+  // Confirm once, when a usable league with no position-specific slot is about to be saved (a flex-only league, or the whole section overlooked). Saving the same slots again, or a draft, does not ask.
+  const needsFlexConfirm = isLeagueComplete(league) && hasNoPositionSlots(league) && !(isLeagueComplete(base.league) && effective(base.league) === effective(league));
+  const save = (skipConfirm = false) => {
+    if (!skipConfirm && needsFlexConfirm) {
+      setFlexAsk(true);
+      return;
+    }
+    setFlexAsk(false);
+    const toSave = usableLeague(league);
+    setLeague(toSave);
     const confirmed = { ...scoring, confirmed: true };
-    dispatch({ type: 'setLeague', league });
+    dispatch({ type: 'setLeague', league: toSave });
     dispatch({ type: 'setPeriods', periods });
     dispatch({ type: 'setScoring', scoring: confirmed });
     if (!same(eligibility, state.eligibility)) dispatch({ type: 'setEligibility', eligibility });
     setScoring(confirmed);
-    setBase({ league, periods, scoring: confirmed, eligibility });
+    setBase({ league: toSave, periods, scoring: confirmed, eligibility });
     toast('Settings saved');
   };
   const discard = () => {
@@ -246,10 +259,11 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
           <button className="btn ghost" disabled={!dirty} onClick={discard}>
             Discard changes
           </button>
-          <button className="btn primary" disabled={hasErrors} onClick={save}>
+          <button className="btn primary" disabled={hasErrors} onClick={() => save()}>
             Save League Settings
           </button>
         </div>
+        {flexAsk && <FlexOnlyDialog onBack={() => setFlexAsk(false)} onContinue={() => save(true)} />}
       </section>
     </div>
   );
@@ -353,3 +367,53 @@ function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; o
 
 /** A saved override that does not apply to this player (invalid for him, or equal to his default) is not listed. */
 const isSkipped = (p: Player, draft: EligibilityOverrides) => draftPositions(p, draft).join() === defaultPositionsOf(p).join();
+
+/** The exact wording of the flex-only confirmation (owner copy 2026-12-10). */
+export const FLEX_ONLY_MESSAGE =
+  'No position-specific lineup slots have been entered. If your league uses only flex slots, you can continue. Otherwise, go back and enter the number of slots your league allows for each position.';
+
+/** In-app confirmation (the Clear Roster pattern): "Go back" has the initial focus; Escape and the backdrop go back; Tab stays inside the two buttons. */
+export function FlexOnlyDialog({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
+  const back = useRef<HTMLButtonElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
+  const cancel = useRef(onBack);
+  cancel.current = onBack;
+  useEffect(() => {
+    back.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel.current();
+      } else if (e.key === 'Tab') {
+        const a = back.current, b = go.current;
+        if (!a || !b) return;
+        const next = e.shiftKey ? (document.activeElement === a ? b : a) : document.activeElement === b ? a : b;
+        e.preventDefault();
+        next.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  return (
+    <div className="backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onBack()}>
+      <div className="panel modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="flex-only-title" aria-describedby="flex-only-msg">
+        <div className="confirm-body">
+          <div className="confirm-text">
+            <h2 id="flex-only-title" className="confirm-title">No position slots entered</h2>
+            <p id="flex-only-msg" className="confirm-msg">{FLEX_ONLY_MESSAGE}</p>
+          </div>
+        </div>
+        <div className="confirm-actions">
+          <button type="button" className="btn" ref={back} onClick={onBack}>
+            Go back
+          </button>
+          <button type="button" className="btn primary" ref={go} onClick={onContinue}>
+            Continue anyway
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
