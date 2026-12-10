@@ -6,21 +6,21 @@
 import { useMemo, useState } from 'react';
 import { formatRange } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
+import type { CategorySummary } from '../domain/tradeImpact.ts';
 import { buildScoreboard, playerContributions, type CategoryShare, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
-import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
+import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
-import { CategoryTable, ProductionControls, type RateChoice } from './TradeImpact.tsx';
+import { ProductionControls, type RateChoice } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
 import { useRateInfo } from './useRateInfo.ts';
 
 const fmt = (id: string, kind: 'count' | 'average', x: number | null, mode: 'rate' | 'total' = 'total') => (x === null ? 'n/a' : kind === 'average' ? formatValue(id, x, 'rate') : formatValue(id, x, mode));
 const toneClass = (t: 'good' | 'bad' | 'even') => (t === 'good' ? 'delta-pos' : t === 'bad' ? 'delta-neg' : 'impact-even');
-const count = (x: number | null) => (x === null ? 'n/a' : Number.isInteger(x) ? String(x) : x.toFixed(1));
 
 export interface MatchupResultsProps {
   sim: MatchupSim;
@@ -61,7 +61,11 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
     const me = input(meDays);
     const opponent = input(oppDays);
     const board = buildScoreboard({ gamesThrough, skaterCategories: state.scoring.skater, goalieCategories: state.scoring.goalie, me, opponent });
-    return { board, mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
+    const partial = {
+      out: new Set(board.skaters.filter((r) => r.opponent.missing.length > 0 && r.opponent.final !== null).map((r) => r.id)),
+      in: new Set(board.skaters.filter((r) => r.me.missing.length > 0 && r.me.final !== null).map((r) => r.id)),
+    };
+    return { board, partial, notes: coverageNotes(board, rate.basis, rate.customDays, rateOf, nhlOf, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
   }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oppName = sim.opponentName?.trim() || 'Opponent';
@@ -95,46 +99,95 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
           ) : calc.board.summary.columns.length === 0 ? (
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
-            <CategoryTable summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} />
+            <>
+              <MatchupBoard summary={calc.board.summary} oppName={oppName} partial={calc.partial} />
+              {calc.notes.map((n) => (
+                <div key={n} className="small muted pp-note" role="note">{n}</div>
+              ))}
+            </>
           )}
         </section>
 
-        {calc && calc.board.goalies.length > 0 && <Goalies board={calc.board} oppName={oppName} />}
+        {calc && calc.board.goalies.length > 0 && <Goalies board={calc.board} />}
         {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} />}
       </section>
     </div>
   );
 }
 
-/** Goalies are counted from what they have done in the lineup so far; nothing is projected for them. */
-function Goalies({ board, oppName }: { board: Scoreboard; oppName: string }) {
-  const val = (id: string, x: number | null) => (x === null ? 'n/a' : id === 'svpct' ? x.toFixed(3) : id === 'gaa' ? x.toFixed(2) : count(x));
+/**
+ * The matchup's category scoreboard: one block per team with a row per category, side by side on a wide screen and stacked on a phone (no sideways scrolling, no cramped columns). It reads
+ * Trade Lab's `categorySummary` (the same winners, deltas and record). A total marked * is incomplete (players the data does not cover are left out) and decides nothing.
+ */
+function MatchupBoard({ summary, oppName, partial }: { summary: CategorySummary; oppName: string; partial: { out: ReadonlySet<string>; in: ReadonlySet<string> } }) {
+  const { wins, losses, ties } = summary.record;
+  const recState = wins > losses ? 'good' : losses > wins ? 'bad' : 'even';
+  const total = (id: string, v: number | null, bold: boolean, part: boolean) =>
+    v === null ? <span className="muted">n/a</span> : part ? <span className="tcs-partial" title="Incomplete: some players have no data">{formatValue(id, v, 'total')}*</span> : bold ? <b>{formatValue(id, v, 'total')}</b> : <>{formatValue(id, v, 'total')}</>;
+  const team = (side: 'out' | 'in', name: string) => (
+    <section className={`pp-side pp-${side} mp-team`} data-side={side} aria-label={name}>
+      <h4 className="pp-side-label">{name}</h4>
+      <ul className="mp-team-rows">
+        {summary.columns.map((c) => (
+          <li key={c.id} data-cat={c.label} title={c.title}>
+            <span className="mp-cat">{c.label}</span>
+            <span className="mp-val">{total(c.id, side === 'out' ? c.out : c.incoming, c.winner === side, partial[side].has(c.id))}</span>
+            {side === 'in' && (c.delta ? <span className={`mp-delta ${toneClass(c.delta.tone)}`} data-impact>{c.delta.text}</span> : <span className="mp-delta muted" data-impact>n/a</span>)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
   return (
-    <section className="tl-card tl-production">
-      <div className="tl-card-head">
-        <h3>Goalies</h3>
-        <span className="small muted">to date</span>
+    <div className="mp-board" role="region" aria-label="Projected Production">
+      <div className="mp-board-top">
+        <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
+        <span className="small muted">your categories won–lost–tied</span>
       </div>
-      <div className="table-wrap">
-        <table className="mp-goalies">
-          <thead>
-            <tr>
-              <th scope="col"><span className="sr-only">Category</span></th>
-              <th scope="col" className="n">You</th>
-              <th scope="col" className="n">{oppName}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {board.goalies.map((g) => (
-              <tr key={g.id}>
-                <th scope="row" title={g.title}>{g.label}</th>
-                <td className="n">{val(g.id, g.me)}</td>
-                <td className="n">{val(g.id, g.opponent)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="mp-teams">
+        {team('out', oppName)}
+        {team('in', 'You')}
       </div>
+    </div>
+  );
+}
+
+/**
+ * What the data does not cover, in words. Players left out of a category (no games under the chosen basis, or a night without game data) are never counted as zero: the totals above
+ * are the players the data covers, marked *, and decide nothing. A category no player has data for is n/a.
+ */
+function coverageNotes(
+  board: Scoreboard, basis: RateBasis, customDays: number,
+  rateOf: (nhlId: number | undefined) => unknown, nhlOf: (id: string) => number | undefined, nameOf: (id: string) => string,
+): string[] {
+  const notes: string[] = [];
+  const where = basis === 'season' ? 'this season' : basis === 'last-season' ? `last season` : basis === 'days' ? `the last ${customDays} ${customDays === 1 ? 'day' : 'days'}` : 'that range';
+  const ids = new Set<string>();
+  for (const r of board.skaters) for (const id of [...r.me.missing, ...r.opponent.missing]) ids.add(id);
+  const noGames = [...ids].filter((id) => rateOf(nhlOf(id)) === undefined).map(nameOf);
+  const noData = [...ids].filter((id) => rateOf(nhlOf(id)) !== undefined).map(nameOf);
+  if (noGames.length > 0) {
+    notes.push(`${noGames.join(', ')} ${noGames.length === 1 ? 'has' : 'have'} no games in ${where}, so ${noGames.length === 1 ? 'that player’s' : 'those players’'} projections are left out, not counted as zero.`);
+  }
+  if (noData.length > 0) notes.push(`${noData.join(', ')}: some statistics are unavailable, so those figures are left out, not counted as zero.`);
+  const partial = board.skaters.filter((r) => (r.me.missing.length > 0 && r.me.final !== null) || (r.opponent.missing.length > 0 && r.opponent.final !== null));
+  if (partial.length > 0) notes.push(`Totals marked * are incomplete (${partial.map((r) => r.label).join(', ')}): they decide no winner and are not in the record.`);
+  const none = board.skaters.filter((r) => r.me.final === null || r.opponent.final === null);
+  if (none.length > 0) notes.push(`n/a: no ${none.map((r) => r.label).join(', ')} statistics are available for ${basis === 'last-season' ? 'last season' : where}.`);
+  return notes;
+}
+
+/** Goalie categories are undetermined: whether and how much a goalie plays is not known, so nothing is counted, projected, averaged or decided for them. Shown quietly, as a list. */
+function Goalies({ board }: { board: Scoreboard }) {
+  return (
+    <section className="mp-goalie-cats" aria-label="Goalie categories">
+      <h3>Goalie categories</h3>
+      <ul className="mp-goalie-list">
+        {board.goalies.map((g) => (
+          <li key={g.id} title={g.title} data-cat={g.label}>{g.label}</li>
+        ))}
+      </ul>
+      <p className="small muted">Undetermined. Goalie starts and results aren’t known in advance, so no winner or projected total is shown.</p>
     </section>
   );
 }

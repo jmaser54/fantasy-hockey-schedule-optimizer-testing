@@ -83,7 +83,9 @@ export function teamEditorCtx(root: AppCtx, model: TeamModel, days: readonly Tea
   const dispatch = (a: Action) => {
     if (a.type === 'setManual') root.dispatch({ type: 'matchupSetOverride', team: key, date: a.date, override: a.override });
     else if (a.type === 'clearManual') root.dispatch({ type: 'matchupClearOverrides', team: key, dates: a.dates });
-    // everything else (stars, IR, roster edits) is not available in the day editor
+    // The opponent's ★ is the roster entry's own Preferred flag (the one the optimizer already reads), routed to the opponent's roster and nothing else of the entry.
+    else if (a.type === 'updateEntry' && key === 'opponent' && Object.keys(a.patch).every((k) => k === 'preferred')) root.dispatch({ type: 'matchupOpponentRoster', action: a });
+    // everything else (my stars, IR, roster edits) is not available in the day editor
   };
   return {
     ...root,
@@ -99,10 +101,11 @@ export function teamEditorCtx(root: AppCtx, model: TeamModel, days: readonly Tea
       rosterOn: (date) => membersOn(model.input.roster, date),
       makeOverride: (date, next) => makeTeamOverride(model, seats, root.data.schedule, date, next),
       rosterLocked: true,
+      starrable: key === 'opponent',
       labels:
         key === 'me'
           ? { owner: 'your', changed: 'Custom lineup', optimized: 'Automatic', note: 'This day uses a saved lineup: yours from Games Optimizer, or one set here for this matchup. Changes made here apply to this matchup only.', reset: 'Reset to Games Optimizer' }
-          : { owner: 'the opponent’s', changed: 'Edited', optimized: 'Automatic', note: 'This day uses a lineup you set for the opponent. It applies to this matchup only.', reset: 'Reset to automatic' },
+          : { owner: 'the opponent’s', changed: 'Edited', optimized: 'Automatic', note: 'This day uses a lineup you set for the opponent. It applies to this matchup only, and starring players won’t change it.', reset: 'Reset to automatic' },
     },
   };
 }

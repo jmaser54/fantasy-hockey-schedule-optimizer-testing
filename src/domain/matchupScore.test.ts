@@ -38,8 +38,8 @@ describe('scoreboard attribution', () => {
     const opp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', rate(10, 15000)]]) });
     const sb = buildScoreboard({ gamesThrough: D1, ...cats, me, opponent: opp });
     const g = sb.skaters.find((s) => s.id === 'g')!;
-    expect(g.me).toEqual({ toDate: 2, remaining: 1, final: 3 }); // 2 actual + 2 games x 0.5
-    expect(g.opponent).toEqual({ toDate: 0, remaining: 2, final: 2 }); // did not appear D1, 2 games x 1.0
+    expect(g.me).toEqual({ toDate: 2, remaining: 1, final: 3, missing: [] }); // 2 actual + 2 games x 0.5
+    expect(g.opponent).toEqual({ toDate: 0, remaining: 2, final: 2, missing: [] }); // did not appear D1, 2 games x 1.0
     const atoi = sb.skaters.find((s) => s.id === 'atoi')!;
     expect(atoi.me.final).toBe(1200); // (1200 + 2 x 1200) / 3
     expect(atoi.opponent.final).toBe(1500);
@@ -74,7 +74,7 @@ describe('scoreboard attribution', () => {
   it('everything is projected when no night is covered; only seated players with a game count', () => {
     const me = team(roster(a), { rates: new Map([['a', rate(5, 100)]]) });
     const sb = buildScoreboard({ gamesThrough: null, skaterCategories: ['g'], goalieCategories: [], me, opponent: team(roster(), {}) });
-    expect(sb.skaters[0]!.me).toEqual({ toDate: 0, remaining: 1.5, final: 1.5 });
+    expect(sb.skaters[0]!.me).toEqual({ toDate: 0, remaining: 1.5, final: 1.5, missing: [] });
     expect(sb.skaters[0]!.opponent.final).toBe(0);
   });
 
@@ -93,20 +93,62 @@ describe('scoreboard attribution', () => {
   });
 });
 
-describe('goalies: actuals only', () => {
-  it('sums components then derives SV% and GAA; nothing is projected; unavailable is null', () => {
+describe('goalies: undetermined', () => {
+  it('lists the league goalie categories with no totals, winners or appearances, whatever the goalies did', () => {
     const row = (date: string, v: number[]): GameLogRow => [date, 'OPP', 1, 'GKA', 'p', ...v] as GameLogRow;
     const me = team(roster(gkA), { logs: new Map([['gkA', goalieLog(9, [row(D1, [1, 1, 0, 0, 30, 32, 2, 3600, 0])])]]) });
-    const opp = team(roster(gkB), {}); // no file
-    const sb = buildScoreboard({ gamesThrough: D1, skaterCategories: [], goalieCategories: ['gs', 'w', 'svpct', 'gaa'], me, opponent: opp });
-    const by = Object.fromEntries(sb.goalies.map((g) => [g.id, g]));
-    expect(by.gs!.me).toBe(1);
-    expect(by.svpct!.me).toBeCloseTo(30 / 32);
-    expect(by.gaa!.me).toBe(2);
-    expect(by.gs!.opponent).toBeNull();
-    expect(sb.goalies.every((g) => g.outcome === 'Not projected')).toBe(true);
-    // Nothing after the covered nights is projected or counted.
-    expect(buildScoreboard({ gamesThrough: null, skaterCategories: [], goalieCategories: ['gs'], me, opponent: opp }).goalies[0]!.me).toBe(0);
+    const sb = buildScoreboard({ gamesThrough: D1, skaterCategories: [], goalieCategories: ['gs', 'w', 'svpct', 'gaa'], me, opponent: team(roster(gkB), {}) });
+    expect(sb.goalies.map((g) => g.id)).toEqual(['gs', 'w', 'svpct', 'gaa']);
+    for (const g of sb.goalies) expect(Object.keys(g).sort()).toEqual(['id', 'label', 'lower', 'title']); // nothing numeric to show or compare
+    expect(sb.record).toMatchObject({ wins: 0, losses: 0, ties: 0 });
+  });
+});
+
+describe('missing data: partial totals, never zero (Last Season regression)', () => {
+  const b2 = player('b2', 'AAA', ['C']);
+  const seats2 = expandSeats(slots({ C: [2, ['C']] }));
+  const teamTwo = (ps: ReturnType<typeof player>[], extra: Partial<TeamScoreInput>): TeamScoreInput => ({
+    days: teamDays(dates, { roster: roster(...ps), base: {}, overrides: {} }, seats2, schedule),
+    logs: new Map(), rates: new Map(), isDefenseman: () => false, isGoalie: () => false, ...extra,
+  });
+  const noRateTeam = () => teamTwo([a, b2], { rates: new Map([['a', rate(5, 100)]]) }); // b2 has no rate under the basis
+  const input = (me: TeamScoreInput, opponent: TeamScoreInput) => ({ gamesThrough: null, skaterCategories: ['g'], goalieCategories: [] as const, me, opponent });
+
+  it('a player with no rate is left out and listed; the others still count (not the whole side n/a, not zero)', () => {
+    const sb = buildScoreboard(input(noRateTeam(), teamTwo([x], { rates: new Map([['x', rate(2, 100)]]) })));
+    expect(sb.skaters[0]!.me).toEqual({ toDate: 0, remaining: 1.5, final: 1.5, missing: ['b2'] }); // a: 5/10 x 3 games
+    expect(sb.skaters[0]!.opponent.missing).toEqual([]);
+  });
+  it('the same holds for either side', () => {
+    const sb = buildScoreboard(input(teamTwo([x], { rates: new Map([['x', rate(2, 100)]]) }), noRateTeam()));
+    expect(sb.skaters[0]!.opponent).toMatchObject({ final: 1.5, missing: ['b2'] });
+    expect(sb.skaters[0]!.me.missing).toEqual([]);
+  });
+  it('a partial category decides no winner and is not in the record', () => {
+    const sb = buildScoreboard(input(noRateTeam(), teamTwo([x], { rates: new Map([['x', rate(0, 100)]]) })));
+    const col = sb.summary.columns[0]!;
+    expect(col.winner).toBeNull();
+    expect(col.delta).toBeNull();
+    expect(col.incoming).toBe(1.5); // shown, marked partial by the page
+    expect(sb.record).toEqual({ wins: 0, losses: 0, ties: 0, undetermined: 1 });
+  });
+  it('no player has data: n/a (null), not zero; everyone has data: a legitimate zero stays zero and decides', () => {
+    const none = buildScoreboard(input(teamTwo([a], { rates: new Map() }), teamTwo([x], { rates: new Map([['x', rate(2, 100)]]) })));
+    expect(none.skaters[0]!.me.final).toBeNull();
+    const zero = buildScoreboard(input(teamTwo([a], { rates: new Map([['a', rate(0, 100)]]) }), teamTwo([x], { rates: new Map([['x', rate(2, 100)]]) })));
+    expect(zero.skaters[0]!.me).toEqual({ toDate: 0, remaining: 0, final: 0, missing: [] });
+    expect(zero.summary.columns[0]!.winner).toBe('out');
+    expect(zero.record).toMatchObject({ wins: 0, losses: 1 });
+  });
+  it('ATOI pools only the players with a rate; a team with nobody seated has a real 0 in counting categories', () => {
+    const sb = buildScoreboard({ gamesThrough: null, skaterCategories: ['atoi', 'g'], goalieCategories: [], me: noRateTeam(), opponent: teamTwo([], {}) });
+    expect(sb.skaters[0]!.me).toMatchObject({ final: 10, missing: ['b2'] });
+    expect(sb.skaters[1]!.opponent.final).toBe(0);
+  });
+  it('actual stats still count when only the projection rate is missing', () => {
+    const me = teamTwo([a], { logs: new Map([['a', skaterLog(1, [sRow(D1, 'p', skaterVals(2, 1200))])]]), rates: new Map() });
+    const sb = buildScoreboard({ ...input(me, teamTwo([], {})), gamesThrough: D1 });
+    expect(sb.skaters[0]!.me).toMatchObject({ toDate: 2, remaining: null, final: null, missing: ['a'] });
   });
 });
 

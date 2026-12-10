@@ -6,11 +6,11 @@
  *    null value is unavailable (never a guess).
  *  - date > gamesThrough: PROJECTED, his production rate x 1 seated game (lineup-aware, unlike Trade Lab's capacity-ignoring projection, which is unchanged).
  * Projected final = To date + Remaining. Totals reuse Trade Lab's category definitions (`categoryTotal`, `perGameValue`) and its winner / record logic (`categorySummary`): a team's total
- * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. Goalies are actuals only and never projected.
+ * is the sum of its players' own; ATOI is pooled as (actual seconds + rate x remaining games) / total games, never games x ATOI. A player the data does not cover is left out and listed (`missing`), never counted as 0; a partly covered category decides no winner. Goalie categories are undetermined: not counted, projected or compared.
  * This is not the league's official score: it is built from the NHL data the app has and the lineups the user entered.
  */
 import type { GameLogFile } from '../data/format.ts';
-import { GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES } from '../data/format.ts';
+import { GAMELOG_SKATER_VALUES } from '../data/format.ts';
 import { eachDate } from './dates.ts';
 import { categorySummary, categoryTotal, categoryTraits, perGameValue, type CategorySummary, type Comps, type PlayerLine, type ProjectedRow, type Sample } from './tradeImpact.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
@@ -39,11 +39,16 @@ export interface ScoreInput {
   opponent: TeamScoreInput;
 }
 
-/** One team's category: what happened (To date), what is still projected (Remaining) and the total (Projected final). Null: not available. */
+/**
+ * One team's category: what happened (To date), what is still projected (Remaining) and the total (Projected final). Null: not available (no player of the team has the data).
+ * `missing` lists the seated players the data does not cover for this category (no game log for a night, or no rate under the chosen basis): they are left out of the sums, never counted
+ * as zero, and a category with any of them is PARTIAL: it is shown marked and decides no winner (2026-12-10).
+ */
 export interface TeamCategory {
   toDate: N;
   remaining: N;
   final: N;
+  missing: string[];
 }
 
 interface PlayerAcc {
@@ -93,83 +98,90 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
   return acc;
 }
 
-/** A team's skater category from its players' own actual and projected values. */
-function skaterCategory(id: string, team: TeamScoreInput, acc: Map<string, PlayerAcc>): { cat: TeamCategory } {
-  let toDate: N = 0;
-  let remaining: N = 0;
+/**
+ * A team's skater category from its players' own actual and projected values. A player whose actual (a night without data) or projected (no rate) part is unavailable is left out of that
+ * part's sum and listed in `missing`; his missing part is never read as zero. A part no player has data for is null (n/a); a team with nobody seated has a real total of 0.
+ */
+function skaterCategory(id: string, team: TeamScoreInput, acc: Map<string, PlayerAcc>): TeamCategory {
+  let toDate = 0;
+  let remaining = 0;
+  let toDateHave = 0;
+  let remainingHave = 0;
+  let toDateAsked = 0;
+  let remainingAsked = 0;
+  const missing: string[] = [];
   for (const [pid, a] of acc) {
     const d = team.isDefenseman(pid);
-    toDate = addN(toDate, a.comps === null ? null : categoryTotal(id, a.comps, d));
-    if (a.remainingGames === 0) continue;
-    const per = perGameValue(id, team.rates.get(pid), d);
-    remaining = addN(remaining, per === null ? null : per * a.remainingGames);
+    let gap = false;
+    toDateAsked++;
+    if (a.comps === null) gap = true;
+    else {
+      const v = categoryTotal(id, a.comps, d);
+      if (v === null) gap = true;
+      else {
+        toDate += v;
+        toDateHave++;
+      }
+    }
+    if (a.remainingGames > 0) {
+      remainingAsked++;
+      const per = perGameValue(id, team.rates.get(pid), d);
+      if (per === null) gap = true;
+      else {
+        remaining += per * a.remainingGames;
+        remainingHave++;
+      }
+    }
+    if (gap) missing.push(pid);
   }
-  return { cat: { toDate, remaining, final: addN(toDate, remaining) } };
+  const part = (sum: number, have: number, asked: number): N => (asked > 0 && have === 0 ? null : sum);
+  const td = part(toDate, toDateHave, toDateAsked);
+  const rem = part(remaining, remainingHave, remainingAsked);
+  return { toDate: td, remaining: rem, final: addN(td, rem), missing };
 }
 
-/** ATOI: actual seconds and games, projected seconds and games; the pooled average (null when any player's ATOI is unavailable or there are no games). */
+/** ATOI: actual seconds and games, projected seconds and games; the pooled average over the players who have the data (the others are listed in `missing`, never counted as zero). */
 function atoiCategory(team: TeamScoreInput, acc: Map<string, PlayerAcc>): TeamCategory {
-  let actualSec: N = 0;
+  let actualSec = 0;
   let actualGames = 0;
-  let remainingSec: N = 0;
+  let remainingSec = 0;
   let remainingGames = 0;
+  const missing: string[] = [];
   for (const [pid, a] of acc) {
-    if (a.comps === null) actualSec = null;
+    let gap = false;
+    if (a.comps === null || a.comps.toi === null || a.comps.toi === undefined) gap = true;
     else {
-      actualSec = addN(actualSec, a.comps.toi ?? null);
+      actualSec += a.comps.toi;
       actualGames += a.actualGames;
     }
     if (a.remainingGames > 0) {
       const per = perGameValue('atoi', team.rates.get(pid), team.isDefenseman(pid));
-      remainingSec = addN(remainingSec, per === null ? null : per * a.remainingGames);
-      remainingGames += a.remainingGames;
+      if (per === null) gap = true;
+      else {
+        remainingSec += per * a.remainingGames;
+        remainingGames += a.remainingGames;
+      }
     }
+    if (gap) missing.push(pid);
   }
-  const toDate = actualSec !== null && actualGames > 0 ? actualSec / actualGames : null;
-  const remaining = remainingSec !== null && remainingGames > 0 ? remainingSec / remainingGames : null;
   const games = actualGames + remainingGames;
-  const total = addN(actualSec, remainingSec);
-  const final = total !== null && games > 0 ? total / games : null;
-  return { toDate: actualGames > 0 ? toDate : null, remaining: remainingGames > 0 ? remaining : null, final };
+  return {
+    toDate: actualGames > 0 ? actualSec / actualGames : null,
+    remaining: remainingGames > 0 ? remainingSec / remainingGames : null,
+    final: games > 0 ? (actualSec + remainingSec) / games : null,
+    missing,
+  };
 }
 
+/**
+ * A goalie category of the league. Goalies are UNDETERMINED in a matchup (the owner's decision, 2026-12-10): whether and how often a goalie plays is not knowable here, so nothing is
+ * counted, projected or averaged for them and no side wins; the board only lists the categories.
+ */
 export interface GoalieColumn {
   id: GoalieCategory;
   label: string;
   title: string;
   lower: boolean;
-  me: N;
-  opponent: N;
-  /** Goalies are never projected (the owner's decision): what has happened, nothing more. */
-  outcome: 'Not projected';
-}
-
-const GOALIE_INDEX = Object.fromEntries(GAMELOG_GOALIE_VALUES.map((k, i) => [k, i])) as Record<(typeof GAMELOG_GOALIE_VALUES)[number], number>;
-
-/** A team's goalie actuals over the covered nights: sums of the components, then the rates from the sums (SV% = saves / shots, GAA = goals against x 3600 / seconds). */
-function goalieTotals(team: TeamScoreInput, through: ISODate | null): Record<GoalieCategory, N> {
-  const sum: Record<string, N> = Object.fromEntries(GAMELOG_GOALIE_VALUES.map((k) => [k, 0]));
-  for (const day of team.days) {
-    if (through === null || day.date > through) continue;
-    for (const { seat, playerId } of day.result.seats) {
-      if (!playerId || !team.isGoalie(playerId) || !seat.accepts.includes('G')) continue;
-      if (!day.result.players.find((p) => p.playerId === playerId)?.game) continue;
-      const log = team.logs.get(playerId);
-      if (!log || log.kind !== 'G') {
-        for (const k of GAMELOG_GOALIE_VALUES) sum[k] = null;
-        continue;
-      }
-      const row = log.games.find((r) => r[0] === day.date);
-      if (!row || row[4] === 'm') continue;
-      if (row[4] === 'u') {
-        for (const k of GAMELOG_GOALIE_VALUES) sum[k] = null;
-        continue;
-      }
-      for (const k of GAMELOG_GOALIE_VALUES) sum[k] = addN(sum[k] ?? null, (row[5 + GOALIE_INDEX[k]] as N | undefined) ?? null);
-    }
-  }
-  const ratio = (num: N, den: N, scale = 1): N => (num === null || den === null || den <= 0 ? null : (num * scale) / den);
-  return { gs: sum.gs!, w: sum.w!, l: sum.l!, otl: sum.otl!, sv: sum.sv!, ga: sum.ga!, so: sum.so!, svpct: ratio(sum.sv!, sum.sa!), gaa: ratio(sum.ga!, sum.toi!, 3600) };
 }
 
 export interface Scoreboard {
@@ -198,8 +210,8 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
   for (const id of input.skaterCategories) {
     const traits = categoryTraits(id);
     if (!traits) continue;
-    const mine = traits.average ? atoiCategory(me, accMe) : skaterCategory(id, me, accMe).cat;
-    const theirs = traits.average ? atoiCategory(opponent, accOpp) : skaterCategory(id, opponent, accOpp).cat;
+    const mine = traits.average ? atoiCategory(me, accMe) : skaterCategory(id, me, accMe);
+    const theirs = traits.average ? atoiCategory(opponent, accOpp) : skaterCategory(id, opponent, accOpp);
     const kind = traits.average ? 'average' : 'count';
     const label = CATEGORY_SHORT[id as keyof typeof CATEGORY_SHORT];
     const title = labelOf.get(id) ?? id;
@@ -208,18 +220,27 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
     rows.push({
       id, label, title, kind, lower: traits.lower,
       out: kind === 'average' ? null : theirs.final, incoming: kind === 'average' ? null : mine.final,
-      net: kind === 'average' ? null : mine.final === null || theirs.final === null ? null : mine.final - theirs.final,
+      net: kind === 'average' || mine.missing.length > 0 || theirs.missing.length > 0 || mine.final === null || theirs.final === null ? null : mine.final - theirs.final,
       outLines: kind === 'average' ? [lineOf('opponent', theirs.final)] : [], inLines: kind === 'average' ? [lineOf('me', mine.final)] : [], missing: [],
     });
   }
-  const summary = categorySummary(rows);
+  const raw = categorySummary(rows);
+  // A category either side is only partly covered by the data decides nothing: no delta, no winner, not in the record.
+  const partial = new Set(skaters.filter((r) => r.me.missing.length > 0 || r.opponent.missing.length > 0).map((r) => r.id));
+  const columns = raw.columns.map((c) => (partial.has(c.id) ? { ...c, delta: null, winner: null } : c));
+  const summary: CategorySummary = {
+    columns,
+    record: {
+      wins: columns.filter((c) => c.winner === 'in').length,
+      losses: columns.filter((c) => c.winner === 'out').length,
+      ties: columns.filter((c) => c.delta?.tone === 'even').length,
+    },
+  };
   const decided = summary.record.wins + summary.record.losses + summary.record.ties;
   const record = { ...summary.record, undetermined: skaters.length - decided };
-  const tm = goalieTotals(me, gamesThrough);
-  const to = goalieTotals(opponent, gamesThrough);
   const goalies: GoalieColumn[] = input.goalieCategories.map((id) => {
     const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
-    return { id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true, me: tm[id], opponent: to[id], outcome: 'Not projected' };
+    return { id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true };
   });
   return { skaters, summary, record, goalies, gamesThrough };
 }
@@ -245,7 +266,7 @@ export interface PlayerContribution {
 
 /**
  * Each skater's contribution to each category, from the same attribution as `buildScoreboard` (a player counts only on the dates he is seated with a game): the team's total in a counting
- * category is the sum of these, and its ATOI the games-weighted pool of them. Goalies are not here (actuals only; see the goalie totals).
+ * category is the sum of these, and its ATOI the games-weighted pool of them. Goalies are not here (their categories are undetermined).
  */
 export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate | null, skaterCategories: readonly string[]): PlayerContribution[] {
   const acc = accumulate(team, gamesThrough);

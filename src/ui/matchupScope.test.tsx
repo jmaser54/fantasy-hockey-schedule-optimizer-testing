@@ -123,3 +123,62 @@ describe('day editor scope', () => {
     expect(mine(box.state)).toBe(before);
   });
 });
+
+describe('starring opponent players (2026-12-10)', () => {
+  const withZ = (st: AppState) => reducer(st, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['z'] } });
+  const seatedOf = (ctx: () => AppCtx) => {
+    const model = buildTeamModel(ctx(), 'opponent');
+    return teamDays([D], model.input, seats, schedule)[0]!.result.seats.flatMap((x) => (x.playerId ? [x.playerId] : []));
+  };
+  const view = (c: AppCtx, node: React.ReactNode) => render(<PlayerCardProvider><Ctx.Provider value={c}>{node}</Ctx.Provider></PlayerCardProvider>);
+
+  it('the opponent day editor offers the ★ and it writes the opponent roster only; my team still has none', () => {
+    const { box, ctx } = root(withZ);
+    const model = buildTeamModel(ctx(), 'opponent');
+    const days = teamDays([D], model.input, seats, schedule);
+    view(teamEditorCtx(ctx(), model, days, seats), <DayLineup date={D} onPlayer={() => {}} onFill={() => {}} />);
+    const stars = screen.getAllByLabelText(/^Preferred:/);
+    expect(stars.length).toBeGreaterThanOrEqual(3);
+    const before = mine(box.state);
+    fireEvent.click(screen.getByLabelText(/^Preferred: .*x/));
+    expect(box.state.matchup.opponent.roster.find((e) => e.playerId === 'x')?.preferred).toBe(true);
+    expect(box.state.matchup.opponent.roster.filter((e) => e.preferred).map((e) => e.playerId)).toEqual(['x']);
+    expect(mine(box.state)).toBe(before); // my roster, lineups, trade, league untouched
+    cleanup();
+    const mineModel = buildTeamModel(ctx(), 'me');
+    view(teamEditorCtx(ctx(), mineModel, teamDays([D], mineModel.input, seats, schedule), seats), <DayLineup date={D} onPlayer={() => {}} onFill={() => {}} />);
+    expect(screen.queryAllByLabelText(/^Preferred:/)).toHaveLength(0);
+  });
+
+  it('only the preferred toggle is routed from the opponent editor; other roster edits stay blocked', () => {
+    const { box, ctx } = root(withZ);
+    const model = buildTeamModel(ctx(), 'opponent');
+    const scoped = teamEditorCtx(ctx(), model, teamDays([D], model.input, seats, schedule), seats);
+    const before = JSON.stringify(box.state.matchup.opponent.roster);
+    scoped.dispatch({ type: 'updateEntry', id: 'x', patch: { onIr: true } });
+    scoped.dispatch({ type: 'updateEntry', id: 'x', patch: { onIr: true, preferred: true } });
+    scoped.dispatch({ type: 'removePlayer', id: 'x' } as Action);
+    expect(JSON.stringify(box.state.matchup.opponent.roster)).toBe(before);
+    scoped.dispatch({ type: 'updateEntry', id: 'x', patch: { preferred: true } });
+    expect(box.state.matchup.opponent.roster.find((e) => e.playerId === 'x')).toMatchObject({ preferred: true, onIr: false });
+  });
+
+  it('auto-fill keeps a starred opponent in the lineup; a manual lineup beats the star', () => {
+    const { box, ctx } = root(withZ);
+    const first = seatedOf(ctx);
+    expect(first).toHaveLength(2);
+    const left = ['x', 'y', 'z'].find((id) => !first.includes(id))!; // three candidates, two seats: one sits
+    const model = buildTeamModel(ctx(), 'opponent');
+    teamEditorCtx(ctx(), model, teamDays([D], model.input, seats, schedule), seats).dispatch({ type: 'updateEntry', id: left, patch: { preferred: true } });
+    expect(seatedOf(ctx)).toContain(left); // the starred player is now kept
+    // A manual lineup that leaves him out wins over the star.
+    const others = ['x', 'y', 'z'].filter((id) => id !== left);
+    const m2 = buildTeamModel(ctx(), 'opponent');
+    teamEditorCtx(ctx(), m2, teamDays([D], m2.input, seats, schedule), seats).dispatch({ type: 'setManual', date: D, override: { start: [], sit: [], lineup: { 'C#0': others[0]!, 'C#1': others[1]! } } });
+    const after = seatedOf(ctx);
+    expect(after.sort()).toEqual(others.sort());
+    expect(after).not.toContain(left);
+    expect(box.state.matchup.opponent.roster.find((e) => e.playerId === left)?.preferred).toBe(true); // the star is still set
+  });
+});
+

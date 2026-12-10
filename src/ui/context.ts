@@ -25,6 +25,8 @@ export interface TeamCaps {
   makeOverride?: (date: ISODate, next: Record<string, string | null>) => DayOverride | null;
   /** Hides the roster-level controls inside the day editor (★ and IR): the roster is edited elsewhere. */
   rosterLocked?: boolean;
+  /** Keeps the ★ (Preferred) toggle in the day editor even though the roster is locked: the opponent's stars are the same roster-entry flag the optimizer already reads (2026-12-10). */
+  starrable?: boolean;
   /** The roster entry's opening tool (default: paste). The opponent's opens on search: players are added by name. */
   entryMode?: 'search' | 'paste' | 'image';
   /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */

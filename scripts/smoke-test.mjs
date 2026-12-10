@@ -2181,12 +2181,12 @@ try {
       await basisBtns.filter({ hasText: /^Last X days$/ }).click();
       const days = pg.getByLabel('Last X days: number of days');
       await days.waitFor({ timeout: 10_000 });
-      // Layout (2026-12-07): the toggle stays one row of one-line, constant-size buttons and the day count sits to its right inside the card, whichever basis is chosen; nothing moves.
+      // Layout (2026-12-07): the toggle stays one row of one-line, constant-size buttons and the day count sits to its right inside the card, whichever basis is chosen; nothing moves on a wide screen. On a phone (2026-12-10) the day count / dates take their own row only when chosen (no blank row is reserved), so the toggle never moves but the results below it do.
       await pg.waitForTimeout(500);
       const geoCustom = await geo();
       if (await pg.evaluate(() => window.__moved)) fail(`trade lab at ${width}px: choosing Custom moved the viewport`);
       if (!/^(3\d\/){3}3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
-      if (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (width >= 700 && (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc)) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
       // Option A (2026-12-10): on a wide screen the day count sits to the right of the one-row toggle; on a phone the toggle is a 2x2 grid with the day count in a row below it, inside the card.
       if ((width >= 700 ? geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 : geoCustom.customTop < geoCustom.tTop + 60) || geoCustom.customRight > geoCustom.inner) fail(`trade lab at ${width}px: the day count is not beside (wide) or below (phone) the toggle, inside the card ${JSON.stringify(geoCustom)}`);
       if ((await days.inputValue()) !== '30') fail(`trade lab: the Custom box starts at ${await days.inputValue()}, not 30`);
@@ -2232,7 +2232,7 @@ try {
         if (box.slice(0, 2).some((b) => b.h < 32 || b.right > b.inner + 1 || (width <= 600 && b.fs < 16) || !/^\d{4}-\d{2}-\d{2}$/.test(b.max))) fail(`trade lab at ${width}px: the Custom range inputs ${JSON.stringify(box)}`);
         if (box[2].over > 1) fail(`trade lab at ${width}px: Custom range makes the page scroll sideways`);
         const docRange = await geo();
-        if (docRange.doc !== docBefore.doc || docRange.row !== docBefore.row) fail(`trade lab at ${width}px: choosing Custom range moved the page ${JSON.stringify([docBefore, docRange])}`);
+        if (width >= 700 && (docRange.doc !== docBefore.doc || docRange.row !== docBefore.row)) fail(`trade lab at ${width}px: choosing Custom range moved the page ${JSON.stringify([docBefore, docRange])}`);
         await toIn.fill('2999-01-01');
         if ((await toIn.getAttribute('aria-invalid')) !== 'true') fail('trade lab: a Custom range end date after the latest complete night is not marked invalid');
         await basisBtns.filter({ hasText: /^Season$/ }).click();
@@ -2463,10 +2463,20 @@ try {
       }
       if (mineName && (await pg.locator('.mp').getByText(mineName, { exact: true }).count())) fail('the Matchup Planner opponent roster stage shows the user\'s own roster');
       await overflow('roster stage');
-      // Stage 2: the opponent's lineup editor (no star / IR controls).
+      // Stage 2: the opponent's lineup editor (the opponent's players can be starred; no IR controls; no "NHL games this day" disclosure, 2026-12-10).
       await pg.getByRole('button', { name: 'Daily Lineup' }).click();
       await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 });
-      if (await pg.getByLabel(/^Preferred:/).count()) fail('the Matchup Planner lineup stage shows the star control');
+      if (!(await pg.getByLabel(/^Preferred:/).count())) fail('the Matchup Planner lineup stage has no star control for the opponent\'s players');
+      if (await pg.locator('.lu-nhl').count() || (await pg.getByText(/NHL games this day/).count())) fail('the Matchup Planner lineup stage shows the NHL games disclosure');
+      {
+        const starLabel = await pg.getByLabel(/^Preferred:/).first().getAttribute('aria-label');
+        const star = pg.getByLabel(starLabel, { exact: true }).first();
+        const was = await star.getAttribute('aria-pressed');
+        await star.click();
+        const now = await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).matchup.opponent.roster.filter((e) => e.preferred).length, siteKey);
+        if (was === 'true' ? now !== 0 : now !== 1) fail(`starring an opponent player did not change the opponent roster (${now} starred)`);
+        await pg.getByLabel(starLabel, { exact: true }).first().click(); // back to how it was
+      }
       await overflow('lineup stage');
       // Stage 3: simulate, results only.
       await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
@@ -2493,7 +2503,7 @@ try {
       if (errors.length) fail(`matchup page errors: ${errors.join('; ')}`);
       await ctx.close();
     }
-    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Results), This Week default, name with spaces, opponent-only roster and lineup (no star/IR controls), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
+    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Results), This Week default, name with spaces, opponent-only roster and lineup (opponent stars, no IR controls, no NHL games disclosure), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

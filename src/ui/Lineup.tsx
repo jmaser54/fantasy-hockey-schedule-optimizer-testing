@@ -394,7 +394,7 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
             {m.text}
           </span>
         </button>
-        {!team?.rosterLocked && <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />}
+        {(!team?.rosterLocked || team.starrable) && <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />}
       </div>
     );
   };
@@ -476,17 +476,20 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
             </div>
           </>
         )}
-        <details className="lu-nhl">
-          <summary className="small">NHL games this day ({nhlGames.length})</summary>
-          <div className="game-chips">
-            {nhlGames.map((g) => (
-              <span key={g.id} className="game-chip" title={`${teams.get(g.away)?.name} at ${teams.get(g.home)?.name}`}>
-                {g.away} @ {g.home}
-              </span>
-            ))}
-            {nhlGames.length === 0 && <span className="muted small">No NHL games.</span>}
-          </div>
-        </details>
+        {/* Matchup Planner (2026-12-10): the day's NHL games have no use there and are not shown; Games Optimizer keeps its disclosure. */}
+        {!team && (
+          <details className="lu-nhl">
+            <summary className="small">NHL games this day ({nhlGames.length})</summary>
+            <div className="game-chips">
+              {nhlGames.map((g) => (
+                <span key={g.id} className="game-chip" title={`${teams.get(g.away)?.name} at ${teams.get(g.home)?.name}`}>
+                  {g.away} @ {g.home}
+                </span>
+              ))}
+              {nhlGames.length === 0 && <span className="muted small">No NHL games.</span>}
+            </div>
+          </details>
+        )}
       </div>
     </section>
   );
