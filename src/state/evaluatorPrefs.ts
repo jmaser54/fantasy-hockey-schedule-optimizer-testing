@@ -120,7 +120,10 @@ export function togglePin(prefs: EvaluatorPrefs, nhlId: number): EvaluatorPrefs 
   return { ...prefs, pinned: prefs.pinned.filter((x) => x !== nhlId), benchmark };
 }
 
-export function serializeEvaluatorPrefs(prefs: EvaluatorPrefs): string {
+/** What can be saved: the window fields are optional so a caller that predates them (a saved-prefs fixture) still works; absent ones are saved as the defaults. */
+type SavablePrefs = Omit<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo'> & Partial<Pick<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo'>>;
+
+export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
   return JSON.stringify({
     version: EVALUATOR_PREFS_VERSION,
     pinned: prefs.pinned,
@@ -128,10 +131,10 @@ export function serializeEvaluatorPrefs(prefs: EvaluatorPrefs): string {
     minGamesPlayed: prefs.minGamesPlayed,
     season: prefs.season,
     historicalBasis: prefs.historicalBasis,
-    window: prefs.window,
-    windowDays: prefs.windowDays,
-    windowFrom: prefs.windowFrom,
-    windowTo: prefs.windowTo,
+    window: prefs.window ?? null,
+    windowDays: prefs.windowDays ?? WINDOW_DAYS_DEFAULT,
+    windowFrom: prefs.windowFrom ?? '',
+    windowTo: prefs.windowTo ?? '',
   });
 }
 

@@ -30,6 +30,7 @@ import { describePosRank, ranksInOrder, type PositionRank } from '../domain/posi
 import { clearPinned, loadEvaluatorPrefs, pinPlayer, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs, type StatsWindowKind } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { useGameLogBatch } from './gameLogs.ts';
+import { useSeasonGames } from './seasonGamesData.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
@@ -236,8 +237,19 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     if (prefs.benchmark.kind === 'player' && seasonSkaterIds.has(prefs.benchmark.nhlId)) ids.add(prefs.benchmark.nhlId);
     return [...ids];
   }, [win, needAll, file, rosterNhlIds, prefs.pinned, prefs.benchmark, seasonSkaterIds]);
-  const logs = useGameLogBatch(neededIds, !!win);
-  const windowed = useMemo(() => (win && logs.ready ? buildWindowedStatsFile(file, neededIds, logs.logOf, win.from, win.to) : null), [win, logs.ready, logs.logOf, file, neededIds]);
+  // The combined season file (one request, verified against these stats' snapshot) serves every player; only if it is unavailable are the per-player logs read, with a notice that
+  // says so, so a failed build or a mismatched file is never hidden behind the slower path.
+  const sg = useSeasonGames(!!win, { snapshotId: file.snapshotId, fetchedAt: file.fetchedAt, season: file.season, gamesThrough: file.dataThrough ?? raterLoaded.file?.gamesThrough, raterSnapshotId: !historical && raterLoaded.file && !idMismatch ? raterLoaded.file.snapshotId : undefined });
+  const viaSeason = sg.status === 'ready';
+  const fallback = !!win && sg.status === 'unavailable';
+  const logs = useGameLogBatch(neededIds, fallback);
+  const allIds = useMemo(() => file.skaters.map((k) => k.nhlId), [file]);
+  const logsReady = viaSeason || (fallback && logs.ready);
+  const logOf = sg.status === 'ready' ? sg.logOf : logs.logOf;
+  const windowed = useMemo(
+    () => (win && logsReady ? buildWindowedStatsFile(file, viaSeason ? allIds : neededIds, logOf, win.from, win.to) : null),
+    [win, logsReady, logOf, file, viaSeason, allIds, neededIds],
+  );
   useEffect(() => {
     // Roster max whose players have no game in the window falls back on league max, which needs everyone's log.
     if (prefs.benchmark.kind !== 'roster-max' || !windowed || rosterMaxEscalated || rosterNhlIds.length === 0) return;
@@ -402,13 +414,26 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           Player Rater columns and goalies aren’t shown for a window: they are season figures. Nothing here is estimated; a window covers only games that have been played.
         </p>
       )}
-      {windowed && logs.failed > 0 && (
+      {fallback && (
         <div className="notice warn">
-          {logs.failed === 1 ? '1 player’s game log' : `${logs.failed} players’ game logs`} couldn’t be loaded, so {logs.failed === 1 ? 'that player is' : 'those players are'} left out of this window
-          {needAll ? ' and out of League max and the rankings' : ''}.{' '}
-          <button className="btn small" onClick={logs.retry}>
+          The combined season game file isn’t available ({sg.status === 'unavailable' ? sg.reason : ''}), so each player’s game log is loaded separately. This is slower, and the results are the same.{' '}
+          <button className="btn small" onClick={sg.retry}>
             Try again
           </button>
+        </div>
+      )}
+      {windowed && windowed.missing.length > 0 && (
+        <div className="notice warn">
+          {windowed.missing.length === 1 ? '1 player has' : `${windowed.missing.length} players have`} no complete game log, so {windowed.missing.length === 1 ? 'that player is' : 'those players are'} left out of this window
+          {needAll || viaSeason ? ' and out of League max and the rankings' : ''}.
+          {fallback && (
+            <>
+              {' '}
+              <button className="btn small" onClick={() => { logs.retry(); sg.retry(); }}>
+                Try again
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -426,7 +451,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         </div>
       ) : windowKind && !result ? (
         <div className="empty" style={holdHeight ? { minHeight: holdHeight } : undefined} role="status">
-          Loading game logs… {logs.loaded + logs.failed} of {logs.total}
+          {fallback ? `Loading game logs… ${logs.loaded + logs.failed} of ${logs.total}` : 'Loading game data…'}
         </div>
       ) : !result ? (
         histStatus.state === 'error' ? (
@@ -465,7 +490,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             totals={totals}
             raw={raw}
             noGames={historical ? `No NHL games in ${label}` : windowKind ? `No games played in ${label}` : undefined}
-            unloadedIds={windowKind ? logs.failedIds : undefined}
+            unloadedIds={windowKind && windowed ? new Set(windowed.missing) : undefined}
             seasonText={label}
             rater={rater}
             compare={compare}
@@ -1178,7 +1203,7 @@ function RosterPanel(props: {
         ) : (
           <td colSpan={cols - 1} className="ev-reason">
             {s.status === 'no-games' && s.nhlId !== undefined && props.unloadedIds?.has(s.nhlId)
-              ? 'Game log couldn’t be loaded, so no stats for this window'
+              ? 'No complete game log for this player, so no stats for this window'
               : (s.status === 'no-games' && props.noGames) || REASON[s.status] || 'No stats'}
           </td>
         )}

@@ -915,6 +915,56 @@ try {
     await page.waitForTimeout(300);
     console.log('per 60 OK: offered on Player Rankings and My Players (kept when switching), banner "per 60 minutes", primary Per 60 value with the actual season total beneath');
   }
+  // Stats Normalizer windows (2026-12-10): Last X days and Custom range sit at the bottom of the Season selector for the current season only, are served by ONE request for the combined
+  // season game file (not one per player), match the latest complete night, and leave the Player Rater columns out. Completed seasons never offer them.
+  {
+    const seasonSel = page.locator('#season-select');
+    const seasonOpts = await seasonSel.locator('option').evaluateAll((os) => os.map((o) => [o.value, o.textContent]));
+    if (seasonOpts.slice(-2).map((o) => o[1]).join('|') !== 'Last X days|Custom range') fail(`Normalizer Season options end ${JSON.stringify(seasonOpts.slice(-2))}, not Last X days|Custom range`);
+    const currentSeason = seasonOpts[0][0];
+    const requests = [];
+    const onRequest = (r) => { if (/\/data\/(gamelogs\/\d+|season-games)\.json/.test(r.url())) requests.push(r.url().replace(/^.*\/data\//, '')); };
+    page.on('request', onRequest);
+    const gpColumn = () => page.evaluate(() => {
+      const t = [...document.querySelectorAll('.evaluator table')].find((x) => x.querySelector('tbody tr'));
+      const at = [...t.querySelectorAll('thead th')].findIndex((h) => /^GP/.test(h.textContent.trim()));
+      return { head: [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim()), gp: [...t.querySelectorAll('tbody tr')].map((r) => Number(r.querySelectorAll('th,td')[at]?.textContent)).filter(Number.isFinite) };
+    });
+    await seasonSel.selectOption('window:days');
+    await page.waitForFunction(() => document.querySelector('.evaluator tbody tr') && !/Loading game/.test(document.querySelector('.evaluator')?.textContent ?? ''), null, { timeout: 30_000 });
+    const cold = await gpColumn();
+    const seasonFiles = requests.filter((r) => r.startsWith('season-games')).length;
+    const logFiles = requests.filter((r) => r.startsWith('gamelogs/')).length;
+    if (seasonFiles < 1 || seasonFiles > 2 || logFiles > 0) fail(`Normalizer window: ${seasonFiles} combined-file and ${logFiles} per-player requests (expected one combined file, no per-player logs)`);
+    if (await page.getByText(/combined season game file isn.t available/).count()) fail('Normalizer window: fell back to per-player logs on the deployed site');
+    if (!cold.gp.length || Math.max(...cold.gp) > 30) fail(`Normalizer Last 30 days: games played up to ${Math.max(...cold.gp)}`);
+    if (cold.head.some((h) => /^PR(7|15|30)?$|ROST/.test(h))) fail(`Normalizer window shows season-level Player Rater columns ${cold.head.filter((h) => /PR|ROST/.test(h))}`);
+    if ((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) > 1) fail('Normalizer window: the page scrolls sideways');
+    await page.getByLabel('Last X days: number of days').fill('7');
+    await page.waitForTimeout(600);
+    const seven = await gpColumn();
+    if (!seven.gp.length || Math.max(...seven.gp) > 7) fail(`Normalizer Last 7 days: games played up to ${Math.max(...seven.gp)}`);
+    await seasonSel.selectOption('window:range');
+    const from = page.getByLabel('Custom range: from date'), to = page.getByLabel('Custom range: to date');
+    await from.waitFor({ timeout: 10_000 });
+    const maxTo = await to.getAttribute('max');
+    await to.fill('2999-01-01');
+    await page.waitForTimeout(300);
+    if (!(await page.getByText(/Stats run through/).count())) fail('Normalizer Custom range: a future end date was accepted');
+    await to.fill(maxTo);
+    await from.fill(maxTo);
+    await page.waitForFunction(() => document.querySelector('.evaluator tbody tr'), null, { timeout: 10_000 }).catch(() => {});
+    const one = await gpColumn().catch(() => ({ gp: [] }));
+    if (one.gp.length && Math.max(...one.gp) !== 1) fail(`Normalizer Custom range of one night: games played up to ${Math.max(...one.gp)}`);
+    page.off('request', onRequest);
+    // A completed season hides them without switching away from it.
+    await seasonSel.selectOption(seasonOpts.find((o) => o[0] !== currentSeason && /^\d{8}$/.test(o[0]))[0]);
+    await page.waitForFunction(() => document.querySelector('.evaluator tbody tr'), null, { timeout: 30_000 });
+    if ((await seasonSel.locator('option').allTextContents()).some((t) => /Last X days|Custom range/.test(t))) fail('a completed season still offers Last X days / Custom range');
+    await seasonSel.selectOption(currentSeason);
+    await page.waitForFunction(() => document.querySelector('.evaluator tbody tr'), null, { timeout: 30_000 });
+    console.log(`normalizer windows OK: Last X days and Custom range at the bottom of the current season's selector, served by the combined season game file (${seasonFiles} request, ${logFiles} per-player), ${cold.gp.length} players, max GP ${Math.max(...cold.gp)} over 30 days and ${Math.max(...seven.gp)} over 7, future end date refused, hidden for a completed season`);
+  }
   const defaultNames = await topNames();
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
@@ -2064,7 +2114,7 @@ try {
           const imp = [...document.querySelectorAll('.tcs tfoot td[data-impact] > *')], rec = document.querySelector('.tcs [data-record]'), lbl = [...document.querySelectorAll('.tcs tr.tcs-head th.tcs-num')], val = [...document.querySelectorAll('.tcs tbody tr[data-side="out"] td.tcs-num')];
           const txt = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
           return {
-            phone: innerWidth <= 560, inTop: !!document.querySelector('.tcs-section .impact-window'), inBreakdown: !!document.querySelector('.tl-production .impact-window, .tl-production .impact-custom'),
+            phone: innerWidth <= 560, inTop: !!document.querySelector('.tcs-section .impact-window'), inBreakdown: !!document.querySelector('.tl-production .impact-window, .tl-production .impact-slot'),
             before: !!(document.querySelector('.tcs-section .impact-window').compareDocumentPosition(document.querySelector('.tl-production')) & Node.DOCUMENT_POSITION_FOLLOWING),
             dx: Math.max(...imp.map((e) => Math.abs(c(e).x - c(rec).x))), dy: Math.max(...lbl.map((e, i) => { const t = txt(e), v = txt(val[i]); return Math.abs(t.top + t.height / 2 - (v.top + v.height / 2)); })),
             fs: [...document.querySelectorAll('.lu-stat b')].map((e) => parseFloat(getComputedStyle(e).fontSize)),
@@ -2087,11 +2137,11 @@ try {
       if (!/Season rate \(\d{4}–\d{2}\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
       // The production basis (2026-12-07): Season, Last Season and Custom, in that order; Season is the default. A basis changes the production, never the games; Edit Trade keeps the selection and the basis.
       const basisBtns = pg.locator('.impact-window[aria-label="Production basis"] button');
-      if ((await basisBtns.allTextContents()).join('|') !== 'Season|Last Season|Custom') fail(`trade lab: production bases ${await basisBtns.allTextContents()}`);
+      if ((await basisBtns.allTextContents()).join('|') !== 'Season|Last season|Last X days|Custom range') fail(`trade lab: production bases ${await basisBtns.allTextContents()}`);
       if ((await pg.locator('.impact-window[aria-label="Production basis"] button[aria-pressed="true"]').allTextContents()).join() !== 'Season') fail('trade lab: Season is not the default production basis');
-      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom day box shows although Custom is not selected');
+      if (await pg.getByLabel('Last X days: number of days').count()) fail('trade lab: the Custom day box shows although Custom is not selected');
       const gamesBefore = [await gamesOf(pg, out), await gamesOf(pg, inc)];
-      const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-custom')?.getBoundingClientRect(), card = document.querySelector('.tcs-section'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
+      const geo = () => pg.evaluate(() => { const bs = [...document.querySelectorAll('.impact-window[aria-label="Production basis"] button')].map((b) => b.getBoundingClientRect()); const t = document.querySelector('.impact-window').getBoundingClientRect(), c = document.querySelector('.impact-days')?.getBoundingClientRect(), card = document.querySelector('.tcs-section'), cr = card.getBoundingClientRect(), pad = parseFloat(getComputedStyle(card).paddingRight); return { h: bs.map((b) => Math.round(b.height)).join('/'), w: bs.map((b) => Math.round(b.width)).join('/'), tTop: Math.round(t.top + scrollY), tLeft: Math.round(t.left), customLeft: c ? Math.round(c.left) : null, customRight: c ? Math.round(c.right) : null, customTop: c ? Math.round(c.top + scrollY) : null, inner: Math.round(cr.right - pad), doc: document.documentElement.scrollHeight, row: Math.round(document.querySelector('.pp-row').getBoundingClientRect().top + scrollY) }; });
       const geoSeason = await geo();
       // Stationary (2026-12-07): with the toggle mid-screen, choosing a basis whose statistics still have to load must not move the viewport (the results used to collapse to a one-line message and the browser clamped the scroll).
       await pg.evaluate(() => scrollBy(0, document.querySelector('.impact-window').getBoundingClientRect().top - 300));
@@ -2099,24 +2149,25 @@ try {
       const stillPos = () => pg.evaluate(() => [Math.round(scrollY), Math.round(document.querySelector('.impact-window').getBoundingClientRect().top)]);
       const posBefore = await stillPos();
       await pg.evaluate(() => { window.__moved = false; const base = [Math.round(scrollY), Math.round(document.querySelector('.impact-window').getBoundingClientRect().top)]; const f = () => { const g = document.querySelector('.impact-window'); if (g && (Math.round(scrollY) !== base[0] || Math.round(g.getBoundingClientRect().top) !== base[1])) window.__moved = true; requestAnimationFrame(f); }; f(); });
-      await basisBtns.filter({ hasText: /^Last Season$/ }).click();
-      await pg.waitForFunction(() => /Last Season rate \(2025–26\)/.test(document.querySelector('.impact-basis')?.textContent ?? ''), null, { timeout: 10_000 });
+      await basisBtns.filter({ hasText: /^Last season$/ }).click();
+      await pg.waitForFunction(() => /Last season rate \(2025–26\)/.test(document.querySelector('.impact-basis')?.textContent ?? ''), null, { timeout: 10_000 });
       await pg.waitForTimeout(500);
       if (JSON.stringify([await gamesOf(pg, out), await gamesOf(pg, inc)]) !== JSON.stringify(gamesBefore)) fail('trade lab: changing the production basis changed the remaining games');
       if (await pg.evaluate(() => window.__moved) || JSON.stringify(await stillPos()) !== JSON.stringify(posBefore)) fail(`trade lab at ${width}px: choosing Last Season moved the viewport ${JSON.stringify([posBefore, await stillPos()])}`);
       await checkA('Last Season', out, 'out', 0, { last: true }); await checkA('Last Season', inc, 'in', 0, { last: true });
-      await basisBtns.filter({ hasText: /^Custom$/ }).click();
-      const days = pg.getByLabel('Custom production days');
+      await basisBtns.filter({ hasText: /^Last X days$/ }).click();
+      const days = pg.getByLabel('Last X days: number of days');
       await days.waitFor({ timeout: 10_000 });
       // Layout (2026-12-07): the toggle stays one row of one-line, constant-size buttons and the day count sits to its right inside the card, whichever basis is chosen; nothing moves.
       await pg.waitForTimeout(500);
       const geoCustom = await geo();
       if (await pg.evaluate(() => window.__moved)) fail(`trade lab at ${width}px: choosing Custom moved the viewport`);
-      if (!/^3\d\/3\d\/3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
+      if (!/^(3\d\/){3}3\d$/.test(geoCustom.h) || geoCustom.w !== geoSeason.w || geoCustom.tTop !== geoSeason.tTop || geoCustom.tLeft !== geoSeason.tLeft) fail(`trade lab at ${width}px: the basis toggle changed size or wrapped with Custom selected ${JSON.stringify([geoSeason, geoCustom])}`);
       if (geoCustom.row !== geoSeason.row || geoCustom.doc !== geoSeason.doc) fail(`trade lab at ${width}px: choosing Custom moved the page ${JSON.stringify([geoSeason, geoCustom])}`);
-      if (geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 || (width >= 390 && geoCustom.customRight > geoCustom.inner)) fail(`trade lab at ${width}px: the day count is not on the toggle's row, to its right, inside the card ${JSON.stringify(geoCustom)}`);
+      // Option A (2026-12-10): on a wide screen the day count sits to the right of the one-row toggle; on a phone the toggle is a 2x2 grid with the day count in a row below it, inside the card.
+      if ((width >= 700 ? geoCustom.customLeft < geoCustom.tLeft + 100 || geoCustom.customTop > geoCustom.tTop + 2 : geoCustom.customTop < geoCustom.tTop + 60) || geoCustom.customRight > geoCustom.inner) fail(`trade lab at ${width}px: the day count is not beside (wide) or below (phone) the toggle, inside the card ${JSON.stringify(geoCustom)}`);
       if ((await days.inputValue()) !== '30') fail(`trade lab: the Custom box starts at ${await days.inputValue()}, not 30`);
-      if (!/^Last\s+Days$/.test((await pg.locator('.impact-custom').innerText()).replace(/\s+/g, ' ').trim())) fail(`trade lab: the Custom box reads ${JSON.stringify(await pg.locator('.impact-custom').innerText())}, not Last [30] Days`);
+      if (!/^Last\s+days$/.test((await pg.locator('.impact-days').innerText()).replace(/\s+/g, ' ').trim())) fail(`trade lab: the Last X days box reads ${JSON.stringify(await pg.locator('.impact-days').innerText())}, not Last [30] days`);
       await days.fill('15');
       await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('last 15 days'), null, { timeout: 10_000 });
       await pg.waitForTimeout(500);
@@ -2134,15 +2185,35 @@ try {
       await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('last 15 days'), null, { timeout: 10_000 });
       // The count is kept while another basis is chosen and Custom comes back.
       await basisBtns.filter({ hasText: /^Season$/ }).click();
-      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom box stayed after choosing Season');
-      await basisBtns.filter({ hasText: /^Custom$/ }).click();
-      if ((await pg.getByLabel('Custom production days').inputValue()) !== '15') fail('trade lab: the Custom day count was not kept while another basis was chosen');
+      if (await pg.getByLabel('Last X days: number of days').count()) fail('trade lab: the Custom box stayed after choosing Season');
+      await basisBtns.filter({ hasText: /^Last X days$/ }).click();
+      if ((await pg.getByLabel('Last X days: number of days').inputValue()) !== '15') fail('trade lab: the Custom day count was not kept while another basis was chosen');
       await pg.getByRole('button', { name: 'Edit Trade' }).click();
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
       if (!(await pg.locator('.check-row', { hasText: nameOf(out) }).first().locator('input[type=checkbox]').isChecked()) || !(await pg.locator('.tl-add .check-row', { hasText: nameOf(inc) }).count())) fail('trade lab: Edit Trade lost the selected players');
       await simulate(pg);
-      if ((await basisBtns.filter({ hasText: /^Custom$/ }).getAttribute('aria-pressed')) !== 'true' || (await pg.getByLabel('Custom production days').inputValue()) !== '15') fail('trade lab: the production basis or the Custom count was not kept across Edit Trade');
+      if ((await basisBtns.filter({ hasText: /^Last X days$/ }).getAttribute('aria-pressed')) !== 'true' || (await pg.getByLabel('Last X days: number of days').inputValue()) !== '15') fail('trade lab: the production basis or the Custom count was not kept across Edit Trade');
       await basisBtns.filter({ hasText: /^Season$/ }).click();
+      // Custom range (2026-12-10): two labelled date inputs inside the card (no sideways scroll, 16px text on phones), an end date after the latest complete night is marked and not applied, and
+      // choosing it moves nothing on the page.
+      {
+        const docBefore = await geo();
+        await basisBtns.filter({ hasText: /^Custom range$/ }).click();
+        const fromIn = pg.getByLabel('Custom range: from date'), toIn = pg.getByLabel('Custom range: to date');
+        await fromIn.waitFor({ timeout: 10_000 });
+        await pg.waitForTimeout(500);
+        const box = await pg.evaluate(() => {
+          const card = document.querySelector('.tcs-section').getBoundingClientRect(), pad = parseFloat(getComputedStyle(document.querySelector('.tcs-section')).paddingRight);
+          return ['from', 'to'].map((k) => { const e = document.querySelector(`input[aria-label="Custom range: ${k} date"]`), r = e.getBoundingClientRect(); return { h: Math.round(r.height), right: Math.round(r.right), inner: Math.round(card.right - pad), fs: parseFloat(getComputedStyle(e).fontSize), max: e.max }; }).concat([{ over: document.documentElement.scrollWidth - innerWidth }]);
+        });
+        if (box.slice(0, 2).some((b) => b.h < 32 || b.right > b.inner + 1 || (width <= 600 && b.fs < 16) || !/^\d{4}-\d{2}-\d{2}$/.test(b.max))) fail(`trade lab at ${width}px: the Custom range inputs ${JSON.stringify(box)}`);
+        if (box[2].over > 1) fail(`trade lab at ${width}px: Custom range makes the page scroll sideways`);
+        const docRange = await geo();
+        if (docRange.doc !== docBefore.doc || docRange.row !== docBefore.row) fail(`trade lab at ${width}px: choosing Custom range moved the page ${JSON.stringify([docBefore, docRange])}`);
+        await toIn.fill('2999-01-01');
+        if ((await toIn.getAttribute('aria-invalid')) !== 'true') fail('trade lab: a Custom range end date after the latest complete night is not marked invalid');
+        await basisBtns.filter({ hasText: /^Season$/ }).click();
+      }
       // Remaining games only (This Week is Monday-Sunday and its past days must not count; Next Week is entirely future).
       if (width === 1280) {
         // Trade Lab opens on Playoffs -> Full Playoffs (2026-12-06): the results are for the whole playoff window, with real games and projected totals, not This Week's possible zeros.
@@ -2225,8 +2296,8 @@ try {
         await pg.getByPlaceholder('Find a player to add…').fill(byNhl.get(Number(no1[0].slice(4))).name);
         await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Enter');
         await simulate(pg);
-        await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Custom$/ }).click();
-        await pg.getByLabel('Custom production days').fill('1');
+        await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Last X days$/ }).click();
+        await pg.getByLabel('Last X days: number of days').fill('1');
         await pg.waitForFunction(() => document.querySelector('.tl-production')?.textContent?.includes('no games in the last 1 day'), null, { timeout: 10_000 });
         const r = (await rows(pg)).find((x) => x.cat === 'A');
         if (!/n\/a/.test(r.inn) || !/n\/a/.test(r.inLines[0])) fail(`trade lab: a player with no Custom games reads ${JSON.stringify([r.inn, r.inLines])}, not n/a`);
@@ -2274,9 +2345,9 @@ try {
           await pg.locator('.suggest li.already-added').waitFor({ timeout: 10_000 }).catch(() => fail('availability: Trade Lab Add hides MacKinnon (on the roster) instead of naming him'));
           await addP(pg, sk[2]);
           await simulate(pg);
-          await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Custom$/ }).click();
-          await pg.getByLabel('Custom production days').fill('50');
-          await pg.waitForFunction(() => /Custom rate \(last 50 days/.test(document.querySelector('.tl-production')?.textContent ?? ''), null, { timeout: 15_000 });
+          await pg.locator('.impact-window[aria-label="Production basis"] button', { hasText: /^Last X days$/ }).click();
+          await pg.getByLabel('Last X days: number of days').fill('50');
+          await pg.waitForFunction(() => /Last X days rate \(last 50 days/.test(document.querySelector('.tl-production')?.textContent ?? ''), null, { timeout: 15_000 });
           const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${mack.nhlId}.json`)).text());
           const to = rater.gamesThrough, fromD = addDays(to, -49);
           const played = f.games.filter((r) => r[4] === 'p' && r[0] >= fromD && r[0] <= to);
@@ -2311,8 +2382,8 @@ try {
       const grp = pg.locator('.impact-window[aria-label="Production basis"] button');
       await grp.first().waitFor({ timeout: 15_000 });
       await pg.waitForFunction(() => document.querySelectorAll('.impact-window[aria-label="Production basis"] button').length === 1, null, { timeout: 10_000 }).catch(() => fail(`trade lab: before the season the bases offered are ${[]}`));
-      if ((await grp.allTextContents()).join() !== 'Last Season' || (await grp.first().getAttribute('aria-pressed')) !== 'true') fail(`trade lab: before the season the production bases are ${await grp.allTextContents()}`);
-      if (await pg.getByLabel('Custom production days').count()) fail('trade lab: the Custom box shows before the season');
+      if ((await grp.allTextContents()).join() !== 'Last season' || (await grp.first().getAttribute('aria-pressed')) !== 'true') fail(`trade lab: before the season the production bases are ${await grp.allTextContents()}`);
+      if (await pg.getByLabel('Last X days: number of days').count()) fail('trade lab: the Custom box shows before the season');
       await ctx.close();
       console.log('trade lab production basis OK: Season default, Last Season and Custom (Last [30] Days, 1 to 365 whole days, kept across bases and Edit Trade) match the published statistics and game logs, no games in the window reads n/a, remaining games unchanged, before the season only Last Season is offered');
     }
@@ -3331,6 +3402,11 @@ try {
         await pg.getByLabel('Period 1 end date').fill('2027-03-07');
         await pg.waitForTimeout(400);
         await check('Custom', [light]);
+        // The Custom period's name and date inputs share one height (2026-12-10): box-sizing, height and line-height are set together, and the phone font size is kept.
+        {
+          const hs = await pg.evaluate(() => ['Period 1 name', 'Period 1 start date', 'Period 1 end date'].map((l) => { const e = document.querySelector(`[aria-label="${l}"]`) ?? [...document.querySelectorAll('.custom-row input')].find((x) => x.getAttribute('aria-label')?.startsWith(l.replace('Period 1', '').trim()) || false); const r = e.getBoundingClientRect(); return [Math.round(r.height * 10) / 10, parseFloat(getComputedStyle(e).fontSize)]; }));
+          if (new Set(hs.map((h) => h[0])).size !== 1) fail(`Custom period inputs differ in height at ${width}px: ${JSON.stringify(hs)}`);
+        }
         await ctx.close();
       }
     }
