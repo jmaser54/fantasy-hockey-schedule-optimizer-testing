@@ -20,12 +20,12 @@ const current = rater('20262027', '2026-12-05', { 'nhl-1': { pos: 'F', s: sRow(2
 const last = rater('20252026', null, { 'nhl-1': { pos: 'F', s: sRow(80, 40, 50) }, 'nhl-9': { pos: 'F', s: sRow(60, 6, 12) } });
 
 describe('production bases', () => {
-  it('are Season, Last Season and Custom, in that order', () => {
-    expect(RATE_BASES.map((b) => b.label)).toEqual(['Season', 'Last Season', 'Custom']);
+  it('are Season, Last season, Last X days and Custom range, in that order', () => {
+    expect(RATE_BASES.map((b) => b.label)).toEqual(['Season', 'Last season', 'Last X days', 'Custom range']);
   });
-  it('current-season data present: all three are offered and the default is Season; before it, only Last Season, which is the default', () => {
+  it('current-season data present: all four are offered and the default is Season; before it, only Last Season, which is the default', () => {
     expect(seasonAvailable(current)).toBe(true);
-    expect(availableBases(true)).toEqual(['season', 'last-season', 'custom']);
+    expect(availableBases(true)).toEqual(['season', 'last-season', 'days', 'range']);
     expect(defaultBasis(true)).toBe('season');
     expect(seasonAvailable(rater('20262027', null, {}))).toBe(false);
     expect(seasonAvailable(undefined)).toBe(false);
@@ -35,15 +35,15 @@ describe('production bases', () => {
   it('a choice is used when offered; Last Season stays selectable during the season, and nothing switches by sample size', () => {
     expect(effectiveBasis(null, true)).toBe('season');
     expect(effectiveBasis('last-season', true)).toBe('last-season');
-    expect(effectiveBasis('custom', true)).toBe('custom');
+    expect(effectiveBasis('days', true)).toBe('days');
     // before the season Season and Custom are not available: the default applies (the choice itself is left alone by the caller)
     expect(effectiveBasis('season', false)).toBe('last-season');
-    expect(effectiveBasis('custom', false)).toBe('last-season');
+    expect(effectiveBasis('days', false)).toBe('last-season');
     expect(effectiveBasis(null, false)).toBe('last-season');
   });
 });
 
-describe('Custom days', () => {
+describe('Last X days', () => {
   it('accepts whole numbers 1 to 365 only', () => {
     expect(CUSTOM_DAYS_DEFAULT).toBe(30);
     for (const ok of ['1', '30', '365', ' 7 ', '007', 14]) expect(parseCustomDays(ok)).not.toBeNull();
@@ -88,7 +88,7 @@ describe('a game-log window', () => {
 describe('the rate under each basis', () => {
   const games = [game('2026-11-20', { g: 2, a: 0 }), game('2026-11-25', { g: 0, a: 1 }), game('2026-12-05', { g: 1, a: 1 })];
   const src: RateSources = { current, last, gameLog: (id) => (id === 1 ? log(1, games) : undefined) };
-  const sel = (basis: RateSelection['basis'], customDays = 30): RateSelection => ({ basis, customDays });
+  const sel = (basis: RateSelection['basis'], customDays = 30): RateSelection => ({ basis, customDays, from: '2026-11-01', to: '2026-12-05' });
   it('Season = current-season total / current-season GP; Last Season = previous-season total / previous-season GP', () => {
     const s = rateSampleFor(sel('season'), src, 1)!;
     expect([s.games, s.c.g, s.c.a]).toEqual([20, 10, 20]);
@@ -97,36 +97,46 @@ describe('the rate under each basis', () => {
     expect(l.c.g! / l.games).toBe(0.5);
   });
   it('Custom = the window\'s total / the games played in it, anchored on the snapshot, not on today', () => {
-    const c = rateSampleFor(sel('custom', 30), src, 1)!; // 11-06..12-05: all three games
+    const c = rateSampleFor(sel('days', 30), src, 1)!; // 11-06..12-05: all three games
     expect([c.games, c.c.g, c.c.a]).toEqual([3, 3, 2]);
-    const c7 = rateSampleFor(sel('custom', 7), src, 1)!; // 11-29..12-05: the last game only
+    const c7 = rateSampleFor(sel('days', 7), src, 1)!; // 11-29..12-05: the last game only
     expect([c7.games, c7.c.g, c7.c.a]).toEqual([1, 1, 1]);
-    const c1 = rateSampleFor(sel('custom', 1), src, 1)!; // the anchor night alone
+    const c1 = rateSampleFor(sel('days', 1), src, 1)!; // the anchor night alone
     expect(c1.games).toBe(1);
-    expect(rateSampleFor(sel('custom', 30), { ...src, current: rater('20262027', '2026-11-26', current.skaters) }, 1)!.games).toBe(2); // a different anchor moves the window: 10-28..11-26
+    expect(rateSampleFor(sel('days', 30), { ...src, current: rater('20262027', '2026-11-26', current.skaters) }, 1)!.games).toBe(2); // a different anchor moves the window: 10-28..11-26
+  });
+  it('Custom range = the exact inclusive From and To dates; an unusable range has no rate', () => {
+    const range = (from: string, to: string): RateSelection => ({ basis: 'range', customDays: 30, from, to });
+    const r = rateSampleFor(range('2026-11-25', '2026-12-05'), src, 1)!; // both end dates are games
+    expect([r.games, r.c.g, r.c.a]).toEqual([2, 1, 2]);
+    expect(rateSampleFor(range('2026-11-26', '2026-12-04'), src, 1)).toBeUndefined(); // no game inside
+    expect(rateSampleFor(range('2026-12-05', '2026-12-05'), src, 1)!.games).toBe(1); // one night
+    expect(rateSampleFor(range('2026-12-06', '2026-12-06'), src, 1)).toBeUndefined(); // after the latest complete night
+    expect(rateSampleFor(range('2026-12-05', '2026-11-25'), src, 1)).toBeUndefined(); // From after To
+    expect(rateSampleFor({ basis: 'range', customDays: 30 }, src, 1)).toBeUndefined(); // dates not entered yet
   });
   it('zero qualifying games is no rate, with no fallback to Season or Last Season', () => {
     const noWindow: RateSources = { ...src, gameLog: () => log(1, [game('2026-10-01', { g: 5 })]) };
-    expect(rateSampleFor(sel('custom', 30), noWindow, 1)).toBeUndefined(); // he has a Season and a Last Season rate, but none here
+    expect(rateSampleFor(sel('days', 30), noWindow, 1)).toBeUndefined(); // he has a Season and a Last Season rate, but none here
     expect(rateSampleFor(sel('season'), noWindow, 1)).toBeDefined();
-    expect(rateSampleFor(sel('custom', 30), { ...src, gameLog: () => undefined }, 1)).toBeUndefined(); // no log loaded / no file
+    expect(rateSampleFor(sel('days', 30), { ...src, gameLog: () => undefined }, 1)).toBeUndefined(); // no log loaded / no file
     expect(rateSampleFor(sel('season'), src, 9)).toBeUndefined(); // not in the current season
     expect(rateSampleFor(sel('last-season'), src, 9)!.games).toBe(60); // but played last season
     expect(rateSampleFor(sel('last-season'), { ...src, last: undefined }, 1)).toBeUndefined(); // no Last Season file
-    expect(rateSampleFor(sel('custom', 30), { ...src, current: rater('20262027', null, {}) }, 1)).toBeUndefined(); // no anchor yet
+    expect(rateSampleFor(sel('days', 30), { ...src, current: rater('20262027', null, {}) }, 1)).toBeUndefined(); // no anchor yet
     expect(rateSampleFor(sel('season'), src, undefined)).toBeUndefined();
   });
   it('the Custom day count is untouched by choosing another basis (it is part of the selection, not of the basis)', () => {
-    let choice = { basis: 'custom' as RateSelection['basis'], customDays: 45 };
+    let choice = { basis: 'days' as RateSelection['basis'], customDays: 45 };
     choice = { ...choice, basis: 'season' };
     choice = { ...choice, basis: 'last-season' };
-    choice = { ...choice, basis: 'custom' };
+    choice = { ...choice, basis: 'days' };
     expect(choice.customDays).toBe(45);
     expect(rateSampleFor(choice, src, 1)!.games).toBe(3);
   });
   it('one read serves both sides: the same basis gives incoming and outgoing players the same kind of rate', () => {
     const both: RateSources = { current, last, gameLog: (id) => log(id, id === 1 ? games : [game('2026-12-01', { g: 1, a: 3 })]) };
-    for (const basis of ['season', 'last-season', 'custom'] as const) {
+    for (const basis of ['season', 'last-season', 'days', 'range'] as const) {
       const a = rateSampleFor(sel(basis), both, 1), b = rateSampleFor(sel(basis), both, 9);
       const mk = (id: string, s: typeof a): ImpactPlayer => ({ id, name: id, defenseman: false, scheduled: 2, rate: s });
       const p = projectedImpact([mk('in', b)], [mk('out', a)], ['g']).rows[0]!;
@@ -138,7 +148,7 @@ describe('the rate under each basis', () => {
 });
 
 describe('remaining games are independent of the rate basis', () => {
-  const rate = rateSampleFor({ basis: 'custom', customDays: 30 }, { current, gameLog: () => log(1, [game('2026-11-20', { g: 2 }), game('2026-12-01', { g: 1 })]) }, 1)!; // 1.5 goals per game
+  const rate = rateSampleFor({ basis: 'days', customDays: 30 }, { current, gameLog: () => log(1, [game('2026-11-20', { g: 2 }), game('2026-12-01', { g: 1 })]) }, 1)!; // 1.5 goals per game
   const period = ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'];
   const from = (today: string) => remainingFrom(today, '2026-12-05');
   const proj = (today: string) => projectedImpact([{ id: 'p', name: 'p', defenseman: false, scheduled: remainingGameDates(period, from(today)).length, rate }], [], ['g']).rows[0]!.incoming;

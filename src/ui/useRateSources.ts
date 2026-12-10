@@ -39,7 +39,7 @@ export function useRateSources(sel: RateSelection, current: PlayerRaterFile | un
   }, [sel.basis, lastSeason]);
 
   useEffect(() => {
-    if (sel.basis !== 'custom' || !idKey) return;
+    if ((sel.basis !== 'days' && sel.basis !== 'range') || !idKey) return;
     let live = true;
     for (const id of idKey.split(',').map(Number)) {
       void loadCachedGameLog(id).then((file) => {
