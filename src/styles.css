@@ -1008,7 +1008,7 @@ input[aria-invalid='true'] { border-color: var(--bad); }
   .tabbar .area-row { padding-top: 6px; gap: 8px; }
   /* Phones: each area name on two lines ("Games / Optimizer"), so all three fit. */
   .areas { gap: 2px; }
-  .area { width: min-content; padding: 6px 4px; font-size: 13px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
+  .area { width: min-content; padding: 6px 3px; font-size: 12.5px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
   .tabbar .area-row { gap: 4px; }
   .areas { gap: 0; }
   /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
@@ -1359,6 +1359,10 @@ html.card-open, html.card-open body { overflow: hidden; }
   .bench-window input[type='number'], .bench-window input[type='date'] { font-size: 16px; height: 36px; }
   .bench-window input[type='date'] { flex: 1 1 0; min-width: 0; width: auto; }
   .bench-window label { flex: 1 1 0; min-width: 0; }
+}
+/* Small tablets (601-860px): the five area names keep their former size (the larger desktop size needs about 800px on one row with a wide fallback font). */
+@media (min-width: 601px) and (max-width: 860px) {
+  .area { font-size: 14px; padding: 5px 10px; }
 }
 /* Very narrow phones (≤ 340px): the five area names keep their former size so they fit a 320px screen. */
 @media (max-width: 340px) {
