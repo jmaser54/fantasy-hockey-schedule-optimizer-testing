@@ -133,6 +133,8 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .custom-periods { display: grid; gap: 6px; }
 .custom-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .custom-row > input { width: 160px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+/* The Period name and both date inputs share one box: native date controls are taller than text inputs (32.3px vs 30.3px), so the height and line-height are fixed for all three (2026-12-10). */
+.custom-row input { box-sizing: border-box; height: 32px; line-height: 20px; }
 .custom-periods .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .segmented { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; gap: 2px; flex-wrap: wrap; }
 .segmented button {
