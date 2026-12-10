@@ -202,6 +202,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   }, [rater?.file, historical]);
   const statsFile = useMemo(() => (shown ? { ...shown, skaters: withCategoryStats(shown.skaters, hatTricks) } : null), [shown, hatTricks]);
   const choice = historical ? histChoice : prefs.benchmark;
+  const rosterMaxNeedsRoster = !historical && choice.kind === 'roster-max' && state.roster.length === 0;
   const currentIndex = useMemo(() => buildStatsIndex(file.skaters), [file]);
   const result = useMemo(() => {
     if (!statsFile) return null;
@@ -317,6 +318,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       <BenchmarkBar
         benchmark={result?.evaluation.benchmark}
         choice={choice}
+        rosterEmpty={rosterMaxNeedsRoster}
         comparisons={pinnedSubjects.filter((s) => s.source === 'comparison')}
         onChange={setBenchmark}
         season={season}
@@ -326,7 +328,15 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         onSeason={setSeason}
       />
 
-      {!result ? (
+      {rosterMaxNeedsRoster ? (
+        // Roster max with no roster (2026-12-10): the same panel Trade Lab and Lineup show, in place of the page; the controls above stay usable. A roster with no matching skater stats keeps the fallback line instead.
+        <div className="panel empty">
+          <strong>Add your roster to use Roster Max benchmark</strong>
+          <button className="btn primary" onClick={onGoRoster} style={{ marginTop: 8 }}>
+            Add Players
+          </button>
+        </div>
+      ) : !result ? (
         histStatus.state === 'error' ? (
           <div className="notice error">
             <b>{label} stats couldn’t be loaded.</b> <span className="muted small">{histStatus.message}</span>{' '}
@@ -403,6 +413,8 @@ function BenchmarkBar(props: {
   /** Undefined while a completed season's stats are loading. */
   benchmark: Benchmark | undefined;
   choice: BenchmarkChoice;
+  /** No saved roster: Roster max has nothing to read, and the page says so with its own panel (the fallback line is then not shown). */
+  rosterEmpty?: boolean;
   comparisons: EvaluatedSubject[];
   onChange: (c: BenchmarkChoice) => void;
   season: string;
@@ -455,7 +467,7 @@ function BenchmarkBar(props: {
           )}
         </div>
         {!benchmark.available && props.benchmark && <div className="small muted">Choose a benchmark to see normalized stats.</div>}
-        {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && (
+        {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && !props.rosterEmpty && (
           <div className="small muted">Roster max unavailable, using league max</div>
         )}
       </div>
