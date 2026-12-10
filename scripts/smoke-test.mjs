@@ -2500,6 +2500,7 @@ try {
       {
         const bar = await pg.evaluate(() => { const b = document.querySelector('.periodbar'), h = [...document.querySelectorAll('h2')].find((e) => e.textContent === 'Matchup Projections'); return { modes: b ? [...b.querySelectorAll('.mode-toggle button')].map((x) => x.textContent) : [], above: !!(b && h && (b.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING)) }; });
         if (bar.modes.join('|') !== 'This Week|Next Week|Playoffs|Custom' || !bar.above) fail(`matchup ${w}px: the global period bar is not at the top of the results: ${JSON.stringify(bar)}`);
+        await pg.locator('.tcs-table tr.tcs-head button.tcs-cat').first().waitFor({ timeout: 60_000 }).catch(() => fail(`matchup ${w}px: the scoreboard did not load its categories`)); // the heading shows before the player statistics load
         const heads = await pg.locator('.tcs-table tr.tcs-head button.tcs-cat').count();
         if (heads < 8) fail(`matchup ${w}px: only ${heads} scoreboard categories open a breakdown`);
         await pg.locator('.tcs-table tr.tcs-head th.tcs-ref button.tcs-cat').first().click();
