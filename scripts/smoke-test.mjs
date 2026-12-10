@@ -944,6 +944,29 @@ try {
     await page.waitForTimeout(600);
     const seven = await gpColumn();
     if (!seven.gp.length || Math.max(...seven.gp) > 7) fail(`Normalizer Last 7 days: games played up to ${Math.max(...seven.gp)}`);
+    // Goalies in a window (2026-12-10): their own played games, no Player Rater columns. Selected goalie categories only; GP at most 7 over 7 days; SV% a three-decimal figure.
+    {
+      const posG = page.locator('[role=group][aria-label=Position] button', { hasText: /^G$/ });
+      if (!(await posG.count())) fail('Normalizer window: no G position filter, so no goalies in the window');
+      else {
+        await posG.click();
+        await page.waitForFunction(() => [...document.querySelectorAll('.evaluator table')].some((t) => t.querySelector('tbody tr')), null, { timeout: 10_000 }).catch(() => {});
+        const goalies = await page.evaluate(() => {
+          const t = [...document.querySelectorAll('.evaluator table')].find((x) => x.querySelector('tbody tr'));
+          const head = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim());
+          const rows = [...t.querySelectorAll('tbody tr')].map((r) => Object.fromEntries([...r.querySelectorAll('th,td')].map((c, i) => [head[i], c.textContent.trim()])));
+          return { head, rows };
+        });
+        if (!goalies.rows.length) fail('Normalizer Last 7 days: no goalies listed');
+        if (goalies.head.some((h) => /^PR(7|15|30)?$|ROST/.test(h))) fail(`Normalizer goalie window shows Player Rater columns ${goalies.head}`);
+        const gps = goalies.rows.map((r) => Number(r.GP));
+        if (gps.some((n) => !(n >= 1 && n <= 7))) fail(`Normalizer goalies over 7 days: GP ${gps.join(',')}`);
+        if (goalies.head.includes('SV%') && goalies.rows.some((r) => r['SV%'] !== '—' && !/^\.?\d{3}$|^1\.000$/.test(r['SV%']))) fail('Normalizer goalie SV% is not a three-decimal figure');
+        if (goalies.head.includes('GAA') && goalies.rows.some((r) => r.GAA !== '—' && !/^\d+\.\d\d$/.test(r.GAA))) fail('Normalizer goalie GAA is not a two-decimal figure');
+        console.log(`normalizer goalie window OK: ${goalies.rows.length} goalies over the last 7 days, GP ${Math.min(...gps)}-${Math.max(...gps)}, no Player Rater columns`);
+        await page.locator('[role=group][aria-label=Position] button', { hasText: /^All$/ }).click();
+      }
+    }
     await seasonSel.selectOption('window:range');
     const from = page.getByLabel('Custom range: from date'), to = page.getByLabel('Custom range: to date');
     await from.waitFor({ timeout: 10_000 });

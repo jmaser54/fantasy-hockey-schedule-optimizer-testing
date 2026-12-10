@@ -7,7 +7,7 @@
  * (the season file's rule: a line always has at least one game). Hat tricks are games with three or more goals, counted from the same log.
  */
 import type { GameLogFile, SkaterStatLine, SkaterStatsFile } from '../data/format.ts';
-import { GAMELOG_SKATER_VALUES } from '../data/format.ts';
+import { GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES } from '../data/format.ts';
 import { withCategoryStat } from './categoryStats.ts';
 
 const IDX = Object.fromEntries(GAMELOG_SKATER_VALUES.map((k, i) => [k, 5 + i])) as Record<(typeof GAMELOG_SKATER_VALUES)[number], number>;
@@ -89,4 +89,68 @@ export function buildWindowedStatsFile(season: SkaterStatsFile, ids: readonly nu
     else if (line) skaters.push(line);
   }
   return { file: { ...season, skaters }, missing };
+}
+
+// ---------------------------------------------------------------------------
+// Goalies (2026-12-10): the same window over a goalie's played games.
+
+const G_IDX = Object.fromEntries(GAMELOG_GOALIE_VALUES.map((k, i) => [k, 5 + i])) as Record<(typeof GAMELOG_GOALIE_VALUES)[number], number>;
+
+/** The two goalie rates, from component SUMS (never an average of per-game rates): GAA = goals against x 3600 / seconds on ice, SV% = saves / shots against. Null without the inputs or with none played. */
+export function goalieRates(ga: number | null, sv: number | null, sa: number | null, toi: number | null): { gaa: number | null; svpct: number | null } {
+  return { gaa: ga !== null && toi ? (ga * 3600) / toi : null, svpct: sv !== null && sa ? sv / sa : null };
+}
+
+export interface GoalieWindowLine {
+  nhlId: number;
+  gp: number;
+  /** Each total is null when any played game in the window lacks that component (never a partial sum). */
+  gs: number | null;
+  w: number | null;
+  l: number | null;
+  otl: number | null;
+  so: number | null;
+  sv: number | null;
+  sa: number | null;
+  ga: number | null;
+  /** Seconds on ice. */
+  toi: number | null;
+  gaa: number | null;
+  svpct: number | null;
+}
+
+/**
+ * One goalie's totals for the window, from played games dated inside it (both ends included). `undefined`: no log, a skater's log, or no played game in the window (no line, as for
+ * skaters). A component missing from a played game makes only the statistics built from it null.
+ */
+export function windowedGoalieLine(log: GameLogFile | undefined, from: string, to: string): GoalieWindowLine | undefined {
+  if (!log || log.kind !== 'G') return undefined;
+  const played = log.games.filter((r) => r[4] === 'p' && r[0] >= from && r[0] <= to);
+  if (played.length === 0) return undefined;
+  const total = (k: (typeof GAMELOG_GOALIE_VALUES)[number]): number | null => {
+    let t = 0;
+    for (const r of played) {
+      const v = r[G_IDX[k]];
+      if (typeof v !== 'number') return null;
+      t += v;
+    }
+    return t;
+  };
+  const [gs, w, l, otl, sv, sa, ga, toi, so] = GAMELOG_GOALIE_VALUES.map(total) as (number | null)[];
+  return { nhlId: log.nhlId, gp: played.length, gs: gs!, w: w!, l: l!, otl: otl!, so: so!, sv: sv!, sa: sa!, ga: ga!, toi: toi!, ...goalieRates(ga!, sv!, sa!, toi!) };
+}
+
+/** The window's goalie lines for `ids`; ids whose log is not available are reported in `missing` (never left out silently). A goalie with no game in the window has no line. */
+export function buildWindowedGoalies(ids: readonly number[], logOf: (nhlId: number) => GameLogFile | undefined, from: string, to: string): { goalies: GoalieWindowLine[]; missing: number[] } {
+  const goalies: GoalieWindowLine[] = [];
+  const missing: number[] = [];
+  for (const id of ids) {
+    const log = logOf(id);
+    if (!log) missing.push(id);
+    else {
+      const line = windowedGoalieLine(log, from, to);
+      if (line) goalies.push(line);
+    }
+  }
+  return { goalies, missing };
 }

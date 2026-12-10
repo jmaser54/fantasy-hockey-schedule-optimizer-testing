@@ -133,12 +133,11 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('1'));
   });
 
-  it('leaves out the Player Rater columns and goalies, and says a player without a game log is missing rather than showing a guess', async () => {
+  it('leaves out the Player Rater columns, and says a player without a game log is missing rather than showing a guess', async () => {
     mount(page);
     await screen.findByLabelText('Season');
     pickSeason('window:days');
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('3'));
-    expect(screen.queryByRole('button', { name: 'Goalies' })).toBeNull();
     expect(screen.queryByText(/PR7|PR15|PR30|%ROST/)).toBeNull();
     // Carl has no game log: the page says so, and My Players shows his row as having none, not as "no games" or with his season numbers.
     expect(await screen.findByText(/no complete game log, so/)).toBeTruthy();
@@ -212,7 +211,7 @@ describe('which logs a window loads', () => {
     await screen.findByLabelText('Season');
     pickSeason('window:days');
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('3'));
-    // the seeded roster is a, b, c and a goalie; the goalie is not a skater in the stats file, so no goalie log is requested
-    expect(new Set(loadGameLog.mock.calls.map((c) => c[0]))).toEqual(new Set([1, 2, 3]));
+    // the seeded roster is a, b, c and a goalie (21): the roster's skaters and goalie are read, not every skater and not the other goalie (22)
+    expect(new Set(loadGameLog.mock.calls.map((c) => c[0]))).toEqual(new Set([1, 2, 3, 21]));
   });
 });
