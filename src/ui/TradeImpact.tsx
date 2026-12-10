@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import {
-  availableBases, customWindow, effectiveBasis, parseCustomDays, rateSampleFor, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
+  availableBases, effectiveBasis, parseCustomDays, rateSampleFor, rateSelectionOf, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
   type RateBasis,
 } from '../domain/productionRate.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
+import { resolveStatWindow, windowIssueText, type ResolvedWindow } from '../domain/statWindow.ts';
 import {
   categorySummary, formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
   type CategorySummary, type ImpactPlayer, type PlayerLine, type ProjectedRow,
@@ -32,13 +33,26 @@ export interface TradeEntry {
 export interface RateChoice {
   basis: RateBasis | null;
   customDays: number;
+  /** Custom range: the inclusive From and To as typed; unset until the user types (the range then starts as the default 30-day window). */
+  from?: string;
+  to?: string;
+}
+/** The `RateInfo` of a selection: the one place the window dates are resolved for the controls and the notes (Trade Lab and the Matchup Planner both build theirs here). */
+export function rateInfoOf(sel: ReturnType<typeof rateSelectionOf>, basis: RateBasis, bases: RateBasis[], seasonData: boolean, lastSeason: string | undefined, ready: boolean, anchor: string | null | undefined): RateInfo {
+  const window = basis === 'days' ? resolveStatWindow({ kind: 'days', days: sel.customDays }, anchor) : basis === 'range' ? resolveStatWindow({ kind: 'range', from: sel.from ?? '', to: sel.to ?? '' }, anchor) : undefined;
+  return { basis, bases, customDays: sel.customDays, from: sel.from ?? '', to: sel.to ?? '', window, seasonData, lastSeason, ready, anchor };
 }
 /** The basis in use and what the selector needs to show it. */
 export interface RateInfo {
   basis: RateBasis;
   bases: RateBasis[];
   customDays: number;
-  /** Current-season data exists (Season and Custom are offered). */
+  /** Custom range: the From and To in use (the typed values, or the default window until the user types). */
+  from: string;
+  to: string;
+  /** The dates the selected window covers, or why it has none (Last X days and Custom range only). */
+  window: ResolvedWindow | undefined;
+  /** Current-season data exists (the rate windows are offered). */
   seasonData: boolean;
   /** The completed season Last Season reads (e.g. "20252026"), if there is one. */
   lastSeason: string | undefined;
@@ -64,8 +78,8 @@ export function useTradeEntries(incoming: string[], outgoing: string[], gameDate
     const p = resolve(id);
     return p && !p.positions.includes('G') && p.nhlId !== undefined ? [p.nhlId] : [];
   });
-  const { ready, sources, lastSeason } = useRateSources({ basis, customDays: choice.customDays }, rater.file, nhlIds);
-  const sel = { basis, customDays: choice.customDays };
+  const sel = rateSelectionOf(choice, basis, rater.file?.gamesThrough);
+  const { ready, sources, lastSeason } = useRateSources(sel, rater.file, nhlIds);
   const entries = (ids: string[], side: 'in' | 'out'): TradeEntry[] =>
     ids.flatMap((id) => {
       const p = resolve(id);
@@ -77,7 +91,7 @@ export function useTradeEntries(incoming: string[], outgoing: string[], gameDate
       return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSampleFor(sel, sources, p.nhlId) } }];
     });
   const ins = entries(incoming, 'in'), outs = entries(outgoing, 'out');
-  const rate: RateInfo = { basis, bases: availableBases(seasonData), customDays: choice.customDays, seasonData, lastSeason, ready, anchor: rater.file?.gamesThrough };
+  const rate = rateInfoOf(sel, basis, availableBases(seasonData), seasonData, lastSeason, ready, rater.file?.gamesThrough);
   return { ins, outs, rater, rate, periodOver: from > periodEnd };
 }
 
@@ -153,46 +167,61 @@ function Side({ label, total, row, lines }: { label: string; total: number | nul
 }
 
 /**
- * The production-basis controls (Season / Last Season / Custom and the Custom day count). They govern both Projected Production and Projection Breakdown, so they sit with Projected
- * Production at the top (2026-12-09); the markup, options and behavior are unchanged from when they were in the Projection Breakdown header.
+ * The production-basis controls (Season / Last season / Last X days / Custom range, with the day count or the From and To dates). They govern both Projected Production and Projection
+ * Breakdown, so they sit with Projected Production at the top. Desktop: the four segments on one row with the inputs beside them; phone: a 2 x 2 grid of segments with the inputs on a
+ * row of their own below. The inputs' slot keeps its size whichever basis is chosen, so switching bases never moves the page (2026-12-10).
  */
-export function ProductionControls({ rate, onBasis, onCustomDays }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void }) {
-  // What was typed in the Custom box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Custom returns.
+export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void }) {
+  // What was typed in the day-count box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Last X days returns.
   const [draft, setDraft] = useState(String(rate.customDays));
   const draftValid = parseCustomDays(draft) !== null;
+  const rangeBad = rate.basis === 'range' && rate.window && !rate.window.ok ? rate.window.issue : null;
+  const anchor = rate.anchor ?? undefined;
   return (
     <div className="impact-controls">
-        <div className="impact-window" role="group" aria-label="Production basis">
-          {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
-            <button key={b.id} type="button" data-label={b.label} className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
-              {b.label}
-            </button>
-          ))}
-        </div>
-        <div className="impact-custom-slot">
-      {rate.basis === 'custom' && (
-        <label className="impact-custom small">
-          <span className="impact-custom-last">Last</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Custom production days"
-            aria-invalid={!draftValid}
-            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
-            value={draft}
-            maxLength={3}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              const n = parseCustomDays(e.target.value);
-              if (n !== null) onCustomDays(n);
-            }}
-            onBlur={() => setDraft(String(rate.customDays))}
-          />
-          <span className="impact-custom-days">Days</span>
-        </label>
-      )}
-        </div>
-        </div>
+      <div className="impact-window" role="group" aria-label="Production basis">
+        {RATE_BASES.filter((b) => rate.bases.includes(b.id)).map((b) => (
+          <button key={b.id} type="button" data-label={b.label} className={rate.basis === b.id ? 'on' : ''} aria-pressed={rate.basis === b.id} onClick={() => onBasis(b.id)}>
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <div className="impact-slot">
+        {rate.basis === 'days' && (
+          <label className="impact-days small">
+            <span>Last</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="Last X days: number of days"
+              aria-invalid={!draftValid}
+              title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
+              value={draft}
+              maxLength={3}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                const n = parseCustomDays(e.target.value);
+                if (n !== null) onCustomDays(n);
+              }}
+              onBlur={() => setDraft(String(rate.customDays))}
+            />
+            <span>days</span>
+          </label>
+        )}
+        {rate.basis === 'range' && (
+          <div className="impact-range small">
+            <label>
+              <span>From</span>
+              <input type="date" aria-label="Custom range: from date" aria-invalid={!!rangeBad} max={anchor} value={rate.from} onChange={(e) => onRange(e.target.value, rate.to)} />
+            </label>
+            <label>
+              <span>To</span>
+              <input type="date" aria-label="Custom range: to date" aria-invalid={!!rangeBad} max={anchor} value={rate.to} onChange={(e) => onRange(rate.from, e.target.value)} />
+            </label>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -211,12 +240,14 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
   const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
   const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
   const baseLabel = RATE_BASES.find((b) => b.id === rate.basis)!.label;
-  const win = rate.basis === 'custom' && rate.anchor ? customWindow(rate.anchor, rate.customDays) : undefined;
+  const win = rate.window?.ok ? rate.window : undefined;
+  const span = win ? `${shortDate(win.from)}–${shortDate(win.to)}` : rate.window && !rate.window.ok ? windowIssueText(rate.window.issue, rate.anchor) : 'no games yet';
   const detail =
     rate.basis === 'season' ? seasonLabel(data.season)
     : rate.basis === 'last-season' ? seasonLabel(rate.lastSeason) || 'not available'
-    : `last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}, ${win ? `${shortDate(win.from)}–${shortDate(win.to)}` : 'no games yet'}; this season’s games only`;
-  const noRateWhere = rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}`;
+    : rate.basis === 'days' ? `last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}, ${span}; this season’s games only`
+    : `${span}; this season’s games only`;
+  const noRateWhere = rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : rate.basis === 'days' ? `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}` : 'that range';
 
   // The results last shown for this trade. While another basis' statistics load they stay on screen (dimmed) instead of collapsing to a one-line message: that collapse shrank the
   // page and made the browser clamp the scroll position, so tapping Last Season or Custom jumped the screen (2026-12-07).
@@ -351,7 +382,7 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
  * the user's total under them and the category record. A presentation of `projectedImpact`, the same function with the same players and categories as Projected Production below:
  * it adds no calculation. Shown only when that section shows its results; while another basis loads the last one stays on screen, dimmed.
  */
-export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; periodOver: boolean }) {
+export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays, onRange, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void; periodOver: boolean }) {
   const { state } = useApp();
   const scoring = state.scoring;
   const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
@@ -367,7 +398,7 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
     <section className="tcs-section">
       <div className="tl-card-head">
         <h3>Projected Production</h3>
-        <ProductionControls rate={rate} onBasis={onBasis} onCustomDays={onCustomDays} />
+        <ProductionControls rate={rate} onBasis={onBasis} onCustomDays={onCustomDays} onRange={onRange} />
       </div>
       {table}
     </section>

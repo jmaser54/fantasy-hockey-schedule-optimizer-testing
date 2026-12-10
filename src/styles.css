@@ -712,27 +712,37 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 @media (max-width: 400px) { table.team-table th, table.team-table td { padding-left: 6px; padding-right: 6px; } } /* the Schedules table keeps its columns, with whole-word headings, on a 360px phone (CI fonts are wider than local ones) */
 @media (max-width: 400px) { .trade-lineup-table th, .trade-lineup-table td { padding-left: 6px; padding-right: 6px; } }
 .impact-basis { margin-top: -4px; }
-/* Toggle on the left, the Custom day count to its right on the same row ("Last" above the input, "Days" beside it). The row reserves the stacked control's height, so choosing Custom never moves the page. */
-.impact-controls { display: flex; align-items: flex-end; gap: 8px; min-height: 50px; }
-/* The toggle never wraps or resizes: nowrap labels, and each button is as wide as its bold (selected) label so picking a basis does not change its width; the day-count control is the part that gives way. */
+/* Production basis controls (2026-12-10). Desktop: the four segments and their inputs on one row. Phone (max 600px): a 2 x 2 grid of segments with the inputs on a row of their own below.
+   Nothing is reserved above the segments; the inputs' slot below / beside keeps its height whichever basis is chosen, so switching bases never moves the page. */
+.impact-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+/* The toggle never wraps or resizes its labels: nowrap, and each button is as wide as its bold (selected) label so picking a basis does not change its width. */
 .impact-window { flex: none; display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .impact-window button { display: inline-flex; flex-direction: column; align-items: center; white-space: nowrap; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 4px 11px; cursor: pointer; min-height: 32px; justify-content: center; }
 .impact-window button::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
 .impact-window button + button { border-left: 1px solid var(--border); }
 .impact-window button.on { background: var(--accent); color: #fff; font-weight: 600; }
-.impact-custom { flex: 0 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(34px, 3.2em) auto; grid-template-rows: auto auto; column-gap: 5px; align-items: center; color: var(--muted); white-space: nowrap; }
-.impact-custom-last { grid-column: 1; grid-row: 1; text-align: center; line-height: 1.1; }
-.impact-custom input { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; padding: 2px 4px; text-align: center; font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
-.impact-custom input[aria-invalid='true'] { border-color: var(--bad); }
-.impact-custom-days { grid-column: 2; grid-row: 2; }
-/* Desktop: the Custom day count has its own reserved slot to the right of the toggle (empty until Custom is chosen), so the toggle never moves; on a phone the slot takes no room (it wraps with the toggle). */
-.impact-custom-slot { display: contents; }
-@media (min-width: 601px) { .impact-custom-slot { display: block; flex: none; width: 76px; align-self: flex-end; } }
-@media (max-width: 400px) {
-  .impact-controls { gap: 6px; }
-  .impact-window button { padding: 4px 6px; font-size: 12px; }
-  .impact-basis { min-height: 54px; } /* Custom's longer basis line wraps to a third line on a phone: reserve it so switching bases never moves the page */
-  .impact-custom { column-gap: 4px; }
+/* The day count / the date range: always the height of one row of inputs (34px), width reserved for the longer of the two on desktop. */
+.impact-slot { flex: none; min-height: 34px; display: flex; align-items: center; color: var(--muted); }
+.impact-days { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.impact-days input, .impact-range input { box-sizing: border-box; height: 32px; padding: 2px 6px; font: inherit; font-size: 14px; line-height: 20px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.impact-days input { width: 52px; text-align: center; padding: 2px 4px; }
+.impact-range { display: inline-flex; align-items: center; gap: 10px; }
+.impact-range label { display: inline-flex; align-items: center; gap: 6px; }
+.impact-range input { width: 142px; }
+.impact-days input[aria-invalid='true'], .impact-range input[aria-invalid='true'] { border-color: var(--bad); }
+@media (min-width: 601px) { .impact-slot { width: 330px; } }
+@media (max-width: 600px) {
+  .impact-controls { display: grid; gap: 8px; width: 100%; }
+  .impact-window { display: grid; grid-template-columns: 1fr 1fr; width: 100%; box-sizing: border-box; }
+  .impact-window button { min-height: 38px; font-size: 14px; padding: 4px 6px; }
+  .impact-window button:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .impact-window button:nth-child(even) { border-left: 1px solid var(--border); }
+  .impact-window button:nth-child(odd) { border-left: 0; }
+  .impact-slot { width: 100%; min-height: 50px; }
+  .impact-basis:not(.mp-basis) { min-height: 54px; } /* the basis line wraps to a third line for Last X days / Custom range on a phone: reserve it so switching bases never moves the page */
+  .impact-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; gap: 8px; }
+  .impact-range label { display: grid; gap: 2px; min-width: 0; line-height: 1.1; }
+  .impact-range input { width: 100%; min-width: 0; }
 }
 .pp-body { display: grid; gap: 6px; }
 .pp-stale { opacity: 0.5; pointer-events: none; }

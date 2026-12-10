@@ -85,6 +85,14 @@ export interface RateSelection {
   to?: string;
 }
 
+/**
+ * The selection a basis reads: Custom range starts as the default 30-day window ending on the anchor until the user types dates (a typed value, even an empty one, is kept as typed).
+ */
+export function rateSelectionOf(choice: { customDays: number; from?: string; to?: string }, basis: RateBasis, anchor: ISODate | null | undefined): RateSelection {
+  const dflt = anchor ? lastDaysWindow(anchor, WINDOW_DAYS_DEFAULT) : undefined;
+  return { basis, customDays: choice.customDays, from: choice.from ?? dflt?.from ?? '', to: choice.to ?? dflt?.to ?? '' };
+}
+
 /** One player's production sample under the selected basis: the single place a rate is read, for incoming and outgoing players and every category alike. */
 export function rateSampleFor(sel: RateSelection, src: RateSources, nhlId: number | undefined): Sample | undefined {
   if (nhlId === undefined) return undefined;

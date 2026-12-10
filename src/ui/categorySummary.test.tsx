@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SCORING } from '../domain/scoring.ts';
 import type { ImpactPlayer } from '../domain/tradeImpact.ts';
 import { Ctx, type AppCtx } from './context.ts';
 import type { RateBasis } from '../domain/productionRate.ts';
-import { CategorySummary, TradeSummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
+import { CategorySummary, ProductionControls, TradeSummary, type RateInfo, type TradeEntry } from './TradeImpact.tsx';
 import { PlayerCardProvider } from './PlayerCard.tsx';
 
 afterEach(() => {
@@ -14,14 +14,14 @@ afterEach(() => {
 
 const impact = (id: string, scheduled: number, c: Record<string, number>): ImpactPlayer => ({ id, name: id, defenseman: false, scheduled, rate: { games: 10, c } });
 const entry = (p: ImpactPlayer): TradeEntry => ({ id: p.id, name: p.name, positions: ['C'], onIr: false, impact: p });
-const rate = { ready: true, basis: 'season', bases: ['season', 'last-season', 'custom'], customDays: 30, seasonData: true, lastSeason: '20252026', anchor: '2026-12-07' } as RateInfo;
+const rate = { ready: true, basis: 'season', bases: ['season', 'last-season', 'days', 'range'], customDays: 30, from: '2026-11-08', to: '2026-12-07', window: undefined, seasonData: true, lastSeason: '20252026', anchor: '2026-12-07' } as RateInfo;
 const rater = { ready: true, file: {} } as never;
 
 function renderSummary(ins: ImpactPlayer[], outs: ImpactPlayer[], skater: string[], periodOver = false, onBasis: (b: RateBasis) => void = () => {}) {
   const ctx = { state: { scoring: { ...DEFAULT_SCORING, confirmed: true, skater } }, resolve: () => undefined } as unknown as AppCtx;
   return render(
     <Ctx.Provider value={ctx}>
-      <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} onBasis={onBasis} onCustomDays={() => {}} periodOver={periodOver} />
+      <CategorySummary ins={ins.map(entry)} outs={outs.map(entry)} rater={rater} rate={rate} onBasis={onBasis} onCustomDays={() => {}} onRange={() => {}} periodOver={periodOver} />
     </Ctx.Provider>,
   );
 }
@@ -102,7 +102,7 @@ describe('CategorySummary', () => {
     const section = container.querySelector('.tcs-section')!;
     expect(section.querySelector('.tl-card-head h3')!.textContent).toBe('Projected Production');
     expect(section.querySelector('.tl-card-head .impact-controls .impact-window')).not.toBeNull();
-    expect([...section.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last Season', 'Custom']);
+    expect([...section.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last season', 'Last X days', 'Custom range']);
     (section.querySelectorAll('.impact-window button')[1] as HTMLButtonElement).click();
     expect(picked).toEqual(['last-season']);
     const none = renderSummary([], [], ['g'], true).container;
@@ -141,7 +141,7 @@ describe('Trade Lab names open Player Cards (presentation only)', () => {
       <Ctx.Provider value={ctxWith({ 'In Skater': 11 })}>
         <PlayerCardProvider>
           <TradeSummary ins={[entry(inn)]} outs={[entry(out)]} />
-          <CategorySummary ins={[entry(inn)]} outs={[entry(out)]} rater={rater} rate={rate} onBasis={() => {}} onCustomDays={() => {}} periodOver={false} />
+          <CategorySummary ins={[entry(inn)]} outs={[entry(out)]} rater={rater} rate={rate} onBasis={() => {}} onCustomDays={() => {}} onRange={() => {}} periodOver={false} />
         </PlayerCardProvider>
       </Ctx.Provider>,
     );
@@ -149,5 +149,49 @@ describe('Trade Lab names open Player Cards (presentation only)', () => {
     expect(links).toEqual(['In Skater', 'In Skater']); // once in the summary bubbles, once in the category table
     expect(container.querySelector('.ts-out .ts-player')!.textContent).toContain('Out Skater');
     expect(container.querySelector('.ts-out button.name-link')).toBeNull();
+  });
+});
+
+describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => {
+  const info = (over: Partial<RateInfo>): RateInfo => ({ ...rate, ...over });
+  const show = (r: RateInfo, h = { b: vi.fn(), d: vi.fn(), r: vi.fn() }) => ({ h, ...render(<ProductionControls rate={r} onBasis={h.b} onCustomDays={h.d} onRange={h.r} />) });
+  it('offers the four bases as one pressed-state group, and the inputs slot is there (empty) for Season and Last season', () => {
+    const { container } = show(info({}));
+    const group = container.querySelector('[role="group"][aria-label="Production basis"]')!;
+    expect([...group.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Season', 'true'], ['Last season', 'false'], ['Last X days', 'false'], ['Custom range', 'false']]);
+    expect(container.querySelector('.impact-slot')!.children.length).toBe(0);
+  });
+  it('Last X days shows the day count, which only takes whole numbers from 1 to 365', () => {
+    const { container, h } = show(info({ basis: 'days' }));
+    const input = screen.getByLabelText('Last X days: number of days') as HTMLInputElement;
+    expect(input.value).toBe('30');
+    fireEvent.change(input, { target: { value: '7' } });
+    expect(h.d).toHaveBeenLastCalledWith(7);
+    fireEvent.change(input, { target: { value: '400' } });
+    expect(h.d).toHaveBeenCalledTimes(1); // out of range is not applied
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('.impact-range')).toBeNull();
+  });
+  it('Custom range shows labelled From and To dates (capped at the latest complete night) and reports both when one changes', () => {
+    const { h } = show(info({ basis: 'range', window: { ok: true, from: '2026-11-08', to: '2026-12-07' } }));
+    const from = screen.getByLabelText('Custom range: from date') as HTMLInputElement;
+    const to = screen.getByLabelText('Custom range: to date') as HTMLInputElement;
+    expect([from.value, to.value, from.type, to.max]).toEqual(['2026-11-08', '2026-12-07', 'date', '2026-12-07']);
+    fireEvent.change(from, { target: { value: '2026-11-20' } });
+    expect(h.r).toHaveBeenLastCalledWith('2026-11-20', '2026-12-07');
+    fireEvent.change(to, { target: { value: '2026-12-01' } });
+    expect(h.r).toHaveBeenLastCalledWith('2026-11-08', '2026-12-01');
+  });
+  it('an unusable range marks both date inputs invalid', () => {
+    show(info({ basis: 'range', from: '2026-12-05', to: '2026-12-01', window: { ok: false, issue: 'order' } }));
+    expect(screen.getByLabelText('Custom range: from date').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Custom range: to date').getAttribute('aria-invalid')).toBe('true');
+  });
+  it('choosing a basis reports it', () => {
+    const { h } = show(info({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
+    expect(h.b).toHaveBeenCalledWith('range');
+    fireEvent.click(screen.getByRole('button', { name: 'Last X days' }));
+    expect(h.b).toHaveBeenLastCalledWith('days');
   });
 });

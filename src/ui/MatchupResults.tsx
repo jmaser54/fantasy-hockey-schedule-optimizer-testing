@@ -62,7 +62,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
     const opponent = input(oppDays);
     const board = buildScoreboard({ gamesThrough, skaterCategories: state.scoring.skater, goalieCategories: state.scoring.goalie, me, opponent });
     return { board, mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
-  }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oppName = sim.opponentName?.trim() || 'Opponent';
   return (
@@ -88,7 +88,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, onE
         <section className="tcs-section">
           <div className="tl-card-head">
             <h3>Projected Production</h3>
-            <ProductionControls rate={rate} onBasis={(basis) => setChoice({ ...choice, basis })} onCustomDays={(customDays) => setChoice({ ...choice, customDays })} />
+            <ProductionControls rate={rate} onBasis={(basis) => setChoice({ ...choice, basis })} onCustomDays={(customDays) => setChoice({ ...choice, customDays })} onRange={(from, to) => setChoice({ ...choice, from, to })} />
           </div>
           {!calc ? (
             <div className="small muted pp-note" role="status">Loading player statistics…</div>
@@ -198,7 +198,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName }: { board: Scoreb
           <button key={r.id} type="button" title={r.title} aria-pressed={r.id === row.id} onClick={() => setPicked(r.id)}>{r.label}</button>
         ))}
       </div>
-      <div className="small muted impact-basis">Counts only the games each skater is in the lineup for ({periodName}).</div>
+      <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the lineup for ({periodName}).</div>
       <div className="pp-row" data-cat={row.label}>
         <div className="pp-head">
           <span className="pp-cat">{row.title}</span>
