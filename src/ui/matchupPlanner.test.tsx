@@ -172,7 +172,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     again(true);
     expect(heading()[0]).toBe('Matchup Projections'); // still lands on the last results
     expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy(); // the previous opponent, not the edited name
-    expect(document.querySelector('.tl-pending')?.textContent).toMatch(/have changed since this simulation/);
+    expect(document.querySelector('.tl-pending')?.textContent).toBe('Your inputs have changed since this simulation. These are the previous results.Simulate Again');
     click('Simulate Again');
     expect(document.querySelector('.tl-pending')).toBeNull();
     expect(screen.getByText(/You vs Other Team/)).toBeTruthy();

@@ -1382,5 +1382,5 @@ html.card-open, html.card-open body { overflow: hidden; }
 .pp-missing em { font-style: italic; }
 .pp-combined { border-top: 1px dashed var(--border); padding-top: 4px; }
 .pp-net.pp-np { font-size: 13px; font-weight: 600; letter-spacing: 0; }
-.tcs-rec + .tcs-np { display: block; margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); text-align: center; white-space: nowrap; }
-@media (max-width: 600px) { .tcs-rec + .tcs-np { margin-top: 1px; font-size: 10px; } .tcs-table tbody td.tcs-recc { flex-direction: column; } } /* the phone grid cell is a flex row: stack the record over its NP count */
+.tcs-rec + .tcs-np { display: block; margin-top: 3px; font-size: 13px; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); text-align: center; white-space: nowrap; }
+@media (max-width: 600px) { .tcs-rec + .tcs-np { margin-top: 1px; font-size: 12px; } .tcs-table tbody td.tcs-recc { flex-direction: column; } } /* the phone grid cell is a flex row: stack the record over its NP count */

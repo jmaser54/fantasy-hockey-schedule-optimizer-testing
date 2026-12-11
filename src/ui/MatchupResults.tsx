@@ -94,7 +94,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
         </p>
         {pending && (
           <div className="tl-pending" role="status">
-            <span>Your period, lineups or opponent have changed since this simulation. These are the previous results.</span>
+            <span>Your inputs have changed since this simulation. These are the previous results.</span>
             <button className="btn small primary" disabled={!canSimulate} onClick={onSimulateAgain}>Simulate Again</button>
           </div>
         )}
@@ -110,7 +110,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
           ) : (
             <>
               <CategoryTable first="in" summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} onPick={pick} pickedId={picked ?? undefined} notProjected={calc.board.record.notProjected} />
-              <div className="small muted mp-hint">Select a category to see how it is calculated.</div>
+              <div className="small muted mp-hint">Select a category to see how it is calculated.{calc.board.record.notProjected > 0 && ' Non projected categories are marked as NP.'}</div>
               {calc.notes.missing && <div className="small muted pp-note pp-missing" role="note"><em>{calc.notes.missing}</em></div>}
               {calc.board.goalies.length > 0 && (
                 <div className="small muted pp-note" role="note" data-goalie-note>
