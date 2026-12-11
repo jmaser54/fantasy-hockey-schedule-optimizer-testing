@@ -68,8 +68,10 @@ describe('goalie statistics once the period has days played', () => {
     simulate(D1);
     expect(visible(cellOf('in', 'SV%'))).toBe((30 / 32).toFixed(3)); // the log, not the season's 250 / 270
     expect(visible(cellOf('in', 'GAA'))).toBe('2.00');
-    expect(visible(cellOf('in', 'W'))).toBe('1.00/GP');
-    expect(visible(cellOf('out', 'W'))).toBe('n/a'); // did not play: nothing to divide by, not 0 and not his season
+    expect(visible(cellOf('in', 'W'))).toBe('1'); // an accumulated count: the actual wins, not 1.00/GP
+    expect(visible(cellOf('out', 'W'))).toBe('0'); // did not play: a real zero accumulated, not his season's rate
+    expect(visible(cellOf('out', 'SV%'))).toBe('n/a'); // no shots faced: n/a, not 0
+    expect(visible(cellOf('in', 'SO'))).toBe('0');
     const note = document.querySelector('[data-goalie-note]')!;
     expect(note.textContent).toBe(`* ${GOALIE_NOTE_MATCHUP}`);
     expect(GOALIE_NOTE_MATCHUP).toBe('Goalie statistics are actual accumulated matchup statistics, not projections, and are excluded from the matchup record.');
@@ -82,7 +84,8 @@ describe('goalie statistics once the period has days played', () => {
     simulate('2027-02-28');
     expect(document.querySelector('[data-goalie-note]')!.textContent).toBe(`* ${GOALIE_NOTE_REFERENCE}`);
     expect(GOALIE_NOTE_REFERENCE).toBe('Goalie statistics are actual stats shown for reference and are not projected; they are not included in the matchup record.');
-    expect(visible(cellOf('in', 'W'))).toBe('0.60/GP'); // season row 6 / 10, not the log
+    expect(visible(cellOf('in', 'W/GP'))).toBe('0.60'); // season row 6 / 10, not the log; the unit is in the header
+    expect([...document.querySelectorAll('.tcs-table th.tcs-ref')].map((h) => h.textContent!.replace(/\s*\(.*\)$/, ''))).toEqual(['W/GP*', 'SV%*', 'GAA*', 'SO/GP*']);
   });
 
   it('skater actual-to-date is unchanged: the same skater table whichever goalie basis is shown', () => {
@@ -149,7 +152,7 @@ describe('category breakdowns', () => {
     click('Show how Goals-against average is calculated');
     expect(breakdown().textContent).toMatch(/2 goals against × 3,600 ÷ 3,600 s on ice = 2\.00/);
     click('Show how Wins is calculated');
-    expect(breakdown().textContent).toMatch(/Wins: 1 ÷ 1 GP = 1\.00\/GP/);
+    expect(breakdown().textContent).toMatch(/Wins: 1(?!\d| ÷)/); // the sum of the actual wins, in the scoreboard's unit
   });
 
   it('reference basis: totals under the selected basis; a goalie with no games is named as having none, not as zero', () => {
@@ -157,7 +160,7 @@ describe('category breakdowns', () => {
     simulate('2027-02-28');
     state.current = file('2027-02-28', skaters);
     click('Show how Wins is calculated');
-    expect(breakdown().textContent).toMatch(/Wins: 6 ÷ 10 GP = 0\.60\/GP/);
+    expect(breakdown().textContent).toMatch(/Wins: 6 ÷ 10 GP = 0\.60 per game/);
     expect(breakdown().textContent).toMatch(/Actual statistics under the selected production basis/);
   });
 
@@ -166,7 +169,7 @@ describe('category breakdowns', () => {
     state.logs.set(22, gLog(22, [gRow('m')]));
     simulate(D1);
     click('Show how Shutouts is calculated');
-    expect(breakdown().textContent).toMatch(/Shutouts: 0 ÷ 1 GP = 0\.00\/GP/);
+    expect(breakdown().textContent).toMatch(/Shutouts: 0(?!\d| ÷)/);
     expect(breakdown().textContent).toMatch(/Did not play \(0 GP\)/);
   });
 
@@ -297,5 +300,83 @@ describe('period bar and the kept production-rate choice', () => {
     expect(app).toMatch(/const \[mpRate, setMpRate\] = useState<RateChoice>/);
     expect(app).toMatch(/rateChoice=\{mpRate\} onRateChoice=\{setMpRate\}/);
     expect(fs.readFileSync('src/ui/Trades.tsx', 'utf8')).not.toMatch(/mpRate/);
+  });
+});
+
+describe('record, projected saves, breakdown layout and the default period (2026-12-11)', () => {
+  const css = () => (require('node:fs') as typeof import('node:fs')).readFileSync('src/styles.css', 'utf8');
+
+  it('the record shows every league category: "8–1–0 · 4 NP" form, no NP when every category is projected', () => {
+    simulate('2027-02-28');
+    const np = document.querySelector('[data-np]')!;
+    expect(np).not.toBeNull(); // the four goalie categories are not projected
+    expect(document.querySelector('.tcs-recc')!.textContent).toMatch(/^\d+–\d+–\d+ · 4 NP$/);
+    const [w, l, t] = document.querySelector('[data-record]')!.textContent!.split('–').map(Number);
+    const configured = document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num').length; // every league category is a column
+    expect(w! + l! + t! + 4).toBe(configured); // the sum equals the configured category count
+    expect(document.querySelector('[data-record]')!.getAttribute('aria-label')).toMatch(/4 not projected/);
+  });
+
+  it('with no goalie categories nothing is "not projected": the familiar record, without "0 NP"', () => {
+    state.current = file('2027-02-28', skaters);
+    state.last = file('2027-02-28', skaters);
+    const box: Partial<HarnessBox> = {};
+    const base = initialState();
+    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: [] } }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    click('Daily Lineup');
+    click('Simulate Matchup');
+    expect(document.querySelector('[data-np]')).toBeNull();
+    expect(document.querySelector('.tcs-recc')!.textContent).toMatch(/^\d+–\d+–\d+$/);
+  });
+
+  it('projected saves show one decimal (22.5), actual saves are integers, other rates keep two places', () => {
+    state.current = file('2027-02-28', skaters, { 21: [10, 10, 6, 250, 270, 20, 36000, 2, 3, 1], 22: [10, 10, 3, 200, 240, 30, 36000, 1, 6, 1] });
+    state.last = state.current;
+    const box: Partial<HarnessBox> = {};
+    const base = initialState();
+    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: ['w', 'sv', 'svpct'] } }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    click('Daily Lineup');
+    click('Simulate Matchup');
+    expect(visible(cellOf('in', 'SV/GP'))).toBe('25.0'); // 250 saves / 10 GP, one decimal
+    expect(visible(cellOf('in', 'W/GP'))).toBe('0.60'); // other rates unchanged
+    click('Show how Saves is calculated');
+    expect(breakdown().textContent).toMatch(/= 25\.0 per game/);
+    cleanup();
+    state.logs.set(21, gLog(21, [gRow('p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])]));
+    state.current = file(D1, skaters);
+    const b2: Partial<HarnessBox> = {};
+    render(<Host initial={initial} box={b2}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    act(() => b2.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    click('Daily Lineup');
+    click('Simulate Matchup');
+    expect(visible(cellOf('in', 'SV'))).toBe('30'); // actual accumulated saves: an integer
+  });
+
+  it('the breakdown is side by side on a desktop and stacked below that, with no inner scrolling', () => {
+    const c = css();
+    expect(c).toMatch(/\.mp-bd-sides \{ grid-template-columns: minmax\(0, 1fr\); \}/); // stacked by default (phones)
+    expect(c).toMatch(/@media \(min-width: 900px\) \{ \.mp-bd-sides \{ grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\); \}/);
+    expect(c).not.toMatch(/\.mp-bd-sides[^}]*overflow-x: ?(auto|scroll)/);
+    simulate('2027-02-28');
+    click('Show how Goals is calculated');
+    const sides = [...breakdown().querySelectorAll('.mp-bd-sides > .pp-side')];
+    expect(sides.map((x) => (x.classList.contains('pp-in') ? 'you' : 'opponent'))).toEqual(['you', 'opponent']); // You first (left), the opponent second (right)
+  });
+
+  it('the marker room is small enough that the scoreboard does not need scrolling on ~900px windows', () => {
+    const c = css();
+    expect(c).toMatch(/\.tcs-table\.tcs-flags tbody td\.tcs-num \{ padding-left: 2px; padding-right: 14px; \}/);
+    expect(c).not.toMatch(/padding-right: 24px/);
+    expect(c).toMatch(/\.tcs \{ max-width: 100%; position: relative; \}/); // the sr-only spans are clipped by the scroll area, not the page
+  });
+
+  it('a new Matchup Planner opens on This Week (the saved period of an existing one is still restored)', () => {
+    const app = (require('node:fs') as typeof import('node:fs')).readFileSync('src/ui/App.tsx', 'utf8');
+    expect(app).toMatch(/feature === 'tradeLab' \? \{ mode: 'playoffs', round: null \} : \{ mode: 'thisWeek', round: null \}/);
+    expect(app).toMatch(/if \(saved\) return \{ pick: restoreSavedPeriod\(saved,/); // an existing matchup's own period comes first
   });
 });

@@ -139,15 +139,16 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     // goalie categories are columns of the SAME main table (rows of the phone layout), after the skater categories
     const table = document.querySelector('.tcs-table')!;
     const heads = [...table.querySelectorAll('tr.tcs-head th.tcs-num')].map((th) => th.textContent!.replace(/\s*\(.*\)$/, ''));
-    expect(heads.slice(-4)).toEqual(['W*', 'SV%*', 'GAA*', 'SO*']);
+    expect(heads.slice(-4)).toEqual(['W/GP*', 'SV%*', 'GAA*', 'SO/GP*']); // a per-game rate carries /GP in its header
     expect(document.querySelectorAll('.mp-goalie-table, [aria-label="Goalie categories"]')).toHaveLength(0); // no separate table below
-    expect(gcell('in', 'W')).toBe('0.60/GP'); // 6 wins / 10 GP
-    expect(gcell('out', 'W')).toBe('0.30/GP');
+    expect(gcell('in', 'W/GP')).toBe('0.60'); // 6 wins / 10 GP: no /GP in the cell
+    expect(gcell('out', 'W/GP')).toBe('0.30');
     expect(gcell('in', 'SV%')).toBe((250 / 270).toFixed(3));
     expect(gcell('out', 'SV%')).toBe((200 / 240).toFixed(3));
     expect(gcell('in', 'GAA')).toBe('2.00'); // 20 x 3600 / 36000
     expect(gcell('out', 'GAA')).toBe('3.00');
-    expect(gcell('in', 'SO')).toBe('0.20/GP');
+    expect(gcell('in', 'SO/GP')).toBe('0.20');
+    expect(document.querySelector('.tcs-table')!.textContent).not.toMatch(/\d\/GP/); // never a value such as 0.60/GP
     // not projected: no winner styling, no difference, not in the record
     const goalieCells = [...table.querySelectorAll('td[data-not-projected]')];
     expect(goalieCells.length).toBeGreaterThanOrEqual(12);
@@ -183,9 +184,9 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     simulate();
     run();
     click('Last season');
-    expect(gcell('in', 'W')).toBe('n/a');
-    expect(gcell('out', 'W')).toBe('0.50/GP'); // last season's 5 wins / 10 GP, not this season's 0.30
-    expect(gcell('out', 'SO')).toBe('0.00/GP'); // a real zero stays 0
+    expect(gcell('in', 'W/GP')).toBe('n/a');
+    expect(gcell('out', 'W/GP')).toBe('0.50'); // last season's 5 wins / 10 GP, not this season's 0.30
+    expect(gcell('out', 'SO/GP')).toBe('0.00'); // a real zero stays 0
     expect(document.querySelector('.pp-missing em')?.textContent).toMatch(/\(Gus Keeper\)/);
     expect(document.querySelector('[data-incomplete-note]')).toBeNull(); // an n/a value is not an incomplete one: nothing to mark
   });

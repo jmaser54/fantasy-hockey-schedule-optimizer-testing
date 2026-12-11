@@ -644,7 +644,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
    column per category) with the impact row beneath it on the card's own background. One table, so columns always align and everything scrolls together; the record and names stay in view. */
 .tcs-section { display: grid; gap: 6px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--border); }
 .tcs-section h3 { margin: 0; font-size: 15px; }
-.tcs { max-width: 100%; }
+.tcs { max-width: 100%; position: relative; } /* the containing block of the cells' screen-reader-only spans, so the scroll area clips them instead of widening the page */
 .tcs-stale { min-width: 0; max-width: 100%; } /* while dimmed it must not widen the results column (a plain div would take the table's full width) */
 .tcs-table { width: auto; min-width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .tcs-table th, .tcs-table td { padding: 5px 8px; border-bottom: 0; background: transparent; text-align: right; }
@@ -1343,7 +1343,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 .tcs-table .tcs-ref { font-style: italic; color: var(--muted); }
 .tcs-table th.tcs-ref { font-weight: 600; border-left: 1px dashed var(--border); }
 .tcs-mark { margin-left: 1px; }
-.mp-bd-sides { grid-template-columns: minmax(0, 1fr); }
+.mp-bd-sides { grid-template-columns: minmax(0, 1fr); } /* stacked on phones and narrow windows */
+@media (min-width: 900px) { .mp-bd-sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .mp-bd-sides .pp-line { flex-wrap: wrap; } .mp-bd-sides .pp-calc { white-space: normal; text-align: right; } } /* side by side: You left, the opponent right */
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
 
@@ -1372,7 +1373,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 /* Matchup Planner scoreboard (2026-12-10): team-specific markers, selectable category labels, notes. A marker sits at the far right of its own team's cell. */
 .tcs-table td.tcs-num { position: relative; }
 .tcs-flag { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; font-style: normal; color: var(--muted); line-height: 1; }
-@media (min-width: 601px) { .tcs-table.tcs-flags tbody td.tcs-num { padding-right: 24px; } }
+/* The marker's room is as small as it can be: a wider reserve made the table need scrolling on windows up to ~950px (it needs ~800px of its own). */
+@media (min-width: 601px) { .tcs-table.tcs-flags tbody td.tcs-num { padding-left: 2px; padding-right: 14px; } .tcs-flag { right: 1px; font-size: 10px; } }
 .tcs-cat { border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; padding: 6px 4px; min-height: 32px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; border-radius: 6px; }
 .tcs-cat:hover { color: var(--text); background: var(--surface-2); }
 .tcs-cat[aria-pressed='true'] { color: var(--accent); text-decoration-style: solid; }
@@ -1380,3 +1382,5 @@ html.card-open, html.card-open body { overflow: hidden; }
 .pp-missing em { font-style: italic; }
 .pp-combined { border-top: 1px dashed var(--border); padding-top: 4px; }
 .pp-net.pp-np { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.tcs-rec + .tcs-np { display: block; margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); text-align: center; white-space: nowrap; }
+@media (max-width: 600px) { .tcs-rec + .tcs-np { margin-top: 1px; font-size: 10px; } .tcs-table tbody td.tcs-recc { flex-direction: column; } } /* the phone grid cell is a flex row: stack the record over its NP count */

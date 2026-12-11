@@ -346,9 +346,10 @@ export interface ReferenceColumn {
  * `partial` marks a side's total in a category as an incomplete projection (`**` at the far right of that team's own cell; the page's note explains it); `reference` appends categories that are
  * shown but decide nothing (the Matchup Planner's goalie categories: not projected, no bold, no difference, never in the record), each labelled with a single `*` that the page's note
  * explains. `first` is the team listed first (the left column on a phone, the top row on a desktop): the Matchup Planner lists the user's team first. `onPick` makes every category label a
- * button that selects its calculation breakdown (`pickedId` is the selected one; goalie categories are `goalie:<id>`). Trade Lab passes none of these.
+ * button that selects its calculation breakdown (`pickedId` is the selected one; goalie categories are `goalie:<id>`). `notProjected` is the number of league categories with no projected outcome
+ * (shown after the record as "· n NP", nothing when 0). Trade Lab passes none of these.
  */
-export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [], first = 'out', onPick, pickedId }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[]; first?: 'out' | 'in'; onPick?: (id: string) => void; pickedId?: string }) {
+export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [], first = 'out', onPick, pickedId, notProjected = 0 }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[]; first?: 'out' | 'in'; onPick?: (id: string) => void; pickedId?: string; notProjected?: number }) {
   const { wins, losses, ties } = summary.record;
   const flag = (id: string, side: 'out' | 'in') => (partial?.[side].has(id) ? <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete projection)</span></> : null);
   const total = (v: number | null, id: string, bold: boolean) =>
@@ -379,7 +380,8 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
               );
             })}
             <td rowSpan={3} className="tcs-recc">
-              <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged`}>{wins}–{losses}–{ties}</span>
+              <span className={`tcs-rec ${recState}`} data-record data-state={recState} aria-label={`Projected category record: ${wins} better, ${losses} worse, ${ties} unchanged${notProjected > 0 ? `, ${notProjected} not projected` : ''}`}>{wins}–{losses}–{ties}</span>
+              {notProjected > 0 && <span className="tcs-np" data-np title={`${notProjected} ${notProjected === 1 ? 'category is' : 'categories are'} not projected`}><span className="sr-only"> · </span>{notProjected} NP</span>}
             </td>
           </tr>
           {sides.map(([side, names], row) => (

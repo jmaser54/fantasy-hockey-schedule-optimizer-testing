@@ -44,7 +44,7 @@ describe('scoreboard attribution', () => {
     expect(atoi.opponent.final).toBe(1500);
     expect(sb.summary.columns.find((c) => c.id === 'g')?.winner).toBe('in');
     expect(sb.summary.columns.find((c) => c.id === 'atoi')?.winner).toBe('out');
-    expect(sb.record).toEqual({ wins: 1, losses: 1, ties: 0, undetermined: 0 });
+    expect(sb.record).toMatchObject({ wins: 1, losses: 1, ties: 0, undetermined: 0 });
     expect(sb.gamesThrough).toBe(D1);
   });
 
@@ -153,7 +153,7 @@ describe('goalies: actual values, outcome undetermined', () => {
     expect(sb.goalies.every((x) => x.outcome === 'Not projected')).toBe(true);
     expect(sb.goalies.every((x) => !('winner' in x) && !('delta' in x))).toBe(true);
     expect(sb.summary.columns).toHaveLength(1); // skater categories only
-    expect(sb.record).toEqual({ wins: 0, losses: 0, ties: 1, undetermined: 0 }); // only the skater 'g' (0 = 0)
+    expect(sb.record).toMatchObject({ wins: 0, losses: 0, ties: 1, undetermined: 0 }); // only the skater 'g' (0 = 0)
   });
 
   it('only goalies seated on a night their team plays count; the bench and idle goalies do not', () => {
@@ -194,14 +194,14 @@ describe('missing data: partial totals, never zero (Last Season regression)', ()
     expect(col.out).toBe(0);
     expect(col.winner).toBe('in');
     expect(col.delta).toEqual({ text: '+1.5', tone: 'good' });
-    expect(sb.record).toEqual({ wins: 1, losses: 0, ties: 0, undetermined: 0 });
+    expect(sb.record).toMatchObject({ wins: 1, losses: 0, ties: 0, undetermined: 0 });
   });
   it('both teams can have missing players at once; each side is a partial total and they are still compared', () => {
     const sb = buildScoreboard(input(noRateTeam(), teamTwo([x, y], { rates: new Map([['x', rate(5, 100)]]) })));
     expect(sb.skaters[0]!.me).toMatchObject({ final: 1.5, missing: ['b2'] });
     expect(sb.skaters[0]!.opponent).toMatchObject({ final: 1.5, missing: ['y'] });
     expect(sb.summary.columns[0]!.delta?.tone).toBe('even');
-    expect(sb.record).toEqual({ wins: 0, losses: 0, ties: 1, undetermined: 0 });
+    expect(sb.record).toMatchObject({ wins: 0, losses: 0, ties: 1, undetermined: 0 });
   });
   it('missing is per category: a missing component loses only that category, and a player with no row loses all of them', () => {
     const noHat = { games: 10, c: { g: 10, a: 5, toi: 12000 } as Record<string, number> }; // no hat-trick count in this basis
@@ -213,7 +213,7 @@ describe('missing data: partial totals, never zero (Last Season regression)', ()
     expect(by('hat').me).toMatchObject({ final: null, missing: ['a'] }); // nothing usable: unavailable, not 0
     expect(by('g').me.final).toBeCloseTo(3); // 1.0 x 3 games
     expect(sb.summary.columns.find((c) => c.id === 'hat')).toMatchObject({ delta: null, winner: null });
-    expect(sb.record).toEqual({ wins: 0, losses: 0, ties: 2, undetermined: 1 }); // g and a tie (same rates); hat undecided
+    expect(sb.record).toMatchObject({ wins: 0, losses: 0, ties: 2, undetermined: 1 }); // g and a tie (same rates); hat undecided
     const gone = buildScoreboard({ ...input(teamTwo([a, b2], { rates: new Map([['a', noHat]]) }), teamTwo([x], { rates: new Map([['x', noHat]]) })), skaterCategories: ['g', 'a'] });
     expect(gone.skaters.map((r) => r.me.missing)).toEqual([['b2'], ['b2']]);
   });
@@ -309,15 +309,20 @@ describe('goalies: actual accumulated matchup statistics once days have been pla
     expect(by(sb, 'svpct').me.value).toBeCloseTo(50 / 62, 12);
     expect(by(sb, 'svpct').me.value).not.toBeCloseTo((30 / 32 + 20 / 30) / 2, 4);
     expect(by(sb, 'gaa').me.value).toBeCloseTo((12 * 3600) / 7200, 12); // 6.00
-    expect(by(sb, 'w').me.value).toBe(0.5); // 1 win / 2 GP
+    expect(by(sb, 'w').me.value).toBe(1); // 1 win in 2 games: an accumulated count, never 0.5 per game
+    expect(by(sb, 'sv').me.value).toBe(50); // 30 + 20 saves, a sum
+    expect(by(sb, 'ga').me.value).toBe(12);
+    expect(by(sb, 'w').unit).toBe('total');
+    expect(by(sb, 'svpct').unit).toBe('ratio');
     expect(goalieParts('svpct', sb.goalieLines.me[0]!.sample)).toEqual({ num: 50, den: 62 });
     expect(goalieParts('gaa', sb.goalieLines.me[0]!.sample)).toEqual({ num: 12 * 3600, den: 7200 });
   });
 
-  it('a goalie seated on an elapsed night who did not appear is a real zero sample (0 GP), not missing; his value is n/a, not 0', () => {
+  it('a goalie seated on an elapsed night who did not appear is a real zero sample (0 GP), not missing: his counts are a real 0 and his ratios n/a', () => {
     const sb = board(D1, goalieTeam([gkA], new Map([['gkA', gLog(21, [gRow(D1, 'm')])]])), empty);
     expect(sb.goalieLines.me[0]!.sample).toMatchObject({ gp: 0, sv: 0, sa: 0 });
-    expect(by(sb, 'w').me).toEqual({ value: null, missing: [] }); // nothing to divide by: n/a, and nobody is "missing"
+    expect(by(sb, 'w').me).toEqual({ value: 0, missing: [] }); // zero wins accumulated: a real zero, and nobody is "missing"
+    expect(by(sb, 'svpct').me).toEqual({ value: null, missing: [] }); // no shots faced: n/a, not 0
   });
 
   it('an unavailable night (u), a missing log or a skater log leaves the goalie out and named; it is never zero', () => {
@@ -338,12 +343,89 @@ describe('goalies: actual accumulated matchup statistics once days have been pla
   });
 
   it('goalies stay out of winners and the record, and the skater comparison is the same on either goalie basis', () => {
-    const me = (g: ReturnType<typeof board>) => [g.record, g.summary.columns.map((c) => [c.id, c.out, c.incoming, c.winner])];
+    const me = (g: ReturnType<typeof board>) => [[g.record.wins, g.record.losses, g.record.ties], g.summary.columns.map((c) => [c.id, c.out, c.incoming, c.winner])];
     const skaterMe = team(roster(a), { logs: new Map([['a', skaterLog(1, [sRow(D1, 'p', skaterVals(2, 1200))])]]), rates: new Map([['a', rate(5, 12000)]]) });
     const skaterOpp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', rate(10, 15000)]]) });
     const withGoalies = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g'], goalieCategories: ['w', 'svpct'], me: { ...skaterMe, days: skaterMe.days }, opponent: skaterOpp });
     const without = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g'], goalieCategories: [], me: skaterMe, opponent: skaterOpp });
     expect(me(withGoalies)).toEqual(me(without));
     expect(withGoalies.goalies.every((x) => x.outcome === 'Not projected' && !('winner' in x))).toBe(true);
+  });
+});
+
+describe('goalies: elapsed totals are summed, future-only values stay per-game rates (2026-12-11)', () => {
+  const gRow = (date: string, v: (number | null)[]): GameLogRow => [date, 'OPP', 1, 'GKA', 'p', ...v] as GameLogRow;
+  const gLog = (nhlId: number, games: GameLogRow[]): GameLogFile => ({ version: 1, season: '20262027', statsFetchedAt: '', gamesThrough: D2, nhlId, kind: 'G', games });
+  const seatsG = expandSeats(slots({ G: [2, ['G']] }));
+  const ref = (o: Partial<GoalieSample> = {}): GoalieSample => ({ gp: 3, gs: 3, w: 1, l: 2, otl: 0, sv: 79, sa: 90, ga: 11, toi: 10800, so: 0, ...o });
+  const mk = (logs: Map<string, GameLogFile | undefined>, rates: Map<string, GoalieSample | undefined>): TeamScoreInput => ({
+    days: teamDays(dates, { roster: roster(gkA, gkB), base: {}, overrides: {} }, seatsG, schedule), logs, rates: new Map(), goalieRates: rates, isDefenseman: () => false, isGoalie: () => true,
+  });
+  const cats = ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'so', 'svpct', 'gaa'] as const;
+  const run = (through: string | null, t: TeamScoreInput) => buildScoreboard({ gamesThrough: through, skaterCategories: ['g'], goalieCategories: [...cats], me: t, opponent: mk(new Map(), new Map()) });
+  const by = (sb: ReturnType<typeof run>, id: string) => sb.goalies.find((x) => x.id === id)!;
+  // gkA: two games (W, saves 30/32, 2 GA, SO 0) and (L, 20/30, 10 GA); gkB: one game (W + SO, 25/25, 0 GA)
+  const logs = new Map([
+    ['gkA', gLog(21, [gRow(D1, [1, 1, 0, 0, 30, 32, 2, 3600, 0]), gRow(D2, [1, 0, 1, 0, 20, 30, 10, 3600, 0])])],
+    ['gkB', gLog(22, [gRow(D1, [1, 1, 0, 0, 25, 25, 0, 3600, 1])])],
+  ]);
+
+  it('elapsed days: every counting category is the sum of the actual statistics (integers), not a per-game average', () => {
+    const sb = run(D2, mk(logs, new Map([['gkA', ref()], ['gkB', ref()]])));
+    expect(sb.goalieBasis).toBe('matchup');
+    const v = (id: string) => by(sb, id).me.value;
+    expect([v('gs'), v('w'), v('l'), v('otl'), v('sv'), v('ga'), v('so')]).toEqual([3, 2, 1, 0, 75, 12, 1]);
+    for (const id of ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'so']) {
+      expect(Number.isInteger(v(id))).toBe(true);
+      expect(by(sb, id).unit).toBe('total');
+    }
+    expect(v('w')).not.toBeCloseTo(2 / 3, 6); // not wins per game
+  });
+
+  it('ratios stay combined components, never an average of the goalies\' ratios', () => {
+    const sb = run(D2, mk(logs, new Map()));
+    expect(by(sb, 'svpct').me.value).toBeCloseTo(75 / 87, 12);
+    expect(by(sb, 'svpct').me.value).not.toBeCloseTo((30 / 32 + 20 / 30 + 25 / 25) / 3, 4);
+    expect(by(sb, 'gaa').me.value).toBeCloseTo((12 * 3600) / 10800, 12); // 4.00
+    expect(by(sb, 'svpct').unit).toBe('ratio');
+    expect(by(sb, 'gaa').unit).toBe('ratio');
+  });
+
+  it('future-only: the production-basis per-game rates (combined total over combined games), not sums', () => {
+    const sb = run(null, mk(logs, new Map([['gkA', ref({ gp: 10, w: 6, sv: 250 })], ['gkB', ref({ gp: 10, w: 2, sv: 200 })]])));
+    expect(sb.goalieBasis).toBe('reference');
+    expect(by(sb, 'w').me.value).toBeCloseTo(8 / 20, 12); // 0.40 per game
+    expect(by(sb, 'sv').me.value).toBeCloseTo(450 / 20, 12); // 22.5 per game
+    for (const id of ['gs', 'w', 'l', 'otl', 'sv', 'ga', 'so']) expect(by(sb, id).unit).toBe('perGame');
+    expect(by(sb, 'svpct').unit).toBe('ratio');
+  });
+});
+
+describe('record accounts for every league category (2026-12-11)', () => {
+  const goalieOnly = (n: number) => ['w', 'svpct', 'gaa', 'so', 'gs', 'l'].slice(0, n) as never;
+  const board = (skaterCategories: string[], goalieCategories: readonly string[], me: TeamScoreInput, opp: TeamScoreInput) =>
+    buildScoreboard({ gamesThrough: null, skaterCategories, goalieCategories: goalieCategories as never, me, opponent: opp });
+  const a1 = team(roster(a), { rates: new Map([['a', rate(5, 12000)]]) });
+  const x1 = team(roster(x), { rates: new Map([['x', rate(10, 15000)]]) });
+
+  it('wins + losses + ties + NP = the configured categories; goalie categories are NP; a tie is not NP', () => {
+    const sb = board(['g', 'atoi'], goalieOnly(4), a1, x1);
+    expect(sb.record.categories).toBe(6);
+    expect(sb.record.wins + sb.record.losses + sb.record.ties + sb.record.notProjected).toBe(6);
+    expect(sb.record.notProjected).toBe(4); // the four goalie categories; both skater categories have outcomes
+    expect(sb.record.losses).toBe(2);
+    const tie = board(['g'], [], team(roster(a), { rates: new Map([['a', rate(5, 100)]]) }), team(roster(x), { rates: new Map([['x', rate(5, 100)]]) }));
+    expect(tie.record).toMatchObject({ ties: 1, notProjected: 0, categories: 1 }); // a genuine tie / zero outcome is not "not projected"
+  });
+
+  it('a skater category with no usable comparison (no data for a side) is NP, not a win, loss or tie', () => {
+    const sb = board(['g', 'atoi'], goalieOnly(2), team(roster(a), {}), x1);
+    expect(sb.record.undetermined).toBe(2);
+    expect(sb.record).toMatchObject({ wins: 0, losses: 0, ties: 0, notProjected: 4, categories: 4 });
+  });
+
+  it('no goalie categories and every category projected: no NP', () => {
+    const sb = board(['g'], [], a1, x1);
+    expect(sb.record).toMatchObject({ notProjected: 0, categories: 1 });
   });
 });

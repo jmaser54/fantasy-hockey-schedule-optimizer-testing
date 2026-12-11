@@ -196,7 +196,8 @@ export interface GoalieColumn {
   label: string;
   title: string;
   lower: boolean;
-  unit: 'ratio' | 'perGame';
+  /** `ratio`: SV% / GAA. `total`: an actual accumulated count (matchup basis), summed over the elapsed days. `perGame`: a per-goalie-game rate (reference basis). */
+  unit: 'ratio' | 'perGame' | 'total';
   me: GoalieValue;
   opponent: GoalieValue;
   outcome: 'Not projected';
@@ -266,7 +267,7 @@ export function goalieParts(id: GoalieCategory, g: GoalieSample | undefined): { 
 }
 
 /** A team's value in one goalie category from the combined components of its seated goalies. */
-function goalieValue(id: GoalieCategory, lines: readonly GoalieLine[]): GoalieValue {
+function goalieValue(id: GoalieCategory, lines: readonly GoalieLine[], total: boolean): GoalieValue {
   const missing: string[] = [];
   let num = 0;
   let den = 0;
@@ -281,7 +282,9 @@ function goalieValue(id: GoalieCategory, lines: readonly GoalieLine[]): GoalieVa
     den += parts.den;
     used++;
   }
-  return { value: used > 0 && den > 0 ? num / den : null, missing };
+  // An accumulated count is the sum of the actual numbers (a goalie who did not play adds a real 0); every ratio and every reference rate is the combined numerator over the combined denominator.
+  const summed = total && id !== 'svpct' && id !== 'gaa';
+  return { value: summed ? (used > 0 ? num : null) : used > 0 && den > 0 ? num / den : null, missing };
 }
 
 export interface Scoreboard {
@@ -290,7 +293,8 @@ export interface Scoreboard {
   /** Winners and the record, by Trade Lab's `categorySummary` (you = "in", the opponent = "out"). */
   summary: CategorySummary;
   /** "3–4–2": my wins, losses, ties of the categories both teams have totals for. */
-  record: { wins: number; losses: number; ties: number; undetermined: number };
+  /** Every configured category is counted once: wins + losses + ties + notProjected = `categories`. `undetermined` is the skater categories without a usable comparison; `notProjected` adds the goalie categories. */
+  record: { wins: number; losses: number; ties: number; undetermined: number; notProjected: number; categories: number };
   goalies: GoalieColumn[];
   /** Which goalie numbers these are (see `GoalieBasis`) and the seated goalies' own totals behind them, for the breakdown. */
   goalieBasis: GoalieBasis;
@@ -330,7 +334,7 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
   // Each category is compared on its usable totals (a side's partial total included; `missing` and the page's asterisk disclose it): a missing player never blocks a winner or the record.
   const summary = categorySummary(rows);
   const decided = summary.record.wins + summary.record.losses + summary.record.ties;
-  const record = { ...summary.record, undetermined: skaters.length - decided };
+  const record = { ...summary.record, undetermined: skaters.length - decided, notProjected: 0, categories: 0 };
   // Matchup basis when any day of the period is already over (the same `gamesThrough` cut as the skaters' actuals), else the production basis's reference totals.
   const elapsed = gamesThrough !== null && [...me.days, ...opponent.days].some((d) => d.date <= gamesThrough);
   const goalieBasis: GoalieBasis = elapsed ? 'matchup' : 'reference';
@@ -344,10 +348,12 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
     const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
     return {
       id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true,
-      unit: id === 'svpct' || id === 'gaa' ? 'ratio' : 'perGame',
-      me: goalieValue(id, goalieLines.me), opponent: goalieValue(id, goalieLines.opponent), outcome: 'Not projected',
+      unit: id === 'svpct' || id === 'gaa' ? 'ratio' : elapsed ? 'total' : 'perGame',
+      me: goalieValue(id, goalieLines.me, elapsed), opponent: goalieValue(id, goalieLines.opponent, elapsed), outcome: 'Not projected',
     };
   });
+  record.notProjected = record.undetermined + goalies.length;
+  record.categories = skaters.length + goalies.length;
   return { skaters, summary, record, goalies, goalieBasis, goalieLines, gamesThrough };
 }
 

@@ -8,7 +8,6 @@ import { formatRange, formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
 import { buildScoreboard, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
-import type { GoalieCategory } from '../domain/scoring.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
@@ -110,7 +109,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
             <>
-              <CategoryTable first="in" summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} onPick={pick} pickedId={picked ?? undefined} />
+              <CategoryTable first="in" summary={calc.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={calc.partial} reference={calc.board.goalies.length > 0 ? goalieColumns(calc.board) : []} onPick={pick} pickedId={picked ?? undefined} notProjected={calc.board.record.notProjected} />
               <div className="small muted mp-hint">Select a category to see how it is calculated.</div>
               {calc.notes.missing && <div className="small muted pp-note pp-missing" role="note"><em>{calc.notes.missing}</em></div>}
               {calc.board.goalies.length > 0 && (
@@ -177,12 +176,19 @@ function coverageNotes(
 function goalieColumns(board: Scoreboard): ReferenceColumn[] {
   // `**` explains a gap in the selected production-rate period, so only the reference basis carries it; a goalie whose matchup game data is unavailable is named in the note instead.
   const marked = (v: { value: number | null; missing: string[] }) => board.goalieBasis === 'reference' && v.missing.length > 0 && v.value !== null;
-  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => (v.value === null ? <span className="muted">n/a</span> : <span>{goalieText(g.id, v.value)}</span>);
-  return board.goalies.map((g) => ({ id: g.id, label: g.label, title: g.title, out: val(g, g.opponent), incoming: val(g, g.me), outFlag: marked(g.opponent), inFlag: marked(g.me) }));
+  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => (v.value === null ? <span className="muted">n/a</span> : <span>{goalieText(g, v.value)}</span>);
+  return board.goalies.map((g) => ({ id: g.id, label: goalieLabel(g), title: g.title, out: val(g, g.opponent), incoming: val(g, g.me), outFlag: marked(g.opponent), inFlag: marked(g.me) }));
 }
 
-/** A goalie category value as the scoreboard shows it: SV% to three places, GAA to two, every other category per goalie game played. */
-const goalieText = (id: string, v: number) => (id === 'svpct' ? v.toFixed(3) : id === 'gaa' ? v.toFixed(2) : `${v.toFixed(2)}/GP`);
+/** A goalie category's label: a per-game rate carries its unit in the label (W/GP), never in the cells; totals and ratios keep the plain label. */
+const goalieLabel = (g: Scoreboard['goalies'][number]) => (g.unit === 'perGame' ? `${g.label}/GP` : g.label);
+
+/**
+ * A goalie category value as the scoreboard shows it: SV% to three places, GAA to two; an actual accumulated count as an integer; a per-game rate to two places (saves to one, 22.4), with no unit
+ * in the cell (the header says /GP).
+ */
+const goalieText = (g: Pick<Scoreboard['goalies'][number], 'id' | 'unit'>, v: number) =>
+  g.id === 'svpct' ? v.toFixed(3) : g.id === 'gaa' ? v.toFixed(2) : g.unit === 'total' ? String(Math.round(v)) : v.toFixed(g.id === 'sv' ? 1 : 2);
 
 /** One skater's calculation in a category: what he did in the lineup so far, plus his rate times the lineup games still to play. */
 function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | undefined, p: PlayerContribution): string {
@@ -197,17 +203,18 @@ function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | unde
 
 const gamesText = (p: PlayerContribution) => [p.actualGames ? `${p.actualGames} played` : '', p.remainingGames ? `${p.remainingGames} to play` : ''].filter(Boolean).join(', ');
 
-/** One goalie's calculation in a goalie category, from the same totals and the same `goalieParts` the scoreboard value is built from. */
-function goalieCalc(id: GoalieCategory, title: string, line: GoalieLine, basis: 'matchup' | 'reference', words: string): { text: string; muted: boolean } {
-  const g = line.sample;
-  const parts = goalieParts(id, g);
-  if (!g) return { text: basis === 'matchup' ? 'Game data unavailable' : `No games in ${words}`, muted: true };
+/** One goalie's calculation in a goalie category, from the same totals and the same `goalieParts` the scoreboard value is built from, in the scoreboard's own units. */
+function goalieCalc(g: Scoreboard['goalies'][number], line: GoalieLine, basis: 'matchup' | 'reference', words: string): { text: string; muted: boolean } {
+  const s = line.sample;
+  const parts = goalieParts(g.id, s);
+  if (!s) return { text: basis === 'matchup' ? 'Game data unavailable' : `No games in ${words}`, muted: true };
   if (!parts) return { text: 'n/a: a statistic is missing', muted: true };
-  if (basis === 'matchup' && g.gp === 0) return { text: 'Did not play (0 GP)', muted: true };
+  if (basis === 'matchup' && s.gp === 0) return { text: 'Did not play (0 GP)', muted: true };
   const n = (x: number) => x.toLocaleString('en-US');
-  if (id === 'svpct') return { text: parts.den > 0 ? `${n(parts.num)} saves ÷ ${n(parts.den)} shots against = ${(parts.num / parts.den).toFixed(3)}` : 'No shots against', muted: parts.den === 0 };
-  if (id === 'gaa') return { text: parts.den > 0 ? `${n(g.ga!)} goals against × 3,600 ÷ ${n(parts.den)} s on ice = ${(parts.num / parts.den).toFixed(2)}` : 'No time on ice', muted: parts.den === 0 };
-  return { text: parts.den > 0 ? `${title}: ${n(parts.num)} ÷ ${n(parts.den)} GP = ${(parts.num / parts.den).toFixed(2)}/GP` : 'No games played', muted: parts.den === 0 };
+  if (g.id === 'svpct') return { text: parts.den > 0 ? `${n(parts.num)} saves ÷ ${n(parts.den)} shots against = ${(parts.num / parts.den).toFixed(3)}` : 'No shots against', muted: parts.den === 0 };
+  if (g.id === 'gaa') return { text: parts.den > 0 ? `${n(s.ga!)} goals against × 3,600 ÷ ${n(parts.den)} s on ice = ${(parts.num / parts.den).toFixed(2)}` : 'No time on ice', muted: parts.den === 0 };
+  if (g.unit === 'total') return { text: `${g.title}: ${n(parts.num)}`, muted: false }; // an actual accumulated count: the sum, not a rate
+  return { text: parts.den > 0 ? `${g.title}: ${n(parts.num)} ÷ ${n(parts.den)} GP = ${goalieText(g, parts.num / parts.den)} per game` : 'No games played', muted: parts.den === 0 };
 }
 
 /**
@@ -259,7 +266,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
       <div className={`pp-side pp-${kind}`}>
         <div className="pp-total">
           <span className="pp-side-label">{label}</span>
-          <b>{value.value === null ? <span className="muted">n/a</span> : goalieText(g.id, value.value)}</b>
+          <b>{value.value === null ? <span className="muted">n/a</span> : goalieText(g, value.value)}</b>
         </div>
         {lines.length === 0 ? (
           <div className="small muted">{board.goalieBasis === 'matchup' ? 'No goalie was in the lineup for a game on the days already played' : 'No goalie in the lineup'}</div>
@@ -267,7 +274,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
           <ul className="pp-lines">
             {lines.map((l) => {
               const pl = resolve(l.id);
-              const c = goalieCalc(g.id, g.title, l, board.goalieBasis, words);
+              const c = goalieCalc(g, l, board.goalieBasis, words);
               return (
                 <li key={l.id} className="pp-line">
                   <span className="pp-name">
@@ -277,10 +284,14 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
                 </li>
               );
             })}
-            {nums.length > 1 && sum.den > 0 && (
+            {nums.length > 1 && (g.unit === 'total' ? true : sum.den > 0) && (
               <li className="pp-line pp-combined">
                 <span className="pp-name small muted">Combined</span>
-                <span className="pp-calc">{g.id === 'svpct' || g.id === 'gaa' ? `${sum.num.toLocaleString('en-US')} ÷ ${sum.den.toLocaleString('en-US')}` : `${sum.num.toLocaleString('en-US')} ÷ ${sum.den.toLocaleString('en-US')} GP`} = {goalieText(g.id, sum.num / sum.den)}</span>
+                <span className="pp-calc">
+                  {g.unit === 'total'
+                    ? `${nums.map((x) => x.num.toLocaleString('en-US')).join(' + ')} = ${sum.num.toLocaleString('en-US')}`
+                    : `${sum.num.toLocaleString('en-US')} ÷ ${sum.den.toLocaleString('en-US')}${g.unit === 'perGame' ? ' GP' : ''} = ${goalieText(g, sum.num / sum.den)}`}
+                </span>
               </li>
             )}
           </ul>
@@ -298,7 +309,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
           <button key={r.id} type="button" title={r.title} aria-pressed={!goalie && r.id === row?.id} onClick={() => onPick(r.id)}>{r.label}</button>
         ))}
         {board.goalies.map((g) => (
-          <button key={g.id} type="button" title={`${g.title} (not projected)`} aria-pressed={goalie?.id === g.id} onClick={() => onPick(`goalie:${g.id}`)}>{g.label}*</button>
+          <button key={g.id} type="button" title={`${g.title} (not projected)`} aria-pressed={goalie?.id === g.id} onClick={() => onPick(`goalie:${g.id}`)}>{goalieLabel(g)}*</button>
         ))}
       </div>
       {goalie ? (

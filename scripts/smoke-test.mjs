@@ -2509,6 +2509,15 @@ try {
         const sides = await pg.locator('.tcs-table tbody tr[data-side] th.tcs-names').allInnerTexts();
         if (sides[0].trim() !== 'You') fail(`matchup ${w}px: the user's team is not listed first: ${sides}`);
         await overflow('results with a breakdown open');
+        // 2026-12-11: the scoreboard needs no scrolling where it fits (it is wide enough to fit from ~850px; phones use the stacked layout), the breakdown is side by side on a desktop and stacked on a phone, and the record counts every category.
+        {
+          const g = await pg.evaluate(() => { const t = document.querySelector('.tcs'), s = [...document.querySelectorAll('#mp-breakdown .mp-bd-sides > .pp-side')].map((e) => e.getBoundingClientRect()); const rec = document.querySelector('.tcs-recc')?.textContent ?? ''; return { scroll: t.scrollWidth - t.clientWidth, side: s.length === 2 && Math.abs(s[0].top - s[1].top) < 2 && s[0].left < s[1].left, stacked: s.length === 2 && s[1].top > s[0].top + 10, rec, cats: document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num').length }; });
+          if (g.scroll > 1) fail(`matchup ${w}px: the scoreboard scrolls sideways by ${g.scroll}px although it should fit`);
+          if (w >= 900 && !g.side) fail(`matchup ${w}px: the breakdown teams are not side by side`);
+          if (w < 900 && !g.stacked) fail(`matchup ${w}px: the breakdown teams are not stacked`);
+          const m = /^(\d+)–(\d+)–(\d+)(?: · (\d+) NP)?$/.exec(g.rec.trim());
+          if (!m || Number(m[1]) + Number(m[2]) + Number(m[3]) + Number(m[4] ?? 0) !== g.cats) fail(`matchup ${w}px: the record "${g.rec}" does not account for all ${g.cats} categories`);
+        }
         await pg.locator('.impact-window button', { hasText: 'Last season' }).click();
         await pg.locator('.areas .area', { hasText: 'Trade Lab' }).click();
         await pg.locator('.areas .area', { hasText: 'Matchup Planner' }).click();
