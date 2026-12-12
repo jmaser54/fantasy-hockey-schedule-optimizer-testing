@@ -184,13 +184,13 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
 
 /** The period choices with their totals (only when the mode has more than one, e.g. playoff rounds). */
 function SummaryCards() {
-  const { windows, selected, dispatch, summarizeWindow, lineupPlayers } = useApp();
+  const { windows, selected, dispatch, summarizeWindow, lineupPlayers, bookPlayers } = useApp();
   const shown = windows.filter((w) => w.id !== 'custom' || selected.id === 'custom');
   return (
     <div className="cards cards-compact">
       {shown.map((w) => {
         const s = summarizeWindow(w);
-        const t = lineupGroupTotals(s.players, lineupPlayers);
+        const t = lineupGroupTotals(s.players, bookPlayers ?? lineupPlayers);
         const pct = t.all.scheduled ? Math.round((t.all.inLineup / t.all.scheduled) * 100) : 0;
         return (
           <button
@@ -227,11 +227,11 @@ const mondayOf = (d: ISODate) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTC
  * your-changes bar; shown once above both views) or, with part="calendar", the day calendar (Set Lineup's day picker).
  */
 export function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: Window; date?: ISODate; onDate: (d: ISODate) => void; part: 'summary' | 'calendar'; switcher?: ReactNode }) {
-  const { days, summarizeWindow, lineupPlayers, dispatch } = useApp();
+  const { days, summarizeWindow, lineupPlayers, bookPlayers, rosterOn, dispatch } = useApp();
   const seats = useSeats();
   const summary = summarizeWindow(w);
-  const t = lineupGroupTotals(summary.players, lineupPlayers);
-  const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), lineupPlayers, seats), [w.dates, days, lineupPlayers, seats]);
+  const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers);
+  const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), rosterOn ?? lineupPlayers, seats), [w.dates, days, lineupPlayers, rosterOn, seats]);
   const byDate = new Map(perDay.map((d) => [d.date, d]));
   const manualDates = perDay.filter((d) => d.manual).map((d) => d.date);
   // Calendar rows Monday–Sunday covering the period; dates outside it stay blank (e.g. gaps between rounds).
@@ -331,11 +331,11 @@ const matchupOf = (day: DayResult, id: string): { text: string; game?: Game } =>
 
 /** Saves one date's new lineup (only that date changes), as before. True once saved; false (and a toast) if it failed. */
 export function useSaveDay() {
-  const { state, dispatch, lineupPlayers, data, toast, team } = useApp();
+  const { state, dispatch, lineupPlayers, rosterOn, data, toast, team } = useApp();
   const seats = useSeats();
   return (date: ISODate, next: Lineup): boolean => {
     try {
-      const override = team?.makeOverride ? team.makeOverride(date, next) : overrideFor(date, next, team?.rosterOn?.(date) ?? lineupPlayers, seats, data.schedule, state.manual[date]?.notes);
+      const override = team?.makeOverride ? team.makeOverride(date, next) : overrideFor(date, next, team?.rosterOn?.(date) ?? rosterOn?.(date) ?? lineupPlayers, seats, data.schedule, state.manual[date]?.notes);
       dispatch({ type: 'setManual', date, override });
     } catch {
       toast('That change couldn’t be saved.');
@@ -348,8 +348,8 @@ export function useSaveDay() {
 
 /** The team's players on a date: the saved roster in Games Optimizer, the team's members by date in a scoped context. */
 function useRosterOn(date: ISODate): LineupPlayer[] {
-  const { lineupPlayers, team } = useApp();
-  return team?.rosterOn ? team.rosterOn(date) : lineupPlayers;
+  const { lineupPlayers, rosterOn, team } = useApp();
+  return team?.rosterOn ? team.rosterOn(date) : rosterOn ? rosterOn(date) : lineupPlayers;
 }
 
 export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: string, el: HTMLElement) => void; onFill: (seatKey: string, el: HTMLElement) => void }) {

@@ -52,7 +52,9 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   const m = root.state.matchup;
   // My team is my Games Optimizer roster and lineups as they are (2026-12-10); only the opponent's pool is entered here. Everyone in the opponent's pool counts as a member on every date (the daily lineup decides who contributes), so dates from an earlier version's "roster changes" are not applied to either team.
   const team: { intervals: MembershipInterval[]; overrides: Record<ISODate, DayOverride> } = key === 'me' ? { intervals: [], overrides: {} } : { intervals: [], overrides: m.opponent.overrides };
-  const current: readonly RosterEntry[] = key === 'me' ? root.state.roster : m.opponent.roster;
+  const current: readonly RosterEntry[] = key === 'me' ? root.rosterBook ?? root.state.roster : m.opponent.roster;
+  // The user's roster events resolve my team's membership and IR per date (Matchup Planner 2.0); the opponent's pool and a save without events are unchanged.
+  const playersOn = key === 'me' ? root.rosterOn : undefined;
   const currentIds = new Set(current.map((e) => e.playerId));
   const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
   const map = new Map<string, Player>();
@@ -61,7 +63,7 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
     if (p) map.set(e.playerId, p);
   }
   const players = toLineupPlayers([...current, ...former], map);
-  const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals };
+  const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals, ...(playersOn ? { playersOn } : {}) };
   return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}) } };
 }
 

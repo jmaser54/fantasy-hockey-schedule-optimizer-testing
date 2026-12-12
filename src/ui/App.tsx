@@ -5,13 +5,14 @@ import { pageTitle } from './pageTitle.ts';
 import { applyEligibility } from '../domain/eligibility.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
-import { expandSeats, freezeOverride, optimizeDates, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
+import { expandSeats, legacyFreezes, optimizeDatesOn, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { describeGaps } from '../domain/setupGaps.ts';
-import { toLineupPlayers } from '../domain/roster.ts';
 import { matchupIdMigrations } from '../state/matchupState.ts';
-import type { ISODate, Player } from '../domain/types.ts';
-import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds } from '../state/appState.ts';
+import { timelineRosters } from '../domain/rosterTimeline.ts';
+import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
+import { useToday } from './useToday.ts';
+import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import brandMark from '../assets/calendarstick-mark.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
@@ -175,7 +176,10 @@ export function App() {
     window.scrollTo(0, 0);
   }, [about]);
   // Muted "needs your input" marks on League Settings and Roster (2026-11-26), each cleared only by completing it.
-  const needs = setupNeeds(state);
+  // The roster the app shows is the one rostered today (roster events, Matchup Planner 2.0); `state` stays the stored state (saving, the reducer).
+  const today = useToday();
+  const effective = useMemo(() => effectiveState(state, today), [state, today]);
+  const needs = setupNeeds(effective);
   // What each "!" is waiting for (2026-12-01): League Settings names its incomplete fields, My Roster says it is empty; the My Team area lists both.
   const leagueText = needs.league ? `League Settings is incomplete: ${describeGaps(leagueSetupGaps(state))}.` : '';
   const rosterText = needs.roster ? 'My Roster is empty: add at least one player.' : '';
@@ -233,7 +237,7 @@ export function App() {
                   onClick={() => go(t.id)}
                 >
                   {t.label}
-                  {t.id === 'roster' && state.roster.length > 0 && <span className="count">{state.roster.length}</span>}
+                  {t.id === 'roster' && effective.roster.length > 0 && <span className="count">{effective.roster.length}</span>}
                   {mark && <NeedsMark />}
                 </button>
               );
@@ -258,7 +262,8 @@ export function App() {
         )}
         {status.state === 'ready' && (
           <Ready
-            state={state}
+            state={effective}
+            book={state.roster}
             dispatch={dispatch}
             data={status.data}
             toast={toast}
@@ -365,6 +370,8 @@ interface PeriodControls {
 
 function Ready(props: {
   state: AppCtx['state'];
+  /** The stored roster book: every player the user has had, has or has scheduled (`state.roster` here is only today's roster). */
+  book: RosterEntry[];
   dispatch: AppCtx['dispatch'];
   data: AppCtx['data'];
   toast: AppCtx['toast'];
@@ -377,7 +384,7 @@ function Ready(props: {
   onOpenSettings: () => void;
   children: React.ReactNode;
 }) {
-  const { state, dispatch: baseDispatch, toast } = props;
+  const { state, book, dispatch: baseDispatch, toast } = props;
   // The user's league eligibility overrides (League Settings) are applied once, here, to the whole directory: every table, search, filter, lineup, schedule, trade and card below reads the same positions.
   const data = useMemo(() => ({ ...props.data, players: applyEligibility(props.data.players, state.eligibility) as typeof props.data.players }), [props.data, state.eligibility]);
 
@@ -385,11 +392,11 @@ function Ready(props: {
 
   // Saved ids that now resolve under a different id (e.g. espn-123 → nhl-456) are migrated once.
   useEffect(() => {
-    for (const e of state.roster) {
+    for (const e of book) {
       const p = lookup.resolve(e.playerId);
       if (p && p.id !== e.playerId) baseDispatch({ type: 'replacePlayer', from: e.playerId, to: p.id });
     }
-  }, [lookup, state.roster, baseDispatch]);
+  }, [lookup, book, baseDispatch]);
 
   // The same for the ids the matchup holds (the opponent's roster, roster-membership intervals, matchup lineups, vacancy records): rewritten once, everywhere.
   useEffect(() => {
@@ -480,33 +487,33 @@ function Ready(props: {
 
   const playersMap = useMemo(() => {
     const m = new Map<string, Player>();
-    for (const e of state.roster) {
+    for (const e of book) {
       const p = lookup.resolve(e.playerId);
       if (p) m.set(e.playerId, p);
     }
     return m;
-  }, [state.roster, lookup]);
-  const lineupPlayers = useMemo(() => toLineupPlayers(state.roster, playersMap), [state.roster, playersMap]);
+  }, [book, lookup]);
+  // Roster events (Matchup Planner 2.0): today's roster, and the roster of each date plus the book's players for window totals (src/domain/rosterTimeline.ts). Without events there is only
+  // today's roster (the whole roster) and every date uses it, as before.
+  const { lineupPlayers, rosterOn, bookPlayers } = useMemo(() => timelineRosters(book, state.rosterEvents, state.roster, playersMap), [book, state.rosterEvents, state.roster, playersMap]);
 
   // Days edited with the old Start/Sit buttons are saved as exact lineups (once), so later
   // star changes leave every manually edited day as it is. What the user sees is unchanged.
   useEffect(() => {
-    const older = Object.entries(state.manual).filter(([, o]) => !o.lineup);
-    if (older.length === 0 || !isLeagueComplete(state.league)) return;
-    const seats = expandSeats(state.league.slots);
-    for (const [date, o] of older) dispatch({ type: 'setManual', date, override: freezeOverride(date, lineupPlayers, seats, data.schedule, o) });
-  }, [state.manual, state.league, lineupPlayers, data.schedule, dispatch]);
+    if (!isLeagueComplete(state.league)) return;
+    for (const [date, override] of legacyFreezes(state.manual, rosterOn ?? (() => lineupPlayers), expandSeats(state.league.slots), data.schedule)) dispatch({ type: 'setManual', date, override });
+  }, [state.manual, state.league, lineupPlayers, rosterOn, data.schedule, dispatch]);
 
   const allDates = useMemo(() => [...new Set(windows.flatMap((w) => w.dates))].sort(), [windows]);
   const days = useMemo(
-    () => optimizeDates(allDates, lineupPlayers, state.league, data.schedule, state.manual),
-    [allDates, lineupPlayers, state.league, data.schedule, state.manual],
+    () => optimizeDatesOn(allDates, rosterOn ?? (() => lineupPlayers), state.league, data.schedule, state.manual),
+    [allDates, lineupPlayers, rosterOn, state.league, data.schedule, state.manual],
   );
 
   const summarizeWindow = useCallback(
-    (w: Window, d: Map<ISODate, DayResult> = days, roster: LineupPlayer[] = lineupPlayers) =>
+    (w: Window, d: Map<ISODate, DayResult> = days, roster: LineupPlayer[] = bookPlayers ?? lineupPlayers) =>
       summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), roster, w.start, w.end),
-    [days, lineupPlayers],
+    [days, lineupPlayers, bookPlayers],
   );
 
   // An empty Custom mode has no window yet: the tabs wait for dates, but settings still work.
@@ -522,6 +529,8 @@ function Ready(props: {
     weekWindow,
     selected: selected ?? placeholder,
     lineupPlayers,
+    ...(rosterOn ? { rosterOn, rosterBook: book } : {}),
+    ...(bookPlayers ? { bookPlayers } : {}),
     days,
     summarizeWindow,
     toast,

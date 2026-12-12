@@ -21,6 +21,8 @@ export interface TeamRoster {
   /** Ids on the team's current roster. */
   current: ReadonlySet<string>;
   intervals: readonly MembershipInterval[];
+  /** The team's players on a date, when the roster is resolved per date (the user's roster events, Matchup Planner 2.0). Absent: `players` filtered by `current` and `intervals`, as before. */
+  playersOn?: (date: ISODate) => readonly LineupPlayer[];
 }
 
 /**
@@ -32,7 +34,7 @@ export function isMemberOn(team: Pick<TeamRoster, 'current' | 'intervals'>, id: 
   return own.length > 0 ? intervalsContain(own, date) : team.current.has(id);
 }
 
-export const membersOn = (team: TeamRoster, date: ISODate): LineupPlayer[] => team.players.filter((p) => isMemberOn(team, p.id, date));
+export const membersOn = (team: TeamRoster, date: ISODate): LineupPlayer[] => (team.playersOn ? [...team.playersOn(date)] : team.players.filter((p) => isMemberOn(team, p.id, date)));
 
 // ---------------------------------------------------------------------------
 // Vacancy repair

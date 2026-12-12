@@ -1,4 +1,4 @@
-import { isValidISODate } from '../domain/dates.ts';
+import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
@@ -8,6 +8,7 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
+import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
@@ -44,7 +45,13 @@ export interface AppState {
   periodsReviewed: boolean;
   custom: { start: ISODate; end: ISODate };
   selection: Selection;
+  /**
+   * The roster BOOK (Matchup Planner 2.0): the entries (stars, position overrides, the legacy IR flag) of every player the user has had, has or has scheduled. With no `rosterEvents` it is
+   * exactly the roster. Who is rostered on a given date comes from `rosterEvents` (src/domain/rosterTimeline.ts); the app resolves today's roster once, at the root (`effectiveState`).
+   */
   roster: RosterEntry[];
+  /** Dated roster membership and IR changes (null date = legacy baseline). Empty for every save that has never used them: the book is then the roster, as before. */
+  rosterEvents: RosterEvent[];
   /** The user's league eligibility overrides (League Settings, 2026-12-02): player key → positions. Browser-local, never in the published data; empty for users who never customize. */
   eligibility: EligibilityOverrides;
   /** Players the user created because no data record matched. */
@@ -89,6 +96,7 @@ export function initialState(): AppState {
     custom: { start: DEFAULT_PERIODS[0]!.start, end: DEFAULT_PERIODS[DEFAULT_PERIODS.length - 1]!.end },
     selection: DEFAULT_PERIODS[0]!.id,
     roster: [],
+    rosterEvents: [],
     eligibility: {},
     customPlayers: [],
     manual: {},
@@ -105,12 +113,13 @@ export type Action =
   | { type: 'setLeague'; league: LeagueConfig }
   | { type: 'setScoring'; scoring: ScoringSettings }
   | { type: 'setEligibility'; eligibility: EligibilityOverrides }
-  | { type: 'addPlayers'; ids: string[] }
-  | { type: 'removePlayer'; id: string }
-  | { type: 'updateEntry'; id: string; patch: Partial<Omit<RosterEntry, 'playerId'>> }
+  /** `date` (default: today, US Eastern) matters only once the save has roster events: it is when a re-added or dropped player's new status starts. */
+  | { type: 'addPlayers'; ids: string[]; date?: ISODate }
+  | { type: 'removePlayer'; id: string; date?: ISODate }
+  | { type: 'updateEntry'; id: string; patch: Partial<Omit<RosterEntry, 'playerId'>>; date?: ISODate }
   | { type: 'replacePlayer'; from: string; to: string }
   | { type: 'addCustomPlayer'; player: Player }
-  | { type: 'clearRoster' }
+  | { type: 'clearRoster'; date?: ISODate }
   | { type: 'setManual'; date: ISODate; override: DayOverride | null }
   | { type: 'clearManual'; dates?: ISODate[] }
   /** Move a player to or from IR and save the re-optimized days in one step (`planIrChange`). */
@@ -162,8 +171,33 @@ export function proposedRoster(state: Pick<AppState, 'roster' | 'scenario'>): Ro
   return [...kept, ...state.scenario.adds.filter((id) => !have.has(id)).map((id) => ({ playerId: id, onIr: false }))];
 }
 
+/**
+ * The state the app reads (everything but the reducer and storage): the roster is the one rostered on `today` (US Eastern), resolved from the book and the roster events, so a change dated
+ * tomorrow does not show until tomorrow. With no events it is `state` itself (same object), so nothing downstream sees a difference.
+ */
+export function effectiveState(state: AppState, today: ISODate): AppState {
+  if (!hasEvents(state.rosterEvents)) return state;
+  return { ...state, roster: [...entriesOn(state.roster, state.rosterEvents, today)] };
+}
+
 export function hasScenario(s: Scenario): boolean {
   return s.drops.length > 0 || s.adds.length > 0;
+}
+
+/**
+ * Dropping players once the save has a timeline: a dated `out` event, never a deletion. The roster-book entry, the player's earlier events and every lineup stay, so history before
+ * `date` is untouched. A player with no events first gets a baseline (the status they had on every date until now). A player not rostered on `date` is left alone.
+ * The lineups that still name a dropped player are not edited here (the transaction planner does that in a later batch); the optimizer already reports a seat held by a non-member.
+ */
+function dropWithTimeline(state: AppState, ids: readonly string[], date: ISODate): AppState {
+  let events = state.rosterEvents;
+  for (const id of ids) {
+    const entry = state.roster.find((e) => e.playerId === id);
+    if (!entry || statusOn(events, entry, id, date) === 'out') continue;
+    events = appendEvent(events, { playerId: id, date, status: 'out' }, entry.onIr ? 'ir' : 'active');
+  }
+  const drops = new Set(ids);
+  return { ...state, rosterEvents: events, scenario: { ...state.scenario, drops: state.scenario.drops.filter((d) => !drops.has(d)) } };
 }
 
 /** The Games Optimizer / app reducer proper. `reducer` below wraps it to keep the matchup's vacancy provenance in step; nested actions here call this, never the wrapper. */
@@ -188,9 +222,18 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'addPlayers': {
       const have = new Set(state.roster.map((e) => e.playerId));
       const added = action.ids.filter((id) => !have.has(id) && (have.add(id), true));
-      return { ...state, roster: [...state.roster, ...added.map((playerId) => ({ playerId, onIr: false }))] };
+      const next = { ...state, roster: [...state.roster, ...added.map((playerId) => ({ playerId, onIr: false }))] };
+      if (!hasEvents(state.rosterEvents)) return next;
+      // A player already in the book who is not rostered today (dropped earlier, or not yet added) is active again from `date`; a new one has no events and is rostered on every date, as before.
+      const date = action.date ?? easternToday();
+      let events = state.rosterEvents;
+      for (const id of new Set(action.ids)) {
+        if (state.roster.some((e) => e.playerId === id) && events.some((e) => e.playerId === id) && !isRosteredOn(state.roster, events, id, date)) events = appendEvent(events, { playerId: id, date, status: 'active' });
+      }
+      return events === state.rosterEvents ? next : { ...next, rosterEvents: events };
     }
     case 'removePlayer':
+      if (hasEvents(state.rosterEvents)) return dropWithTimeline(state, [action.id], action.date ?? easternToday());
       return {
         ...state,
         roster: state.roster.filter((e) => e.playerId !== action.id),
@@ -206,22 +249,50 @@ export function baseReducer(state: AppState, action: Action): AppState {
         if (!next.preferred) delete next.preferred;
         return next;
       });
+      // A player with events takes their IR status from them, so an IR change is also a dated event (never silently ignored); the entry's flag follows for the legacy readers.
+      if (action.patch.onIr !== undefined && state.rosterEvents.some((e) => e.playerId === action.id)) {
+        const date = action.date ?? easternToday();
+        if (isRosteredOn(state.roster, state.rosterEvents, action.id, date)) {
+          return { ...state, roster, rosterEvents: appendEvent(state.rosterEvents, { playerId: action.id, date, status: action.patch.onIr ? 'ir' : 'active' }) };
+        }
+      }
       return { ...state, roster };
     }
     case 'replacePlayer': {
-      if (state.roster.some((e) => e.playerId === action.to)) return baseReducer(state, { type: 'removePlayer', id: action.from });
+      // The same player under a new id (a genuine migration, not a drop): their events and lineups move with them.
+      const rosterEvents = hasEvents(state.rosterEvents) ? renameEventPlayer(state.rosterEvents, action.from, action.to) : state.rosterEvents;
+      if (state.roster.some((e) => e.playerId === action.to)) {
+        if (hasEvents(state.rosterEvents)) {
+          return {
+            ...state,
+            roster: state.roster.filter((e) => e.playerId !== action.from),
+            rosterEvents,
+            manual: mapPlayerInManual(state.manual, action.from, action.to),
+            scenario: { ...state.scenario, drops: state.scenario.drops.filter((d) => d !== action.from) },
+          };
+        }
+        return baseReducer(state, { type: 'removePlayer', id: action.from });
+      }
       return {
         ...state,
         roster: state.roster.map((e) => (e.playerId === action.from ? { ...e, playerId: action.to } : e)),
+        rosterEvents,
         manual: mapPlayerInManual(state.manual, action.from, action.to),
       };
     }
     case 'addCustomPlayer':
       return { ...state, customPlayers: [...state.customPlayers.filter((p) => p.id !== action.player.id), action.player] };
-    case 'clearRoster':
+    case 'clearRoster': {
+      // Once the save has a timeline nothing is discarded: everyone rostered on `date` is dropped by a dated event; the book, the events and the lineups stay.
+      if (hasEvents(state.rosterEvents)) {
+        const date = action.date ?? easternToday();
+        const ids = state.roster.filter((e) => isRosteredOn(state.roster, state.rosterEvents, e.playerId, date)).map((e) => e.playerId);
+        return { ...dropWithTimeline(state, ids, date), scenario: { ...state.scenario, drops: [] } };
+      }
       // removePlayer for everyone: manual lineups and trade drops only reference roster
       // players, so they go too. Settings, rounds, custom players and trade adds are kept.
       return { ...state, roster: [], manual: {}, scenario: { ...state.scenario, drops: [] } };
+    }
     case 'setManual': {
       const manual = { ...state.manual };
       if (action.override && !isEmptyOverride(action.override)) manual[action.date] = action.override;
@@ -264,7 +335,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'matchupOpponentRoster': {
       // The user's own roster edits, run on the opponent's entries. Only the resulting roster is taken: the opponent's lineups keep every id (removing a player erases nothing there).
       const opp = state.matchup.opponent;
-      const roster = baseReducer({ ...state, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO }, action.action).roster;
+      const roster = baseReducer({ ...state, roster: opp.roster, rosterEvents: [], manual: {}, scenario: EMPTY_SCENARIO }, action.action).roster; // the user's roster events never reach the opponent's edit
       const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
     }
@@ -273,6 +344,13 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'load':
       return action.state;
     case 'scenarioApply': {
+      if (hasEvents(state.rosterEvents)) {
+        // Applying a trade drops and adds players like any other drop and add: dated events, no deletions.
+        let next = state;
+        for (const id of state.scenario.drops) next = baseReducer(next, { type: 'removePlayer', id });
+        next = baseReducer(next, { type: 'addPlayers', ids: state.scenario.adds });
+        return { ...next, scenario: EMPTY_SCENARIO, tradeSim: null };
+      }
       let manual = state.manual;
       for (const id of state.scenario.drops) manual = withoutPlayerInManual(manual, id);
       return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO, tradeSim: null };
@@ -419,6 +497,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     custom,
     selection: typeof data.selection === 'string' ? data.selection : base.selection,
     roster: roster ?? [],
+    rosterEvents: loadEvents(data.rosterEvents),
     eligibility: loadEligibility(data.eligibility),
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),

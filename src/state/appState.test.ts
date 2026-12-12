@@ -5,7 +5,9 @@ import { DEFAULT_LEAGUE, DEFAULT_PERIODS, isLeagueComplete, validateLeague } fro
 import { player as lp, sched, slots } from '../domain/testUtils.ts';
 import type { LeagueConfig, Player } from '../domain/types.ts';
 import { DEFAULT_SCORING } from '../domain/scoring.ts';
-import { STORAGE_KEY, customInsightsReady, deserialize, initialState, proposedRoster, reducer, serialize, setupNeeds, storageKeyFor, type AppState } from './appState.ts';
+import { STORAGE_KEY, customInsightsReady, deserialize, effectiveState, initialState, proposedRoster, reducer, serialize, setupNeeds, storageKeyFor, type AppState } from './appState.ts';
+import { evaluateSavedRoster } from '../data/evaluatorData.ts';
+import { statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
 
 const CONFIRMED = { ...DEFAULT_SCORING, confirmed: true };
 
@@ -424,5 +426,176 @@ describe('league eligibility overrides persistence (2026-12-02)', () => {
     st = reducer(st, { type: 'addPlayers', ids: ['nhl-1'] });
     st = reducer(st, { type: 'clearRoster' });
     expect(st.eligibility).toEqual({ 'nhl-1': ['C'] });
+  });
+});
+
+describe('roster events: the roster book, dated drops and migration (Matchup Planner 2.0, Batch 1)', () => {
+  const ev = (playerId: string, date: string | null, status: RosterEvent['status']): RosterEvent => ({ playerId, date, status });
+  const withEvents = (events: RosterEvent[], roster = ['a', 'b', 'c']): AppState => {
+    const s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: roster });
+    return { ...s, rosterEvents: events };
+  };
+  const ids = (s: AppState) => s.roster.map((e) => e.playerId);
+
+  it('legacy saves have no events and load as before; events round-trip; malformed ones are skipped', () => {
+    const legacy = JSON.parse(serialize(reducer(initialState(), { type: 'addPlayers', ids: ['a'] })));
+    delete legacy.rosterEvents;
+    const loaded = deserialize(JSON.stringify(legacy)).state;
+    expect(loaded.rosterEvents).toEqual([]);
+    expect(ids(loaded)).toEqual(['a']);
+    const s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-09', 'out')]);
+    expect(deserialize(serialize(s)).state.rosterEvents).toEqual(s.rosterEvents);
+    const bad = JSON.parse(serialize(s));
+    bad.rosterEvents = [ev('a', null, 'active'), { playerId: 'a', date: 'soon', status: 'out' }, 7, { playerId: 'b', date: '2027-03-09', status: 'ir' }];
+    expect(deserialize(JSON.stringify(bad)).state.rosterEvents).toEqual([ev('a', null, 'active'), ev('b', '2027-03-09', 'ir')]);
+    expect(initialState().rosterEvents).toEqual([]);
+  });
+
+  it('with no events nothing changes: removal still deletes, Clear Roster still clears, replacement still renames, and no events appear', () => {
+    let s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: ['a', 'b', 'c'] });
+    s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a', X: 'b' } } });
+    const removed = reducer(s, { type: 'removePlayer', id: 'a', date: '2027-03-05' });
+    expect(ids(removed)).toEqual(['b', 'c']);
+    expect(removed.manual['2027-03-02']!.lineup).toEqual({ C: null, X: 'b' });
+    expect(removed.rosterEvents).toEqual([]);
+    const cleared = reducer(s, { type: 'clearRoster', date: '2027-03-05' });
+    expect(cleared.roster).toEqual([]);
+    expect(cleared.manual).toEqual({});
+    expect(cleared.rosterEvents).toEqual([]);
+    const replaced = reducer(s, { type: 'replacePlayer', from: 'a', to: 'z' });
+    expect(ids(replaced)).toEqual(['z', 'b', 'c']);
+    expect(replaced.rosterEvents).toEqual([]);
+    expect(effectiveState(s, '2027-03-05')).toBe(s); // the same object: nothing downstream sees a difference
+  });
+
+  it('the effective state is the roster of today: a scheduled change shows only when its date arrives', () => {
+    const s = withEvents([ev('b', null, 'active'), ev('b', '2027-03-14', 'out'), ev('c', '2027-03-14', 'active'), ev('a', null, 'active'), ev('a', '2027-03-10', 'ir')]);
+    expect(ids(effectiveState(s, '2027-03-09'))).toEqual(['a', 'b']);
+    expect(effectiveState(s, '2027-03-09').roster.find((e) => e.playerId === 'a')!.onIr).toBe(false);
+    expect(effectiveState(s, '2027-03-10').roster.find((e) => e.playerId === 'a')!.onIr).toBe(true);
+    expect(ids(effectiveState(s, '2027-03-14'))).toEqual(['a', 'c']);
+    expect(ids(s)).toEqual(['a', 'b', 'c']); // the stored book is untouched
+    expect(setupNeeds(effectiveState(withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')], ['a']), '2027-03-06')).roster).toBe(true); // everyone dropped: the roster is empty again
+  });
+
+  it('an ordinary drop is a dated "out" event: the book entry, earlier events, lineups and attributes all stay', () => {
+    let s = withEvents([]);
+    s = reducer(s, { type: 'updateEntry', id: 'a', patch: { preferred: true, positionsOverride: ['C'] } });
+    s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a' } } });
+    const dropped = reducer({ ...s, rosterEvents: [ev('b', null, 'active')] }, { type: 'removePlayer', id: 'a', date: '2027-03-05' });
+    expect(ids(dropped)).toEqual(['a', 'b', 'c']); // nothing deleted
+    expect(dropped.roster[0]).toMatchObject({ playerId: 'a', preferred: true, positionsOverride: ['C'] });
+    expect(dropped.manual).toEqual(s.manual); // past lineups untouched
+    expect(dropped.rosterEvents).toEqual([ev('b', null, 'active'), ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]); // a baseline keeps his past
+    expect(statusOn(dropped.rosterEvents, dropped.roster[0], 'a', '2027-03-04')).toBe('active');
+    expect(statusOn(dropped.rosterEvents, dropped.roster[0], 'a', '2027-03-05')).toBe('out');
+    // dropping someone who is already out, or not in the book, adds nothing
+    expect(reducer(dropped, { type: 'removePlayer', id: 'a', date: '2027-03-06' }).rosterEvents).toEqual(dropped.rosterEvents);
+    expect(reducer(dropped, { type: 'removePlayer', id: 'zzz', date: '2027-03-06' }).rosterEvents).toEqual(dropped.rosterEvents);
+    // and a trade-lab draft drop of the player is cleaned up as before
+    const draft = reducer({ ...s, rosterEvents: [ev('b', null, 'active')] }, { type: 'scenario', scenario: { drops: ['a'], adds: [] } });
+    expect(reducer(draft, { type: 'removePlayer', id: 'a', date: '2027-03-05' }).scenario.drops).toEqual([]);
+  });
+
+  it('adding a dropped player again makes them active from the date; a player already rostered, or new, adds no event', () => {
+    const s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
+    const back = reducer(s, { type: 'addPlayers', ids: ['a', 'b', 'new'], date: '2027-03-09' });
+    expect(ids(back)).toEqual(['a', 'b', 'c', 'new']);
+    expect(back.rosterEvents).toEqual([...s.rosterEvents, ev('a', '2027-03-09', 'active')]);
+    expect(statusOn(back.rosterEvents, back.roster[0], 'a', '2027-03-07')).toBe('out'); // the gap stays a gap
+    expect(statusOn(back.rosterEvents, back.roster[0], 'a', '2027-03-09')).toBe('active');
+  });
+
+  it('an IR change of a player with events is a dated event, not a silently ignored flag', () => {
+    const s = withEvents([ev('a', null, 'active')]);
+    const ir = reducer(s, { type: 'updateEntry', id: 'a', patch: { onIr: true }, date: '2027-03-06' });
+    expect(ir.rosterEvents).toEqual([ev('a', null, 'active'), ev('a', '2027-03-06', 'ir')]);
+    expect(effectiveState(ir, '2027-03-05').roster[0]!.onIr).toBe(false);
+    expect(effectiveState(ir, '2027-03-06').roster[0]!.onIr).toBe(true);
+    // a player with no events keeps the legacy path (the flag itself)
+    const legacy = reducer(s, { type: 'updateEntry', id: 'b', patch: { onIr: true }, date: '2027-03-06' });
+    expect(legacy.rosterEvents).toEqual(s.rosterEvents);
+    expect(legacy.roster.find((e) => e.playerId === 'b')!.onIr).toBe(true);
+    // a star change is not an event
+    expect(reducer(s, { type: 'updateEntry', id: 'a', patch: { preferred: true } }).rosterEvents).toEqual(s.rosterEvents);
+  });
+
+  it('Clear Roster with events keeps everything: the book, the events and the lineups; everyone is dropped from the date', () => {
+    let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-20', 'out')]);
+    s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a', X: 'b' } } });
+    const cleared = reducer(s, { type: 'clearRoster', date: '2027-03-06' });
+    expect(ids(cleared)).toEqual(['a', 'b', 'c']);
+    expect(cleared.manual).toEqual(s.manual);
+    expect(effectiveState(cleared, '2027-03-05').roster.map((e) => e.playerId)).toEqual(['a', 'b', 'c']); // history before the date is intact
+    expect(effectiveState(cleared, '2027-03-06').roster).toEqual([]);
+    expect(cleared.rosterEvents.slice(0, 2)).toEqual(s.rosterEvents); // earlier events kept in place
+    expect(setupNeeds(effectiveState(cleared, '2027-03-06')).roster).toBe(true);
+    // clearing twice adds nothing
+    expect(reducer(cleared, { type: 'clearRoster', date: '2027-03-07' }).rosterEvents).toEqual(cleared.rosterEvents);
+  });
+
+  it('Applying a trade with events drops and adds by dated events; nothing is deleted and former players do not come back', () => {
+    let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-01', 'out')]);
+    s = reducer(s, { type: 'scenario', scenario: { drops: ['b'], adds: ['d'] } });
+    const applied = reducer(s, { type: 'scenarioApply' });
+    expect(ids(applied)).toEqual(['a', 'b', 'c', 'd']); // b stays in the book
+    const today = '2099-01-01';
+    expect(effectiveState(applied, today).roster.map((e) => e.playerId)).toEqual(['c', 'd']); // a stays out, b is dropped, d is added
+    expect(applied.scenario).toEqual({ drops: [], adds: [] });
+    expect(applied.tradeSim).toBeNull();
+    // the same trade without events is the legacy proposal
+    const legacy = reducer(reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: ['a', 'b', 'c'] }), { type: 'scenario', scenario: { drops: ['b'], adds: ['d'] } });
+    expect(ids(reducer(legacy, { type: 'scenarioApply' }))).toEqual(['a', 'c', 'd']);
+    // the preview Trade Lab shows (built from the effective roster) is the roster the applied trade gives
+    expect(proposedRoster({ roster: effectiveState(s, today).roster, scenario: s.scenario }).map((e) => e.playerId)).toEqual(effectiveState(applied, today).roster.map((e) => e.playerId));
+  });
+
+  it('an id that now resolves under another id keeps its events and lineups (a migration, not a drop)', () => {
+    let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-09', 'out'), ev('b', '2027-03-02', 'active')]);
+    s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a' } } });
+    const renamed = reducer(s, { type: 'replacePlayer', from: 'a', to: 'nhl-1' });
+    expect(ids(renamed)).toEqual(['nhl-1', 'b', 'c']);
+    expect(renamed.rosterEvents).toEqual([ev('nhl-1', null, 'active'), ev('nhl-1', '2027-03-09', 'out'), ev('b', '2027-03-02', 'active')]);
+    expect(renamed.manual['2027-03-02']!.lineup).toEqual({ C: 'nhl-1' });
+    // the target already in the book: the old entry goes, its events and lineups move to the target
+    const merged = reducer(renamed, { type: 'replacePlayer', from: 'b', to: 'c' });
+    expect(ids(merged)).toEqual(['nhl-1', 'c']);
+    expect(merged.rosterEvents.filter((e) => e.playerId === 'c')).toEqual([ev('c', '2027-03-02', 'active')]);
+    expect(merged.rosterEvents.some((e) => e.playerId === 'b')).toBe(false);
+  });
+
+  it('the opponent\'s roster edits never read or change the user\'s roster events', () => {
+    let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y'] } });
+    const events = s.rosterEvents;
+    const after = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } });
+    expect(after.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['y']); // the opponent's drop is a plain removal
+    expect(after.rosterEvents).toEqual(events);
+    expect(after.roster).toEqual(s.roster);
+    const cleared = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'clearRoster' } });
+    expect(cleared.matchup.opponent.roster).toEqual([]);
+    expect(cleared.rosterEvents).toEqual(events);
+  });
+
+  it('New Matchup keeps the user\'s roster book, events and lineups', () => {
+    let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
+    s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a' } } });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } });
+    const fresh = reducer(s, { type: 'matchupNew' });
+    expect(fresh.matchup.opponent.roster).toEqual([]);
+    expect(fresh.roster).toEqual(s.roster);
+    expect(fresh.rosterEvents).toEqual(s.rosterEvents);
+    expect(fresh.manual).toEqual(s.manual);
+  });
+
+  it('the evaluator and the trade draft read the effective roster, not the book', () => {
+    const s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
+    const eff = effectiveState(s, '2027-03-06');
+    const stats = { skaters: [], fetchedAt: '2027-03-06T00:00:00Z', season: '20262027' } as never;
+    const books = evaluateSavedRoster(s, [P('a', 'AAA'), P('b', 'BBB'), P('c', 'CCC')], stats);
+    const effective = evaluateSavedRoster(eff, [P('a', 'AAA'), P('b', 'BBB'), P('c', 'CCC')], stats);
+    expect(books.evaluation.roster.length).toBe(3);
+    expect(effective.evaluation.roster.length).toBe(2); // the dropped player is not evaluated as rostered
+    expect(proposedRoster({ roster: eff.roster, scenario: { drops: ['b'], adds: [] } }).map((e) => e.playerId)).toEqual(['c']);
   });
 });

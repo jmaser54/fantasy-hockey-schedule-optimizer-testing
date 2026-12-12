@@ -317,9 +317,15 @@ export function benchStatus(day: DayResult, playerId: string, players: ReadonlyM
 }
 
 /** Per-day figures for the period overview, straight from the day results (no new optimization). */
-export function summarizeDays(days: readonly DayResult[], roster: readonly LineupPlayer[], seats: readonly Seat[]): DaySummary[] {
-  const players = new Map(roster.map((p) => [p.id, p]));
+export function summarizeDays(days: readonly DayResult[], roster: readonly LineupPlayer[] | ((date: ISODate) => readonly LineupPlayer[]), seats: readonly Seat[]): DaySummary[] {
+  // A function gives each date's own roster (Matchup Planner 2.0: membership and IR by date); a list is the one roster of every date, as before.
+  const cache = new Map<ISODate, Map<string, LineupPlayer>>();
+  const playersOf = (date: ISODate) => {
+    if (typeof roster !== 'function') return (cache.get('') ?? cache.set('', new Map(roster.map((p) => [p.id, p]))).get('')!);
+    return cache.get(date) ?? cache.set(date, new Map(roster(date).map((p) => [p.id, p]))).get(date)!;
+  };
   return days.map((d) => {
+    const players = playersOf(d.date);
     // Every benched player with a game, classified by the existing gameKind (IR players come back as 'ir').
     const opportunities: string[] = [];
     const noRoom: string[] = [];

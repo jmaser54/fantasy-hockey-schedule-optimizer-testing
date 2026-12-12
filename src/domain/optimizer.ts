@@ -416,6 +416,36 @@ export function optimizeDates(
   return out;
 }
 
+/**
+ * `optimizeDates` with the roster resolved per date (Matchup Planner 2.0): each date is optimized with the players who are rostered that day (`rosterOn`), so a drop or add dated inside the
+ * period takes effect on its date and not before. With a `rosterOn` that returns the same players for every date this is exactly `optimizeDates`.
+ */
+export function optimizeDatesOn(
+  dates: Iterable<ISODate>,
+  rosterOn: (date: ISODate) => readonly LineupPlayer[],
+  league: Pick<LeagueConfig, 'slots'>,
+  schedule: ScheduleIndex,
+  manualByDate: Record<ISODate, DayOverride> = {},
+): Map<ISODate, DayResult> {
+  const seats = expandSeats(league.slots);
+  const out = new Map<ISODate, DayResult>();
+  for (const d of dates) if (!out.has(d)) out.set(d, optimizeDay(d, rosterOn(d), seats, schedule, manualByDate[d]));
+  return out;
+}
+
+/**
+ * The older Start/Sit days (saved without an exact lineup) as exact lineups, so later star changes leave them as they are. Each date is frozen against the roster of THAT date
+ * (`rosterOn`), so a change dated inside the period is not read back from today's roster.
+ */
+export function legacyFreezes(
+  manual: Readonly<Record<ISODate, DayOverride>>,
+  rosterOn: (date: ISODate) => readonly LineupPlayer[],
+  seats: readonly Seat[],
+  schedule: ScheduleIndex,
+): [ISODate, DayOverride][] {
+  return Object.entries(manual).filter(([, o]) => !o.lineup).map(([date, o]) => [date, freezeOverride(date, rosterOn(date), seats, schedule, o)] as [ISODate, DayOverride]);
+}
+
 /** Aggregate daily results. Each date contributes once. */
 export function summarize(days: readonly DayResult[], roster: readonly LineupPlayer[], start: ISODate, end: ISODate): RangeResult {
   const totals = new Map<string, PlayerTotals>(roster.map((p) => [p.id, { playerId: p.id, scheduled: 0, usable: 0 }]));

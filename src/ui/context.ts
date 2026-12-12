@@ -2,7 +2,7 @@ import { createContext, useContext, type Dispatch, type ReactNode } from 'react'
 import type { SavedPeriod } from '../state/simSnapshot.ts';
 import type { Dataset } from '../data/load.ts';
 import type { DayOverride, DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
-import type { ISODate, Player, Team } from '../domain/types.ts';
+import type { ISODate, Player, RosterEntry, Team } from '../domain/types.ts';
 import type { Action, AppState } from '../state/appState.ts';
 
 /** A date window the user can analyze: next week, a playoff round, the full playoffs or a custom period. */
@@ -45,7 +45,14 @@ export interface AppCtx {
   /** Next Monday–Sunday, whatever the mode (the Roster tab's Games column). */
   weekWindow: Window;
   selected: Window;
+  /** The roster today: with roster events (Matchup Planner 2.0) the players rostered as of today, else the whole roster. */
   lineupPlayers: LineupPlayer[];
+  /** The roster on a date (members and IR by date). Present only when the save has roster events; absent, `lineupPlayers` is the roster of every date. */
+  rosterOn?: (date: ISODate) => LineupPlayer[];
+  /** The stored roster book (every entry the user has had, has or has scheduled). Present only when the save has roster events; absent, `state.roster` is the whole roster. */
+  rosterBook?: RosterEntry[];
+  /** Every player in the roster book, rostered now, before or later (window totals count their games on the dates they were rostered). Absent: `lineupPlayers`. */
+  bookPlayers?: LineupPlayer[];
   /** Results for every date in any window, with manual lineups applied. */
   days: Map<ISODate, DayResult>;
   summarizeWindow: (w: Window, days?: Map<ISODate, DayResult>, roster?: LineupPlayer[]) => RangeResult;

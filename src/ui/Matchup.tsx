@@ -70,9 +70,10 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
   const pending = !!sim && !!period && !sameMatchupInputs(sim, liveInputs(meDays, oppDays, opp.name?.trim() || undefined, period));
   const simulate = () => {
     if (!period) return;
+    // With roster events the snapshot holds the whole book (a dropped player's past seats still resolve), IR cleared: its lineups are exact and already valid, and per-date IR is not replayed from a static flag.
     dispatch({
       type: 'matchupSimulate',
-      sim: { ...(opp.name?.trim() ? { opponentName: opp.name.trim() } : {}), period, me: snapshotTeam(meDays, state.roster), opponent: snapshotTeam(oppDays, opp.roster) },
+      sim: { ...(opp.name?.trim() ? { opponentName: opp.name.trim() } : {}), period, me: snapshotTeam(meDays, root.rosterBook ? root.rosterBook.map((e) => ({ ...e, onIr: false })) : state.roster), opponent: snapshotTeam(oppDays, opp.roster) },
     });
     setStage('results');
   };

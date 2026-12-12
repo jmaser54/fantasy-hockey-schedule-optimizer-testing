@@ -127,3 +127,33 @@ describe('teamDay', () => {
     expect(t.result.seats.some((s) => s.playerId === 'a')).toBe(false);
   });
 });
+
+describe('a roster resolved per date (the user\'s roster events, Matchup Planner 2.0)', () => {
+  const players = [a, b, c];
+  const rosterOn = (date: string) => (date < D2 ? [a, b] : [a, c]); // b is dropped and c added on the 2nd
+  const timeline: TeamRoster = { players, current: new Set(['a', 'c']), intervals: [], playersOn: rosterOn };
+  const legacy: TeamRoster = { players, current: new Set(['a', 'b', 'c']), intervals: [] };
+
+  it('membersOn follows the per-date roster when there is one, and the legacy rule when there is not', () => {
+    expect(membersOn(timeline, D).map((p) => p.id)).toEqual(['a', 'b']);
+    expect(membersOn(timeline, D2).map((p) => p.id)).toEqual(['a', 'c']);
+    expect(membersOn(legacy, D).map((p) => p.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a team day uses that date\'s members: an exact lineup naming a player who is not a member that day leaves the seat empty, and earlier days keep the player', () => {
+    const base = { [D]: { start: [], sit: [], lineup: { [C0]: 'a', [C1]: 'b', [U0]: null } }, [D2]: { start: [], sit: [], lineup: { [C0]: 'a', [C1]: 'b', [U0]: null } } };
+    const day1 = teamDay(D, { roster: timeline, base, overrides: {} }, seats, schedule);
+    expect(day1.effectiveLineup![C1]).toBe('b'); // b is a member on the 1st: history is intact
+    expect(day1.result.usable).toBe(2);
+    const day2 = teamDay(D2, { roster: timeline, base, overrides: {} }, seats, schedule);
+    expect(day2.members.map((p) => p.id)).toEqual(['a', 'c']);
+    expect(day2.effectiveLineup![C1]).toBeNull(); // b is no longer on the roster on the 2nd (c has no game that day, so nobody fills the seat)
+  });
+
+  it('without a per-date roster the result is exactly the legacy result', () => {
+    const base = { [D]: { start: [], sit: [], lineup: { [C0]: 'a', [C1]: 'b', [U0]: null } } };
+    const x = teamDay(D, { roster: legacy, base, overrides: {} }, seats, schedule);
+    const y = teamDay(D, { roster: { ...legacy, playersOn: () => [a, b, c] }, base, overrides: {} }, seats, schedule);
+    expect(y).toEqual(x);
+  });
+});

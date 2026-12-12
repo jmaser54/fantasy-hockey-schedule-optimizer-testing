@@ -32,12 +32,12 @@ export function ScheduleGrid({
   active?: { playerId: string; date: ISODate };
   onCell: (playerId: string, date: ISODate, el: HTMLElement) => void;
 }) {
-  const { days, lineupPlayers, state } = useApp();
+  const { days, lineupPlayers, rosterOn, state } = useApp();
   const list = useMemo(() => w.dates.map((d) => days.get(d)!).filter(Boolean), [w.dates, days]);
   // Each day's existing indicator (the same classification as Set Lineup's calendar, from the same day results):
   // red = an avoidable benching (a game fits an open eligible slot), yellow = games with no room in the lineup.
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
-  const attention = useMemo(() => new Map(summarizeDays(list, lineupPlayers, seats).map((s) => [s.date, s.attention])), [list, lineupPlayers, seats]);
+  const attention = useMemo(() => new Map(summarizeDays(list, rosterOn ?? lineupPlayers, seats).map((s) => [s.date, s.attention])), [list, lineupPlayers, rosterOn, seats]);
   const groups = [
     { label: 'Skaters', rows: lineupPlayers.filter((p) => !p.onIr && !isGoalie(p)) },
     { label: 'Goalies', rows: lineupPlayers.filter((p) => !p.onIr && isGoalie(p)) },

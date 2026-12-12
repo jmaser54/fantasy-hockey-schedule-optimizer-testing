@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LEAGUE } from '../domain/league.ts';
 import { expandSeats, type DayOverride } from '../domain/optimizer.ts';
 import { teamDays } from '../domain/matchupLineup.ts';
+import { toLineupPlayers } from '../domain/roster.ts';
 import { sched, slots } from '../domain/testUtils.ts';
 import type { Player } from '../domain/types.ts';
 import { initialState, reducer, type Action, type AppState } from '../state/appState.ts';
@@ -182,3 +183,27 @@ describe('starring opponent players (2026-12-10)', () => {
   });
 });
 
+
+describe('the user\'s team model with roster events (Matchup Planner 2.0)', () => {
+  it('with no roster events it is exactly what it was: today\'s roster, no per-date hook', () => {
+    const { ctx } = root();
+    const m = buildTeamModel(ctx(), 'me');
+    expect(m.players.map((p) => p.id)).toEqual(['a', 'b', 'c']);
+    expect(m.input.roster.playersOn).toBeUndefined();
+  });
+
+  it('with events the user\'s team resolves membership per date from the book; the opponent\'s pool is untouched', () => {
+    const { ctx } = root();
+    const book = ctx().state.roster;
+    const rosterOn = (date: string) => toLineupPlayers(book.filter((e) => (date < '2027-03-02' ? e.playerId !== 'c' : e.playerId !== 'b')), dir);
+    const c0 = { ...ctx(), state: { ...ctx().state, roster: book.filter((e) => e.playerId !== 'b') }, rosterBook: book, rosterOn };
+    const me = buildTeamModel(c0, 'me');
+    expect(me.players.map((p) => p.id)).toEqual(['a', 'b', 'c']); // the book: a dropped player's past seats still resolve
+    const days = teamDays(['2027-03-01', '2027-03-02'], me.input, seats, sched([['2027-03-01', 'AAA', 'ZZZ'], ['2027-03-01', 'BBB', 'YYY'], ['2027-03-02', 'AAA', 'ZZZ'], ['2027-03-02', 'CCC', 'XXX']]));
+    expect(days[0]!.members.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(days[1]!.members.map((p) => p.id)).toEqual(['a', 'c']);
+    const opp = buildTeamModel(c0, 'opponent');
+    expect(opp.input.roster.playersOn).toBeUndefined();
+    expect(opp.players.map((p) => p.id)).toEqual(['x', 'y']);
+  });
+});
