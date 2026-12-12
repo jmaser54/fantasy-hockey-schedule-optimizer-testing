@@ -105,7 +105,7 @@ function gamesText(e: TradeEntry): string | undefined {
 /** A trade player's name; opens the Player Card (plain text for a player without an NHL id). Presentation only: the id is resolved from the directory. */
 function Named({ id, name }: { id: string; name: string }) {
   const { resolve } = useApp();
-  return <PlayerName nhlId={resolve(id)?.nhlId} name={name} />;
+  return <PlayerName nhlId={resolve(id)?.nhlId} name={name} readOnly />;
 }
 
 /** Who goes out and who comes in. */

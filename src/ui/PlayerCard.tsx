@@ -7,22 +7,27 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
 import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
+import { ownershipLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
-import { useApp } from './context.ts';
+import { Ctx, useApp } from './context.ts';
+import { useToday } from './useToday.ts';
 import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.ts';
 
-interface OpenCard {
+interface OpenCard extends CardContext {
   nhlId: number;
   name: string;
   opener: HTMLElement | null;
 }
-const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement | null) => void) | null>(null);
+const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext) => void) | null>(null);
 const CardStateCtx = createContext<{ card: OpenCard | null; close: () => void }>({ card: null, close: () => {} });
 
 /** A player's name: opens the Player Card. Without an NHL id (an ESPN-only or custom player) it is plain text. */
-export function PlayerName({ nhlId, name, inButton = false, className }: { nhlId: number | undefined; name: string; /** The name sits inside another button (a Lineup row): a span, so no button nests in a button. */ inButton?: boolean; className?: string }) {
+export function PlayerName({ nhlId, name, inButton = false, className, team, readOnly = false }: { nhlId: number | undefined; name: string; /** The name sits inside another button (a Lineup row): a span, so no button nests in a button. */ inButton?: boolean; className?: string; /** The team this name belongs to, when the call site names one (Matchup Results). Default: the surrounding Matchup Planner view's team, else the user's. */ team?: CardTeam; /** The card opened from here never offers roster changes (Matchup Results, Trade Lab). */ readOnly?: boolean }) {
   const open = useContext(CardCtx);
+  // The opponent is chosen only by an explicit source (the prop, or a Matchup Planner view scoped to the opponent): never by anything else in the app's state.
+  const scoped = useContext(Ctx)?.team?.side;
   if (nhlId === undefined || !open) return <span className={className}>{name}</span>;
+  const context = resolveCardContext(team, scoped, readOnly);
   if (inButton) {
     return (
       <span
@@ -30,7 +35,7 @@ export function PlayerName({ nhlId, name, inButton = false, className }: { nhlId
         role="link"
         onClick={(e) => {
           e.stopPropagation();
-          open(nhlId, name, e.currentTarget);
+          open(nhlId, name, e.currentTarget, context);
         }}
       >
         {name}
@@ -40,7 +45,7 @@ export function PlayerName({ nhlId, name, inButton = false, className }: { nhlId
   // The button sits in a plain span, the element the name was in before, so every existing style and selector for the name still applies.
   return (
     <span className={className}>
-      <button type="button" className="name-link" onClick={(e) => open(nhlId, name, e.currentTarget)}>
+      <button type="button" className="name-link" onClick={(e) => open(nhlId, name, e.currentTarget, context)}>
         {name}
       </button>
     </span>
@@ -49,7 +54,7 @@ export function PlayerName({ nhlId, name, inButton = false, className }: { nhlId
 
 export function PlayerCardProvider({ children }: { children: ReactNode }) {
   const [card, setCard] = useState<OpenCard | null>(null);
-  const open = useCallback((nhlId: number, name: string, opener: HTMLElement | null) => setCard({ nhlId, name, opener }), []);
+  const open = useCallback((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext) => setCard({ nhlId, name, opener, ...context }), []);
   const close = useCallback(() => {
     setCard((c) => {
       // Back to the name that was clicked: a plain focus with no scrolling (no zoom, no viewport change).
@@ -126,12 +131,22 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
 
   // Header facts: the directory entry for this NHL id (team, eligibility), with the roster's own eligibility override when he is on the roster.
   const player = useMemo(() => data.players.find((p) => p.nhlId === card.nhlId), [data.players, card.nhlId]);
+  // Ownership is read from the team the card was opened for: the user's roster book and events, or the opponent's pool and events. The app's `state.roster` (the user's roster today) is never
+  // consulted for the opponent, and the opponent is only ever the team the opening place named (src/domain/cardOwnership.ts).
+  const today = useToday();
+  const { resolve, rosterBook } = useApp();
+  const opp = state.matchup.opponent;
+  const owner = useMemo(
+    () => (card.team === 'opponent' ? ownershipOf(opp.roster, opp.events ?? [], card.nhlId, resolve, today) : ownershipOf(rosterBook ?? state.roster, state.rosterEvents, card.nhlId, resolve, today)),
+    [card.team, card.nhlId, opp.roster, opp.events, rosterBook, state.roster, state.rosterEvents, resolve, today],
+  );
+  const labels = ownershipLabels(owner);
   const positions = useMemo(() => {
     if (!player) return [];
-    const mine = state.roster.find((e) => e.playerId === player.id);
+    const mine = owner.entry;
     return mine?.positionsOverride && mine.positionsOverride.length > 0 ? mine.positionsOverride : player.positions;
-  }, [player, state.roster]);
-  const onIr = !!player && state.roster.find((e) => e.playerId === player.id)?.onIr === true;
+  }, [player, owner.entry]);
+  const onIr = owner.status === 'ir';
   // Season games played: the Player Rater file's season row (the canonical season statistics), first column for skaters and goalies alike.
   const seasonGp = rater.file ? (rater.file.skaters[`nhl-${card.nhlId}`]?.s ?? rater.file.goalies[`nhl-${card.nhlId}`]?.s)?.[0] : undefined;
   const ratings = rater.of(card.nhlId);
@@ -146,7 +161,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   ];
   return (
     <div className="backdrop card-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="panel modal player-card" role="dialog" aria-modal="true" aria-label={`${card.name}`} ref={dialog}>
+      <div className="panel modal player-card" role="dialog" aria-modal="true" aria-label={`${card.name}`} ref={dialog} data-team={card.team} data-read-only={card.readOnly ? 'true' : 'false'}>
         <div className="card-head">
           <div className="card-id">
             <h2>{card.name}</h2>
@@ -183,6 +198,11 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
               </span>
             </div>
           </div>
+        </div>
+        <div className="card-status" aria-label="Roster status">
+          {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
+          <span className={`card-chip card-chip-${owner.status}`}>{labels.current}</span>
+          {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
         </div>
         <div className="card-metrics">
           {metrics.map((m) => (

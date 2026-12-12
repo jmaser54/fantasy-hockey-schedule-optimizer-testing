@@ -246,7 +246,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
               return (
                 <li key={p.id} className="pp-line">
                   <span className="pp-name">
-                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} /> <span className="small muted">{gamesText(p)}</span>
+                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> <span className="small muted">{gamesText(p)}</span>
                   </span>
                   <span className={`pp-calc${p.categories[r.id]!.final === null ? ' muted' : ''}`}>{calcText(r.id, r.kind, p.categories[r.id], p)}</span>
                 </li>
@@ -278,7 +278,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
               return (
                 <li key={l.id} className="pp-line">
                   <span className="pp-name">
-                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? l.id} /> {l.sample && <span className="small muted">{l.sample.gp} GP</span>}
+                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? l.id} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> {l.sample && <span className="small muted">{l.sample.gp} GP</span>}
                   </span>
                   <span className={`pp-calc${c.muted ? ' muted' : ''}`}>{c.text}</span>
                 </li>

@@ -20,6 +20,8 @@ export interface Window {
  * editor pieces can edit another team or a matchup-only lineup without writing to the saved roster or Games Optimizer's lineups.
  */
 export interface TeamCaps {
+  /** The team this scoped view belongs to (Batch 3A). The Player Card opened from inside it is for that team; absent (every unscoped view) it is for the user's team. */
+  side?: 'me' | 'opponent';
   /** The team's players on a date (membership by date). Default: `lineupPlayers`. */
   rosterOn?: (date: ISODate) => LineupPlayer[];
   /** The override to store for a date from an edited lineup (null clears it, e.g. when it equals what the day would be without a matchup lineup). Default: Games Optimizer's `overrideFor`. */

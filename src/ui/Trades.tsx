@@ -191,7 +191,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
                 return (
                   <div key={id} className="check-row added">
                     <span className="name">
-                      {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                      {p ? <PlayerName nhlId={p.nhlId} name={p.name} readOnly /> : id} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
                     </span>
                     <button className="icon-btn" aria-label={`Remove ${p?.name ?? id}`} onClick={() => set({ ...scenario, adds: scenario.adds.filter((x) => x !== id) })}>
                       ✕
@@ -216,7 +216,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
                 <label key={e.playerId} className={`check-row ${dropped ? 'dropped' : ''}`}>
                   <input type="checkbox" checked={dropped} onChange={() => toggleDrop(e.playerId)} />
                   <span className="name">
-                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
+                    {p ? <PlayerName nhlId={p.nhlId} name={p.name} readOnly /> : e.playerId} {p && <PosBadges positions={p.positions} />} <span className="small muted">{p?.team}</span>
                     {e.onIr && <span className="badge">IR</span>}
                   </span>
                 </label>

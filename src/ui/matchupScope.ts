@@ -53,7 +53,7 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
     transact: root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),
     days: new Map(),
-    team: { rosterLocked: true, entryMode: 'search', labels: { owner: 'the opponent’s' } },
+    team: { side: 'opponent', rosterLocked: true, entryMode: 'search', labels: { owner: 'the opponent’s' } },
   };
 }
 
@@ -130,6 +130,7 @@ export function teamEditorCtx(root: AppCtx, model: TeamModel, days: readonly Tea
       return summarize(w.dates.map((x) => byDate.get(x)!).filter(Boolean), roster ?? model.players, w.start, w.end);
     },
     team: {
+      side: key,
       rosterOn: (date) => membersOn(model.input.roster, date),
       makeOverride: (date, next) => makeTeamOverride(model, seats, root.data.schedule, date, next),
       rosterLocked: true,
