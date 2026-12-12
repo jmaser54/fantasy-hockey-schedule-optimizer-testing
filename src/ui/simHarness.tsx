@@ -9,6 +9,9 @@ import type { Player } from '../domain/types.ts';
 import { initialState, reducer, type Action, type AppState } from '../state/appState.ts';
 import { savedPeriodOf } from './periodModes.ts';
 import { Ctx, type AppCtx, type Window } from './context.ts';
+import { planFor } from '../state/rosterRouting.ts';
+import { easternToday } from '../domain/dates.ts';
+import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { PlayerCardProvider } from './PlayerCard.tsx';
 
 export const D1 = '2027-03-01';
@@ -27,7 +30,7 @@ export const window2: Window = { id: 'thisWeek', name: 'This Week', start: D1, e
 /** The user's own team: a few skaters and a goalie, set as the saved roster. */
 export function seeded(extra?: (s: AppState) => AppState): AppState {
   let s = { ...initialState(), league };
-  s = reducer(s, { type: 'addPlayers', ids: ['a', 'b', 'c', 'gk'] });
+  s = reducer(s, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c', 'gk'] });
   return extra ? extra(s) : s;
 }
 
@@ -52,6 +55,8 @@ export function Host({ initial, box, show = true, children }: { initial: AppStat
       state, dispatch, data: { schedule, players, teams: [], season: '20262027' }, teams: new Map(), toast: box.toast as never, resolve: (id: string) => dir.get(id),
       windows: [window2], playoffWindows: [], weekWindow: window2, selected: window2, lineupPlayers: roster, days,
       summarizeWindow: (w: Window, d = days, r = roster) => summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), r, w.start, w.end),
+      transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
+      transactOpponent: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'opponent', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, periodBar: <div data-testid="period-bar" />,
     } as unknown as AppCtx;
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps

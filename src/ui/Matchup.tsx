@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
+import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { teamDays, type TeamDay } from '../domain/matchupLineup.ts';
 import { liveInputs, snapshotTeam } from '../domain/matchupSim.ts';
@@ -179,7 +180,7 @@ function OpponentLineup({ dates, model, days, seats, oppName }: { dates: ISODate
   const date = picked && dates.includes(picked) ? picked : dates.find((d) => d >= today) ?? dates[0]!;
   const [sheet, setSheet] = useState<{ kind: 'player'; id: string } | { kind: 'fill'; seatKey: string } | null>(null);
   const ctx = teamEditorCtx(root, model, days, seats);
-  const exclude = useMemo(() => new Set(state.matchup.opponent.roster.map((e) => e.playerId)), [state.matchup.opponent.roster]);
+  const exclude = useMemo(() => new Set(entriesOn(state.matchup.opponent.roster, state.matchup.opponent.events ?? [], today).map((e) => e.playerId)), [state.matchup.opponent.roster, state.matchup.opponent.events, today]);
   const edited = dates.some((d) => model.input.overrides[d]);
   return (
     <Ctx.Provider value={ctx}>
@@ -192,7 +193,10 @@ function OpponentLineup({ dates, model, days, seats, oppName }: { dates: ISODate
           exclude={exclude}
           placeholder="Find a player to add…"
           onPick={(p) => {
-            dispatch({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: [p.id] } });
+            // The opponent's own planner (no roster limit applies to its pool): a search addition is a transaction, not an import.
+            const plan = root.transactOpponent({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
+            if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
+            dispatch({ type: 'rosterTransaction', plan });
             toast(`Added ${p.name}`);
           }}
         />

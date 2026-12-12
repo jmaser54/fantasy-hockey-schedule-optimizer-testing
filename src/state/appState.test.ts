@@ -30,7 +30,7 @@ describe('hypothetical transactions (spec case 11)', () => {
     optimizeRange('2027-03-01', '2027-03-07', toLineupPlayers(entries, players), league, schedule).usable;
 
   it('dropping b for c updates the proposal without touching the saved roster', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     const before = s.roster;
     s = reducer(s, { type: 'scenario', scenario: { drops: ['b'], adds: ['c'] } });
     expect(s.roster).toBe(before);
@@ -49,7 +49,7 @@ describe('hypothetical transactions (spec case 11)', () => {
   });
 
   it('daily choices survive unrelated edits and are cleared per date on reset', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     s = reducer(s, { type: 'setManual', date: '2027-03-01', override: { start: ['b'], sit: [] } });
     s = reducer(s, { type: 'setManual', date: '2027-03-20', override: { start: [], sit: ['a'] } });
     s = reducer(s, { type: 'updateEntry', id: 'a', patch: { preferred: true } });
@@ -80,7 +80,7 @@ describe('hypothetical transactions (spec case 11)', () => {
 
 describe('persistence (spec case 12)', () => {
   it('round-trips the saved state', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     s = reducer(s, { type: 'updateEntry', id: 'b', patch: { onIr: true } });
     s = reducer(s, { type: 'setLeague', league: { ...s.league, rosterSize: 18, irSlots: 3 } });
     s = reducer(s, { type: 'setCustom', start: '2027-03-01', end: '2027-03-10' });
@@ -104,7 +104,7 @@ describe('persistence (spec case 12)', () => {
   });
 
   it('restores priorities and daily choices after a reload, and upgrades older saved lineups', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     s = reducer(s, { type: 'updateEntry', id: 'b', patch: { preferred: true } });
     s = reducer(s, { type: 'setManual', date: '2027-03-05', override: { start: ['a'], sit: ['b'] } });
     const reloaded = deserialize(serialize(s)).state;
@@ -153,7 +153,7 @@ describe('persistence (spec case 12)', () => {
 
 describe('roster operations', () => {
   it('clear roster removes every player and nothing else, and stays cleared after reload', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b', 'c'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] });
     s = reducer(s, { type: 'updateEntry', id: 'b', patch: { onIr: true } });
     s = reducer(s, { type: 'setLeague', league: { ...s.league, rosterSize: 18, irSlots: 3 } });
     s = reducer(s, { type: 'setCustom', start: '2027-03-01', end: '2027-03-10' });
@@ -177,7 +177,7 @@ describe('roster operations', () => {
 
 
   it('roster changes keep daily choices consistent; league changes keep the roster', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b', 'c', 'a'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c', 'a'] });
     expect(s.roster).toHaveLength(3);
     s = reducer(s, { type: 'setManual', date: '2027-03-01', override: { start: ['a', 'b'], sit: [] } });
     s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: ['c'], sit: [] } });
@@ -218,7 +218,7 @@ describe('roster operations', () => {
 
 describe('exact daily lineups in saved state', () => {
   it('survive a reload, and a removed player leaves their seat empty', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     s = reducer(s, { type: 'setManual', date: '2027-03-01', override: { start: ['b'], sit: [], lineup: { 'C#0': 'b', 'G#0': null } } });
     expect(deserialize(serialize(s)).state.manual['2027-03-01']!.lineup).toEqual({ 'C#0': 'b', 'G#0': null });
     s = reducer(s, { type: 'removePlayer', id: 'b' });
@@ -228,7 +228,7 @@ describe('exact daily lineups in saved state', () => {
 
 describe('changes saved by another tab', () => {
   it('load replaces this tab’s state with the saved one (e.g. a reset made in another tab)', () => {
-    let here = reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] });
+    let here = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] });
     here = reducer(here, { type: 'setManual', date: '2027-03-01', override: { start: ['a'], sit: [], lineup: { 'C#0': 'a' } } });
     const saved = deserialize(serialize(reducer(here, { type: 'clearManual', dates: ['2027-03-01'] }))).state;
     const next = reducer(here, { type: 'load', state: saved });
@@ -307,7 +307,7 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
   it('the two marks clear independently, only by completing their own section', () => {
     let s = reducer(initialState(), { type: 'setScoring', scoring: CONFIRMED });
     expect(setupNeeds(s)).toEqual({ league: true, roster: true });
-    s = reducer(s, { type: 'addPlayers', ids: ['a'] });
+    s = reducer(s, { type: 'addPlayers', source: 'import', ids: ['a'] });
     expect(setupNeeds(s)).toEqual({ league: true, roster: false });
     // Partly filled is not complete.
     s = reducer(s, { type: 'setLeague', league: { ...s.league, rosterSize: 20, irSlots: 2 } });
@@ -317,7 +317,7 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
     // League first, roster still marked.
     let t = reducer(reducer(initialState(), { type: 'setScoring', scoring: CONFIRMED }), { type: 'setLeague', league: DEFAULT_LEAGUE });
     expect(setupNeeds(t)).toEqual({ league: false, roster: true });
-    t = reducer(t, { type: 'addPlayers', ids: ['a'] });
+    t = reducer(t, { type: 'addPlayers', source: 'import', ids: ['a'] });
     t = reducer(t, { type: 'clearRoster' });
     expect(setupNeeds(t)).toEqual({ league: false, roster: true });
     expect(complete(t.league)).toBe(true);
@@ -327,7 +327,7 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
     const s = initialState();
     expect(s.scoring.confirmed).toBe(false);
     expect(s.scoring.skater).toContain('shp');
-    let ready = reducer(reducer(s, { type: 'setLeague', league: DEFAULT_LEAGUE }), { type: 'addPlayers', ids: ['a'] });
+    let ready = reducer(reducer(s, { type: 'setLeague', league: DEFAULT_LEAGUE }), { type: 'addPlayers', source: 'import', ids: ['a'] });
     expect(customInsightsReady(ready)).toBe(false); // categories not confirmed
     ready = reducer(ready, { type: 'setScoring', scoring: { ...CONFIRMED, skater: ['g', 'hit'] } });
     expect(customInsightsReady(ready)).toBe(true);
@@ -423,7 +423,7 @@ describe('league eligibility overrides persistence (2026-12-02)', () => {
   });
   it('is independent of the roster, lineups and clearing the roster', () => {
     let st = reducer(initialState(), { type: 'setEligibility', eligibility: { 'nhl-1': ['C'] } });
-    st = reducer(st, { type: 'addPlayers', ids: ['nhl-1'] });
+    st = reducer(st, { type: 'addPlayers', source: 'import', ids: ['nhl-1'] });
     st = reducer(st, { type: 'clearRoster' });
     expect(st.eligibility).toEqual({ 'nhl-1': ['C'] });
   });
@@ -432,13 +432,13 @@ describe('league eligibility overrides persistence (2026-12-02)', () => {
 describe('roster events: the roster book, dated drops and migration (Matchup Planner 2.0, Batch 1)', () => {
   const ev = (playerId: string, date: string | null, status: RosterEvent['status']): RosterEvent => ({ playerId, date, status });
   const withEvents = (events: RosterEvent[], roster = ['a', 'b', 'c']): AppState => {
-    const s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: roster });
+    const s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', source: 'import', ids: roster });
     return { ...s, rosterEvents: events };
   };
   const ids = (s: AppState) => s.roster.map((e) => e.playerId);
 
   it('legacy saves have no events and load as before; events round-trip; malformed ones are skipped', () => {
-    const legacy = JSON.parse(serialize(reducer(initialState(), { type: 'addPlayers', ids: ['a'] })));
+    const legacy = JSON.parse(serialize(reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a'] })));
     delete legacy.rosterEvents;
     const loaded = deserialize(JSON.stringify(legacy)).state;
     expect(loaded.rosterEvents).toEqual([]);
@@ -452,7 +452,7 @@ describe('roster events: the roster book, dated drops and migration (Matchup Pla
   });
 
   it('with no events nothing changes: removal still deletes, Clear Roster still clears, replacement still renames, and no events appear', () => {
-    let s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: ['a', 'b', 'c'] });
+    let s = reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] });
     s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a', X: 'b' } } });
     const removed = reducer(s, { type: 'removePlayer', id: 'a', date: '2027-03-05' });
     expect(ids(removed)).toEqual(['b', 'c']);
@@ -499,7 +499,7 @@ describe('roster events: the roster book, dated drops and migration (Matchup Pla
 
   it('adding a dropped player again makes them active from the date; a player already rostered, or new, adds no event', () => {
     const s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
-    const back = reducer(s, { type: 'addPlayers', ids: ['a', 'b', 'new'], date: '2027-03-09' });
+    const back = reducer(s, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'new'], date: '2027-03-09' });
     expect(ids(back)).toEqual(['a', 'b', 'c', 'new']);
     expect(back.rosterEvents).toEqual([...s.rosterEvents, ev('a', '2027-03-09', 'active')]);
     expect(statusOn(back.rosterEvents, back.roster[0], 'a', '2027-03-07')).toBe('out'); // the gap stays a gap
@@ -544,7 +544,7 @@ describe('roster events: the roster book, dated drops and migration (Matchup Pla
     expect(applied.scenario).toEqual({ drops: [], adds: [] });
     expect(applied.tradeSim).toBeNull();
     // the same trade without events is the legacy proposal
-    const legacy = reducer(reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', ids: ['a', 'b', 'c'] }), { type: 'scenario', scenario: { drops: ['b'], adds: ['d'] } });
+    const legacy = reducer(reducer({ ...initialState(), league: DEFAULT_LEAGUE }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] }), { type: 'scenario', scenario: { drops: ['b'], adds: ['d'] } });
     expect(ids(reducer(legacy, { type: 'scenarioApply' }))).toEqual(['a', 'c', 'd']);
     // the preview Trade Lab shows (built from the effective roster) is the roster the applied trade gives
     expect(proposedRoster({ roster: effectiveState(s, today).roster, scenario: s.scenario }).map((e) => e.playerId)).toEqual(effectiveState(applied, today).roster.map((e) => e.playerId));
@@ -566,7 +566,7 @@ describe('roster events: the roster book, dated drops and migration (Matchup Pla
 
   it('the opponent\'s roster edits never read or change the user\'s roster events', () => {
     let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
-    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y'] } });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } });
     const events = s.rosterEvents;
     const after = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } });
     expect(after.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['y']); // the opponent's drop is a plain removal
@@ -580,7 +580,7 @@ describe('roster events: the roster book, dated drops and migration (Matchup Pla
   it('New Matchup keeps the user\'s roster book, events and lineups', () => {
     let s = withEvents([ev('a', null, 'active'), ev('a', '2027-03-05', 'out')]);
     s = reducer(s, { type: 'setManual', date: '2027-03-02', override: { start: [], sit: [], lineup: { C: 'a' } } });
-    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } });
     const fresh = reducer(s, { type: 'matchupNew' });
     expect(fresh.matchup.opponent.roster).toEqual([]);
     expect(fresh.roster).toEqual(s.roster);

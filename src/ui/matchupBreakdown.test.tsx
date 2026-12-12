@@ -45,9 +45,9 @@ function simulate(through: string, view = <MatchupView onGoSettings={noop} onGoR
   state.current = file(through, skaters);
   state.last = file(through, skaters);
   const box: Partial<HarnessBox> = {};
-  const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+  const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
   render(<Host initial={initial} box={box}>{view}</Host>);
-  act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+  act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
   click('Daily Lineup');
   click('Simulate Matchup');
   return box;
@@ -189,9 +189,9 @@ describe('markers, orientation and the missing-player explanation', () => {
     state.current = file('2027-02-28', skaters);
     state.last = file('2027-02-28', { 1: row(10, 10), 11: row(10, 10), 12: row(10, 20) }); // Bruno Baker (mine) has no last-season row
     const box: Partial<HarnessBox> = {};
-    const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
     render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
-    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Daily Lineup');
     click('Simulate Matchup');
     click('Last season');
@@ -256,7 +256,7 @@ describe('period bar and the kept production-rate choice', () => {
     state.current = file('2027-02-28', skaters);
     state.last = file('2027-02-28', skaters);
     const box: Partial<HarnessBox> = {};
-    const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
     let held: RateChoice | undefined;
     function Shell({ show }: { show: boolean }) {
       const [rate, setRate] = useState<RateChoice>({ basis: null, customDays: 30 });
@@ -264,7 +264,7 @@ describe('period bar and the kept production-rate choice', () => {
       return <Host initial={initial} box={box} show={show}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} rateChoice={rate} onRateChoice={setRate} /></Host>;
     }
     const { rerender } = render(<Shell show />);
-    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Daily Lineup');
     click('Simulate Matchup');
     const pressed = () => screen.getAllByRole('button').filter((b) => b.closest('.impact-window') && b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
@@ -325,9 +325,9 @@ describe('record, projected saves, breakdown layout and the default period (2026
     state.last = file('2027-02-28', skaters);
     const box: Partial<HarnessBox> = {};
     const base = initialState();
-    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: [] } }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: [] } }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
     render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
-    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Daily Lineup');
     click('Simulate Matchup');
     expect(document.querySelector('[data-np]')).toBeNull();
@@ -340,9 +340,9 @@ describe('record, projected saves, breakdown layout and the default period (2026
     state.last = state.current;
     const box: Partial<HarnessBox> = {};
     const base = initialState();
-    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: ['w', 'sv', 'svpct'] } }, { type: 'addPlayers', ids: ['a', 'b', 'gk'] });
+    const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: ['w', 'sv', 'svpct'] } }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
     render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
-    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Daily Lineup');
     click('Simulate Matchup');
     expect(visible(cellOf('in', 'SV/GP'))).toBe('25.0'); // 250 saves / 10 GP, one decimal
@@ -354,7 +354,7 @@ describe('record, projected saves, breakdown layout and the default period (2026
     state.current = file(D1, skaters);
     const b2: Partial<HarnessBox> = {};
     render(<Host initial={initial} box={b2}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
-    act(() => b2.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y', 'gx'] } }));
+    act(() => b2.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Daily Lineup');
     click('Simulate Matchup');
     expect(visible(cellOf('in', 'SV'))).toBe('30'); // actual accumulated saves: an integer

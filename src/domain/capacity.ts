@@ -74,9 +74,27 @@ export const isGoalieOnly = (p: LineupPlayer) => p.positions.length > 0 && p.pos
 export function lineupGroupTotals(
   totals: readonly PlayerTotals[],
   roster: readonly LineupPlayer[],
+  /**
+   * With roster events (Matchup Planner 2.0, Batch 2) a player's IR status changes by date, so today's flag cannot say which games count: pass the period's days and each game is counted
+   * unless the player was on IR THAT day (the day's own reason says so); `roster` is then every player in the book. Absent: today's flag decides, as before.
+   */
+  days?: readonly DayResult[],
 ): { skaters: LineupTotal; goalies: LineupTotal; all: LineupTotal } {
   const byId = new Map(roster.map((p) => [p.id, p]));
   const out = { skaters: { inLineup: 0, scheduled: 0 }, goalies: { inLineup: 0, scheduled: 0 }, all: { inLineup: 0, scheduled: 0 } };
+  if (days) {
+    for (const day of days) {
+      for (const st of day.players) {
+        const p = byId.get(st.playerId);
+        if (!p || !st.game || st.reason?.kind === 'ir') continue;
+        for (const g of [isGoalieOnly(p) ? out.goalies : out.skaters, out.all]) {
+          g.scheduled++;
+          if (st.seatKey) g.inLineup++;
+        }
+      }
+    }
+    return out;
+  }
   for (const t of totals) {
     const p = byId.get(t.playerId);
     if (!p || p.onIr) continue;

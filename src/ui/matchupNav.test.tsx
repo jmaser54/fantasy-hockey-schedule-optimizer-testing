@@ -28,7 +28,7 @@ function mount(h: ReturnType<typeof handlers>, returnStage: Stage | null = null)
 const nav = () => [...document.querySelectorAll('.mp-nav button')].map((b) => b.textContent);
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const pressed = () => [...document.querySelectorAll('.mp-stages button[aria-pressed="true"]')].map((b) => b.textContent);
-const addOpp = (box: Partial<HarnessBox>) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y'] } }));
+const addOpp = (box: Partial<HarnessBox>) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
 const ORDER = ['Opponent Roster', 'Daily Lineup', 'Matchup Projections', 'New Matchup'];
 
 describe('Matchup Planner navigation', () => {
@@ -85,7 +85,7 @@ describe('returning from my own roster or lineup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'My Set Lineup →' }));
     remount(null, false); // the user is on their own lineup page
     // ... changes there are ordinary roster changes in the one saved state
-    act(() => box.dispatch!({ type: 'addPlayers', ids: ['d'] }));
+    act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['d'] }));
     remount('lineup'); // back
     expect(pressed()).toEqual(['Daily Lineup']);
     expect(h.handled).toHaveBeenCalled();

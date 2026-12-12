@@ -25,10 +25,10 @@ const dir = new Map([P('a', 'AAA', 1), P('b', 'BBB', 2), P('c', 'CCC', 3), P('x'
 /** A root context over the real reducer: dispatch updates `box.state`, so tests can assert what an action did to the whole app state. */
 function root(extra?: (s: AppState) => AppState) {
   let s = initialState();
-  s = reducer({ ...s, league }, { type: 'addPlayers', ids: ['a', 'b', 'c'] });
+  s = reducer({ ...s, league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] });
   s = reducer(s, { type: 'setManual', date: D, override: { start: [], sit: [], lineup: { 'C#0': 'a', 'C#1': 'b' } } });
   s = reducer(s, { type: 'scenario', scenario: { drops: ['c'], adds: [] } });
-  s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y'] } });
+  s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } });
   if (extra) s = extra(s);
   const box = { state: s };
   const ctx = (): AppCtx =>
@@ -59,7 +59,7 @@ describe('opponent roster entry scope', () => {
     const before = mine(box.state);
     expect(scoped.state.roster.map((e) => e.playerId)).toEqual(['x', 'y']);
     expect(scoped.state.manual).toEqual({});
-    scoped.dispatch({ type: 'addPlayers', ids: ['z'] });
+    scoped.dispatch({ type: 'addPlayers', source: 'import', ids: ['z'] });
     scoped.dispatch({ type: 'updateEntry', id: 'x', patch: { preferred: true } });
     scoped.dispatch({ type: 'removePlayer', id: 'y' });
     scoped.dispatch({ type: 'replacePlayer', from: 'x', to: 'x2' });
@@ -126,7 +126,7 @@ describe('day editor scope', () => {
 });
 
 describe('starring opponent players (2026-12-10)', () => {
-  const withZ = (st: AppState) => reducer(st, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['z'] } });
+  const withZ = (st: AppState) => reducer(st, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['z'] } });
   const seatedOf = (ctx: () => AppCtx) => {
     const model = buildTeamModel(ctx(), 'opponent');
     return teamDays([D], model.input, seats, schedule)[0]!.result.seats.flatMap((x) => (x.playerId ? [x.playerId] : []));

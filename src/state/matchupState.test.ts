@@ -8,7 +8,7 @@ const D2 = '2027-03-02';
 const run = (s: AppState, ...actions: Action[]) => actions.reduce((acc, a) => reducer(acc, a), s);
 const withLineup = (s: AppState, date: string, lineup: Record<string, string | null>) =>
   reducer(s, { type: 'setManual', date, override: { start: [], sit: [], lineup } });
-const base = () => run(initialState(), { type: 'addPlayers', ids: ['a', 'b', 'c'] });
+const base = () => run(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] });
 const vac = (s: AppState) => s.matchup.me.vacated;
 
 describe('matchup state: intervals', () => {
@@ -99,7 +99,7 @@ describe('matchup actions are isolated', () => {
   it('opponent actions leave roster, manual and scenario alone, and keep ids in overrides', () => {
     let s = withLineup(base(), D1, { C1: 'a' });
     const { roster, manual, scenario } = s;
-    s = run(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x', 'y'] } }, { type: 'matchupSetOverride', team: 'opponent', date: D1, override: { start: [], sit: [], lineup: { C1: 'x' } } });
+    s = run(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }, { type: 'matchupSetOverride', team: 'opponent', date: D1, override: { start: [], sit: [], lineup: { C1: 'x' } } });
     s = run(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } });
     expect(s.roster).toBe(roster);
     expect(s.manual).toBe(manual);
@@ -109,7 +109,7 @@ describe('matchup actions are isolated', () => {
   });
 
   it('Games Optimizer actions leave the opponent alone; matchup overrides are separate from manual', () => {
-    let s = run(base(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } }, { type: 'matchupSetOverride', team: 'me', date: D1, override: { start: ['a'], sit: [] } });
+    let s = run(base(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupSetOverride', team: 'me', date: D1, override: { start: ['a'], sit: [] } });
     const opp = s.matchup.opponent;
     s = run(s, { type: 'removePlayer', id: 'a' });
     expect(s.matchup.opponent).toBe(opp);
@@ -119,7 +119,7 @@ describe('matchup actions are isolated', () => {
 
   it('wrapper equals baseReducer for roster, manual, scenario', () => {
     const actions: Action[] = [
-      { type: 'addPlayers', ids: ['a', 'b', 'c'] },
+      { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'c'] },
       { type: 'setManual', date: D1, override: { start: [], sit: [], lineup: { C1: 'a', C2: 'b' } } },
       { type: 'removePlayer', id: 'a' },
       { type: 'replacePlayer', from: 'b', to: 'c' },
@@ -149,7 +149,7 @@ describe('matchup actions are isolated', () => {
 describe('matchup persistence', () => {
   it('round-trips', () => {
     let s = withLineup(base(), D1, { C1: 'a' });
-    s = run(s, { type: 'removePlayer', id: 'a' }, { type: 'matchupOpponentName', name: 'Rivals' }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } }, { type: 'matchupSetIntervals', team: 'opponent', playerId: 'x', intervals: [{ from: D1, to: D2, estimated: true }] });
+    s = run(s, { type: 'removePlayer', id: 'a' }, { type: 'matchupOpponentName', name: 'Rivals' }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupSetIntervals', team: 'opponent', playerId: 'x', intervals: [{ from: D1, to: D2, estimated: true }] });
     const back = deserialize(serialize(s)).state;
     expect(back.matchup).toEqual(s.matchup);
   });
@@ -168,7 +168,7 @@ describe('matchup id migration pass (what the App effect dispatches)', () => {
   const lookup = buildPlayerLookup([dir('A', 1), dir('B', 2), dir('X', 3)], []);
 
   it('rewrites aliased ids in intervals, overrides, vacancy records and the opponent, leaving Games Optimizer state alone', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['nhl-1', 'nhl-2'] });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['nhl-1', 'nhl-2'] });
     s = withLineup(s, D1, { C1: 'nhl-1', C2: 'nhl-2' });
     s = reducer(s, { type: 'removePlayer', id: 'nhl-1' });
     // Matchup data saved under old espn- aliases for players the directory now knows as nhl-.
@@ -230,7 +230,7 @@ describe('vacancy records follow id migration', () => {
     let s = withLineup(base(), D1, { C1: 'a', C2: 'b' });
     s = run(s, { type: 'removePlayer', id: 'a' });
     s = { ...s, matchup: { ...s.matchup, me: { ...s.matchup.me, vacated: [{ date: D1, seat: 'C1', playerId: 'a' }] } } };
-    s = run(s, { type: 'addPlayers', ids: ['a'] }, { type: 'replacePlayer', from: 'a', to: 'a2' });
+    s = run(s, { type: 'addPlayers', source: 'import', ids: ['a'] }, { type: 'replacePlayer', from: 'a', to: 'a2' });
     expect(vac(s)).toEqual([{ date: D1, seat: 'C1', playerId: 'a2' }]);
   });
 });

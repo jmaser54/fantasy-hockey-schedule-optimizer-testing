@@ -11,6 +11,8 @@ import { describeGaps } from '../domain/setupGaps.ts';
 import { matchupIdMigrations } from '../state/matchupState.ts';
 import { timelineRosters } from '../domain/rosterTimeline.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
+import type { TransactionRequest } from '../domain/rosterTransactions.ts';
+import { planFor, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -467,11 +469,25 @@ function Ready(props: {
     chosePeriod();
     setModeState(m);
   };
+  // Roster transactions (Matchup Planner 2.0, Batch 2): the stored state (the book, not today's roster) is what plans are made from, read through a ref so `dispatch` keeps its identity.
+  const stored = useMemo(() => ({ ...state, roster: book }), [state, book]);
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
+  const planEnvRef = useRef<RouteEnv>({ today: easternToday(), schedule: data.schedule, slots: state.league.slots, resolve: lookup.resolve });
+  planEnvRef.current = { today: easternToday(), schedule: data.schedule, slots: state.league.slots, resolve: lookup.resolve };
+  const transact = useCallback((req: TransactionRequest, extra?: readonly Player[]) => planFor(storedRef.current, 'me', { ...planEnvRef.current, today: easternToday() }, req, extra), []);
+  const transactOpponent = useCallback((req: TransactionRequest, extra?: readonly Player[]) => planFor(storedRef.current, 'opponent', { ...planEnvRef.current, today: easternToday() }, req, extra), []);
   const dispatch = useCallback(
     (a: Action) => {
       if (a.type === 'select') {
         chosePeriod();
         setChosenRound((cur) => roundChosen(mode, cur, a.selection));
+      }
+      // A legacy roster action on a save with a timeline becomes a planner transaction here, where the schedule is known.
+      const routed = routeRosterAction(storedRef.current, a, { ...planEnvRef.current, today: easternToday() });
+      if (routed) {
+        for (const r of routed) baseDispatch(r);
+        return;
       }
       baseDispatch(a);
     },
@@ -534,6 +550,8 @@ function Ready(props: {
     days,
     summarizeWindow,
     toast,
+    transact,
+    transactOpponent,
     openSettings: props.onOpenSettings,
     period: savedPeriod,
     setPeriodMode: setMode,

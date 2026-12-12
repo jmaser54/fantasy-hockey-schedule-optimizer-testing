@@ -33,7 +33,7 @@ const mount = (page: EvaluatorPage, state: AppState, goRoster = vi.fn()) => {
   return goRoster;
 };
 const emptyRoster = () => ({ ...initialState(), league, roster: [] });
-const goalieOnly = () => reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['gk'] });
+const goalieOnly = () => reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['gk'] });
 const PANEL = 'Add your roster to use Roster Max benchmark';
 
 describe.each<EvaluatorPage>(['roster', 'rankings'])('Roster max with no roster, page %s (2026-12-10)', (page) => {

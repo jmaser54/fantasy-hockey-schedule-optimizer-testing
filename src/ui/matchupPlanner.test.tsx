@@ -26,7 +26,7 @@ function mount(initial: AppState = seeded(), box: Partial<HarnessBox> = {}) {
 }
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const heading = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
-const addToOpponent = (box: Partial<HarnessBox>, ...ids: string[]) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids } }));
+const addToOpponent = (box: Partial<HarnessBox>, ...ids: string[]) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids } }));
 const mine = (s: AppState) => JSON.stringify({ roster: s.roster, manual: s.manual, scenario: s.scenario, tradeSim: s.tradeSim, league: s.league });
 
 describe('Matchup Planner: three stages', () => {

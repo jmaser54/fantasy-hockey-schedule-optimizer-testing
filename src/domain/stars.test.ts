@@ -31,7 +31,7 @@ const league = { rosterSize: 22, irSlots: 2, slots: [...slots({ C: ['C'], LW: ['
 const seats = expandSeats(league.slots);
 
 function app(ids: string[]): AppState {
-  return reducer({ ...initialState(), league }, { type: 'addPlayers', ids });
+  return reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids });
 }
 const star = (st: AppState, id: string, on = true) => reducer(st, { type: 'updateEntry', id, patch: { preferred: on } });
 /** What the app computes for these dates from saved state (same call as App.tsx). */
@@ -60,7 +60,7 @@ describe('star priority in automatic lineups', () => {
   it('multiple starred players: roster order breaks ties, and all starred players outrank unstarred', () => {
     const st = star(star(star(app(['d1', 'd2', 'd3', 'dStar']), 'd3'), 'dStar'), 'd2'); // 3 starred D for 3 seats
     for (const d of days(st).values()) expect([...starters(d)].filter((x) => x.startsWith('d')).sort()).toEqual(['d2', 'd3', 'dStar']);
-    const two = reducer({ ...initialState(), league: { ...league, slots: slots({ D: [2, ['D']] }) } }, { type: 'addPlayers', ids: ['d1', 'd2', 'd3', 'dStar'] });
+    const two = reducer({ ...initialState(), league: { ...league, slots: slots({ D: [2, ['D']] }) } }, { type: 'addPlayers', source: 'import', ids: ['d1', 'd2', 'd3', 'dStar'] });
     const both = star(star(star(two, 'd2'), 'd3'), 'dStar'); // 3 starred for 2 seats: the first two on the roster
     for (const d of days(both).values()) expect([...starters(d)].sort()).toEqual(['d2', 'd3']);
   });

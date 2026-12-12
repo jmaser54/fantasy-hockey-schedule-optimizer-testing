@@ -3214,7 +3214,8 @@ try {
       pg.on('dialog', (d) => { native++; d.dismiss(); });
       await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
       await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
-      const stored = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).roster.length, siteKey);
+      // The players on the roster: the stored book minus anyone whose latest roster event drops them (a save with events keeps the book and its history).
+      const stored = () => pg.evaluate((k) => { const j = JSON.parse(localStorage.getItem(k)); const ev = j.rosterEvents ?? []; return j.roster.filter((e) => ev.filter((v) => v.playerId === e.playerId).at(-1)?.status !== 'out').length; }, siteKey);
       const n = await stored();
       const clearBtn = pg.locator('.roster-head').getByRole('button', { name: 'Clear Roster' });
       const dlg = pg.getByRole('alertdialog');
@@ -3249,7 +3250,12 @@ try {
       await dlg.getByRole('button', { name: 'Remove all' }).click();
       await dlg.waitFor({ state: 'detached', timeout: 5_000 });
       await pg.getByText('Roster cleared').first().waitFor({ timeout: 5_000 });
-      await pg.waitForFunction(([k]) => JSON.parse(localStorage.getItem(k)).roster.length === 0, [siteKey]);
+      // Once a roster has dated events (search additions are transactions) Clear Roster keeps the book and history and drops everyone by a dated event; without events it empties the roster.
+      await pg.waitForFunction(([k]) => {
+        const j = JSON.parse(localStorage.getItem(k));
+        const events = j.rosterEvents ?? [];
+        return j.roster.length === 0 || (events.length > 0 && j.roster.every((e) => events.filter((v) => v.playerId === e.playerId).at(-1)?.status === 'out'));
+      }, [siteKey]);
       if ((await pg.locator('.roster-table tbody tr').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
       await pg.reload({ waitUntil: 'domcontentloaded' });
       await pg.locator('.roster-head').waitFor({ timeout: 30_000 });

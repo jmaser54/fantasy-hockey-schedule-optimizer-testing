@@ -23,7 +23,7 @@ const league = { rosterSize: 22, irSlots: 2, slots: slots({ C: [2, ['C']], UTIL:
 const seats = expandSeats(league.slots);
 const roster = (st: AppState) => toLineupPlayers(st.roster, directory);
 const days = (st: AppState) => optimizeDates(DATES, roster(st), st.league, s, st.manual);
-const start = () => reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['mcdavid', 'matthews', 'mackinnon', 'carlsson'] });
+const start = () => reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['mcdavid', 'matthews', 'mackinnon', 'carlsson'] });
 /** Save a new lineup for one date, as the grid sheets do. */
 const save = (st: AppState, date: string, next: Record<string, string | null>) =>
   reducer(st, { type: 'setManual', date, override: overrideFor(date, next, roster(st), seats, s, st.manual[date]?.notes) });
@@ -86,7 +86,7 @@ describe('manual changes from the grid', () => {
   });
 
   it('a player no slot accepts is a constraint, not an opportunity', () => {
-    const st = reducer(start(), { type: 'addPlayers', ids: ['goalie'] });
+    const st = reducer(start(), { type: 'addPlayers', source: 'import', ids: ['goalie'] });
     const day = days(st).get('2026-11-17')!;
     expect(gameKind(day, 'goalie', new Map(roster(st).map((p) => [p.id, p])), seats)).toBe('constraint');
     expect(addOptions(day, 'goalie', roster(st), seats)).toEqual([]);
@@ -174,7 +174,7 @@ describe('replacing a starter from the bench (both directions)', () => {
   const put = (st: AppState, next: Record<string, string | null>) => reducer(st, { type: 'setManual', date: '2026-12-02', override: overrideFor('2026-12-02', next, r(st), dSeats, ds) });
 
   it('Luneau/Zadorov: after Luneau replaces Zadorov, selecting Luneau offers Zadorov back, with the games gained and given up', () => {
-    let st = reducer({ ...initialState(), league: dLeague }, { type: 'addPlayers', ids: ['zadorov', 'makar', 'luneau'] });
+    let st = reducer({ ...initialState(), league: dLeague }, { type: 'addPlayers', source: 'import', ids: ['zadorov', 'makar', 'luneau'] });
     expect(day(st).players.find((x) => x.playerId === 'luneau')!.seatKey).toBeUndefined(); // Luneau sits (last in roster order)
     const swapIn = addOptions(day(st), 'luneau', r(st), dSeats).find((o) => o.outId === 'zadorov')!;
     st = put(st, swapIn.next);
@@ -191,7 +191,7 @@ describe('replacing a starter from the bench (both directions)', () => {
   });
 
   it('replacements never include IR or seated players, and put players with a game first', () => {
-    let st = reducer({ ...initialState(), league: dLeague }, { type: 'addPlayers', ids: ['zadorov', 'makar', 'luneau'] });
+    let st = reducer({ ...initialState(), league: dLeague }, { type: 'addPlayers', source: 'import', ids: ['zadorov', 'makar', 'luneau'] });
     st = reducer(st, { type: 'updateEntry', id: 'luneau', patch: { onIr: true } });
     expect(replaceOptions(day(st), 'zadorov', r(st), dSeats)).toEqual([]);
   });

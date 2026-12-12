@@ -124,7 +124,7 @@ describe('saving and loading evaluator preferences', () => {
   });
 
   it('remembers selections between visits under their own key and leaves the saved roster untouched', () => {
-    const state = reducer(initialState(), { type: 'addPlayers', ids: ['nhl-1', 'nhl-2'] });
+    const state = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['nhl-1', 'nhl-2'] });
     expect(saveToStorage(state)).toBe(true);
     const rosterBefore = storage.getItem(STORAGE_KEY);
     expect(rosterBefore).toBe(serialize(state));

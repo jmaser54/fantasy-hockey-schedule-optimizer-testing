@@ -5,7 +5,7 @@ import { loadMatchupSim, loadSavedPeriod, loadTradeSim, samePeriod, sameTradeInp
 
 const period: SavedPeriod = { mode: 'thisWeek', round: null, start: '2027-03-01', end: '2027-03-07', name: 'This Week' };
 const sim = (over: Partial<TradeSim> = {}): TradeSim => ({ roster: [{ playerId: 'a', onIr: false }, { playerId: 'b', onIr: true }], adds: ['x'], drops: ['a'], period, ...over });
-const base = (): AppState => reducer(reducer(initialState(), { type: 'addPlayers', ids: ['a', 'b'] }), { type: 'scenario', scenario: { drops: ['a'], adds: ['x'] } });
+const base = (): AppState => reducer(reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a', 'b'] }), { type: 'scenario', scenario: { drops: ['a'], adds: ['x'] } });
 const mSim: MatchupSim = {
   opponentName: 'Rivals', period,
   me: { entries: [{ playerId: 'a', onIr: false }], days: { '2027-03-01': { 'C#0': 'a', 'G#0': null } } },
@@ -61,7 +61,7 @@ describe('Trade Lab saved simulation', () => {
 describe('Matchup Planner saved simulation and period', () => {
   it('Simulate saves a snapshot that later edits to the opponent and lineups do not change', () => {
     let s = reducer(initialState(), { type: 'matchupSimulate', sim: mSim });
-    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['y'] } });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['y'] } });
     s = reducer(s, { type: 'matchupOpponentName', name: 'Other' });
     s = reducer(s, { type: 'matchupSetOverride', team: 'opponent', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'y' } } });
     expect(s.matchup.sim).toEqual(mSim);
@@ -81,8 +81,8 @@ describe('Matchup Planner saved simulation and period', () => {
     expect(deserialize(serialize(s)).state.matchup.period).toEqual(period);
   });
   it('New Matchup clears the opponent, their lineups, the saved simulation and the period, and keeps what belongs to Games Optimizer', () => {
-    let s = reducer(initialState(), { type: 'addPlayers', ids: ['a'] });
-    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } });
+    let s = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['a'] });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } });
     s = reducer(s, { type: 'matchupOpponentName', name: 'Rivals' });
     s = reducer(s, { type: 'matchupSetPeriod', period });
     s = reducer(s, { type: 'matchupSimulate', sim: mSim });
@@ -95,7 +95,7 @@ describe('Matchup Planner saved simulation and period', () => {
     expect(n.roster).toEqual(s.roster);
   });
   it('survives a reload and a malformed snapshot is dropped without losing the rest of the matchup', () => {
-    let s = reducer(initialState(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', ids: ['x'] } });
+    let s = reducer(initialState(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } });
     s = reducer(s, { type: 'matchupSimulate', sim: mSim });
     expect(deserialize(serialize(s)).state.matchup.sim).toEqual(mSim);
     for (const bad of [null, 5, { ...mSim, period: null }, { ...mSim, me: { entries: [], days: {} } }, { ...mSim, opponent: 'x' }]) {

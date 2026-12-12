@@ -30,7 +30,7 @@ function move(st: AppState, date: string, id: string, seatKey: string | undefine
 }
 
 describe('Reset <period> to Optimal', () => {
-  const start = () => reducer(reducer({ ...initialState(), league }, { type: 'addPlayers', ids: ['mcdavid', 'carlsson', 'mackinnon', 'terry'] }), { type: 'updateEntry', id: 'mcdavid', patch: { preferred: true } });
+  const start = () => reducer(reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['mcdavid', 'carlsson', 'mackinnon', 'terry'] }), { type: 'updateEntry', id: 'mcdavid', patch: { preferred: true } });
 
   it('Carlsson case: benched, a non-playing player moved into his slot, then Reset puts the automatic lineup back', () => {
     let st = start();

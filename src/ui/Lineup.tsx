@@ -184,13 +184,13 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
 
 /** The period choices with their totals (only when the mode has more than one, e.g. playoff rounds). */
 function SummaryCards() {
-  const { windows, selected, dispatch, summarizeWindow, lineupPlayers, bookPlayers } = useApp();
+  const { windows, selected, dispatch, summarizeWindow, lineupPlayers, bookPlayers, rosterOn } = useApp();
   const shown = windows.filter((w) => w.id !== 'custom' || selected.id === 'custom');
   return (
     <div className="cards cards-compact">
       {shown.map((w) => {
         const s = summarizeWindow(w);
-        const t = lineupGroupTotals(s.players, bookPlayers ?? lineupPlayers);
+        const t = lineupGroupTotals(s.players, bookPlayers ?? lineupPlayers, rosterOn ? s.days : undefined); // with roster events, IR counts by the date the game was played, not by today's flag
         const pct = t.all.scheduled ? Math.round((t.all.inLineup / t.all.scheduled) * 100) : 0;
         return (
           <button
@@ -230,7 +230,7 @@ export function PeriodOverview({ window: w, date, onDate, part, switcher }: { wi
   const { days, summarizeWindow, lineupPlayers, bookPlayers, rosterOn, dispatch } = useApp();
   const seats = useSeats();
   const summary = summarizeWindow(w);
-  const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers);
+  const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
   const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), rosterOn ?? lineupPlayers, seats), [w.dates, days, lineupPlayers, rosterOn, seats]);
   const byDate = new Map(perDay.map((d) => [d.date, d]));
   const manualDates = perDay.filter((d) => d.manual).map((d) => d.date);

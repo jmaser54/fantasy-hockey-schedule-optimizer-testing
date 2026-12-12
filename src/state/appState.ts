@@ -8,6 +8,8 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
+import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
+import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
@@ -52,6 +54,8 @@ export interface AppState {
   roster: RosterEntry[];
   /** Dated roster membership and IR changes (null date = legacy baseline). Empty for every save that has never used them: the book is then the roster, as before. */
   rosterEvents: RosterEvent[];
+  /** The user's transaction log (Batch 2): the operations the planner committed with what each changed, the seats the user chose, and historical seats flagged for review. Empty until the planner is used. */
+  txLog: TxLog;
   /** The user's league eligibility overrides (League Settings, 2026-12-02): player key → positions. Browser-local, never in the published data; empty for users who never customize. */
   eligibility: EligibilityOverrides;
   /** Players the user created because no data record matched. */
@@ -97,6 +101,7 @@ export function initialState(): AppState {
     selection: DEFAULT_PERIODS[0]!.id,
     roster: [],
     rosterEvents: [],
+    txLog: emptyTxLog(),
     eligibility: {},
     customPlayers: [],
     manual: {},
@@ -114,13 +119,16 @@ export type Action =
   | { type: 'setScoring'; scoring: ScoringSettings }
   | { type: 'setEligibility'; eligibility: EligibilityOverrides }
   /** `date` (default: today, US Eastern) matters only once the save has roster events: it is when a re-added or dropped player's new status starts. */
-  | { type: 'addPlayers'; ids: string[]; date?: ISODate }
+  | { type: 'addPlayers'; ids: string[]; /** Imports only (paste, screenshot, import review): warning-only, no limit enforcement. A search or single addition is a `rosterTransaction`. */ source: 'import'; date?: ISODate }
+  /** Commits one planner-validated plan atomically (Batch 2). Rejected, state unchanged, when the plan is invalid, stale or does not match its request. `today` (default: today, US Eastern) is for tests. */
+  | { type: 'rosterTransaction'; plan: TransactionPlan; today?: ISODate; /** Trade Lab apply: also clears the draft trade and the last simulation, like `scenarioApply`. */ trade?: true }
   | { type: 'removePlayer'; id: string; date?: ISODate }
   | { type: 'updateEntry'; id: string; patch: Partial<Omit<RosterEntry, 'playerId'>>; date?: ISODate }
   | { type: 'replacePlayer'; from: string; to: string }
   | { type: 'addCustomPlayer'; player: Player }
   | { type: 'clearRoster'; date?: ISODate }
-  | { type: 'setManual'; date: ISODate; override: DayOverride | null }
+  /** `seats`: seat keys the user explicitly chose (protected from reconstruction even when unchanged). Changed seats are protected automatically. */
+  | { type: 'setManual'; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'clearManual'; dates?: ISODate[] }
   /** Move a player to or from IR and save the re-optimized days in one step (`planIrChange`). */
   | { type: 'applyIrChange'; id: string; onIr: boolean; manual: Record<ISODate, DayOverride | null> }
@@ -136,7 +144,7 @@ export type Action =
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
-  | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null }
+  | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
@@ -199,6 +207,41 @@ function dropWithTimeline(state: AppState, ids: readonly string[], date: ISODate
   const drops = new Set(ids);
   return { ...state, rosterEvents: events, scenario: { ...state.scenario, drops: state.scenario.drops.filter((d) => !drops.has(d)) } };
 }
+
+
+/** What a plan reads from the state for one team (the same function builds a plan's inputs and checks them again at commit, so the two can never disagree). */
+export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanInputs {
+  if (side === 'me') return { side, book: state.roster, events: state.rosterEvents, lineups: state.manual, log: state.txLog, limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
+  const opp = state.matchup.opponent;
+  // The opponent's pool has no roster or IR limit (it is everyone who could be on the team during the matchup).
+  return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: Infinity }, today };
+}
+
+/** The user-set seats of a date after a lineup is saved by hand: seats that changed, seats named explicitly and seats already marked stay protected; a reset day forgets its markers. The same log when nothing changes. */
+function markUserSeats(log: TxLog, date: ISODate, prev: DayOverride | undefined, next: DayOverride | null, seats: readonly string[] = []): TxLog {
+  if (!next || isEmptyOverride(next)) return log.userSet[date] || log.review.some((r) => r.date === date) ? clearUserSet(log, [date]) : log;
+  const lineup = next.lineup;
+  const marked = new Set(log.userSet[date] ?? []);
+  if (lineup) {
+    const was = prev?.lineup;
+    for (const [seat, id] of Object.entries(lineup)) if (id && (!was || was[seat] !== id)) marked.add(seat);
+    for (const seat of seats) if (seat in lineup) marked.add(seat);
+  }
+  const same = marked.size === (log.userSet[date]?.length ?? 0) && [...marked].every((x) => log.userSet[date]?.includes(x));
+  const review = log.review.filter((r) => r.date !== date);
+  if (same && review.length === log.review.length) return log;
+  return { ...withUserSet(log, date, [...marked]), review };
+}
+
+/** The lineups after a plan: changed dates replaced, null removing the date. */
+const withLineups = (base: AppState['manual'], changes: Record<ISODate, DayOverride | null>): AppState['manual'] => {
+  const out = { ...base };
+  for (const [d, o] of Object.entries(changes)) {
+    if (o && !isEmptyOverride(o)) out[d] = o;
+    else delete out[d];
+  }
+  return out;
+};
 
 /** The Games Optimizer / app reducer proper. `reducer` below wraps it to keep the matchup's vacancy provenance in step; nested actions here call this, never the wrapper. */
 export function baseReducer(state: AppState, action: Action): AppState {
@@ -267,6 +310,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
             ...state,
             roster: state.roster.filter((e) => e.playerId !== action.from),
             rosterEvents,
+            txLog: renameLogPlayer(state.txLog, action.from, action.to),
             manual: mapPlayerInManual(state.manual, action.from, action.to),
             scenario: { ...state.scenario, drops: state.scenario.drops.filter((d) => d !== action.from) },
           };
@@ -277,6 +321,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         roster: state.roster.map((e) => (e.playerId === action.from ? { ...e, playerId: action.to } : e)),
         rosterEvents,
+        txLog: renameLogPlayer(state.txLog, action.from, action.to),
         manual: mapPlayerInManual(state.manual, action.from, action.to),
       };
     }
@@ -297,13 +342,14 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const manual = { ...state.manual };
       if (action.override && !isEmptyOverride(action.override)) manual[action.date] = action.override;
       else delete manual[action.date];
-      return { ...state, manual };
+      const txLog = markUserSeats(state.txLog, action.date, state.manual[action.date], action.override, action.seats);
+      return txLog === state.txLog ? { ...state, manual } : { ...state, manual, txLog };
     }
     case 'clearManual': {
-      if (!action.dates) return { ...state, manual: {} };
+      if (!action.dates) return { ...state, manual: {}, txLog: clearUserSet(state.txLog) };
       const manual = { ...state.manual };
       for (const d of action.dates) delete manual[d];
-      return { ...state, manual };
+      return { ...state, manual, txLog: clearUserSet(state.txLog, action.dates) };
     }
     case 'applyIrChange': {
       let next = baseReducer(state, { type: 'updateEntry', id: action.id, patch: { onIr: action.onIr } });
@@ -320,11 +366,17 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...state.matchup[action.team], intervals: [] } } };
     case 'matchupSetOverride': {
       const team = state.matchup[action.team];
-      return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, overrides: setOverride(team, action.date, action.override) } } };
+      const next = { ...state.matchup, [action.team]: { ...team, overrides: setOverride(team, action.date, action.override) } };
+      if (action.team !== 'opponent') return { ...state, matchup: next };
+      const log = state.matchup.opponent.txLog ?? emptyTxLog();
+      const marked = markUserSeats(log, action.date, state.matchup.opponent.overrides[action.date], action.override, action.seats);
+      return { ...state, matchup: marked === log ? next : { ...next, opponent: { ...next.opponent, txLog: marked } } };
     }
     case 'matchupClearOverrides': {
       const team = state.matchup[action.team];
-      return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, overrides: clearOverrides(team, action.dates) } } };
+      const next = { ...state.matchup, [action.team]: { ...team, overrides: clearOverrides(team, action.dates) } };
+      const log = state.matchup.opponent.txLog;
+      return action.team === 'opponent' && log ? { ...state, matchup: { ...next, opponent: { ...next.opponent, txLog: clearUserSet(log, action.dates) } } } : { ...state, matchup: next };
     }
     case 'matchupOpponentName': {
       // Kept as typed (spaces included); a blank name is no name. Display and comparison trim it.
@@ -335,8 +387,10 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'matchupOpponentRoster': {
       // The user's own roster edits, run on the opponent's entries. Only the resulting roster is taken: the opponent's lineups keep every id (removing a player erases nothing there).
       const opp = state.matchup.opponent;
-      const roster = baseReducer({ ...state, roster: opp.roster, rosterEvents: [], manual: {}, scenario: EMPTY_SCENARIO }, action.action).roster; // the user's roster events never reach the opponent's edit
-      const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster } } };
+      // The user's roster events never reach the opponent's edit; the opponent's own events (when it has any) do, so its drops stay dated like the user's.
+      const ran = baseReducer({ ...state, roster: opp.roster, rosterEvents: opp.events ?? [], manual: {}, scenario: EMPTY_SCENARIO }, action.action);
+      const events = ran.rosterEvents !== (opp.events ?? []) && ran.rosterEvents.length ? { events: ran.rosterEvents } : {};
+      const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
     }
     case 'matchupReplaceId':
@@ -348,12 +402,26 @@ export function baseReducer(state: AppState, action: Action): AppState {
         // Applying a trade drops and adds players like any other drop and add: dated events, no deletions.
         let next = state;
         for (const id of state.scenario.drops) next = baseReducer(next, { type: 'removePlayer', id });
-        next = baseReducer(next, { type: 'addPlayers', ids: state.scenario.adds });
+        next = baseReducer(next, { type: 'addPlayers', source: 'import', ids: state.scenario.adds });
         return { ...next, scenario: EMPTY_SCENARIO, tradeSim: null };
       }
       let manual = state.manual;
       for (const id of state.scenario.drops) manual = withoutPlayerInManual(manual, id);
       return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO, tradeSim: null };
+    }
+    case 'rosterTransaction': {
+      const inputs = planInputsOf(state, action.plan.side, action.today ?? easternToday());
+      if (!checkPlan(inputs, action.plan).ok) return state; // invalid, stale or tampered: nothing changes
+      const fx = action.plan.effects;
+      const gone = new Set(fx.bookRemoves);
+      const book = [...inputs.book.filter((e) => !gone.has(e.playerId)), ...fx.bookAdds].map((e) => (e.playerId in fx.entryFlags && e.onIr !== fx.entryFlags[e.playerId] ? { ...e, onIr: fx.entryFlags[e.playerId]! } : e));
+      const lineups = withLineups(inputs.lineups, fx.lineups);
+      if (action.plan.side === 'me') {
+        const dropped = new Set(action.plan.ops.filter((o) => o.kind === 'drop').map((o) => o.playerId));
+        const scenario = dropped.size ? { ...state.scenario, drops: state.scenario.drops.filter((d) => !dropped.has(d)) } : state.scenario;
+        return { ...state, roster: book, rosterEvents: fx.events, manual: lineups, txLog: fx.log, scenario: action.trade ? EMPTY_SCENARIO : scenario, ...(action.trade ? { tradeSim: null } : {}) };
+      }
+      return { ...state, matchup: { ...state.matchup, opponent: { ...state.matchup.opponent, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
     }
     case 'tradeSimulate':
       return { ...state, tradeSim: action.sim };
@@ -373,7 +441,14 @@ export function baseReducer(state: AppState, action: Action): AppState {
  * from what the action did to `manual` and the roster (see matchupState.ts `nextVacated`), and rewrites ids in the matchup when a player id is replaced. roster, manual, scenario
  * and every other field are whatever `baseReducer` returns.
  */
-export function reducer(state: AppState, action: Action): AppState {
+/**
+ * An `addPlayers` without its `source`. It exists only so `reducer()` still accepts the two untagged calls in `src/data/evaluatorData.test.ts` (a protected path this batch may not edit) and any
+ * saved-state test helper written before Batch 2; it is treated as an import. `Action`, and so every UI dispatch, requires `source: 'import'` (checked by `rosterEventSources.test.ts` and `tsc`).
+ */
+export type UntaggedAddPlayers = { type: 'addPlayers'; ids: string[]; date?: ISODate; source?: undefined };
+
+export function reducer(state: AppState, input: Action | UntaggedAddPlayers): AppState {
+  const action = input as Action;
   const next = baseReducer(state, action);
   if (action.type === 'load') return { ...next, matchup: { ...next.matchup, me: { ...next.matchup.me, vacated: pruneVacated(next.matchup.me.vacated, next.manual) } } };
   let out = next;
@@ -498,6 +573,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     selection: typeof data.selection === 'string' ? data.selection : base.selection,
     roster: roster ?? [],
     rosterEvents: loadEvents(data.rosterEvents),
+    txLog: loadTxLog(data.txLog),
     eligibility: loadEligibility(data.eligibility),
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),

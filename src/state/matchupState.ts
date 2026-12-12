@@ -14,6 +14,8 @@
 import { addDays, isValidISODate } from '../domain/dates.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import type { ISODate, RosterEntry } from '../domain/types.ts';
+import { loadEvents, renameEventPlayer, type RosterEvent } from '../domain/rosterTimeline.ts';
+import { emptyTxLog, loadTxLog, renameLogPlayer, type TxLog } from '../domain/txLog.ts';
 import { loadMatchupSim, loadSavedPeriod, type MatchupSim, type SavedPeriod, type SimTeam } from './simSnapshot.ts';
 
 export type TeamKey = 'me' | 'opponent';
@@ -43,6 +45,9 @@ export interface MatchupMe extends MatchupTeamState {
 export interface MatchupOpponent extends MatchupTeamState {
   name?: string;
   roster: RosterEntry[];
+  /** The opponent's own dated roster changes (Matchup Planner 2.0, Batch 2) and transaction log: absent until the opponent has used a transaction. Never shared with the user's, and reset by a new matchup. */
+  events?: RosterEvent[];
+  txLog?: TxLog;
 }
 export interface MatchupState {
   me: MatchupMe;
@@ -137,7 +142,7 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
   if (from === to) return m;
   const uses =
     m.me.intervals.some((i) => i.playerId === from) || m.opponent.intervals.some((i) => i.playerId === from) || m.me.vacated.some((v) => v.playerId === from) ||
-    m.opponent.roster.some((e) => e.playerId === from) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
+    m.opponent.roster.some((e) => e.playerId === from) || (m.opponent.events ?? []).some((e) => e.playerId === from) || (!!m.opponent.txLog && JSON.stringify(m.opponent.txLog).includes(JSON.stringify(from))) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
     (!!m.sim && JSON.stringify([m.sim.me, m.sim.opponent]).includes(JSON.stringify(from)));
   if (!uses) return m;
   const mapIntervals = (l: MembershipInterval[]) => normalizeIntervals(l.map((i) => (i.playerId === from ? { ...i, playerId: to } : i)));
@@ -160,7 +165,14 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
     ...m,
     ...(m.sim ? { sim: { ...m.sim, me: simTeam(m.sim.me), opponent: simTeam(m.sim.opponent) } } : {}),
     me: { intervals: mapIntervals(m.me.intervals), overrides: migrateOverrides(m.me.overrides, from, to), vacated: dedupeVacated(m.me.vacated.map((v) => (v.playerId === from ? { ...v, playerId: to } : v))) },
-    opponent: { ...m.opponent, roster, intervals: mapIntervals(m.opponent.intervals), overrides: migrateOverrides(m.opponent.overrides, from, to) },
+    opponent: {
+      ...m.opponent,
+      roster,
+      intervals: mapIntervals(m.opponent.intervals),
+      overrides: migrateOverrides(m.opponent.overrides, from, to),
+      ...(m.opponent.events ? { events: renameEventPlayer(m.opponent.events, from, to) } : {}),
+      ...(m.opponent.txLog ? { txLog: renameLogPlayer(m.opponent.txLog, from, to) } : {}),
+    },
   };
 }
 
@@ -170,6 +182,7 @@ export function matchupPlayerIds(m: MatchupState): string[] {
   for (const i of [...m.me.intervals, ...m.opponent.intervals]) ids.add(i.playerId);
   for (const v of m.me.vacated) ids.add(v.playerId);
   for (const e of m.opponent.roster) ids.add(e.playerId);
+  for (const e of m.opponent.events ?? []) ids.add(e.playerId);
   for (const t of m.sim ? [m.sim.me, m.sim.opponent] : []) {
     for (const e of t.entries) ids.add(e.playerId);
     for (const l of Object.values(t.days)) for (const id of Object.values(l)) if (id) ids.add(id);
@@ -280,7 +293,14 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
     ...(period ? { period } : {}),
     ...(sim ? { sim } : {}),
     me: { intervals: loadIntervals(me.intervals), overrides: loaders.manual(me.overrides), vacated: pruneVacated(loadVacated(me.vacated), manual) },
-    opponent: { ...(name ? { name } : {}), roster: loaders.roster(opp.roster) ?? [], intervals: loadIntervals(opp.intervals), overrides: loaders.manual(opp.overrides) },
+    opponent: {
+      ...(name ? { name } : {}),
+      roster: loaders.roster(opp.roster) ?? [],
+      intervals: loadIntervals(opp.intervals),
+      overrides: loaders.manual(opp.overrides),
+      ...(loadEvents(opp.events).length ? { events: loadEvents(opp.events) } : {}),
+      ...(isObj(opp.txLog) && JSON.stringify(loadTxLog(opp.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(opp.txLog) } : {}),
+    },
   };
 }
 

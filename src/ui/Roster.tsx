@@ -1,7 +1,7 @@
 import { PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formatRange } from '../domain/dates.ts';
+import { easternToday, formatRange } from '../domain/dates.ts';
 import { playerGames } from '../domain/schedule.ts';
 import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts';
 import { describeIssue, effectivePositions, validateRoster } from '../domain/roster.ts';
@@ -38,7 +38,7 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
 
 /** `onGoLineup` is optional: the Matchup Planner's opponent roster has no lineup page to go to (no button then). */
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
-  const { state, dispatch, resolve, toast, team } = useApp();
+  const { state, dispatch, resolve, toast, team, transact } = useApp();
   const owner = team?.labels?.owner ?? 'your';
   const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'search');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
@@ -70,7 +70,10 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
 
   const add = (p: Player) => {
     if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);
-    dispatch({ type: 'addPlayers', ids: [p.id] });
+    // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers`.
+    const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
+    if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
+    dispatch({ type: 'rosterTransaction', plan });
     toast(`Added ${p.name}`);
   };
 
@@ -82,7 +85,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const importText = (text: string): ImportOutcome => {
     const r = extractRosterNames(text, index, teamIds);
     const fresh = r.matched.filter((p) => !onRoster.has(p.id));
-    if (fresh.length) dispatch({ type: 'addPlayers', ids: fresh.map((p) => p.id) });
+    if (fresh.length) dispatch({ type: 'addPlayers', source: 'import', ids: fresh.map((p) => p.id) });
     // A name whose candidate is already on the roster needs no decision: count it, don't ask.
     const settled = (x: (typeof r.review)[number]) =>
       x.preselect ? onRoster.has(x.preselect) : x.result.status === 'ambiguous' && x.result.candidates.some((c) => onRoster.has(c.id));
@@ -169,7 +172,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                 onChange={(review) => setOutcome({ ...outcome, review })}
                 onDone={(ids) => {
                   if (ids.length) {
-                    dispatch({ type: 'addPlayers', ids });
+                    dispatch({ type: 'addPlayers', source: 'import', ids });
                     toast(`Added ${ids.length} player${ids.length === 1 ? '' : 's'}`);
                   }
                   // The import is finished once its review is: with players on the roster, Done here folds the tools
@@ -339,7 +342,7 @@ function ImportReview(props: {
   onDone: (ids: string[]) => void;
   onRoster: ReadonlySet<string>;
 }) {
-  const { teams, dispatch, toast } = useApp();
+  const { teams, dispatch, toast, transact } = useApp();
   const [creating, setCreating] = useState<string | null>(null);
   const owner = useApp().team?.labels?.owner ?? 'your';
   const lines = props.outcome.review;
@@ -362,8 +365,12 @@ function ImportReview(props: {
             dispatch({ type: 'addCustomPlayer', player: p });
             if (onCreated) onCreated(p);
             else {
-              dispatch({ type: 'addPlayers', ids: [p.id] });
-              toast(`Added ${p.name}`);
+              // A single custom player the user just created is one addition: a roster transaction, limits enforced.
+              const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] }, [p]);
+              if (plan.valid) {
+                dispatch({ type: 'rosterTransaction', plan });
+                toast(`Added ${p.name}`);
+              } else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             }
             setCreating(null);
           }}

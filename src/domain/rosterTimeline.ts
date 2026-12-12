@@ -22,6 +22,9 @@ export interface RosterEvent {
   /** The first date (inclusive) the status applies; null = the legacy baseline, before every date. */
   date: ISODate | null;
   status: RosterStatus;
+  /** Stable id (Batch 2): events the transaction planner creates carry one, with the id of their transaction. Events from before Batch 2 have neither and cannot be edited by the planner. */
+  id?: string;
+  txId?: string;
 }
 
 /** Whether the save has a timeline at all. Without events the roster book is the roster and nothing here changes it. */
@@ -110,7 +113,7 @@ export function loadEvents(v: unknown): RosterEvent[] {
     const date = e.date === undefined ? null : e.date;
     if (date !== null && !isDate(date)) continue;
     if (!ROSTER_STATUSES.includes(e.status as RosterStatus)) continue;
-    out.push({ playerId: e.playerId, date, status: e.status as RosterStatus });
+    out.push({ playerId: e.playerId, date, status: e.status as RosterStatus, ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(typeof e.txId === 'string' && e.txId ? { txId: e.txId } : {}) });
   }
   return out;
 }

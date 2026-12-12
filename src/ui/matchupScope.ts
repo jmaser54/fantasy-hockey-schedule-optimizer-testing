@@ -6,9 +6,12 @@
 import { lineupOf, type Lineup } from '../domain/lineupActions.ts';
 import { membersOn, teamDay, type TeamDay, type TeamDayInput, type TeamRoster } from '../domain/matchupLineup.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
+import { entriesOn } from '../domain/rosterTimeline.ts';
 import { summarize, type DayOverride, type LineupPlayer, type Seat } from '../domain/optimizer.ts';
 import type { ScheduleIndex } from '../domain/schedule.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
+import { easternToday } from '../domain/dates.ts';
+import { routeRosterAction } from '../state/rosterRouting.ts';
 import { EMPTY_SCENARIO, type Action } from '../state/appState.ts';
 import type { MembershipInterval, TeamKey } from '../state/matchupState.ts';
 import type { AppCtx } from './context.ts';
@@ -19,22 +22,36 @@ const OPPONENT_ROSTER_ACTIONS = new Set(['addPlayers', 'removePlayer', 'updateEn
 /** The context the reused roster entry runs in for the opponent. Its `state.roster` is the opponent's; `manual` and the Trade Lab draft are empty so nothing of the user's is shown or touched. */
 export function opponentRosterCtx(root: AppCtx): AppCtx {
   const opp = root.state.matchup.opponent;
+  // The opponent's roster today: with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
+  const oppToday = entriesOn(opp.roster, opp.events ?? [], easternToday());
   const dispatch = (a: Action) => {
+    // A planner plan for the opponent is committed as it is (it carries its own team); nothing else of the user's can pass.
+    if (a.type === 'rosterTransaction') {
+      if (a.plan.side === 'opponent') root.dispatch(a);
+      return;
+    }
+    // On an opponent roster with a timeline, removals and IR changes are planner transactions for the opponent too.
+    const routed = OPPONENT_ROSTER_ACTIONS.has(a.type) ? routeRosterAction(root.state, a, { today: easternToday(), schedule: root.data.schedule, slots: root.state.league.slots, resolve: root.resolve }, 'opponent') : null;
+    if (routed) {
+      for (const r of routed) root.dispatch(r);
+      return;
+    }
     if (OPPONENT_ROSTER_ACTIONS.has(a.type)) root.dispatch({ type: 'matchupOpponentRoster', action: a as Extract<Action, { type: 'addPlayers' | 'removePlayer' | 'updateEntry' | 'replacePlayer' | 'clearRoster' }> });
     else if (a.type === 'addCustomPlayer') root.dispatch(a);
     // anything else is ignored: the opponent's roster entry can never reach the user's own state
   };
   const playersMap = new Map<string, Player>();
-  for (const e of opp.roster) {
+  for (const e of oppToday) {
     const p = root.resolve(e.playerId);
     if (p) playersMap.set(e.playerId, p);
   }
   return {
     ...root,
     // The opponent's pool is everyone who could be on the team during the matchup, so the league's roster and IR limits do not apply to it.
-    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER, irSlots: Number.MAX_SAFE_INTEGER }, roster: opp.roster, manual: {}, scenario: EMPTY_SCENARIO },
+    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER, irSlots: Number.MAX_SAFE_INTEGER }, roster: [...oppToday], manual: {}, scenario: EMPTY_SCENARIO },
     dispatch,
-    lineupPlayers: toLineupPlayers(opp.roster, playersMap),
+    transact: root.transactOpponent,
+    lineupPlayers: toLineupPlayers(oppToday, playersMap),
     days: new Map(),
     team: { rosterLocked: true, entryMode: 'search', labels: { owner: 'the opponent’s' } },
   };
@@ -48,13 +65,26 @@ export interface TeamModel {
   input: TeamDayInput;
 }
 
+/** The opponent's players by date when it has roster events of its own (Batch 2); otherwise undefined and every pool member counts on every date, as before. */
+function opponentPlayersOn(root: AppCtx): ((date: ISODate) => LineupPlayer[]) | undefined {
+  const opp = root.state.matchup.opponent;
+  const events = opp.events ?? [];
+  if (events.length === 0) return undefined;
+  const map = new Map<string, Player>();
+  for (const e of opp.roster) {
+    const p = root.resolve(e.playerId);
+    if (p) map.set(e.playerId, p);
+  }
+  return (date) => toLineupPlayers(entriesOn(opp.roster, events, date), map);
+}
+
 export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   const m = root.state.matchup;
   // My team is my Games Optimizer roster and lineups as they are (2026-12-10); only the opponent's pool is entered here. Everyone in the opponent's pool counts as a member on every date (the daily lineup decides who contributes), so dates from an earlier version's "roster changes" are not applied to either team.
   const team: { intervals: MembershipInterval[]; overrides: Record<ISODate, DayOverride> } = key === 'me' ? { intervals: [], overrides: {} } : { intervals: [], overrides: m.opponent.overrides };
   const current: readonly RosterEntry[] = key === 'me' ? root.rosterBook ?? root.state.roster : m.opponent.roster;
   // The user's roster events resolve my team's membership and IR per date (Matchup Planner 2.0); the opponent's pool and a save without events are unchanged.
-  const playersOn = key === 'me' ? root.rosterOn : undefined;
+  const playersOn = key === 'me' ? root.rosterOn : opponentPlayersOn(root);
   const currentIds = new Set(current.map((e) => e.playerId));
   const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
   const map = new Map<string, Player>();

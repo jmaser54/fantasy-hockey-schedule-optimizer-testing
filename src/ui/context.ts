@@ -4,6 +4,7 @@ import type { Dataset } from '../data/load.ts';
 import type { DayOverride, DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
 import type { ISODate, Player, RosterEntry, Team } from '../domain/types.ts';
 import type { Action, AppState } from '../state/appState.ts';
+import type { TransactionPlan, TransactionRequest } from '../domain/rosterTransactions.ts';
 
 /** A date window the user can analyze: next week, a playoff round, the full playoffs or a custom period. */
 export interface Window {
@@ -57,6 +58,10 @@ export interface AppCtx {
   days: Map<ISODate, DayResult>;
   summarizeWindow: (w: Window, days?: Map<ISODate, DayResult>, roster?: LineupPlayer[]) => RangeResult;
   toast: (msg: string) => void;
+  /** Plans a roster transaction for the team this context edits (the user's, or the opponent's in the opponent's scoped context). Commit a valid plan with `{ type: 'rosterTransaction', plan }`. `extra`: players not yet in the directory (a custom player just created). */
+  transact: (request: TransactionRequest, extra?: readonly Player[]) => TransactionPlan;
+  /** The same for the opponent's roster, whatever the context (the Matchup Planner's own search uses it). */
+  transactOpponent: (request: TransactionRequest, extra?: readonly Player[]) => TransactionPlan;
   /** Opens League Settings. */
   openSettings: () => void;
   /** The period the period bar shows, as it is saved with a simulation (undefined while a Custom period has no dates). */
