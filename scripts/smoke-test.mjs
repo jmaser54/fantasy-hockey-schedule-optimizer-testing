@@ -642,7 +642,7 @@ try {
   if ((await page.locator(teamArea).getAttribute('title')) || (await page.locator(rosterTab).getAttribute('title'))) fail('the Teams / My Team tooltips are set although the roster has a player');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   if (await page.locator('.settings-tabs .tab').count()) fail('Settings shows a second tab row');
-  const groups = (await page.locator('.settings-page h3.settings-group').allInnerTexts()).map((t) => t.trim());
+  const groups = (await page.locator('.settings-page h3.settings-group').allTextContents()).map((t) => t.trim());
   if (groups.join('|') !== 'Required|Optional') fail(`League Settings groups: ${groups}`);
   if (!page.url().endsWith('#league-settings')) fail(`League Settings is not at #league-settings: ${page.url()}`);
   // 2026-12-01: the "!" says what is incomplete and where: tooltips name the blank fields, League Settings outlines them and lists them in a note,
@@ -2453,7 +2453,7 @@ try {
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
       await pg.getByLabel('Opponent name').waitFor({ timeout: 30_000 });
       const areas = (await pg.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-      if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
+      if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Teams|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
       const d = await pg.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((x) => x.textContent), title: document.title, period: document.querySelector('.periodbar')?.innerText ?? '', stages: [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent.trim()) }));
       if (d.h1.length !== 1 || d.h1[0] !== 'Matchup Planner' || d.title !== 'Matchup Planner · Playoff Planner') fail(`matchup heading/title: ${JSON.stringify(d.h1)} ${d.title}`);
       if (d.stages.join('|') !== 'Opponent Roster|Daily Lineup|Matchup Projections') fail(`matchup stages: ${d.stages}`);
@@ -2884,9 +2884,10 @@ try {
     await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.settings-page').waitFor({ timeout: 30_000 });
     // Placement, closed by default, heading sizes.
-    const heads = await pg.evaluate(() => [...document.querySelectorAll('.settings-page h3')].map((h) => { const c = getComputedStyle(h); return { text: h.textContent.replace(/\s+/g, ' ').trim().replace(/ [▸▾]$/, ''), size: c.fontSize, weight: c.fontWeight, color: c.color }; }));
+    const heads = await pg.evaluate(() => [...document.querySelectorAll('.settings-page h3:not(.settings-group)')].map((h) => { const c = getComputedStyle(h); return { text: h.textContent.replace(/\s+/g, ' ').trim().replace(/ [▸▾]$/, ''), size: c.fontSize, weight: c.fontWeight, color: c.color }; }));
     const names = heads.map((h) => h.text.replace(/\s*\(.*$/, ''));
-    const order = ['Daily Lineup Slots', 'Adjust Player Position Eligibility', 'Scoring Categories', 'Fantasy Playoff Rounds'];
+    // 2026-12-13: Required (Daily Lineup Slots, Scoring Categories) then Optional (eligibility, playoff rounds); the two group headings are checked separately.
+    const order = ['Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Fantasy Playoff Rounds'];
     if (order.some((n, i) => names[i] !== n)) fail(`League Settings sections are ${JSON.stringify(names)}, expected ${JSON.stringify(order)}`);
     if (new Set(heads.map((h) => `${h.size}|${h.weight}|${h.color}`)).size !== 1 || parseFloat(heads[0].size) < 16) fail(`League Settings headings differ or are small: ${JSON.stringify(heads)}`);
     const inputSize = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.settings-page input')).fontSize));
