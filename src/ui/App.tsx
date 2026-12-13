@@ -20,6 +20,7 @@ import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
+import { OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
@@ -43,33 +44,40 @@ const EVALUATOR_TABS = [
   { id: 'evaluator', label: 'My Players' },
   { id: 'player-rankings', label: 'Player Rankings' },
 ] as const;
-/** My Team's destinations (2026-11-26): the roster (#roster kept for old links) and League Settings, once a dialog. */
-const TEAM_TABS = [
-  { id: 'roster', label: 'My Roster' },
-  { id: 'league-settings', label: 'League Settings' },
+/**
+ * Teams (Batch 1, 2026-12-13): the home of persistent team management, between Trade Lab and Settings. My Team is the roster page that used to be Settings' My Roster tab; it keeps the id `roster`
+ * so #roster (old links, bookmarks, the app's own callers) opens it. Opponent Teams is a placeholder until opponent records exist.
+ */
+const TEAMS_TABS = [
+  { id: 'roster', label: 'My Team' },
+  { id: 'opponent-teams', label: 'Opponent Teams' },
 ] as const;
+/** Settings holds League Settings only (one destination, so no second row). */
+const SETTINGS_TABS = [{ id: 'league-settings', label: 'League Settings' }] as const;
 /** Trade Lab is its own top-level destination (owner decision 2026-12-03); #trades is unchanged. */
 const TRADE_TABS = [{ id: 'trades', label: 'Trade Lab' }] as const;
 /** Matchup Planner (2026-12-09, Testing): its own top-level destination between Stats Normalizer and Trade Lab. */
 const MATCHUP_TABS = [{ id: 'matchup', label: 'Matchup Planner' }] as const;
-const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...TEAM_TABS, ...MATCHUP_TABS, ...TRADE_TABS];
+const ALL_TABS = [...TABS, ...EVALUATOR_TABS, ...MATCHUP_TABS, ...TRADE_TABS, ...TEAMS_TABS, ...SETTINGS_TABS];
 type TabId = (typeof ALL_TABS)[number]['id'];
 const isEvaluatorTab = (t: TabId) => EVALUATOR_TABS.some((e) => e.id === t);
-const isTeamTab = (t: TabId) => TEAM_TABS.some((e) => e.id === t);
+const isTeamsTab = (t: TabId) => TEAMS_TABS.some((e) => e.id === t);
+const isSettingsTab = (t: TabId) => SETTINGS_TABS.some((e) => e.id === t);
 const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
 const isMatchupTab = (t: TabId) => MATCHUP_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
-type AreaId = 'planner' | 'evaluator' | 'matchup' | 'team' | 'trades';
+type AreaId = 'planner' | 'evaluator' | 'matchup' | 'trades' | 'teams' | 'settings';
 export const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
   { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
   { id: 'matchup', label: 'Matchup Planner', first: 'matchup' },
   { id: 'trades', label: 'Trade Lab', first: 'trades' },
-  { id: 'team', label: 'Settings', first: 'roster' },
+  { id: 'teams', label: 'Teams', first: 'roster' },
+  { id: 'settings', label: 'Settings', first: 'league-settings' },
 ];
-const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, matchup: MATCHUP_TABS, team: TEAM_TABS, trades: TRADE_TABS };
-const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamTab(t) ? 'team' : isTradeTab(t) ? 'trades' : isMatchupTab(t) ? 'matchup' : 'planner');
+export const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, matchup: MATCHUP_TABS, trades: TRADE_TABS, teams: TEAMS_TABS, settings: SETTINGS_TABS };
+export const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamsTab(t) ? 'teams' : isSettingsTab(t) ? 'settings' : isTradeTab(t) ? 'trades' : isMatchupTab(t) ? 'matchup' : 'planner');
 
 const isAboutHash = () => globalThis.location?.hash === '#about';
 
@@ -182,10 +190,10 @@ export function App() {
   const today = useToday();
   const effective = useMemo(() => effectiveState(state, today), [state, today]);
   const needs = setupNeeds(effective);
-  // What each "!" is waiting for (2026-12-01): League Settings names its incomplete fields, My Roster says it is empty; the My Team area lists both.
+  // What each "!" is waiting for (2026-12-01): League Settings names its incomplete fields, My Team says it is empty. Since Batch 1 (2026-12-13) each has its own area: Settings carries the league mark, Teams the roster mark.
   const leagueText = needs.league ? `League Settings is incomplete: ${describeGaps(leagueSetupGaps(state))}.` : '';
-  const rosterText = needs.roster ? 'My Roster is empty: add at least one player.' : '';
-  const teamText = [leagueText, rosterText].filter(Boolean).join(' ');
+  const rosterText = needs.roster ? 'My Team is empty: add at least one player.' : '';
+  const areaHint = (id: AreaId) => (id === 'teams' ? rosterText : id === 'settings' ? leagueText : '');
 
   return (
     <PlayerCardProvider>
@@ -206,17 +214,16 @@ export function App() {
                 key={a.id}
                 type="button"
                 className="area"
-                title={a.id === 'team' && teamText ? teamText : undefined}
-                aria-describedby={a.id === 'team' && teamText ? 'needs-team' : undefined}
+                title={areaHint(a.id) || undefined}
+                aria-describedby={areaHint(a.id) ? (a.id === 'teams' ? 'needs-roster' : 'needs-league') : undefined}
                 aria-current={area === a.id ? 'true' : undefined}
                 onClick={() => area !== a.id && go(lastTab.current[a.id] ?? a.first)}
               >
                 {a.label}
-                {a.id === 'team' && (needs.roster || needs.league) && <NeedsMark />}
+                {((a.id === 'teams' && needs.roster) || (a.id === 'settings' && needs.league)) && <NeedsMark />}
               </button>
             ))}
           </nav>
-          <span id="needs-team" hidden>{teamText}</span>
           <span id="needs-league" hidden>{leagueText}</span>
           <span id="needs-roster" hidden>{rosterText}</span>
         </div>
@@ -284,6 +291,7 @@ export function App() {
               </div>
             )}
             {!about && tab === 'roster' && <RosterView onGoLineup={() => go('lineup')} />}
+            {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}

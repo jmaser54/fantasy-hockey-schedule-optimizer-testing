@@ -1263,7 +1263,7 @@ function RosterPanel(props: {
           <strong>No roster yet</strong>
           Add your players in{' '}
           <button className="link-btn" onClick={props.onGoRoster}>
-            My Roster
+            My Team
           </button>{' '}
           and they’ll appear here automatically.
         </div>

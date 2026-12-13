@@ -50,7 +50,7 @@ describe('Matchup Planner: three stages', () => {
     const { box } = mount();
     addToOpponent(box, 'x');
     expect(screen.queryByText('Aaron Able')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /My Roster/ }));
+    fireEvent.click(screen.getByRole('button', { name: /My Team/ }));
     expect(goto.roster).toHaveBeenCalled();
     click('Daily Lineup');
     expect(screen.queryByText('Aaron Able')).toBeNull();

@@ -128,6 +128,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
               <span>Every field is filled in. Press Save to finish.</span>
             </p>
           )}
+          <h3 className="settings-group">Required</h3>
           <div className="form-row">
             <div className="field">
               <label htmlFor="rs">Roster Size (excluding IR)</label>
@@ -171,8 +172,6 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             </div>
           )}
 
-          <EligibilityEditor draft={eligibility} onChange={setEligibility} />
-
           <h3>
             Scoring Categories{' '}
             {gapIds.has('scoring') && (
@@ -215,6 +214,10 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
               {scoringError}
             </div>
           )}
+
+          <h3 className="settings-group">Optional</h3>
+
+          <EligibilityEditor draft={eligibility} onChange={setEligibility} />
 
           <h3>
             Fantasy Playoff Rounds{' '}

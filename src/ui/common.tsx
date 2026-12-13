@@ -154,7 +154,7 @@ export function RosterMismatchNotice({ issues, onRoster, onSettings }: { issues:
       </ul>
       <div className="notice-actions">
         <button type="button" className="btn small" onClick={onRoster}>
-          My Roster
+          My Team
         </button>
         <button type="button" className="btn small" onClick={onSettings}>
           League Settings

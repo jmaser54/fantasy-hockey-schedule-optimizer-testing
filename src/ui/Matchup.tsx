@@ -135,7 +135,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     return (
       <div className="stack mp trade-lab tl-build">
         {periodBar}
-        {header('Matchup Planner', 'Add every player your opponent could use this matchup.', { label: 'My Roster →', go: () => { onLeaveFor?.('roster'); onGoRoster(); } })}
+        {header('Matchup Planner', 'Add every player your opponent could use this matchup.', { label: 'My Team →', go: () => { onLeaveFor?.('roster'); onGoRoster(); } })}
         <section className="tl-card mp-opp-name">
           <label className="tl-card-head" htmlFor="mp-opp-name">
             <h3>Opponent</h3>
@@ -166,7 +166,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
       ) : (
         <OpponentLineup dates={dates} model={oppModel} days={oppDays} seats={seats} oppName={oppName} />
       )}
-      {cta(null, state.roster.length === 0 ? 'Add your roster in My Roster to simulate.' : 'Set the lineups, then simulate.')}
+      {cta(null, state.roster.length === 0 ? 'Add your roster in My Team to simulate.' : 'Set the lineups, then simulate.')}
     </div>
   );
 }

@@ -514,9 +514,9 @@ try {
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (order.join('|') !== 'Schedules|Grid|Lineup') fail(`Games Optimizer tab order: ${order.join(', ')}`);
-  // Five product areas (Matchup Planner added 2026-12-09, between Stats Normalizer and Trade Lab; four before. 2026-12-03: Trade Lab is its own top-level destination, with no second row; 2026-12-07: My Team is Settings, last): Settings holds My Roster and League Settings.
+  // Six product areas (Teams added 2026-12-13 before Settings; Matchup Planner 2026-12-09; Trade Lab is its own top-level destination, with no second row): Teams holds My Team and Opponent Teams; Settings holds League Settings only (one page, no second row).
   const areaNames = (await page.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
-  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Settings') fail(`product areas: ${areaNames.join(', ')}`);
+  if (areaNames.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Teams|Settings') fail(`product areas: ${areaNames.join(', ')}`);
   if (await page.locator('.settings-btn').count()) fail('the top-bar League Settings button is still shown');
   await page.getByRole('tab', { name: 'Grid', exact: true }).click();
   await page.locator('.sh-scroll .sgrid tbody tr').first().waitFor({ timeout: 30_000 });
@@ -584,13 +584,13 @@ try {
     if (!page.url().endsWith('#player-rankings')) fail(`Stats Normalizer did not reopen on its last tab (${page.url()})`);
     await areaBtn('Games Optimizer').click();
     if ((await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.trim()).join('|') !== 'Schedules|Grid|Lineup') fail('Games Optimizer tabs changed');
-    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | Matchup Planner | Trade Lab | Settings, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
+    console.log('primary navigation OK: Games Optimizer | Stats Normalizer | Matchup Planner | Trade Lab | Teams | Settings, default landing Games Optimizer, Trade Lab at #trades without a second row and with the period bar, areas reopen their last tab');
   }
-  const myTeam = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const myTeam = () => page.getByRole('button', { name: 'Teams', exact: true }).click();
   await myTeam();
-  const teamTabs = (await page.locator('.team-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
-  if (teamTabs.join('|') !== 'My Roster|League Settings') fail(`Settings tabs: ${teamTabs.join(', ')}`);
-  if (!(await page.getByRole('tab', { name: /^My Roster/ }).getAttribute('aria-selected')) || !page.url().endsWith('#roster')) fail('Settings did not open on My Roster (#roster)');
+  const teamTabs = (await page.locator('.teams-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
+  if (teamTabs.join('|') !== 'My Team|Opponent Teams') fail(`Teams tabs: ${teamTabs.join(', ')}`);
+  if ((await page.getByRole('tab', { name: /^My Team/ }).getAttribute('aria-selected')) !== 'true' || !page.url().endsWith('#roster')) fail('Teams did not open on My Team (#roster)');
   // Roster input (2026-12-10): Search Players, Upload Image, Paste Roster, in that order, with Search Players the default.
   if ((await page.getByRole('tab', { name: /Search Players|Upload Image|Paste Roster/ }).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') !== 'Search Players|Upload Image|Paste Roster') fail('the roster input toggle is not in the order Search Players, Upload Image, Paste Roster');
   if ((await page.getByRole('tab', { name: 'Search Players' }).getAttribute('aria-selected')) !== 'true' || !(await page.getByLabel('Search players').first().isVisible())) fail('Search Players is not the default on the roster page');
@@ -631,21 +631,25 @@ try {
   await collapse.click();
   console.log('roster entry OK: open after a search add, the chevron folds it, Add Players reopens it');
   // New users (2026-11-26) start with blank league settings: the League Settings tab (and My Team) keep
-  // their amber mark until the settings are complete; the My Roster mark clears once the roster has a player.
+  // their amber mark until the settings are complete; the My Team mark (Teams) clears once the roster has a player.
+  // 2026-12-13: the roster mark and count live on Teams, the league-settings mark on the Settings area button (Settings has a single page, so no tab row).
   const mark = (sel) => page.locator(`${sel} .needs-mark`).count();
-  const rosterTab = '.team-tabs .tab:has-text("My Roster")';
-  const settingsTab = '.team-tabs .tab:has-text("League Settings")';
-  const teamArea = '.areas .area:has-text("Settings")';
-  if ((await mark(rosterTab)) !== 0) fail('My Roster mark still shown with a player on the roster');
-  if ((await mark(settingsTab)) !== 1 || (await mark(teamArea)) !== 1) fail('League Settings / Settings mark missing while league settings are blank');
-  await page.getByRole('tab', { name: /^League Settings/ }).click();
+  const rosterTab = '.teams-tabs .tab:has-text("My Team")';
+  const settingsTab = '.areas .area:has-text("Settings")';
+  const teamArea = '.areas .area:has-text("Teams")';
+  if ((await mark(rosterTab)) !== 0 || (await mark(teamArea)) !== 0) fail('My Team / Teams mark still shown with a player on the roster');
+  if ((await mark(settingsTab)) !== 1) fail('Settings mark missing while league settings are blank');
+  if ((await page.locator(teamArea).getAttribute('title')) || (await page.locator(rosterTab).getAttribute('title'))) fail('the Teams / My Team tooltips are set although the roster has a player');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  if (await page.locator('.settings-tabs .tab').count()) fail('Settings shows a second tab row');
+  const groups = (await page.locator('.settings-page h3.settings-group').allInnerTexts()).map((t) => t.trim());
+  if (groups.join('|') !== 'Required|Optional') fail(`League Settings groups: ${groups}`);
   if (!page.url().endsWith('#league-settings')) fail(`League Settings is not at #league-settings: ${page.url()}`);
   // 2026-12-01: the "!" says what is incomplete and where: tooltips name the blank fields, League Settings outlines them and lists them in a note,
   // and the roster (which has a player here) is a separate mark.
   const settingsHint = (await page.locator(settingsTab).getAttribute('title')) ?? '';
   if (!/League Settings is incomplete: .*Roster Size.*IR Slots.*slot counts.*Scoring Categories/.test(settingsHint)) fail(`League Settings tooltip does not name the incomplete fields: ${settingsHint}`);
-  if (/My Roster/.test(settingsHint) || (await page.locator(rosterTab).getAttribute('title'))) fail('the League Settings / My Roster tooltips are mixed up');
-  if (!/League Settings is incomplete/.test((await page.locator(teamArea).getAttribute('title')) ?? '')) fail('the Settings tooltip does not mention League Settings');
+  if (/My Team/.test(settingsHint)) fail('the Settings tooltip mentions the roster');
   const stillNeeded = (await page.locator('.needs-note > span').last().innerText()).trim();
   if (stillNeeded !== 'Still needed: Roster Size, IR Slots, Daily Lineup Slots, Scoring Categories. Press save to confirm.') fail(`League Settings note wording: ${stillNeeded}`);
   // One Save, in reach without scrolling (pinned to the bottom of the viewport), named for what it saves; the default playoff dates ask for a review (not an error).
@@ -667,22 +671,26 @@ try {
   // Leaving with unsaved edits asks; Cancel keeps the page and the edits.
   await page.locator('#rs').fill('18');
   dismissNextDialog = true;
-  await page.getByRole('tab', { name: /^My Roster/ }).click();
+  await page.getByRole('button', { name: 'Teams', exact: true }).click();
   if (dialogs.at(-1) !== 'Discard your unsaved league settings changes?') fail(`unsaved-changes prompt: ${JSON.stringify(dialogs.at(-1))}`);
-  if ((await page.getByRole('tab', { name: /^League Settings/ }).getAttribute('aria-selected')) !== 'true' || (await page.locator('#rs').inputValue()) !== '18') fail('cancelling the unsaved-changes prompt did not keep League Settings and its edits');
+  if (!page.url().endsWith('#league-settings') || (await page.locator('#rs').inputValue()) !== '18') fail('cancelling the unsaved-changes prompt did not keep League Settings and its edits');
   // Save keeps the user on the page and clears the marks.
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
-  if ((await mark(settingsTab)) !== 0 || (await mark(teamArea)) !== 0) fail('League Settings / Settings mark still shown after completing league settings');
+  if ((await mark(settingsTab)) !== 0) fail('League Settings / Settings mark still shown after completing league settings');
   if (await page.locator('.review-note, .review-badge').count()) fail('the playoff review prompt stays after Save confirmed the settings');
-  if ((await page.locator('.needs-note').count()) || (await outlined()) || (await page.locator(settingsTab).getAttribute('title')) || (await page.locator(teamArea).getAttribute('title'))) fail('League Settings still shows an incomplete note, outline or tooltip once complete');
+  if ((await page.locator('.needs-note').count()) || (await outlined()) || (await page.locator(settingsTab).getAttribute('title'))) fail('League Settings still shows an incomplete note, outline or tooltip once complete');
   // Confirming the prompt discards the edits and navigates.
   await page.locator('#ir').fill('5');
-  await page.getByRole('tab', { name: /^My Roster/ }).click();
-  if ((await page.getByRole('tab', { name: /^My Roster/ }).getAttribute('aria-selected')) !== 'true') fail('confirming the unsaved-changes prompt did not navigate');
-  await page.getByRole('tab', { name: /^League Settings/ }).click();
+  await page.getByRole('button', { name: 'Teams', exact: true }).click();
+  if ((await page.getByRole('tab', { name: /^My Team/ }).getAttribute('aria-selected')) !== 'true') fail('confirming the unsaved-changes prompt did not navigate');
+  // Opponent Teams (placeholder) and the #roster / #opponent-teams hashes.
+  await page.getByRole('tab', { name: /^Opponent Teams/ }).click();
+  if (!page.url().endsWith('#opponent-teams') || !(await page.getByRole('heading', { name: 'Opponent Teams' }).isVisible()) || !(await page.getByText(/Coming soon/).isVisible())) fail('Opponent Teams placeholder is missing');
+  await page.getByRole('tab', { name: /^My Team/ }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   if ((await page.locator('#ir').inputValue()) !== '2') fail('confirming the unsaved-changes prompt did not discard the edits');
-  console.log('my team OK: My Roster and League Settings tabs, independent marks, Save, Discard changes and the unsaved-changes prompt');
+  console.log('teams and settings OK: Teams (My Team, Opponent Teams) and Settings (League Settings, Required/Optional), independent marks, Save, Discard changes and the unsaved-changes prompt');
   await page.getByRole('button', { name: 'Games Optimizer', exact: true }).click();
   await page.getByRole('tab', { name: 'Lineup' }).click();
   const heading = await page.locator('.panel-head h2').first().innerText();
@@ -1124,7 +1132,7 @@ try {
     await other.evaluate(([k, v]) => localStorage.setItem(k, v), [otherKey, JSON.stringify({ version: 1, roster: [] })]);
     await sleep(500);
     await myTeam();
-    if (!/^My Roster\s*1$/.test((await page.locator('.team-tabs .tab', { hasText: 'My Roster' }).innerText()).trim())) fail('a change to the other site\'s storage reached this page');
+    if (!/^My Team\s*1$/.test((await page.locator('.teams-tabs .tab', { hasText: 'My Team' }).innerText()).trim())) fail('a change to the other site\'s storage reached this page');
     await page.getByRole('button', { name: 'Games Optimizer', exact: true }).click();
     await other.evaluate(([k, v]) => localStorage.setItem(k, v), [otherKey, otherSiteData]);
     await other.close();
@@ -1954,7 +1962,7 @@ try {
     await opens('My Players', pg.locator('.eval-table tbody:not(.pinned-rows) tr .name-link').first());
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.r-name .name-link').first().waitFor({ timeout: 30_000 });
-    await opens('My Roster', pg.locator('.r-name .name-link').first());
+    await opens('My Team', pg.locator('.r-name .name-link').first());
     await pg.goto(`${base}#lineup`, { waitUntil: 'domcontentloaded' });
     await pg.getByRole('button', { name: 'Set Lineup', exact: true }).click({ timeout: 30_000 });
     await pg.locator('.lu-main').first().waitFor({ timeout: 30_000 });
@@ -2488,7 +2496,7 @@ try {
         await back.click();
         await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 }).catch(() => fail('returning from My Set Lineup did not reopen the Daily Lineup stage'));
         if ((await pg.locator('.mp-stages button[aria-pressed="true"]').allInnerTexts()).join() !== 'Daily Lineup') fail('the Daily Lineup stage is not selected after returning');
-        await pg.getByRole('button', { name: /^My Roster/ }).waitFor({ timeout: 5_000 }).catch(() => {});
+        await pg.getByRole('button', { name: /^My Team/ }).waitFor({ timeout: 5_000 }).catch(() => {});
       }
       // Stage 3: simulate, results only.
       await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
@@ -3344,7 +3352,6 @@ try {
   {
     const setCats = async (labels, on) => {
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.getByRole('tab', { name: /^League Settings/ }).click();
       for (const l of labels) await page.getByRole('checkbox', { name: new RegExp(`^${l}`) }).setChecked(on);
       await page.getByRole('button', { name: 'Save' }).click();
     };
@@ -3846,10 +3853,10 @@ try {
       const periods = document.querySelector('.plan-views, .sg-panel, .lu')?.getBoundingClientRect();
       return { above: !periods || n.bottom <= periods.top + 1, buttons: [...document.querySelectorAll('.roster-mismatch button')].map((b) => b.textContent), role: document.querySelector('.roster-mismatch').getAttribute('role') };
     });
-    if (!lu.above || lu.buttons.join() !== 'My Roster,League Settings' || lu.role) fail(`Lineup warning is misplaced or lacks its buttons: ${JSON.stringify(lu)}`);
-    await p.locator('.roster-mismatch').getByRole('button', { name: 'My Roster' }).click();
+    if (!lu.above || lu.buttons.join() !== 'My Team,League Settings' || lu.role) fail(`Lineup warning is misplaced or lacks its buttons: ${JSON.stringify(lu)}`);
+    await p.locator('.roster-mismatch').getByRole('button', { name: 'My Team' }).click();
     await p.waitForTimeout(500);
-    if (!/#roster$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s My Roster button did not open My Roster');
+    if (!/#roster$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s My Team button did not open My Team');
     await p.goto(`${base}#lineup`, { waitUntil: 'load' });
     await p.waitForTimeout(1000);
     await p.locator('.roster-mismatch').getByRole('button', { name: 'League Settings' }).click();
@@ -3893,12 +3900,12 @@ try {
     await p.waitForTimeout(1200);
     if ((await p.locator('.notice').count()) !== 0) fail('Trade Lab warns although the roster fits');
     await ctx.close();
-    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Roster and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
+    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Team and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
   }
 
   // Document structure: one hidden H1 per destination, destination-first title, tab/tabpanel relations.
   {
-    const docs = [['rankings', 'Games Optimizer', 'Schedules', true], ['lineup', 'Games Optimizer', 'Lineup', true], ['evaluator', 'Stats Normalizer', 'My Players', true], ['player-rankings', 'Stats Normalizer', 'Player Rankings', true], ['roster', 'Settings', 'My Roster', true], ['trades', 'Trade Lab', 'Trade Lab', false]];
+    const docs = [['rankings', 'Games Optimizer', 'Schedules', true], ['lineup', 'Games Optimizer', 'Lineup', true], ['evaluator', 'Stats Normalizer', 'My Players', true], ['player-rankings', 'Stats Normalizer', 'Player Rankings', true], ['roster', 'Teams', 'My Team', true], ['opponent-teams', 'Teams', 'Opponent Teams', true], ['league-settings', 'Settings', 'League Settings', false], ['trades', 'Trade Lab', 'Trade Lab', false]];
     for (const [hash, h1, label, tabbed] of docs) {
       await page.goto(`${base}#${hash}`, { waitUntil: 'load' });
       await page.waitForTimeout(800);
@@ -3918,7 +3925,7 @@ try {
     await page.goto(`${base}#about`, { waitUntil: 'load' });
     await page.waitForTimeout(500);
     if ((await page.title()) !== 'About · Playoff Planner') fail('About title wrong');
-    console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, Trade Lab, Settings), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
+    console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, Trade Lab, Teams, Settings), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
   }
 
   // Report GA4 page views for the initial load plus tab switches.

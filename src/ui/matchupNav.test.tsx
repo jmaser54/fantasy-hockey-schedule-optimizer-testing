@@ -64,7 +64,7 @@ describe('Matchup Planner navigation', () => {
     const h = handlers();
     const { box } = mount(h);
     addOpp(box);
-    const mine = screen.getByRole('button', { name: 'My Roster →' });
+    const mine = screen.getByRole('button', { name: 'My Team →' });
     expect(mine.className).toContain('mp-mine');
     fireEvent.click(mine);
     expect(h.leave).toHaveBeenCalledWith('roster');
@@ -105,7 +105,7 @@ describe('returning from my own roster or lineup', () => {
 });
 
 describe('roster input order (site-wide)', () => {
-  it('Search Players, Upload Image, Paste Roster, with Search Players the default, on My Roster', () => {
+  it('Search Players, Upload Image, Paste Roster, with Search Players the default, on My Team', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={seeded()} box={box}><RosterView /></Host>);
     // a roster with players folds the entry tools until Add Players is pressed
