@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownershipLabels, ownershipOf, resolveCardContext } from './cardOwnership.ts';
+import { cardLabels, ownershipLabels, ownershipOf, persistentOwnerOf, resolveCardContext } from './cardOwnership.ts';
 import type { RosterEvent } from './rosterTimeline.ts';
 import type { Player, RosterEntry } from './types.ts';
 
@@ -89,5 +89,31 @@ describe('ownershipLabels', () => {
     expect(ownershipLabels({ status: 'active', scheduled: null, entry: undefined }).current).toBe('On roster');
     expect(ownershipLabels({ status: 'ir', scheduled: null, entry: undefined }).current).toBe('IR');
     expect(ownershipLabels({ status: 'out', scheduled: null, entry: undefined })).toEqual({ current: 'Not on roster', scheduled: null });
+  });
+});
+
+describe('cardLabels (2026-12-14): "Your Team" or nothing for the user’s card', () => {
+  const own = (status: 'active' | 'ir' | 'out', scheduled: { kind: 'add' | 'drop' | 'ir' | 'activate'; date: string } | null = null) => ({ status, scheduled, entry: undefined });
+  it('on the user’s roster, active or on IR: Your Team; never "On roster" or "Not on roster"', () => {
+    expect(cardLabels('me', own('active')).current).toBe('Your Team');
+    expect(cardLabels('me', own('ir')).current).toBe('Your Team');
+  });
+  it('not on the user’s roster: no ownership label at all (the app cannot know he is a free agent)', () => {
+    expect(cardLabels('me', own('out')).current).toBeNull();
+  });
+  it('a scheduled change is still shown', () => {
+    expect(cardLabels('me', own('out', { kind: 'add', date: '2027-03-12' })).scheduled).toBe('Add scheduled Mar 12');
+  });
+  it('the Matchup Planner scenario opponent keeps its own status wording', () => {
+    expect(cardLabels('opponent', own('active')).current).toBe('On roster');
+    expect(cardLabels('opponent', own('out')).current).toBe('Not on roster');
+  });
+});
+
+describe('persistentOwnerOf: the extension point for the future Trade action', () => {
+  it('only the user’s own roster is a known persistent owner; nothing is ever an opponent today', () => {
+    expect(persistentOwnerOf({ status: 'active', scheduled: null, entry: undefined })).toEqual({ kind: 'me' });
+    expect(persistentOwnerOf({ status: 'ir', scheduled: null, entry: undefined })).toEqual({ kind: 'me' });
+    expect(persistentOwnerOf({ status: 'out', scheduled: null, entry: undefined })).toBeNull();
   });
 });

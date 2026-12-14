@@ -39,6 +39,8 @@ export interface AppState {
   /** The league's scoring categories (drive the Stats Normalizer, Player Rankings and Player Rater); unconfirmed defaults until the user saves League Settings. */
   scoring: ScoringSettings;
   periods: Period[];
+  /** The name of the user's own team, shown at the top of Teams › My Team (2026-12-14). Empty: shown as "My Team". Display only: it never affects the roster, transactions or lineups. */
+  teamName: string;
   /**
    * The user has seen the playoff round dates and saved League Settings (2026-12-01). The default dates keep the app working but may not be the
    * user's league's playoff weeks, so until this is true League Settings asks for a review; it is not a missing or invalid setting and does not
@@ -69,6 +71,12 @@ export interface AppState {
   matchup: MatchupState;
 }
 
+export const TEAM_NAME_MAX = 40;
+/** A team name as stored: trimmed, single-spaced, at most `TEAM_NAME_MAX` characters. */
+export const cleanTeamName = (name: string): string => name.replace(/\s+/g, ' ').trim().slice(0, TEAM_NAME_MAX);
+/** What the app shows for a team name: the saved name, else "My Team". */
+export const displayTeamName = (state: Pick<AppState, 'teamName'>): string => state.teamName || 'My Team';
+
 export const EMPTY_SCENARIO: Scenario = { drops: [], adds: [] };
 
 /**
@@ -96,6 +104,7 @@ export function initialState(): AppState {
     league: structuredClone(NEW_USER_LEAGUE),
     scoring: structuredClone(DEFAULT_SCORING),
     periods: structuredClone(DEFAULT_PERIODS),
+    teamName: '',
     periodsReviewed: false,
     custom: { start: DEFAULT_PERIODS[0]!.start, end: DEFAULT_PERIODS[DEFAULT_PERIODS.length - 1]!.end },
     selection: DEFAULT_PERIODS[0]!.id,
@@ -133,6 +142,7 @@ export type Action =
   /** Move a player to or from IR and save the re-optimized days in one step (`planIrChange`). */
   | { type: 'applyIrChange'; id: string; onIr: boolean; manual: Record<ISODate, DayOverride | null> }
   | { type: 'scenario'; scenario: Scenario }
+  | { type: 'setTeamName'; name: string }
   | { type: 'scenarioApply' }
   /** Trade Lab (2026-12-10): save the simulated trade as the last result; keep its period in step while its results are shown. Neither touches the roster or the draft trade. */
   | { type: 'tradeSimulate'; sim: TradeSim }
@@ -423,6 +433,10 @@ export function baseReducer(state: AppState, action: Action): AppState {
       }
       return { ...state, matchup: { ...state.matchup, opponent: { ...state.matchup.opponent, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
     }
+    case 'setTeamName': {
+      const teamName = cleanTeamName(action.name);
+      return teamName === state.teamName ? state : { ...state, teamName };
+    }
     case 'tradeSimulate':
       return { ...state, tradeSim: action.sim };
     case 'tradeSimPeriod':
@@ -568,6 +582,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     // Saves from before scoring categories existed load as the preselected, unconfirmed default.
     scoring: loadScoring(data.scoring),
     periods: periods ?? base.periods,
+    teamName: typeof data.teamName === 'string' ? cleanTeamName(data.teamName) : '',
     periodsReviewed: false, // set below
     custom,
     selection: typeof data.selection === 'string' ? data.selection : base.selection,

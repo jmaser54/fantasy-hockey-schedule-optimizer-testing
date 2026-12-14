@@ -74,3 +74,24 @@ export function ownershipLabels(o: Ownership): { current: string; scheduled: str
   const text = { add: 'Add scheduled', drop: 'Drop scheduled', ir: 'IR scheduled', activate: 'Activation scheduled' }[o.scheduled.kind];
   return { current, scheduled: `${text} ${shortDate(o.scheduled.date)}` };
 }
+
+/**
+ * The chips a card shows (2026-12-14). The user's own card says "Your Team" when the player is on the user's persistent roster (active or IR) and nothing otherwise: the app does not know
+ * who else owns a player, so "Not on roster" would wrongly read as a free agent. The opponent's card (a Matchup Planner scenario pool, not a persistent team) keeps the status wording.
+ * The scheduled change, if any, is shown beside it for both.
+ */
+export function cardLabels(team: CardTeam, o: Ownership): { current: string | null; scheduled: string | null } {
+  const l = ownershipLabels(o);
+  if (team === 'opponent') return l;
+  return { current: o.status === 'out' ? null : 'Your Team', scheduled: l.scheduled };
+}
+
+/**
+ * Extension point for the future Trade action (not built; owner 2026-12-14). When persistent Opponent Teams exist, a player on a tracked opponent's roster is identified by that team's
+ * name and the card offers Trade (opening Trade Lab with the player as the acquisition target). Until then the only persistent owner the app can know is the user's own team, and a scenario
+ * opponent in the Matchup Planner is never a persistent owner. Returns null for "no known persistent owner".
+ */
+export type PersistentOwner = { kind: 'me' } | { kind: 'opponent'; teamId: string; teamName: string };
+export function persistentOwnerOf(o: Ownership): PersistentOwner | null {
+  return o.status === 'out' ? null : { kind: 'me' };
+}

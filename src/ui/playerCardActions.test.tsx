@@ -378,3 +378,39 @@ describe('context isolation: only a normal card can change My Team', () => {
     expect(box.state.matchup.opponent).toBe(s0.matchup.opponent);
   });
 });
+
+describe('ownership wording and styling (2026-12-14)', () => {
+  const chipTexts = () => [...card().querySelectorAll('.card-chip')].map((c) => c.textContent);
+  it('a player on My Team (active or IR) reads "Your Team"; nobody reads "On roster" or "Not on roster"', () => {
+    mount(team());
+    for (const name of ['Aaron Able', 'Bruno Baker']) {
+      open(name);
+      expect(chipTexts()).toEqual(['Your Team']);
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    }
+    open('Dmitri Dale');
+    expect(chipTexts()).toEqual([]); // not known to belong to anyone: no claim that he is a free agent
+    expect(card().textContent).not.toMatch(/On roster|Not on roster|free agent/i);
+  });
+  it('a player who is only in the Matchup Planner scenario opponent’s pool is not shown as owned by anyone on a normal card', () => {
+    mount(team());
+    open('Xavier Xu'); // x is in matchup.opponent.roster
+    expect(chipTexts()).toEqual([]);
+    expect(card().textContent).not.toMatch(/Opponent/);
+    expect(actionNames()).toEqual(['Add to My Team']);
+  });
+  it('the four actions have their own treatments: Add green with a plus, Drop destructive with a minus, IR and Activate distinct', () => {
+    mount(team());
+    const cls = (label: string) => within(actions()!).getByRole('button', { name: label }).className;
+    open('Dmitri Dale');
+    expect(cls('Add to My Team')).toContain('act-add');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    open('Aaron Able');
+    expect(cls('Drop')).toContain('danger');
+    expect(cls('Move to IR')).toContain('act-ir');
+    for (const b of within(actions()!).getAllByRole('button')) expect(b.querySelector('svg')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    open('Bruno Baker');
+    expect(cls('Activate')).toContain('act-activate');
+  });
+});

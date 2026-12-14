@@ -20,7 +20,7 @@ import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
-import { OpponentTeamsView } from './Teams.tsx';
+import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
@@ -292,7 +292,7 @@ export function App() {
                 <span className="small muted">Your changes here are included when you return.</span>
               </div>
             )}
-            {!about && tab === 'roster' && <RosterView onGoLineup={() => go('lineup')} />}
+            {!about && tab === 'roster' && <><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></>}
             {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}

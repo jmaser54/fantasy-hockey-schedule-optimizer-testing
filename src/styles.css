@@ -921,6 +921,10 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
    area's destinations are the tab row beneath. */
 .tabbar .area-row { display: flex; align-items: center; gap: 12px; padding-top: 6px; }
 .areas { display: flex; gap: 4px; margin-right: auto; min-width: 0; }
+/* Six areas (Teams, 2026-12-13) keep their original sizes. Where they do not fit one row (a phone narrower than about 340px, or 601-720px, or a wide fallback font), the row scrolls sideways inside itself, without a scrollbar, and the page never does. The padding and negative margin keep the corner "!" marks from being clipped. */
+.areas { overflow-x: auto; scrollbar-width: none; padding-top: 8px; margin-top: -8px; }
+.areas::-webkit-scrollbar { display: none; }
+.area { flex: none; }
 .area { border: 0; background: none; padding: 7px 12px; border-radius: 8px; font-size: 16px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .area:hover { color: var(--text); background: var(--surface-2); }
 .area[aria-current='true'] { color: var(--accent); background: var(--accent-soft); }
@@ -1004,24 +1008,18 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .rank-table .rk { position: sticky; left: 0; z-index: 1; width: 40px; min-width: 40px; background: var(--surface); }
 .rank-table th.sticky { left: 40px; }
 .rank-more { padding: 10px 14px; border-top: 1px solid var(--border); }
-/* Compact area names (the phone treatment, unchanged: two-line labels at 12.5px) now apply up to 800px: with Teams (2026-12-13) there are six areas on one row, and the larger sizes need about 780px (14px) or 910px (16px) with the CI runner's wider fallback font. */
-@media (max-width: 800px) {
+@media (max-width: 600px) {
+  .tabbar .area-row { padding-top: 6px; gap: 8px; }
+  /* Phones: each area name on two lines ("Games / Optimizer"), so all three fit. */
   .areas { gap: 2px; }
-  .area { width: min-content; padding: 6px 3px; font-size: 12.5px; white-space: normal; line-height: 1.15; text-align: center; }
+  .area { width: min-content; padding: 6px 3px; font-size: 12.5px; white-space: normal; line-height: 1.15; text-align: center; } /* five areas since the Matchup Planner (2026-12-09) */
   .tabbar .area-row { gap: 4px; }
   .areas { gap: 0; }
-  /* The needs mark sits on the button's corner, so the two-line labels keep their width. */
+  /* The My Team mark sits on the button's corner on phones, so the two-line labels keep their width. */
   .area { position: relative; }
   .area .needs-mark { position: absolute; top: -7px; right: -7px; margin: 0; box-shadow: 0 0 0 2px var(--surface); }
   .areas .area:last-child .needs-mark { right: -3px; } /* Settings is the last area: keep its mark on screen at 360px */
-}
-/* Narrow phones: the same size and two-line labels, with a little less padding around the six names so they stay on one row even when the system font is wide (the CI runner's is; 12.5% wider than Inter). */
-@media (max-width: 400px) {
-  .tabbar .area-row { padding-left: 6px; padding-right: 6px; }
-  .area { padding: 6px 1px; letter-spacing: -0.025em; }
-}
-@media (max-width: 600px) {
-  .tabbar .area-row { padding-top: 6px; gap: 8px; }
+  .areas { margin-right: -12px; padding-right: 12px; } /* the row may use the page's right gutter before it scrolls */
   .eval-table th, .eval-table td { padding: 6px 6px; }
   .eval-table tbody th.sticky { white-space: normal; min-width: 112px; max-width: 132px; font-size: 13px; }
   .eval-table .ev-name { display: block; }
@@ -1379,8 +1377,8 @@ html.card-open, html.card-open body { overflow: hidden; }
   .bench-window input[type='date'] { flex: 1 1 0; min-width: 0; width: auto; }
   .bench-window label { flex: 1 1 0; min-width: 0; }
 }
-/* Small tablets (801-920px): the area names keep their former size (the desktop size needs about 910px on one row with six areas and a wide fallback font). */
-@media (min-width: 801px) and (max-width: 920px) {
+/* Small tablets (601-860px): the area names keep their former size (the larger desktop size needs about 800px on one row with a wide fallback font). */
+@media (min-width: 601px) and (max-width: 860px) {
   .area { font-size: 14px; padding: 5px 10px; }
 }
 /* Very narrow phones (≤ 340px): a little smaller so the grid fits a 320px screen. */
@@ -1416,3 +1414,17 @@ html.card-open, html.card-open body { overflow: hidden; }
   .card-actions { padding: 0 10px 6px; }
   .card-review { margin: 0 10px 6px; }
 }
+
+/* Team name field (2026-12-14): one compact line above the roster on Teams › My Team. */
+.team-name { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.team-name label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }
+.team-name input { flex: 0 1 280px; min-width: 0; font-size: 16px; font-weight: 700; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.team-name input::placeholder { color: var(--text); opacity: 1; }
+.card-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.btn.act-add { background: var(--good); border-color: var(--good); color: #fff; }
+.btn.act-add:hover { background: var(--good); filter: brightness(1.08); }
+.btn.act-ir { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.btn.act-ir:hover { background: var(--warn-soft); filter: brightness(0.97); }
+.btn.act-activate { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn.act-activate:hover { background: var(--accent-soft); filter: brightness(0.97); }
+.card-chip-mine { color: var(--good); border-color: var(--good); }

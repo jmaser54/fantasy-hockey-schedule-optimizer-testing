@@ -2006,6 +2006,39 @@ try {
     console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
+  // Navigation presentation and the My Team name (2026-12-14): six areas on one row at their original sizes (16px desktop, 12.5px two-line labels on phones), never widening the page; the team name saves without touching the roster.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    for (const [w, font] of [[1280, '16px'], [800, '14px'], [390, '12.5px'], [360, '12.5px']]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await pg.locator('.areas .area').first().waitFor({ timeout: 30_000 });
+      const n = await pg.evaluate(() => {
+        const a = [...document.querySelectorAll('.areas .area')];
+        return { count: a.length, rows: new Set(a.map((e) => Math.round(e.getBoundingClientRect().top))).size, font: getComputedStyle(a[0]).fontSize, over: document.documentElement.scrollWidth - innerWidth, names: a.map((e) => e.textContent.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim()).join('|') };
+      });
+      if (n.count !== 6 || n.rows !== 1 || n.font !== font || n.over > 0 || n.names !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Teams|Settings') fail(`${w}px navigation: ${JSON.stringify(n)} (expected six areas on one row at ${font}, no page overflow)`);
+      if (w === 1280) {
+        const field = pg.getByLabel('Team name');
+        if ((await field.getAttribute('placeholder')) !== 'My Team' || (await field.inputValue()) !== '') fail('the team name field is missing or not defaulting to My Team');
+        const before = await pg.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
+        await field.fill('Smoke Icemen');
+        await field.blur();
+        await pg.waitForTimeout(400);
+        const after = await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); return { name: s.teamName, roster: JSON.stringify(s.roster) }; }, siteKey);
+        if (after.name !== 'Smoke Icemen' || after.roster !== before) fail(`the team name was not saved alone: ${JSON.stringify(after.name)}`);
+        await pg.reload({ waitUntil: 'domcontentloaded' });
+        if ((await pg.getByLabel('Team name').inputValue()) !== 'Smoke Icemen') fail('the team name did not survive a reload');
+        await pg.getByLabel('Team name').fill('');
+        await pg.getByLabel('Team name').blur();
+      }
+      await ctx.close();
+    }
+    console.log('navigation OK: six areas on one row at 16px (desktop), 14px (800px) and 12.5px (390 and 360px), no page overflow; the My Team name saves, shows "My Team" by default and leaves the roster alone');
+  }
+
   // Player Card roster actions (2026-12-14, Batch 2): the card of a normal page changes My Team only, through a review (Cancel changes nothing, Confirm commits once); Matchup Planner and Trade Lab cards never do.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
@@ -2017,7 +2050,7 @@ try {
     const d = pg.locator('[role="dialog"].player-card');
     const stored = () => pg.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
     const buttons = async () => (await d.locator('.card-actions button').allInnerTexts()).map((t) => t.trim());
-    const chip = () => d.locator('.card-status .card-chip').first().innerText();
+    const chip = async () => (await d.locator('.card-status .card-chip').allInnerTexts()).join(' + '); // "Your Team" for My Team players, nothing otherwise
     const closeCard = async () => { await pg.keyboard.press('Escape'); await d.waitFor({ state: 'detached', timeout: 5_000 }); };
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.r-name .name-link').first().waitFor({ timeout: 30_000 });
@@ -2047,13 +2080,13 @@ try {
       await d.waitFor({ state: 'detached', timeout: 5_000 });
       await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
       await d.waitFor({ timeout: 10_000 });
-      if ((await chip()) !== 'IR' || (await buttons()).join('|') !== 'Activate') fail(`after Move to IR the card reads ${await chip()} / ${await buttons()}`);
+      if ((await chip()) !== 'Your Team' || (await buttons()).join('|') !== 'Activate') fail(`after Move to IR the card reads ${await chip()} / ${await buttons()}`);
       await d.getByRole('button', { name: 'Activate', exact: true }).click();
       await d.getByRole('region', { name: /^Review: Activate/ }).getByRole('button', { name: 'Confirm' }).click();
       await d.waitFor({ state: 'detached', timeout: 5_000 });
       await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
       await d.waitFor({ timeout: 10_000 });
-      if ((await chip()) !== 'On roster') fail(`after Activate the card reads ${await chip()}`);
+      if ((await chip()) !== 'Your Team' || (await buttons()).join('|') !== 'Drop|Move to IR') fail(`after Activate the card reads ${await chip()}`);
     } else {
       // The league's IR slots are full: the review explains it and cannot be confirmed.
       if (!/limit/.test(await irRev.locator('[role="alert"]').innerText())) fail('a blocked Move to IR does not explain the limit');
@@ -2072,7 +2105,7 @@ try {
     await pg.locator('.suggest li', { hasText: pname }).first().click();
     await pg.locator('.rank-table tbody.pinned-rows tr', { hasText: pname }).locator('.name-link').first().click();
     await d.waitFor({ timeout: 10_000 });
-    if ((await chip()) !== 'Not on roster' || (await buttons()).join('|') !== 'Add to My Team') fail(`the dropped player's card reads ${await chip()} / ${await buttons()}`);
+    if ((await chip()) !== '' || /On roster|Not on roster/.test(await d.innerText()) || (await buttons()).join('|') !== 'Add to My Team') fail(`the dropped player's card reads ${await chip()} / ${await buttons()}`);
     await d.getByRole('button', { name: 'Add to My Team', exact: true }).click();
     await d.getByRole('region', { name: /^Review: Add to My Team/ }).getByRole('button', { name: 'Confirm' }).click();
     await d.waitFor({ state: 'detached', timeout: 5_000 });

@@ -72,10 +72,10 @@ const lineupOf = (key: 'me' | 'opponent') => (root: AppCtx) => teamEditorCtx(roo
 describe('Player Card: the user’s team is the default', () => {
   it('a name opened with no team context is the user’s card: active, IR and unowned players', () => {
     mount(base(), <Names />);
-    for (const [name, status] of [['Aaron Able', 'On roster'], ['Bruno Baker', 'IR'], ['Carl Cole', 'Not on roster']] as const) {
+    for (const [name, status] of [['Aaron Able', 'Your Team'], ['Bruno Baker', 'Your Team'], ['Carl Cole', null]] as const) {
       open(name);
       expect(card().getAttribute('data-team')).toBe('me');
-      expect(chips()).toEqual([status]);
+      expect(chips()).toEqual(status ? [status] : []);
       close();
     }
   });
@@ -84,7 +84,7 @@ describe('Player Card: the user’s team is the default', () => {
     const s = commit(base(), 'me', [{ kind: 'activate', playerId: 'b', date: TODAY }]);
     mount(s, <Names />);
     open('Bruno Baker');
-    expect(chips()).toEqual(['On roster']);
+    expect(chips()).toEqual(['Your Team']);
     expect(card().querySelector('.card-ir')).toBeNull();
   });
   it('a card opened from the user’s own Matchup Planner lineup is the user’s card', () => {
@@ -92,7 +92,7 @@ describe('Player Card: the user’s team is the default', () => {
     open('Aaron Able');
     expect(card().getAttribute('data-team')).toBe('me');
     expect(card().getAttribute('data-read-only')).toBe('false');
-    expect(chips()).toEqual(['On roster']);
+    expect(chips()).toEqual(['Your Team']);
   });
 });
 
@@ -125,7 +125,7 @@ describe('Player Card: explicit opponent context', () => {
     mount(base(), <Names />);
     open('Xavier Xu');
     expect(card().getAttribute('data-team')).toBe('me');
-    expect(chips()).toEqual(['Not on roster']);
+    expect(chips()).toEqual([]);
   });
   it('the opponent’s scheduled additions and drops show beside the current status, and are the opponent’s own', () => {
     let s = commit(base(), 'opponent', [{ kind: 'drop', playerId: 'x', date: FUTURE }, { kind: 'add', playerId: 'z', date: FUTURE }]);
@@ -140,15 +140,15 @@ describe('Player Card: explicit opponent context', () => {
     close();
     // the user's own cards have only the user's schedule
     fireEvent.click(screen.getAllByRole('button', { name: 'Aaron Able' })[1]!);
-    expect(chips()).toEqual(['On roster', 'Drop scheduled Feb 1']);
+    expect(chips()).toEqual(['Your Team', 'Drop scheduled Feb 1']);
     close();
     fireEvent.click(screen.getAllByRole('button', { name: 'Xavier Xu' })[1]!);
-    expect(chips()).toEqual(['Not on roster']);
+    expect(chips()).toEqual([]);
   });
   it('the user’s scheduled addition: not on the roster yet', () => {
     mount(commit(base(), 'me', [{ kind: 'add', playerId: 'c', date: FUTURE }]), <Names />);
     open('Carl Cole');
-    expect(chips()).toEqual(['Not on roster', 'Add scheduled Jan 10']);
+    expect(chips()).toEqual(['Add scheduled Jan 10']);
   });
 });
 
@@ -158,7 +158,7 @@ describe('Player Card: ambiguous or missing context is the user’s team, and ca
     open('Xavier Xu');
     expect(card().getAttribute('data-team')).toBe('me');
     expect(card().getAttribute('data-read-only')).toBe('true');
-    expect(chips()).toEqual(['Not on roster']); // never the opponent's roster
+    expect(chips()).toEqual([]); // never the opponent's roster
   });
   it('a name outside the Matchup Planner cannot select the opponent by itself being given an unknown team', () => {
     mount(base(), <Names team={'them' as never} />);
@@ -181,7 +181,7 @@ describe('Player Card: legacy and replaced ids', () => {
     const alias = (root: AppCtx): AppCtx => ({ ...root, resolve: (id: string) => root.resolve(id) ?? (id === 'espn-1' ? root.resolve('a') : id === 'espn-11' ? root.resolve('x') : undefined) });
     render(<Host initial={legacy} box={{}}><Scoped scope={alias}><Names /><Scoped scope={asOpponent}><Names /></Scoped><PlayerCardHost /></Scoped></Host>);
     fireEvent.click(screen.getAllByRole('button', { name: 'Aaron Able' })[0]!);
-    expect(chips()).toEqual(['IR']);
+    expect(chips()).toEqual(['Your Team']);
     close();
     fireEvent.click(screen.getAllByRole('button', { name: 'Xavier Xu' })[1]!);
     expect(chips()).toEqual(['Opponent’s team', 'On roster']);
@@ -203,7 +203,7 @@ describe('Player Card: read-only surfaces', () => {
     const summary = document.querySelector('.trade-summary') as HTMLElement;
     fireEvent.click(within(summary).getByRole('button', { name: 'Aaron Able' }));
     expect(card().getAttribute('data-read-only')).toBe('true');
-    expect(chips()).toEqual(['On roster']);
+    expect(chips()).toEqual(['Your Team']);
     close();
     expect(box.state!.roster.map((e) => e.playerId)).toEqual(['a', 'b', 'c', 'gk']); // exploring changed nothing
     // Update Roster still applies the simulated trade to the real roster

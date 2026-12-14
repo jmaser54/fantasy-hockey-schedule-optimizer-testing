@@ -7,7 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
 import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
-import { ownershipLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
+import { cardLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
 import { resolveCardTarget, type CardTarget } from '../domain/cardActions.ts';
 import { CardActions } from './CardActions.tsx';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
@@ -158,7 +158,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     () => (card.team === 'opponent' ? ownershipOf(opp.roster, opp.events ?? [], card.nhlId, resolve, today) : ownershipOf(rosterBook ?? state.roster, state.rosterEvents, card.nhlId, resolve, today)),
     [card.team, card.nhlId, opp.roster, opp.events, rosterBook, state.roster, state.rosterEvents, resolve, today],
   );
-  const labels = ownershipLabels(owner);
+  const labels = cardLabels(card.team, owner);
   const positions = useMemo(() => {
     if (!player) return [];
     const mine = owner.entry;
@@ -217,11 +217,13 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             </div>
           </div>
         </div>
-        <div className="card-status" aria-label="Roster status">
-          {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
-          <span className={`card-chip card-chip-${owner.status}`}>{labels.current}</span>
-          {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
-        </div>
+        {(card.team === 'opponent' || labels.current || labels.scheduled) && (
+          <div className="card-status" aria-label="Team ownership">
+            {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
+            {labels.current && <span className={`card-chip card-chip-${card.team === 'opponent' ? owner.status : 'mine'}`}>{labels.current}</span>}
+            {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
+          </div>
+        )}
         {card.target === 'my-team' && player && card.team === 'me' && (
           <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} onDone={onClose} />
         )}

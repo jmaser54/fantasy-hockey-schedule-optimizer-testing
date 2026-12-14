@@ -13,6 +13,14 @@ import type { RosterStatus } from '../domain/rosterTimeline.ts';
 import { easternToday } from '../domain/dates.ts';
 import { useApp } from './context.ts';
 
+/** Each action's look: the site's own button, with its green (Add), destructive (Drop), amber (Move to IR) or accent (Activate) colour and a small icon. */
+const LOOK: Record<CardAction, { cls: string; path: string }> = {
+  add: { cls: 'btn small act-add', path: 'M8 3v10M3 8h10' },
+  drop: { cls: 'btn small danger', path: 'M3 8h10' },
+  ir: { cls: 'btn small act-ir', path: 'M8 3v7M5 7.5L8 10.5L11 7.5M4 13h8' },
+  activate: { cls: 'btn small act-activate', path: 'M8 13V6M5 8.5L8 5.5L11 8.5M4 3h8' },
+};
+
 interface Pending {
   action: CardAction;
   plan: TransactionPlan;
@@ -32,7 +40,10 @@ export function CardActions({ name, playerId, status, onDone }: { name: string; 
     return (
       <div className="card-actions" role="group" aria-label="Change My Team">
         {actionsFor(status).filter((a) => !(a === 'ir' && state.league.irSlots === 0)).map((a) => ( // no IR slots in the league: Move to IR is not offered
-          <button key={a} type="button" className="btn small" onClick={() => setPending({ action: a, plan: plan(a), updated: false })}>
+          <button key={a} type="button" className={LOOK[a].cls} onClick={() => setPending({ action: a, plan: plan(a), updated: false })}>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <path d={LOOK[a].path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             {CARD_ACTION_LABEL[a]}
           </button>
         ))}
