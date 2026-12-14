@@ -434,7 +434,7 @@ describe('ownership wording and styling (2026-12-14)', () => {
     expect(actionNames()).toEqual(['Add']);
     expect(within(actions()!).getByRole('button').textContent).toBe('Add');
   });
-  it('Move to IR carries a 12px hospital icon, the same size as Add and Drop', () => {
+  it('Move to IR carries a 12px icon, the same size as Add and Drop', () => {
     mount(team());
     open('Aaron Able');
     for (const label of ['Drop', 'Move to IR']) {

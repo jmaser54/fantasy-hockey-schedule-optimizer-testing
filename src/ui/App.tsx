@@ -22,6 +22,8 @@ import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
 import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
+import { GuidedAdd } from './GuidedAdd.tsx';
+import { GuidedAddCtx } from './guidedAddContext.ts';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
@@ -102,6 +104,11 @@ export function App() {
     if (mpReturn && tab !== 'roster' && tab !== 'lineup' && tab !== 'matchup') setMpReturn(null);
   }, [tab, mpReturn]);
   const [about, setAbout] = useState(isAboutHash);
+  // The player being added through the guided full-roster Add (in memory only, never saved). It ends when the user leaves My Team.
+  const [guidedId, setGuidedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (tab !== 'roster' || about) setGuidedId(null);
+  }, [tab, about]);
   const [contactOpen, setContactOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -198,6 +205,7 @@ export function App() {
   const areaHint = (id: AreaId) => (id === 'teams' ? rosterText : id === 'settings' ? leagueText : '');
 
   return (
+    <GuidedAddCtx.Provider value={{ start: (id) => { setGuidedId(id); go('roster'); } }}>
     <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)}>
       <header className="topbar">
         <div className="topbar-inner">
@@ -292,7 +300,8 @@ export function App() {
                 <span className="small muted">Your changes here are included when you return.</span>
               </div>
             )}
-            {!about && tab === 'roster' && <><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></>}
+            {!about && tab === 'roster' && guidedId && <GuidedAdd incomingId={guidedId} onDone={() => setGuidedId(null)} onCancel={() => setGuidedId(null)} />}
+            {!about && tab === 'roster' && !guidedId && <><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></>}
             {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
@@ -308,6 +317,7 @@ export function App() {
       {contactOpen && <ContactModal onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); setToastMsg('Message sent. Thanks for getting in touch!'); }} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </PlayerCardProvider>
+    </GuidedAddCtx.Provider>
   );
 }
 

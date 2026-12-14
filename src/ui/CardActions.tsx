@@ -11,12 +11,13 @@ import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import type { RosterStatus } from '../domain/rosterTimeline.ts';
 import { easternToday } from '../domain/dates.ts';
 import { useApp } from './context.ts';
+import { useGuidedAdd } from './guidedAddContext.ts';
 
 /** Each action's look: the site's own button, with its green (Add), destructive (Drop), amber (Move to IR) or accent (Activate) colour and a small icon. */
-const LOOK: Record<CardAction, { cls: string; path: string }> = {
+const LOOK: Record<CardAction, { cls: string; path: string; turn?: boolean }> = {
   add: { cls: 'btn small act-add', path: 'M8 3v10M3 8h10' },
-  drop: { cls: 'btn small danger', path: 'M3 8h10' },
-  ir: { cls: 'btn small act-ir', path: 'M3.5 14V2.5h9V14M1.5 14h13M8 5v4M6 7h4M6.5 14v-2.5h3V14' }, // a small hospital
+  drop: { cls: 'btn small danger', path: 'M6 2.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4M2 14c0-2.6 1.8-4.2 4-4.2s4 1.6 4 4.2M11 7h4' }, // a person with a minus
+  ir: { cls: 'btn small act-ir', path: 'M5 5.2h6a2.8 2.8 0 0 1 0 5.6H5a2.8 2.8 0 0 1 0-5.6zM7 5.2v5.6M9 5.2v5.6', turn: true }, // a Band-Aid, drawn flat and turned 45°
   activate: { cls: 'btn small act-activate', path: 'M8 13V6M5 8.5L8 5.5L11 8.5M4 3h8' },
 };
 
@@ -31,15 +32,25 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
   const { transact, dispatch, toast, state } = useApp();
   const [pending, setPending] = useState<Pending | null>(null);
   const busy = useRef(false);
+  const guided = useGuidedAdd();
   const plan = (action: CardAction) => transact(requestFor(action, playerId, easternToday()));
 
   if (!pending) {
     return (
       <div className="card-actions" role="group" aria-label="Change My Team">
         {actionsFor(status).filter((a) => !(a === 'ir' && state.league.irSlots === 0)).map((a) => ( // no IR slots in the league: Move to IR is not offered
-          <button key={a} type="button" className={LOOK[a].cls} onClick={() => setPending({ action: a, plan: plan(a), updated: false })}>
+          <button key={a} type="button" className={LOOK[a].cls} onClick={() => {
+            const p = plan(a);
+            // A full active roster is not an error screen: the guided Add takes over (the card closes; the incoming player is kept there).
+            if (a === 'add' && guided && !p.valid && p.errors.length > 0 && p.errors.every((e) => e.code === 'over-roster')) {
+              guided.start(playerId);
+              onDone();
+              return;
+            }
+            setPending({ action: a, plan: p, updated: false });
+          }}>
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <path d={LOOK[a].path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d={LOOK[a].path} transform={LOOK[a].turn ? 'rotate(-45 8 8)' : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             {CARD_ACTION_LABEL[a]}
           </button>

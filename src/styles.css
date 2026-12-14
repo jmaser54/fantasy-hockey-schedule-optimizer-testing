@@ -1402,7 +1402,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 600px) { .tcs-rec + .tcs-np { margin-top: 1px; font-size: 12px; } .tcs-table tbody td.tcs-recc { flex-direction: column; } } /* the phone grid cell is a flex row: stack the record over its NP count */
 
 /* Player Card roster actions (Batch 2): a compact row under the status chips, and the review that replaces it until Confirm or Cancel. */
-.card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 8px; flex: none; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 14px 8px; flex: none; }
 .card-review { flex: none; margin: 0 14px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); max-height: 42vh; overflow: auto; }
 .card-review-title { font-size: 14px; }
 .card-review-list { margin: 6px 0 0; padding-left: 18px; }
@@ -1411,7 +1411,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 .card-review-note { color: var(--warn); }
 .card-review-buttons { display: flex; gap: 6px; margin-top: 8px; }
 @media (max-width: 600px) {
-  .card-actions { padding: 0 10px 6px; }
+  .card-actions { padding: 6px 10px 6px; }
   .card-review { margin: 0 10px 6px; }
 }
 
@@ -1428,3 +1428,25 @@ html.card-open, html.card-open body { overflow: hidden; }
 .btn.act-activate { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn.act-activate:hover { background: var(--accent-soft); filter: brightness(0.97); }
 .card-chip-mine { color: var(--good); border-color: var(--good); }
+
+/* Guided full-roster Add (Batch 3): a minimal list, name on the left, Drop and Move to IR on the right. */
+.guided { max-width: 640px; }
+.guided-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.guided-title { font-size: 16px; margin: 0; }
+.guided-buttons { display: flex; gap: 6px; }
+.guided .notice { margin: 0 0 8px; }
+.guided-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.guided-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border); }
+.guided-row:first-child { border-top: 0; }
+.guided-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.guided-row .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.guided-row .btn.danger-outline { color: var(--bad); border-color: var(--bad); background: transparent; }
+.guided-row .btn.danger-outline.selected { background: var(--bad); color: #fff; }
+.guided-row .btn.act-ir-outline { color: var(--warn); border-color: var(--warn); background: transparent; }
+.guided-row .btn.act-ir-outline.selected { background: var(--warn); color: #fff; }
+.guided-row .btn.selected { font-weight: 700; }
+@media (max-width: 600px) {
+  .guided-row { flex-wrap: wrap; }
+  .guided-name { flex-basis: 100%; }
+  .guided-row .btn { flex: 1 1 0; justify-content: center; }
+}
