@@ -2006,6 +2006,101 @@ try {
     console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
+  // Player Card roster actions (2026-12-14, Batch 2): the card of a normal page changes My Team only, through a review (Cancel changes nothing, Confirm commits once); Matchup Planner and Trade Lab cards never do.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    const errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    const d = pg.locator('[role="dialog"].player-card');
+    const stored = () => pg.evaluate((k) => JSON.stringify(JSON.parse(localStorage.getItem(k)).roster), siteKey);
+    const buttons = async () => (await d.locator('.card-actions button').allInnerTexts()).map((t) => t.trim());
+    const chip = () => d.locator('.card-status .card-chip').first().innerText();
+    const closeCard = async () => { await pg.keyboard.press('Escape'); await d.waitFor({ state: 'detached', timeout: 5_000 }); };
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.r-name .name-link').first().waitFor({ timeout: 30_000 });
+    const pick = pg.locator('.r-name .name-link').first();
+    const pname = (await pick.innerText()).trim();
+    await pick.click();
+    await d.waitFor({ timeout: 10_000 });
+    if ((await d.getAttribute('data-target')) !== 'my-team') fail('a My Team page card has no My Team target');
+    if ((await buttons()).join('|') !== 'Drop|Move to IR') fail(`active roster player actions: ${await buttons()}`);
+    // Choosing an action only reviews: nothing is written until Confirm, and Cancel leaves the roster as it was.
+    const before = await stored();
+    await d.getByRole('button', { name: 'Drop', exact: true }).click();
+    const rev = d.getByRole('region', { name: /^Review: Drop/ });
+    await rev.waitFor({ timeout: 5_000 });
+    const text = await rev.innerText();
+    if (!/Team: My Team/.test(text) || !/Effective today/.test(text) || !/Active roster: \d+ → \d+/.test(text)) fail(`the drop review lacks the team, date or counts: ${text}`);
+    if ((await stored()) !== before) fail('opening a review changed the roster');
+    await rev.getByRole('button', { name: 'Cancel' }).click();
+    if ((await stored()) !== before || (await buttons()).join('|') !== 'Drop|Move to IR') fail('Cancel changed the roster or the card');
+    // Move to IR, confirmed once; the card closes, then shows IR and offers Activate; Activate restores it.
+    await d.getByRole('button', { name: 'Move to IR', exact: true }).click();
+    const irRev = d.getByRole('region', { name: /^Review: Move to IR/ });
+    await irRev.waitFor({ timeout: 5_000 });
+    if (!/IR: \d+ → \d+ \(limit \d+\)/.test(await irRev.innerText())) fail('the IR review lacks the IR count');
+    if (await irRev.getByRole('button', { name: 'Confirm' }).count()) {
+      await irRev.getByRole('button', { name: 'Confirm' }).click();
+      await d.waitFor({ state: 'detached', timeout: 5_000 });
+      await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
+      await d.waitFor({ timeout: 10_000 });
+      if ((await chip()) !== 'IR' || (await buttons()).join('|') !== 'Activate') fail(`after Move to IR the card reads ${await chip()} / ${await buttons()}`);
+      await d.getByRole('button', { name: 'Activate', exact: true }).click();
+      await d.getByRole('region', { name: /^Review: Activate/ }).getByRole('button', { name: 'Confirm' }).click();
+      await d.waitFor({ state: 'detached', timeout: 5_000 });
+      await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
+      await d.waitFor({ timeout: 10_000 });
+      if ((await chip()) !== 'On roster') fail(`after Activate the card reads ${await chip()}`);
+    } else {
+      // The league's IR slots are full: the review explains it and cannot be confirmed.
+      if (!/limit/.test(await irRev.locator('[role="alert"]').innerText())) fail('a blocked Move to IR does not explain the limit');
+    }
+    await closeCard();
+    // Drop, then Add the same player back from Player Rankings (a page where he is not on My Team).
+    await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
+    await d.getByRole('button', { name: 'Drop', exact: true }).click();
+    await d.getByRole('region', { name: /^Review: Drop/ }).getByRole('button', { name: 'Confirm' }).click();
+    await d.waitFor({ state: 'detached', timeout: 5_000 });
+    if (await pg.locator('.r-name .name-link', { hasText: pname }).count()) fail('a confirmed Drop left the player on today\'s roster');
+    await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+    await pg.getByLabel(/Min GP/).first().fill('0');
+    await pg.getByLabel('Add a comparison player').fill(pname);
+    await pg.locator('.suggest li', { hasText: pname }).first().click();
+    await pg.locator('.rank-table tbody.pinned-rows tr', { hasText: pname }).locator('.name-link').first().click();
+    await d.waitFor({ timeout: 10_000 });
+    if ((await chip()) !== 'Not on roster' || (await buttons()).join('|') !== 'Add to My Team') fail(`the dropped player's card reads ${await chip()} / ${await buttons()}`);
+    await d.getByRole('button', { name: 'Add to My Team', exact: true }).click();
+    await d.getByRole('region', { name: /^Review: Add to My Team/ }).getByRole('button', { name: 'Confirm' }).click();
+    await d.waitFor({ state: 'detached', timeout: 5_000 });
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    if (!(await pg.locator('.r-name .name-link', { hasText: pname }).count())) fail('a confirmed Add did not put the player back on My Team');
+    // Matchup Planner and Trade Lab pages offer no roster action on any card.
+    for (const hash of ['matchup', 'trades']) {
+      await pg.goto(`${base}#${hash}`, { waitUntil: 'domcontentloaded' });
+      await pg.waitForTimeout(800);
+      const link = pg.locator('.name-link').first();
+      if (await link.count()) {
+        await link.click();
+        await d.waitFor({ timeout: 10_000 });
+        if ((await d.getAttribute('data-target')) !== 'none' || (await d.locator('.card-actions').count())) fail(`a card opened on #${hash} offers roster actions`);
+        await closeCard();
+      }
+    }
+    // Navigating away closes an open card.
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.r-name .name-link').first().click();
+    await d.waitFor({ timeout: 10_000 });
+    await pg.evaluate(() => { history.replaceState(null, '', '#lineup'); window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await d.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => fail('changing page did not close the open Player Card'));
+    if (errs.length) fail(`page errors while using the card actions: ${errs[0]}`);
+    await ctx.close();
+    console.log(`player card actions OK: ${pname}'s card on My Team offers Drop and Move to IR, a review (My Team, date, counts) that Cancel leaves untouched, Move to IR / Activate / Drop / Add each confirmed once from the card, no actions on Matchup Planner or Trade Lab cards, and a page change closes the card`);
+  }
+
   // Trade Lab redesign (2026-12-03): a builder and a results view. Checks the builder (no inner scroll area, Simulate Trade enabled only with an add and a drop), the results
   // (Games in Your Lineup, Projected Production with each player's own calculation, goalies named but never projected), the Season / Last Season / Custom production basis (2026-12-07), the
   // remaining-games rule, Edit Trade keeping the selection and the basis, multi-player sums from the published statistics, and no sideways scrolling on phones.
@@ -2886,8 +2981,8 @@ try {
     // Placement, closed by default, heading sizes.
     const heads = await pg.evaluate(() => [...document.querySelectorAll('.settings-page h3:not(.settings-group)')].map((h) => { const c = getComputedStyle(h); return { text: h.textContent.replace(/\s+/g, ' ').trim().replace(/ [▸▾]$/, ''), size: c.fontSize, weight: c.fontWeight, color: c.color }; }));
     const names = heads.map((h) => h.text.replace(/\s*\(.*$/, ''));
-    // 2026-12-13: Required (Daily Lineup Slots, Scoring Categories) then Optional (eligibility, playoff rounds); the two group headings are checked separately.
-    const order = ['Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Fantasy Playoff Rounds'];
+    // 2026-12-14: no page title above the form (the navigation names the page); Required (Roster Settings, Daily Lineup Slots, Scoring Categories) then Optional (eligibility, playoff rounds); the two group headings are checked separately.
+    const order = ['Roster Settings', 'Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Fantasy Playoff Rounds'];
     if (order.some((n, i) => names[i] !== n)) fail(`League Settings sections are ${JSON.stringify(names)}, expected ${JSON.stringify(order)}`);
     if (new Set(heads.map((h) => `${h.size}|${h.weight}|${h.color}`)).size !== 1 || parseFloat(heads[0].size) < 16) fail(`League Settings headings differ or are small: ${JSON.stringify(heads)}`);
     const inputSize = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.settings-page input')).fontSize));

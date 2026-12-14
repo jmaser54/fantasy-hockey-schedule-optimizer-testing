@@ -64,6 +64,8 @@ const isEvaluatorTab = (t: TabId) => EVALUATOR_TABS.some((e) => e.id === t);
 const isTeamsTab = (t: TabId) => TEAMS_TABS.some((e) => e.id === t);
 const isSettingsTab = (t: TabId) => SETTINGS_TABS.some((e) => e.id === t);
 const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
+/** The pages where a Player Card may change My Team (an allow-list: Matchup Planner, Trade Lab and any page not listed offer no roster action). */
+const CARD_ACTION_TABS: readonly string[] = ['rankings', 'grid', 'lineup', 'evaluator', 'player-rankings', 'roster'];
 const isMatchupTab = (t: TabId) => MATCHUP_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
@@ -196,7 +198,7 @@ export function App() {
   const areaHint = (id: AreaId) => (id === 'teams' ? rosterText : id === 'settings' ? leagueText : '');
 
   return (
-    <PlayerCardProvider>
+    <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)}>
       <header className="topbar">
         <div className="topbar-inner">
           {/* Approved CalendarStick V1 logo (vector, brand/calendarstick-v1.svg; this is its tight crop) beside the name in the site's own font. */}

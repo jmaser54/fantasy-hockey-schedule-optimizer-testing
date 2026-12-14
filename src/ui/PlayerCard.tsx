@@ -8,17 +8,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
 import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
 import { ownershipLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
+import { resolveCardTarget, type CardTarget } from '../domain/cardActions.ts';
+import { CardActions } from './CardActions.tsx';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
 import { Ctx, useApp } from './context.ts';
 import { useToday } from './useToday.ts';
 import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.ts';
 
 interface OpenCard extends CardContext {
+  /** The one team this card may change (My Team), or null: no roster action is offered. Fixed when the card opens, from where it opened. */
+  target: CardTarget;
   nhlId: number;
   name: string;
   opener: HTMLElement | null;
 }
-const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext) => void) | null>(null);
+const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext & { target: CardTarget }) => void) | null>(null);
 const CardStateCtx = createContext<{ card: OpenCard | null; close: () => void }>({ card: null, close: () => {} });
 
 /** A player's name: opens the Player Card. Without an NHL id (an ESPN-only or custom player) it is plain text. */
@@ -27,7 +31,7 @@ export function PlayerName({ nhlId, name, inButton = false, className, team, rea
   // The opponent is chosen only by an explicit source (the prop, or a Matchup Planner view scoped to the opponent): never by anything else in the app's state.
   const scoped = useContext(Ctx)?.team?.side;
   if (nhlId === undefined || !open) return <span className={className}>{name}</span>;
-  const context = resolveCardContext(team, scoped, readOnly);
+  const context = { ...resolveCardContext(team, scoped, readOnly), target: resolveCardTarget(team, scoped, readOnly) };
   if (inButton) {
     return (
       <span
@@ -52,9 +56,23 @@ export function PlayerName({ nhlId, name, inButton = false, className, team, rea
   );
 }
 
-export function PlayerCardProvider({ children }: { children: ReactNode }) {
+/**
+ * `contextKey` names the page the app is on, and `actionsAllowed` says whether that page is one where a card may change My Team (the normal application pages; never Matchup Planner or
+ * Trade Lab). A card opens with a target only when both the opening name and this page allow it, and it closes by itself when the page changes, so a review opened on one page can never
+ * be confirmed on another.
+ */
+export function PlayerCardProvider({ children, contextKey, actionsAllowed = true }: { children: ReactNode; contextKey?: string; actionsAllowed?: boolean }) {
   const [card, setCard] = useState<OpenCard | null>(null);
-  const open = useCallback((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext) => setCard({ nhlId, name, opener, ...context }), []);
+  const allowed = useRef(actionsAllowed);
+  allowed.current = actionsAllowed;
+  const open = useCallback(
+    (nhlId: number, name: string, opener: HTMLElement | null, context: CardContext & { target: CardTarget }) =>
+      setCard({ nhlId, name, opener, ...context, target: allowed.current ? context.target : null }),
+    [],
+  );
+  useEffect(() => {
+    setCard(null);
+  }, [contextKey]);
   const close = useCallback(() => {
     setCard((c) => {
       // Back to the name that was clicked: a plain focus with no scrolling (no zoom, no viewport change).
@@ -161,7 +179,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   ];
   return (
     <div className="backdrop card-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="panel modal player-card" role="dialog" aria-modal="true" aria-label={`${card.name}`} ref={dialog} data-team={card.team} data-read-only={card.readOnly ? 'true' : 'false'}>
+      <div className="panel modal player-card" role="dialog" aria-modal="true" aria-label={`${card.name}`} ref={dialog} data-team={card.team} data-read-only={card.readOnly ? 'true' : 'false'} data-target={card.target ?? 'none'}>
         <div className="card-head">
           <div className="card-id">
             <h2>{card.name}</h2>
@@ -204,6 +222,9 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
           <span className={`card-chip card-chip-${owner.status}`}>{labels.current}</span>
           {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
         </div>
+        {card.target === 'my-team' && player && card.team === 'me' && (
+          <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} onDone={onClose} />
+        )}
         <div className="card-metrics">
           {metrics.map((m) => (
             <div key={m.key} className="card-metric" title={m.title}>

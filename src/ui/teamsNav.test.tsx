@@ -45,6 +45,12 @@ describe('League Settings page (Batch 1)', () => {
     const required = pos(heading('Required'));
     const optional = pos(heading('Optional'));
     expect(required).toBeLessThan(optional);
+    const rosterSettings = heading('Roster Settings');
+    expect(pos(rosterSettings)).toBeGreaterThan(required);
+    for (const el of [screen.getByLabelText(/Roster Size/), screen.getByLabelText(/IR Slots/)]) expect(pos(el)).toBeGreaterThan(pos(rosterSettings));
+    expect(pos(screen.getByLabelText(/Roster Size/))).toBeLessThan(pos(heading(/Daily Lineup Slots/)));
+    expect(rosterSettings.tagName).toBe(heading(/Daily Lineup Slots/).tagName); // the same heading style as the other sections
+    expect(screen.queryByRole('heading', { name: 'League Settings' })).toBeNull(); // the navigation already names the page
     for (const el of [screen.getByLabelText(/Roster Size/), screen.getByLabelText(/IR Slots/), heading(/Daily Lineup Slots/), heading(/Scoring Categories/)]) {
       expect(pos(el)).toBeGreaterThan(required);
       expect(pos(el)).toBeLessThan(optional);

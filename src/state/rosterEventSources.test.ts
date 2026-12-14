@@ -21,7 +21,8 @@ describe('roster event sources: UI dispatch sites', () => {
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
+    // CardActions.tsx (Batch 2): the Player Card's My Team actions, planned by the shared planner and committed only from the card's Confirm.
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1, 'CardActions.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
     expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the ✕ buttons: routed to a drop on a save with a timeline

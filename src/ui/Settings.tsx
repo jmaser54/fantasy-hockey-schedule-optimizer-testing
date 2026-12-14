@@ -109,9 +109,6 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
   return (
     <div className="stack">
       <section className="panel settings-page" aria-label="League Settings">
-        <div className="panel-head">
-          <h2>League Settings</h2>
-        </div>
         <div className="panel-body">
           {/* Only while something is incomplete: names it, and the fields themselves are outlined in amber. */}
           {gaps.length > 0 && (
@@ -129,6 +126,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             </p>
           )}
           <h3 className="settings-group">Required</h3>
+          <h3>Roster Settings</h3>
           <div className="form-row">
             <div className="field">
               <label htmlFor="rs">Roster Size (excluding IR)</label>

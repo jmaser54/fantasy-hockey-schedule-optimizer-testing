@@ -1004,16 +1004,24 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .rank-table .rk { position: sticky; left: 0; z-index: 1; width: 40px; min-width: 40px; background: var(--surface); }
 .rank-table th.sticky { left: 40px; }
 .rank-more { padding: 10px 14px; border-top: 1px solid var(--border); }
-@media (max-width: 600px) {
-  .tabbar .area-row { padding-top: 6px; gap: 8px; }
-  /* Phones: six areas (Teams added 2026-12-13) in a 3 x 2 grid, so they fit at 360px even with the wider system font the CI runner falls back to (one row of six did not). Long names wrap onto two lines ("Games / Optimizer"). */
+/* Compact area names (the phone treatment, unchanged: two-line labels at 12.5px) now apply up to 800px: with Teams (2026-12-13) there are six areas on one row, and the larger sizes need about 780px (14px) or 910px (16px) with the CI runner's wider fallback font. */
+@media (max-width: 800px) {
+  .areas { gap: 2px; }
+  .area { width: min-content; padding: 6px 3px; font-size: 12.5px; white-space: normal; line-height: 1.15; text-align: center; }
   .tabbar .area-row { gap: 4px; }
-  .areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 4px; width: 100%; }
-  .area { width: auto; padding: 6px 3px; font-size: 13.5px; white-space: normal; line-height: 1.15; text-align: center; display: flex; align-items: center; justify-content: center; }
-  /* The needs mark sits on the button's corner on phones, so the two-line labels keep their width. */
+  .areas { gap: 0; }
+  /* The needs mark sits on the button's corner, so the two-line labels keep their width. */
   .area { position: relative; }
   .area .needs-mark { position: absolute; top: -7px; right: -7px; margin: 0; box-shadow: 0 0 0 2px var(--surface); }
-  .areas .area:nth-child(3n) .needs-mark { right: -3px; } /* the right-hand column: keep its mark on screen at 360px */
+  .areas .area:last-child .needs-mark { right: -3px; } /* Settings is the last area: keep its mark on screen at 360px */
+}
+/* Narrow phones: the same size and two-line labels, with a little less padding around the six names so they stay on one row even when the system font is wide (the CI runner's is; 12.5% wider than Inter). */
+@media (max-width: 400px) {
+  .tabbar .area-row { padding-left: 6px; padding-right: 6px; }
+  .area { padding: 6px 1px; letter-spacing: -0.025em; }
+}
+@media (max-width: 600px) {
+  .tabbar .area-row { padding-top: 6px; gap: 8px; }
   .eval-table th, .eval-table td { padding: 6px 6px; }
   .eval-table tbody th.sticky { white-space: normal; min-width: 112px; max-width: 132px; font-size: 13px; }
   .eval-table .ev-name { display: block; }
@@ -1321,7 +1329,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 .settings-page h3.elig-head { margin: 22px 0 4px; }
 /* Required / Optional groups (Batch 1, 2026-12-13): a small rule-and-label heading above each group of sections; the sections keep their own headings. */
 .settings-page h3.settings-group { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-.settings-page h3.settings-group + .form-row { margin-top: 10px; }
+.settings-page h3.settings-group + h3 { margin-top: 14px; }
 .settings-page h3.elig-head button { all: unset; cursor: pointer; font: inherit; color: inherit; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; }
 .settings-page h3.elig-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .settings-page h3.elig-head .elig-chev { width: 28px; height: 28px; margin: -4px 0; background: var(--accent-soft, rgba(37, 99, 235, 0.1)); }
@@ -1371,13 +1379,9 @@ html.card-open, html.card-open body { overflow: hidden; }
   .bench-window input[type='date'] { flex: 1 1 0; min-width: 0; width: auto; }
   .bench-window label { flex: 1 1 0; min-width: 0; }
 }
-/* Small tablets (601-960px): the six area names (Teams added 2026-12-13) use a smaller size so they fit one row from 601px (the larger desktop size needs about 900px with a wide fallback font). */
-@media (min-width: 601px) and (max-width: 960px) {
-  .areas { gap: 2px; flex-wrap: wrap; }
-  .area { font-size: 13px; padding: 5px 6px; }
-}
-@media (min-width: 601px) and (max-width: 680px) {
-  .area { font-size: 12.5px; padding: 5px 3px; }
+/* Small tablets (801-920px): the area names keep their former size (the desktop size needs about 910px on one row with six areas and a wide fallback font). */
+@media (min-width: 801px) and (max-width: 920px) {
+  .area { font-size: 14px; padding: 5px 10px; }
 }
 /* Very narrow phones (≤ 340px): a little smaller so the grid fits a 320px screen. */
 @media (max-width: 340px) {
@@ -1398,3 +1402,17 @@ html.card-open, html.card-open body { overflow: hidden; }
 .pp-net.pp-np { font-size: 13px; font-weight: 600; letter-spacing: 0; }
 .tcs-rec + .tcs-np { display: block; margin-top: 3px; font-size: 13px; font-weight: 700; letter-spacing: 0.03em; color: var(--muted); text-align: center; white-space: nowrap; }
 @media (max-width: 600px) { .tcs-rec + .tcs-np { margin-top: 1px; font-size: 12px; } .tcs-table tbody td.tcs-recc { flex-direction: column; } } /* the phone grid cell is a flex row: stack the record over its NP count */
+
+/* Player Card roster actions (Batch 2): a compact row under the status chips, and the review that replaces it until Confirm or Cancel. */
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 8px; flex: none; }
+.card-review { flex: none; margin: 0 14px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); max-height: 42vh; overflow: auto; }
+.card-review-title { font-size: 14px; }
+.card-review-list { margin: 6px 0 0; padding-left: 18px; }
+.card-review p { margin: 6px 0 0; }
+.card-review .notice { margin: 6px 0 0; }
+.card-review-note { color: var(--warn); }
+.card-review-buttons { display: flex; gap: 6px; margin-top: 8px; }
+@media (max-width: 600px) {
+  .card-actions { padding: 0 10px 6px; }
+  .card-review { margin: 0 10px 6px; }
+}
