@@ -30,7 +30,7 @@ export function resolveCardTarget(explicit: CardTeam | undefined, scoped: CardTe
 
 export type CardAction = 'add' | 'drop' | 'ir' | 'activate';
 
-export const CARD_ACTION_LABEL: Record<CardAction, string> = { add: 'Add to My Team', drop: 'Drop', ir: 'Move to IR', activate: 'Activate' };
+export const CARD_ACTION_LABEL: Record<CardAction, string> = { add: 'Add', drop: 'Drop', ir: 'Move to IR', activate: 'Activate' };
 const KIND: Record<CardAction, TxKind> = { add: 'add', drop: 'drop', ir: 'toIr', activate: 'activate' };
 
 /** The actions that fit a player's status today on My Team: no contradictory ones. */
@@ -46,54 +46,21 @@ export function requestFor(action: CardAction, playerId: string, today: ISODate)
   return { type: 'apply', ops: [op], enforceLimits: true };
 }
 
-export interface PlanReview {
-  /** Whether the planner allows it. When false, `errors` say why and nothing can be confirmed. */
-  valid: boolean;
-  errors: string[];
-  /** "Effective today (2027-03-10)" or the date the planner gave the operation. */
-  effective: string;
-  /** Roster and IR counts on the first affected date, as the planner computed them. */
-  capacity: string[];
-  /** Lineup seats the change touches, in date order. */
-  lineup: string[];
-  /** Planner warnings, advisories and the historical-review notes. */
-  notes: string[];
-  /** True when past lineups are touched and left for the user's review. */
-  needsReview: boolean;
+/** The confirmation question: "Add X to <team>?", "Drop X from <team>?", "Move X to IR on <team>?", "Activate X on <team>?". `team` is the saved team name, else "Your Team". */
+export function confirmQuestion(action: CardAction, player: string, team: string): string {
+  switch (action) {
+    case 'add': return `Add ${player} to ${team}?`;
+    case 'drop': return `Drop ${player} from ${team}?`;
+    case 'ir': return `Move ${player} to IR on ${team}?`;
+    case 'activate': return `Activate ${player} on ${team}?`;
+  }
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const short = (d: ISODate) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
+/** The short confirmation shown after a commit. */
+export const DONE_VERB: Record<CardAction, string> = { add: 'Added', drop: 'Dropped', ir: 'Moved to IR:', activate: 'Activated' };
 
-/** The review text of a planner plan. `nameOf` names a player id; `seatLabel` names a seat key ("C#0" → "C"). */
-export function reviewPlan(plan: TransactionPlan, nameOf: (id: string) => string, seatLabel: (key: string) => string): PlanReview {
-  const op = plan.ops[0];
-  const effective = !op ? '' : op.date === plan.today ? `Effective today (${short(op.date)})` : op.date < plan.today ? `Effective ${short(op.date)} (in the past)` : `Effective ${short(op.date)} (scheduled)`;
-  const row = plan.counts[0];
-  const capacity: string[] = [];
-  if (row) {
-    const limit = (n: number) => (Number.isFinite(n) ? `limit ${n}` : 'limit not set in League Settings');
-    capacity.push(`Active roster: ${row.before.active} → ${row.after.active} (${limit(row.limits.roster)})`);
-    capacity.push(`IR: ${row.before.ir} → ${row.after.ir} (${limit(row.limits.ir)})`);
-  }
-  // One line per seat the change touches: the emptied seat and what filled it (or that nobody could).
-  const lineup: string[] = [];
-  const changes = plan.lineupChanges;
-  for (const c of changes) {
-    const seat = c.seat ? seatLabel(c.seat) : '';
-    if (c.kind === 'remove') {
-      const fill = changes.find((x) => x.kind === 'fill' && x.date === c.date && x.seat === c.seat);
-      const review = changes.some((x) => x.kind === 'review' && x.date === c.date && x.seat === c.seat);
-      const who = c.playerId ? nameOf(c.playerId) : 'The player';
-      if (fill?.replacement) lineup.push(`${short(c.date)}, ${seat}: ${who} is replaced by ${nameOf(fill.replacement)}.`);
-      else if (review) lineup.push(`${short(c.date)}, ${seat}: ${who} leaves this past lineup; the seat is left empty for your review.`);
-      else lineup.push(`${short(c.date)}, ${seat}: ${who} leaves the seat and nobody with a game can take it, so it is left empty.`);
-    } else if (c.kind === 'keep') lineup.push(`${short(c.date)}, ${seat}: ${c.note ?? 'kept as it was.'}`);
-    else if (c.kind === 'restore') lineup.push(`${short(c.date)}, ${seat}: ${c.replacement ? nameOf(c.replacement) : 'the seat'} is restored.`);
-    else if (c.kind === 'freeze') lineup.push(`${short(c.date)}: ${c.note ?? 'The lineup was saved as it was.'}`);
-  }
-  const notes = [...plan.warnings.map((w) => w.message), ...plan.advisories];
-  if (plan.rescoring) notes.push(plan.rescoring);
-  if (plan.review.length) notes.push(`${plan.review.length} seat${plan.review.length === 1 ? '' : 's'} in past lineups ${plan.review.length === 1 ? 'is' : 'are'} left empty for you to review.`);
-  return { valid: plan.valid, errors: plan.errors.map((e) => e.message), effective, capacity, lineup, notes, needsReview: plan.review.length > 0 };
-}
+/**
+ * Why the planner will not allow the change (its own messages: a full roster or IR, a status that changed). Empty when it can be confirmed. The ordinary confirmation shows nothing else of the
+ * plan (no counts, seats, dates or notes); the plan itself still carries everything the reducer re-checks.
+ */
+export const planErrors = (plan: TransactionPlan): string[] => (plan.valid ? [] : plan.errors.length ? plan.errors.map((e) => e.message) : ['This change is not allowed.']);

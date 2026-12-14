@@ -582,10 +582,7 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
 
   const advisories: string[] = [];
   for (const o of ops) {
-    if (o.kind === 'toIr') {
-      const status = env.resolve(o.playerId)?.injuryStatus;
-      advisories.push(status ? `${env.resolve(o.playerId)?.name ?? o.playerId} is listed as ${status}. Moving a player to IR is your decision.` : 'Moving a player to IR is your decision; the player data lists no injury.');
-    }
+    // (No advisory for Move to IR: whether to move a player is the user's decision, 2026-12-14.)
     if (o.status === 'historical' && o.kind === 'add') advisories.push(`${env.resolve(o.playerId)?.name ?? o.playerId} will not be added to lineups already played; only today's and later lineups can use them.`);
   }
   advisories.push(...rep.notes);

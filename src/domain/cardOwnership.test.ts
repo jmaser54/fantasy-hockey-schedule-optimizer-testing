@@ -98,6 +98,10 @@ describe('cardLabels (2026-12-14): "Your Team" or nothing for the user’s card'
     expect(cardLabels('me', own('active')).current).toBe('Your Team');
     expect(cardLabels('me', own('ir')).current).toBe('Your Team');
   });
+  it('shows the saved team name when one is given', () => {
+    expect(cardLabels('me', own('active'), 'The Podfather II').current).toBe('The Podfather II');
+    expect(cardLabels('me', own('out'), 'The Podfather II').current).toBeNull();
+  });
   it('not on the user’s roster: no ownership label at all (the app cannot know he is a free agent)', () => {
     expect(cardLabels('me', own('out')).current).toBeNull();
   });

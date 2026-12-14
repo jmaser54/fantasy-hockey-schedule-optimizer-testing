@@ -68,7 +68,7 @@ const open = (name: string) => fireEvent.click(screen.getByRole('button', { name
 const card = () => screen.getByRole('dialog');
 const actions = () => within(card()).queryByRole('group', { name: 'Change My Team' });
 const actionNames = () => (actions() ? within(actions()!).getAllByRole('button').map((b) => b.textContent) : []);
-const review = () => within(card()).getByRole('region', { name: /^Review:/ });
+const review = () => within(card()).getByRole('region', { name: /^Confirm:/ });
 const choose = (label: string) => fireEvent.click(within(actions()!).getByRole('button', { name: label }));
 const confirm = () => fireEvent.click(within(review()).getByRole('button', { name: 'Confirm' }));
 const rosterIds = (s: AppState) => s.roster.map((e) => e.playerId);
@@ -84,12 +84,12 @@ describe('availability follows the player’s status on My Team', () => {
     expect(actionNames()).toEqual(['Activate']);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     open('Dmitri Dale');
-    expect(actionNames()).toEqual(['Add to My Team']);
+    expect(actionNames()).toEqual(['Add']);
   });
   it('the opponent’s players are not on My Team: they only offer Add (never Drop or IR), and only on a normal card', () => {
     mount(team());
     open('Xavier Xu'); // on the opponent's pool, not mine
-    expect(actionNames()).toEqual(['Add to My Team']);
+    expect(actionNames()).toEqual(['Add']);
   });
   it('Move to IR is not offered when the league has no IR slots', () => {
     mount(team(4, 0));
@@ -116,26 +116,52 @@ describe('availability follows the player’s status on My Team', () => {
   });
 });
 
-describe('the review shows the planner’s plan', () => {
-  it('Drop: player, action, My Team, date, counts and the lineup seat that opens, with its replacement', () => {
-    mount(team(3, 2));
+describe('the confirmation is one short question naming the team (2026-12-14)', () => {
+  const question = () => review().querySelector('.card-review-title')!.textContent;
+  const withName = (name: string): AppState => reducer(team(), { type: 'setTeamName', name });
+  it('all four actions, with the default name "Your Team"', () => {
+    mount(team());
+    open('Dmitri Dale');
+    choose('Add');
+    expect(question()).toBe('Add Dmitri Dale to Your Team?');
+    fireEvent.click(within(review()).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     open('Aaron Able');
     choose('Drop');
-    const r = review();
-    expect(r.textContent).toContain('Drop: Aaron Able');
-    expect(r.textContent).toContain('Team: My Team');
-    expect(r.textContent).toMatch(/Effective today/);
-    expect(r.textContent).toContain('Active roster: 3 → 2 (limit 3)');
-    expect(r.textContent).toContain('IR: 1 → 1 (limit 2)');
-    expect(r.textContent).toContain('Mar 1, C: Aaron Able is replaced by Carl Cole.');
+    expect(question()).toBe('Drop Aaron Able from Your Team?');
+    fireEvent.click(within(review()).getByRole('button', { name: 'Cancel' }));
+    choose('Move to IR');
+    expect(question()).toBe('Move Aaron Able to IR on Your Team?');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    open('Bruno Baker');
+    choose('Activate');
+    expect(question()).toBe('Activate Bruno Baker on Your Team?');
   });
-  it('Move to IR shows the IR count and the advisory that it is the user’s decision', () => {
+  it('uses the saved team name', () => {
+    mount(withName('The Podfather II'));
+    open('Dmitri Dale');
+    choose('Add');
+    expect(question()).toBe('Add Dmitri Dale to The Podfather II?');
+  });
+  it('Add always asks, even with roster space; nothing is committed before Confirm', () => {
+    const s0 = team(9, 2);
+    const box = mount(s0);
+    open('Dmitri Dale');
+    choose('Add');
+    expect(box.state).toBe(s0);
+    expect(within(review()).getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(within(review()).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+  it('shows no planner details: no roster counts, lineup seats, dates or notes; and no Move to IR advisory', () => {
     mount(team(4, 2));
     open('Aaron Able');
     choose('Move to IR');
-    expect(review().textContent).toContain('Active roster: 3 → 2');
-    expect(review().textContent).toContain('IR: 1 → 2 (limit 2)');
-    expect(review().textContent).toMatch(/Moving a player to IR is your decision/);
+    const t = review().textContent!;
+    expect(t).not.toMatch(/Active roster|IR:|limit|Effective|Team:|Mar \d|replaced|decision|advis/i);
+    expect(t).toBe('Move Aaron Able to IR on Your Team?ConfirmCancel');
+    fireEvent.click(within(review()).getByRole('button', { name: 'Cancel' }));
+    choose('Drop');
+    expect(review().textContent).toBe('Drop Aaron Able from Your Team?ConfirmCancel');
   });
 });
 
@@ -144,7 +170,7 @@ describe('successful transactions', () => {
     const s0 = team(4, 2);
     const box = mount(s0);
     open('Dmitri Dale');
-    choose('Add to My Team');
+    choose('Add');
     confirm();
     expect(rosterIds(box.state)).toContain('d');
     expect(box.state.rosterEvents.filter((e) => e.playerId === 'd')).toEqual([expect.objectContaining({ date: TODAY, status: 'active', txId: expect.any(String) })]);
@@ -192,14 +218,14 @@ describe('limits and validation: blocked, explained, nothing committed', () => {
     expect(within(review()).getByRole('alert').textContent).toMatch(text);
     expect(box.state).toBe(s0);
   };
-  it('Add when the active roster is full', () => blocked(team(3, 2), 'Dmitri Dale', 'Add to My Team', /active roster would have 4 players.*limit is 3/i));
+  it('Add when the active roster is full', () => blocked(team(3, 2), 'Dmitri Dale', 'Add', /active roster would have 4 players.*limit is 3/i));
   it('Activate when the active roster is full', () => blocked(team(3, 2), 'Bruno Baker', 'Activate', /active roster would have 4 players.*limit is 3/i));
   it('Move to IR when the IR slots are full', () => blocked(team(4, 1), 'Aaron Able', 'Move to IR', /IR would have 2 players.*limit is 1/i));
   it('nothing is dropped or replaced automatically to make room', () => {
     const s0 = team(3, 2);
     const box = mount(s0);
     open('Dmitri Dale');
-    choose('Add to My Team');
+    choose('Add');
     expect(box.state.roster).toBe(s0.roster);
     expect(box.state.rosterEvents).toBe(s0.rosterEvents);
   });
@@ -216,7 +242,7 @@ describe('stale reviews', () => {
     const before = box.state;
     confirm();
     expect(box.state).toBe(before); // nothing was committed
-    expect(review().textContent).toMatch(/My Team changed while you were reviewing/);
+    expect(review().textContent).toMatch(/Your roster changed\. Please confirm again/);
     expect(box.state.rosterEvents.filter((e) => e.playerId === 'a' && e.status === 'out')).toHaveLength(0);
     confirm(); // the updated review, confirmed
     expect(box.state.rosterEvents.filter((e) => e.playerId === 'a').at(-1)).toMatchObject({ status: 'out', date: TODAY });
@@ -224,7 +250,7 @@ describe('stale reviews', () => {
   it('Add of a player who became rostered meanwhile is refused', () => {
     const box = mount(team(4, 2));
     open('Dmitri Dale');
-    choose('Add to My Team');
+    choose('Add');
     external(box, [{ kind: 'add', playerId: 'd', date: TODAY }]);
     const before = box.state;
     confirm();
@@ -392,18 +418,43 @@ describe('ownership wording and styling (2026-12-14)', () => {
     expect(chipTexts()).toEqual([]); // not known to belong to anyone: no claim that he is a free agent
     expect(card().textContent).not.toMatch(/On roster|Not on roster|free agent/i);
   });
+  it('an owned card shows the saved team name, and renaming updates it without a reload', () => {
+    const box = mount(reducer(team(), { type: 'setTeamName', name: 'The Podfather II' }));
+    open('Aaron Able');
+    expect(chipTexts()).toEqual(['The Podfather II']);
+    act(() => box.dispatch({ type: 'setTeamName', name: 'Renamed' }));
+    expect(chipTexts()).toEqual(['Renamed']);
+    act(() => box.dispatch({ type: 'setTeamName', name: '' }));
+    expect(chipTexts()).toEqual(['Your Team']);
+    expect(box.state.teamName).toBe(''); // read from the one stored value; nothing duplicated
+  });
+  it('the Add button reads exactly "Add"', () => {
+    mount(team());
+    open('Dmitri Dale');
+    expect(actionNames()).toEqual(['Add']);
+    expect(within(actions()!).getByRole('button').textContent).toBe('Add');
+  });
+  it('Move to IR carries a 12px hospital icon, the same size as Add and Drop', () => {
+    mount(team());
+    open('Aaron Able');
+    for (const label of ['Drop', 'Move to IR']) {
+      const svg = within(actions()!).getByRole('button', { name: label }).querySelector('svg')!;
+      expect(svg.getAttribute('width')).toBe('12');
+      expect(svg.getAttribute('height')).toBe('12');
+    }
+  });
   it('a player who is only in the Matchup Planner scenario opponent’s pool is not shown as owned by anyone on a normal card', () => {
     mount(team());
     open('Xavier Xu'); // x is in matchup.opponent.roster
     expect(chipTexts()).toEqual([]);
     expect(card().textContent).not.toMatch(/Opponent/);
-    expect(actionNames()).toEqual(['Add to My Team']);
+    expect(actionNames()).toEqual(['Add']);
   });
   it('the four actions have their own treatments: Add green with a plus, Drop destructive with a minus, IR and Activate distinct', () => {
     mount(team());
     const cls = (label: string) => within(actions()!).getByRole('button', { name: label }).className;
     open('Dmitri Dale');
-    expect(cls('Add to My Team')).toContain('act-add');
+    expect(cls('Add')).toContain('act-add');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     open('Aaron Able');
     expect(cls('Drop')).toContain('danger');

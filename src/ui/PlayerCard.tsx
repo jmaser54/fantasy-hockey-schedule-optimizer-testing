@@ -158,7 +158,8 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     () => (card.team === 'opponent' ? ownershipOf(opp.roster, opp.events ?? [], card.nhlId, resolve, today) : ownershipOf(rosterBook ?? state.roster, state.rosterEvents, card.nhlId, resolve, today)),
     [card.team, card.nhlId, opp.roster, opp.events, rosterBook, state.roster, state.rosterEvents, resolve, today],
   );
-  const labels = cardLabels(card.team, owner);
+  const myName = state.teamName || 'Your Team'; // read from the saved state on every render: a renamed team shows at once
+  const labels = cardLabels(card.team, owner, myName);
   const positions = useMemo(() => {
     if (!player) return [];
     const mine = owner.entry;
@@ -225,7 +226,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
           </div>
         )}
         {card.target === 'my-team' && player && card.team === 'me' && (
-          <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} onDone={onClose} />
+          <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} teamName={myName} onDone={onClose} />
         )}
         <div className="card-metrics">
           {metrics.map((m) => (

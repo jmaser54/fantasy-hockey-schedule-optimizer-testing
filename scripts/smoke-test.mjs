@@ -2063,18 +2063,18 @@ try {
     // Choosing an action only reviews: nothing is written until Confirm, and Cancel leaves the roster as it was.
     const before = await stored();
     await d.getByRole('button', { name: 'Drop', exact: true }).click();
-    const rev = d.getByRole('region', { name: /^Review: Drop/ });
+    const rev = d.getByRole('region', { name: /^Confirm: Drop/ });
     await rev.waitFor({ timeout: 5_000 });
     const text = await rev.innerText();
-    if (!/Team: My Team/.test(text) || !/Effective today/.test(text) || !/Active roster: \d+ → \d+/.test(text)) fail(`the drop review lacks the team, date or counts: ${text}`);
+    if (!new RegExp(`^Drop ${pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} from Your Team\\?`).test(text) || /Active roster|Effective|Team:/.test(text)) fail(`the drop confirmation is not the concise question: ${text}`);
     if ((await stored()) !== before) fail('opening a review changed the roster');
     await rev.getByRole('button', { name: 'Cancel' }).click();
     if ((await stored()) !== before || (await buttons()).join('|') !== 'Drop|Move to IR') fail('Cancel changed the roster or the card');
     // Move to IR, confirmed once; the card closes, then shows IR and offers Activate; Activate restores it.
     await d.getByRole('button', { name: 'Move to IR', exact: true }).click();
-    const irRev = d.getByRole('region', { name: /^Review: Move to IR/ });
+    const irRev = d.getByRole('region', { name: /^Confirm: Move to IR/ });
     await irRev.waitFor({ timeout: 5_000 });
-    if (!/IR: \d+ → \d+ \(limit \d+\)/.test(await irRev.innerText())) fail('the IR review lacks the IR count');
+    if (/\bIR: \d|decision/.test(await irRev.innerText())) fail('the IR confirmation shows planner details or the advisory');
     if (await irRev.getByRole('button', { name: 'Confirm' }).count()) {
       await irRev.getByRole('button', { name: 'Confirm' }).click();
       await d.waitFor({ state: 'detached', timeout: 5_000 });
@@ -2082,7 +2082,7 @@ try {
       await d.waitFor({ timeout: 10_000 });
       if ((await chip()) !== 'Your Team' || (await buttons()).join('|') !== 'Activate') fail(`after Move to IR the card reads ${await chip()} / ${await buttons()}`);
       await d.getByRole('button', { name: 'Activate', exact: true }).click();
-      await d.getByRole('region', { name: /^Review: Activate/ }).getByRole('button', { name: 'Confirm' }).click();
+      await d.getByRole('region', { name: /^Confirm: Activate/ }).getByRole('button', { name: 'Confirm' }).click();
       await d.waitFor({ state: 'detached', timeout: 5_000 });
       await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
       await d.waitFor({ timeout: 10_000 });
@@ -2095,7 +2095,7 @@ try {
     // Drop, then Add the same player back from Player Rankings (a page where he is not on My Team).
     await pg.locator('.r-name .name-link', { hasText: pname }).first().click();
     await d.getByRole('button', { name: 'Drop', exact: true }).click();
-    await d.getByRole('region', { name: /^Review: Drop/ }).getByRole('button', { name: 'Confirm' }).click();
+    await d.getByRole('region', { name: /^Confirm: Drop/ }).getByRole('button', { name: 'Confirm' }).click();
     await d.waitFor({ state: 'detached', timeout: 5_000 });
     if (await pg.locator('.r-name .name-link', { hasText: pname }).count()) fail('a confirmed Drop left the player on today\'s roster');
     await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
@@ -2105,9 +2105,9 @@ try {
     await pg.locator('.suggest li', { hasText: pname }).first().click();
     await pg.locator('.rank-table tbody.pinned-rows tr', { hasText: pname }).locator('.name-link').first().click();
     await d.waitFor({ timeout: 10_000 });
-    if ((await chip()) !== '' || /On roster|Not on roster/.test(await d.innerText()) || (await buttons()).join('|') !== 'Add to My Team') fail(`the dropped player's card reads ${await chip()} / ${await buttons()}`);
-    await d.getByRole('button', { name: 'Add to My Team', exact: true }).click();
-    await d.getByRole('region', { name: /^Review: Add to My Team/ }).getByRole('button', { name: 'Confirm' }).click();
+    if ((await chip()) !== '' || /On roster|Not on roster/.test(await d.innerText()) || (await buttons()).join('|') !== 'Add') fail(`the dropped player's card reads ${await chip()} / ${await buttons()}`);
+    await d.getByRole('button', { name: 'Add', exact: true }).click();
+    await d.getByRole('region', { name: /^Confirm: Add/ }).getByRole('button', { name: 'Confirm' }).click();
     await d.waitFor({ state: 'detached', timeout: 5_000 });
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
     if (!(await pg.locator('.r-name .name-link', { hasText: pname }).count())) fail('a confirmed Add did not put the player back on My Team');

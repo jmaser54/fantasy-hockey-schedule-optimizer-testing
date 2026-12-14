@@ -471,7 +471,7 @@ describe('planner outputs for the confirmation preview', () => {
     expect(p.usable.dates).toBeGreaterThan(0);
     expect(p.lineupChanges.filter((c) => c.kind === 'remove').length).toBeGreaterThan(0);
     expect(p.basis).toBe(planRosterTransaction(planInputsOf(s, 'me', TODAY), planEnv, apply(op('drop', 'c', TODAY))).basis);
-    expect(p.advisories.join(' ')).toMatch(/IR is your decision/);
+    expect(p.advisories.join(' ')).not.toMatch(/your decision/); // no advisory second-guessing a Move to IR (owner 2026-12-14)
   });
 });
 
