@@ -24,6 +24,7 @@ import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { GuidedAdd } from './GuidedAdd.tsx';
 import { GuidedAddCtx } from './guidedAddContext.ts';
+import { useGuidedAddFlow } from './guidedAddFlow.ts';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
@@ -104,11 +105,6 @@ export function App() {
     if (mpReturn && tab !== 'roster' && tab !== 'lineup' && tab !== 'matchup') setMpReturn(null);
   }, [tab, mpReturn]);
   const [about, setAbout] = useState(isAboutHash);
-  // The player being added through the guided full-roster Add (in memory only, never saved). It ends when the user leaves My Team.
-  const [guidedId, setGuidedId] = useState<string | null>(null);
-  useEffect(() => {
-    if (tab !== 'roster' || about) setGuidedId(null);
-  }, [tab, about]);
   const [contactOpen, setContactOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -190,6 +186,7 @@ export function App() {
     setTab(id);
     setAbout(false);
   };
+  const guided = useGuidedAddFlow<TabId>(tab, about, go, 'roster');
   // Braces matter: newer browsers return a Promise from scrollTo, and an effect must not return one (React treats it as cleanup).
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -205,7 +202,7 @@ export function App() {
   const areaHint = (id: AreaId) => (id === 'teams' ? rosterText : id === 'settings' ? leagueText : '');
 
   return (
-    <GuidedAddCtx.Provider value={{ start: (id) => { setGuidedId(id); go('roster'); } }}>
+    <GuidedAddCtx.Provider value={{ start: guided.start }}>
     <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)}>
       <header className="topbar">
         <div className="topbar-inner">
@@ -300,9 +297,9 @@ export function App() {
                 <span className="small muted">Your changes here are included when you return.</span>
               </div>
             )}
-            {!about && tab === 'roster' && guidedId && <GuidedAdd incomingId={guidedId} onDone={() => setGuidedId(null)} onCancel={() => setGuidedId(null)} />}
+            {!about && tab === 'roster' && guided.guidedId && <GuidedAdd incomingId={guided.guidedId} onDone={() => guided.end(false)} onCancel={() => guided.end(true)} />}
             {/* Kept mounted (hidden) while the guided Add is open, so the search tools come back as they were. */}
-            {!about && tab === 'roster' && <div style={{ display: guidedId ? 'none' : 'contents' }}><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></div>}
+            {!about && tab === 'roster' && <div style={{ display: guided.guidedId ? 'none' : 'contents' }}><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></div>}
             {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}

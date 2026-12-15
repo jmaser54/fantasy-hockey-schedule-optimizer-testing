@@ -716,7 +716,7 @@ try {
   await page.locator('.panel-head h2', { hasText: /of \d+ scheduled games fit your lineup/ }).first().waitFor({ timeout: 30_000 });
   await myTeam();
   // The Roster box no longer shows "Roster N/limit" (2026-11-26): the restored player itself is the check.
-  if (!(await page.locator('.roster-table', { hasText: 'Connor McDavid' }).count())) fail('roster not restored after reload');
+  if (!(await page.locator('.roster-list', { hasText: 'Connor McDavid' }).count())) fail('roster not restored after reload');
   console.log('persistence OK');
 
   // Player Evaluator: loads the published skater stats on opening, reads the saved roster and
@@ -1926,7 +1926,7 @@ try {
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.r-name').first().waitFor({ timeout: 30_000 });
     if (noId) {
-      const row = pg.locator('tr', { has: pg.locator('.r-name', { hasText: noId.name }) }).first();
+      const row = pg.locator('.rrow', { has: pg.locator('.r-name', { hasText: noId.name }) }).first();
       if ((await row.count()) && (await row.locator('.name-link').count())) fail(`${noId.name} has no NHL id but their name opens a card`);
     }
     if (!(await pg.locator('.r-name .name-link').count())) fail('My Roster names do not open a Player Card');
@@ -2850,27 +2850,24 @@ try {
     rows = await bodyKeys('.eval-table', undefined, 0);
     if ((await mh.getAttribute('aria-sort')) !== 'descending' || !monotone(rows, 'desc')) fail(`My Players POS RK descending is not in order: ${JSON.stringify(rows.slice(0, 10))}`);
     await check('My Players (sorted by POS RK)', '.eval-table');
-    // My Roster has no POS RK, and keeps PR7 > PR15 > PR30 > PR > %ROST.
+    // My Team is a plain compact list (Batch B): no table, no POS RK or Player Rater values, one row per player and no horizontal overflow on phones.
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
-    await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
-    const heads = await pg.evaluate(() => [...document.querySelectorAll('.roster-table thead th')].map((t) => t.textContent.trim()));
-    if (heads.includes('POS RK') || heads.slice(heads.indexOf('PR7'), heads.indexOf('PR7') + 5).join('>') !== 'PR7>PR15>PR30>PR>%ROST') fail(`My Roster columns: ${heads}`);
+    await pg.locator('.rrow').first().waitFor({ timeout: 30_000 });
+    if ((await pg.locator('.roster-list table, .r-rater, .r-pr').count()) || /POS RK|PR7|%ROST|Games next week/.test(await pg.locator('.roster-list').innerText())) fail('My Team still shows analytics columns');
     for (const w of [402, 390, 360]) {
       const mctx = await browser.newContext({ viewport: { width: w, height: 800 }, hasTouch: true, isMobile: true });
       await mctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
       const mp = await mctx.newPage();
       await mp.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
-      await mp.locator('.r-rater').first().waitFor({ timeout: 30_000 });
-      await mp.waitForFunction(() => ![...document.querySelectorAll('.r-rater')].some((e) => /…/.test(e.textContent)), null, { timeout: 30_000 });
-      const lines = await mp.evaluate(() => [...document.querySelectorAll('.r-rater')].filter((e) => /PR -?\d/.test(e.textContent)).map((e) => ({ text: e.textContent.replace(/\s+/g, ' '), h: e.getBoundingClientRect().height, line: parseFloat(getComputedStyle(e).lineHeight) || 15, spans: e.children.length })));
-      if (!lines.length) fail(`My Roster phone line: no rated player at ${w}px`);
-      if (lines.some((l) => /POS|RK/.test(l.text) || l.spans !== 5)) fail(`My Roster phone line still has POS RK or the wrong items at ${w}px: ${JSON.stringify(lines[0])}`);
-      if (lines.some((l) => !/ROST \d+\.\d%$/.test(l.text) || /rost/.test(l.text))) fail(`My Roster phone line: the roster percentage is not "ROST 90.0%" at ${w}px: ${JSON.stringify(lines[0])}`);
-      if (lines.some((l) => l.h > l.line * 1.6)) fail(`My Roster phone line wraps at ${w}px: ${JSON.stringify(lines.find((l) => l.h > l.line * 1.6))}`);
+      await mp.locator('.rrow').first().waitFor({ timeout: 30_000 });
+      const over = await mp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (over > 0) fail(`My Team overflows by ${over}px at ${w}px`);
+      const tall = await mp.evaluate(() => [...document.querySelectorAll('.rrow:not(.missing)')].filter((r) => r.getBoundingClientRect().height > 80).length);
+      if (tall) fail(`${tall} My Team rows are taller than one compact row at ${w}px`);
       await mctx.close();
     }
     await ctx.close();
-    console.log(`pos rk OK: PR7 > PR15 > PR30 > PR > POS RK > %ROST on Player Rankings and My Players, not on My Roster (its phone line is back to PR7 PR15 PR30 PR %ROST on one line at 402, 390 and 360px); ${sample.map((x) => `${x.name} (${x.positions.join(', ')}) ${wantLines(x)[0].join(', ')}${wantLines(x)[1] ? ' / ' + wantLines(x)[1].join(', ') : ''}`).join('; ')} identical on both tables and after sorting or filtering; POS RK sorts ascending then descending, by the LW rank in the LW view`);
+    console.log(`pos rk OK: PR7 > PR15 > PR30 > PR > POS RK > %ROST on Player Rankings and My Players, none of them on My Team (a compact list with no overflow at 402, 390 and 360px); ${sample.map((x) => `${x.name} (${x.positions.join(', ')}) ${wantLines(x)[0].join(', ')}${wantLines(x)[1] ? ' / ' + wantLines(x)[1].join(', ') : ''}`).join('; ')} identical on both tables and after sorting or filtering; POS RK sorts ascending then descending, by the LW rank in the LW view`);
   }
 
   // Matthew Tkachuk regression and three-position POS RK layout (2026-12-02). The ESPN eligibility in the directory (not the NHL stat-line code, which says L for him) must be what the
@@ -3306,8 +3303,8 @@ try {
       const add = pg.locator('.shot-actions .btn.primary');
       await pg.waitForFunction(() => { const b = document.querySelector('.shot-actions .btn.primary'); return b && !b.disabled && b.textContent.trim() === 'Add Players'; }, null, { timeout: 240_000 });
       await add.click();
-      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
-      const rows = await pg.locator('.roster-table tbody tr').allInnerTexts();
+      await pg.locator('.rrow').first().waitFor({ timeout: 30_000 });
+      const rows = await pg.locator('.rrow').allInnerTexts();
       const has = (n) => rows.some((r) => r.includes(n));
       if (!has('McAvoy')) fail(`${w}px: the three ESPN screenshots did not add Charlie McAvoy (${rows.length} players added)`);
       if (rows.length < 22) fail(`${w}px: the three ESPN screenshots added only ${rows.length} of the 24 visible players`);
@@ -3324,11 +3321,15 @@ try {
       const pg = await ctx.newPage();
       const sizes = (sel) => pg.evaluate((s) => [...new Set([...document.querySelectorAll(s)].map((b) => `${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`))], sel);
       await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
-      await pg.locator('.roster-table .pos-toggles button').first().waitFor({ timeout: 30_000 });
-      const r = await sizes('.roster-table .pos-toggles button');
-      // A phone keeps its own sizes (min 32px wide, so LW / RW come out a little wider with the font, 34px tall).
+      // My Team (Batch B): the positions are one compact control per player that opens the five multi-select toggles; the popover stays inside the viewport.
+      await pg.locator('.rrow .pos-menu-btn').first().waitFor({ timeout: 30_000 });
+      await pg.locator('.rrow .pos-menu-btn').first().click();
+      const pop = pg.locator('.pos-pop');
+      if ((await pop.locator('.pos-toggles button').allInnerTexts()).join() !== 'C,LW,RW,D,G') fail(`${w}px the position popover does not offer C, LW, RW, D, G`);
+      const box = await pop.boundingBox();
+      if (!box || box.x < 0 || box.x + box.width > w) fail(`${w}px the position popover leaves the viewport: ${JSON.stringify(box)}`);
+      await pg.keyboard.press('Escape');
       const okSize = (list, w2) => (w2 === 'phone' ? list.every((x) => Number(x.split('x')[0]) >= 32 && x.split('x')[1] === '34') : list.join() === w2);
-      if (!okSize(r, want.roster)) fail(`${w}px My Roster position buttons are ${r.join()}, expected ${want.roster}`);
       const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) fail(`${w}px My Roster overflows by ${over}px with the position buttons`);
       await pg.goto(`${base}#league-settings`, { waitUntil: 'domcontentloaded' });
@@ -3337,7 +3338,7 @@ try {
       if (!okSize(sl, want.slots)) fail(`${w}px Daily Lineup Slots position buttons are ${sl.join()}, expected ${want.slots}`);
       await ctx.close();
     }
-    console.log('position buttons OK: 24x26 (My Roster) and 32x26 (Daily Lineup Slots) on desktop, unchanged (at least 32 wide, 34 tall) on a 390px phone, no overflow');
+    console.log('position controls OK: My Team opens the five multi-select toggles from one compact control per player (inside the viewport), Daily Lineup Slots keep 32x26 on desktop and at least 32 wide, 34 tall on a 390px phone, no overflow');
   }
   // Clear Roster (2026-12-03): an in-app confirmation instead of the native confirm() (some desktop browsers suppress it, leaving the button dead). Desktop and phones: no native
   // dialog opens, Cancel / Escape / the backdrop leave the roster untouched (focus returns to the button), Remove all clears it, shows the toast and the clear survives a reload.
@@ -3350,7 +3351,7 @@ try {
       let native = 0;
       pg.on('dialog', (d) => { native++; d.dismiss(); });
       await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
-      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await pg.locator('.rrow').first().waitFor({ timeout: 30_000 });
       // The players on the roster: the stored book minus anyone whose latest roster event drops them (a save with events keeps the book and its history).
       const stored = () => pg.evaluate((k) => { const j = JSON.parse(localStorage.getItem(k)); const ev = j.rosterEvents ?? []; return j.roster.filter((e) => ev.filter((v) => v.playerId === e.playerId).at(-1)?.status !== 'out').length; }, siteKey);
       const n = await stored();
@@ -3382,7 +3383,7 @@ try {
       await open();
       await pg.mouse.click(3, h - 3);
       await dlg.waitFor({ state: 'detached', timeout: 5_000 });
-      if ((await stored()) !== n || (await pg.locator('.roster-table tbody tr').count()) === 0) fail(`${w}px a backdrop click changed the roster`);
+      if ((await stored()) !== n || (await pg.locator('.rrow').count()) === 0) fail(`${w}px a backdrop click changed the roster`);
       await open();
       await dlg.getByRole('button', { name: 'Remove all' }).click();
       await dlg.waitFor({ state: 'detached', timeout: 5_000 });
@@ -3393,7 +3394,7 @@ try {
         const events = j.rosterEvents ?? [];
         return j.roster.length === 0 || (events.length > 0 && j.roster.every((e) => events.filter((v) => v.playerId === e.playerId).at(-1)?.status === 'out'));
       }, [siteKey]);
-      if ((await pg.locator('.roster-table tbody tr').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
+      if ((await pg.locator('.rrow').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
       await pg.reload({ waitUntil: 'domcontentloaded' });
       await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
       if ((await stored()) !== 0) fail(`${w}px the cleared roster came back after a reload`);
@@ -3414,8 +3415,8 @@ try {
       await pg.getByLabel('Paste player names').waitFor({ timeout: 30_000 });
       await pg.getByLabel('Paste player names').fill(fixture);
       await pg.getByRole('button', { name: 'Add Players', exact: true }).first().click();
-      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
-      const rows = await pg.locator('.roster-table tbody tr').allInnerTexts();
+      await pg.locator('.rrow').first().waitFor({ timeout: 30_000 });
+      const rows = await pg.locator('.rrow').allInnerTexts();
       const has = (n) => rows.some((r) => r.includes(n));
       if (has('McDavid')) fail(`${w}px: the ESPN page paste added Connor McDavid (another manager's team name)`);
       if (!has('McAvoy') || !has('Bedard')) fail(`${w}px: the ESPN page paste lost Charlie McAvoy or Connor Bedard (${rows.length} rows)`);
@@ -3434,7 +3435,7 @@ try {
       const pg = await ctx.newPage();
       await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
       await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
-      await pg.locator('.roster-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await pg.locator('.rrow').first().waitFor({ timeout: 30_000 });
       const head = await pg.evaluate(() => {
         const bs = [...document.querySelectorAll('.roster-head button')].map((b) => ({ t: b.textContent.trim(), mid: Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2), right: b.getBoundingClientRect().right }));
         const card = document.querySelector('.roster-head').closest('.panel').getBoundingClientRect();

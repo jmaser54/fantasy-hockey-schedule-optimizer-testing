@@ -1,17 +1,18 @@
 import { PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { easternToday, formatRange } from '../domain/dates.ts';
-import { playerGames } from '../domain/schedule.ts';
+import { CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
+import { easternToday } from '../domain/dates.ts';
+import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts';
 import { describeIssue, effectivePositions, validateRoster } from '../domain/roster.ts';
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { useGuidedAdd } from './guidedAddContext.ts';
-import { PlayerSearch, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
-import { ROSTER_RATER_COLUMNS } from './evaluatorFormat.ts';
-import { formatRating, formatRostered, raterNotes, usePlayerRater } from './usePlayerRater.ts';
+import { ActionConfirm } from './ActionConfirm.tsx';
+import { LOOK } from './CardActions.tsx';
+import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 
 interface ReviewLine {
   raw: string;
@@ -505,134 +506,82 @@ function CustomPlayerForm(props: { initialName: string; initialTeam?: string; te
 }
 
 function RosterTable() {
-  const { state, dispatch, resolve, weekWindow: week, data, teams } = useApp();
-  const rater = usePlayerRater();
+  const { state, dispatch, resolve, teams, team, transact } = useApp();
+  const [pending, setPending] = useState<{ id: string; action: CardAction; plan: TransactionPlan } | null>(null);
+  const mine = !team; // the user's own roster: planner transactions with confirmation. A scoped roster (the Matchup opponent's scenario pool) keeps its own scenario-only actions.
+  const showStar = !team?.rosterLocked || !!team.starrable;
+  const teamName = state.teamName || 'Your Team';
   const rows = state.roster.map((e) => ({ e, p: resolve(e.playerId) }));
   const order = (r: { e: RosterEntry; p?: Player }) => (r.e.onIr ? 2 : r.p && effectivePositions(r.e, r.p).every((x) => x === 'G') ? 1 : 0);
   rows.sort((a, b) => order(a) - order(b));
-  // Roster has no period toggle: games are always for next week.
-  const dates = new Set(week.dates);
+  const ask = (id: string, action: CardAction) => setPending({ id, action, plan: transact(requestFor(action, id, easternToday())) });
+  // One action button: the Player Card's own look (red Drop, amber Move to IR, accent Activate), 12-15px icon, a full accessible name on every width.
+  const act = (action: CardAction, run: () => void) => (
+    <button key={action} type="button" className={`${LOOK[action].cls} r-act r-act-${action}`} aria-label={CARD_ACTION_LABEL[action]} title={CARD_ACTION_LABEL[action]} onClick={run}>
+      <svg viewBox="0 0 16 16" width={LOOK[action].size} height={LOOK[action].size} aria-hidden="true">
+        <path d={LOOK[action].path} transform={LOOK[action].turn ? 'rotate(-45 8 8)' : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className={action === 'ir' ? 'r-act-text r-ir-text' : 'r-act-text'}>{action === 'ir' ? <><span className="r-ir-pre">Move to </span>IR</> : CARD_ACTION_LABEL[action]}</span>
+    </button>
+  );
+  const actions = (e: RosterEntry) => {
+    const id = e.playerId;
+    const run = (action: CardAction, scenario: () => void) => () => (mine ? ask(id, action) : scenario());
+    const out: React.ReactNode[] = [act('drop', run('drop', () => dispatch({ type: 'removePlayer', id })))];
+    if (e.onIr) out.push(act('activate', run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
+    else if (state.league.irSlots !== 0) out.push(act('ir', run('ir', () => dispatch({ type: 'updateEntry', id, patch: { onIr: true } }))));
+    return out;
+  };
   return (
     <section className="panel">
-      <div className="table-wrap">
-        <table className="roster-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>Team</th>
-              <th className="r-elig-h" title="Fantasy positions this player can fill">Eligible</th>
-              <th className="r-status-h">Status</th>
-              <th className="n r-games-h" title={`NHL games next week (${formatRange(week.start, week.end)})`}>
-                Games next week
-              </th>
-              {/* Player Rater (2026-11-29), with your League Settings categories; on phones one line under each player. */}
-              {ROSTER_RATER_COLUMNS.map((c) => (
-                <th key={c.key} className="n r-pr" title={c.key === 'rost' ? c.title : `${c.title} (your League Settings categories)`}>
-                  {c.short}
-                </th>
-              ))}
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ e, p }) => {
-              if (!p) {
-                return (
-                  <tr key={e.playerId} className="missing">
-                    <td colSpan={5 + ROSTER_RATER_COLUMNS.length}>
-                      <span className="badge bad">Missing from Player Data</span> <span className="muted small">{e.playerId}</span>
-                    </td>
-                    <td>
-                      <button className="icon-btn" onClick={() => dispatch({ type: 'removePlayer', id: e.playerId })} aria-label="Remove">
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                );
-              }
-              const pos = effectivePositions(e, p);
-              const games = playerGames(data.schedule, p, week.start, week.end).filter((g) => dates.has(g.date)).length;
-              return (
-                <tr key={e.playerId}>
-                  <td className="r-name">
-                    <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} /> <PlayerName nhlId={p.nhlId} name={p.name} />
-                    {p.stints && p.stints.length > 1 && (
-                      <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
-                        Traded
-                      </span>
-                    )}
-                  </td>
-                  <td className="r-team" title={teams.get(p.team)?.name}>{p.team}</td>
-                  <td className="r-elig">
-                    <PosToggles
-                      value={pos}
-                      onChange={(v) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: sameSet(v, p.positions) ? undefined : v } })}
-                    />{' '}
-                    {e.positionsOverride ? (
-                      <button className="btn ghost small" onClick={() => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: undefined } })} title={`Data: ${p.positions.join('/')}`}>
-                        reset
-                      </button>
-                    ) : p.eligibilitySource !== 'espn' ? (
-                      // ESPN eligibility is the norm and isn't labeled; flag only the exceptions.
-                      <span className="small muted" title={p.eligibilitySource === 'nhl' ? 'NHL listed position (no ESPN eligibility found)' : 'Entered by you'}>
-                        {p.eligibilitySource === 'nhl' ? 'NHL' : 'you'}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="r-status">
-                    <select
-                      value={e.onIr ? 'ir' : 'active'}
-                      aria-label={`${p.name} status`}
-                      onChange={(ev) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { onIr: ev.target.value === 'ir' } })}
-                    >
-                      <option value="active">Active</option>
-                      <option value="ir">IR</option>
-                    </select>
-                  </td>
-                  <td className="n r-games">{games}</td>
-                  {(() => {
-                    const v = rater.of(p.nhlId);
-                    const vals = [v?.pr7, v?.pr15, v?.pr30, v?.pr].map((x) => (rater.ready ? formatRating(x) : '…'));
-                    const rost = rater.ready ? formatRostered(rater.rostered(p.nhlId)) : '…';
-                    return (
-                      <>
-                        {vals.map((x, i) => (
-                          <td key={i} className="n r-pr">
-                            {x}
-                          </td>
-                        ))}
-                        <td className="n r-pr">{rost}</td>
-                        <td className="r-rater">
-                          {ROSTER_RATER_COLUMNS.slice(0, 4).map((c, i) => (
-                            <span key={c.key}>
-                              <b className="muted r-lbl">{c.short}</b> {vals[i]}
-                            </span>
-                          ))}
-                          <span>
-                            <b className="muted r-lbl">ROST</b> {rost}
-                            {/^\d/.test(rost) ? '%' : ''}
-                          </span>
-                        </td>
-                      </>
-                    );
-                  })()}
-                  <td className="r-remove">
-                    <button className="icon-btn" onClick={() => dispatch({ type: 'removePlayer', id: e.playerId })} aria-label={`Remove ${p.name}`} title="Remove">
-                      ✕
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ul className="roster-list">
+        {rows.map(({ e, p }) => {
+          if (!p) {
+            return (
+              <li key={e.playerId} className="rrow missing">
+                <span className="badge bad">Missing from Player Data</span> <span className="muted small r-missing-id">{e.playerId}</span>
+                <button className="icon-btn" onClick={() => dispatch({ type: 'removePlayer', id: e.playerId })} aria-label="Remove">
+                  ✕
+                </button>
+              </li>
+            );
+          }
+          const pos = effectivePositions(e, p);
+          const confirming = mine && pending?.id === e.playerId ? pending : null;
+          return (
+            <li key={e.playerId} className={`rrow${e.onIr ? ' on-ir' : ''}`}>
+              <span className="r-name">
+                {showStar && <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} />}
+                <span className="r-name-text">
+                  <PlayerName nhlId={p.nhlId} name={p.name} />
+                  {p.stints && p.stints.length > 1 && (
+                    <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
+                      Traded
+                    </span>
+                  )}
+                  <span className="r-team" title={teams.get(p.team)?.name}>{p.team}</span>
+                </span>
+              </span>
+              <PosMenu
+                name={p.name}
+                value={pos}
+                source={p.eligibilitySource}
+                overridden={!!e.positionsOverride}
+                dataPositions={p.positions}
+                onChange={(v) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: sameSet(v, p.positions) ? undefined : v } })}
+                onReset={() => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: undefined } })}
+              />
+              <span className="r-acts">{actions(e)}</span>
+              {confirming && (
+                <div className="r-confirm">
+                  <ActionConfirm action={confirming.action} playerId={e.playerId} name={p.name} teamName={teamName} plan={confirming.plan} onCancel={() => setPending(null)} onDone={() => setPending(null)} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
       <div className="panel-body small muted" style={{ borderTop: '1px solid var(--border)' }}>
-        {raterNotes(rater.ratings).map((n) => (
-          <span key={n} className="rater-note">
-            {n}{' '}
-          </span>
-        ))}
         ★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit.
       </div>
     </section>

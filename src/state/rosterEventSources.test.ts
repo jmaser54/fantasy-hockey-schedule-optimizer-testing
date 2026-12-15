@@ -21,19 +21,19 @@ describe('roster event sources: UI dispatch sites', () => {
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
-    // CardActions.tsx (Batch 2): the Player Card's My Team actions, planned by the shared planner and committed only from the card's Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1, 'CardActions.tsx': 1, 'GuidedAdd.tsx': 1 });
+    // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm.
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
-    expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the ✕ buttons: routed to a drop on a save with a timeline
+    expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)
     expect(count(/type: 'applyIrChange'/g)).toEqual({ 'Lineup.tsx': 1 }); // routed to an IR move
     expect(count(/type: 'scenarioApply'/g)).toEqual({ 'Trades.tsx': 1 }); // routed to one multi-operation transaction
     expect(count(/type: 'clearRoster'/g)).toEqual({ 'Roster.tsx': 1 }); // a deliberate full reset; keeps history on a save with a timeline
     expect(count(/type: 'replacePlayer'/g)).toEqual({ 'App.tsx': 1 }); // an id change, not membership
     expect(count(/type: 'matchupReplaceId'/g)).toEqual({ 'App.tsx': 1 });
-    // updateEntry: stars, position overrides (common.tsx, Roster.tsx) and the IR select (routed).
-    expect(count(/type: 'updateEntry'/g)).toEqual({ 'common.tsx': 1, 'Roster.tsx': 3 });
-    expect(sources.find((s) => s.name === 'Roster.tsx')!.text.match(/type: 'updateEntry'[^)]*onIr/g)).toHaveLength(1);
+    // updateEntry: stars (common.tsx), position overrides and reset (Roster.tsx), and the opponent's scenario IR / Activate (routed).
+    expect(count(/type: 'updateEntry'/g)).toEqual({ 'common.tsx': 1, 'Roster.tsx': 4 });
+    expect(sources.find((s) => s.name === 'Roster.tsx')!.text.match(/type: 'updateEntry'[^)]*onIr/g)).toHaveLength(2);
   });
   it('the app’s dispatch routes the legacy membership actions through the planner, and the opponent’s scope does the same', () => {
     expect(sources.find((s) => s.name === 'App.tsx')!.text).toMatch(/routeRosterAction\(storedRef\.current, a/);

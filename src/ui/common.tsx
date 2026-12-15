@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { buildPlayerIndex, searchPlayers } from '../domain/rosterImport.ts';
 import { describeIssue, type RosterIssue } from '../domain/roster.ts';
 import { POSITIONS, POSITION_LABELS, type Player, type Position } from '../domain/types.ts';
@@ -31,6 +31,51 @@ export function PosToggles({ value, onChange, options = POSITIONS, disabled }: {
           {p}
         </button>
       ))}
+    </span>
+  );
+}
+
+/**
+ * A roster player's positions as one compact control: a button showing the positions with a chevron, opening a small panel with the same five multi-select toggles (`PosToggles`), the
+ * source of the eligibility, and Reset when the user changed it. The change itself (`positionsOverride`) is made by the caller, exactly as with the always-visible toggles it replaces.
+ */
+export function PosMenu({ name, value, source, overridden, dataPositions, onChange, onReset }: { name: string; value: readonly Position[]; source: 'espn' | 'nhl' | 'user'; overridden: boolean; dataPositions: readonly Position[]; onChange: (v: Position[]) => void; onReset: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent | TouchEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', down);
+    document.addEventListener('touchstart', down);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('touchstart', down);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  const text = value.length ? value.join('/') : 'Pos';
+  const sourceText = overridden ? 'Set by you' : source === 'nhl' ? 'NHL listed position (no ESPN eligibility found)' : source === 'user' ? 'Entered by you' : 'ESPN eligibility';
+  return (
+    <span className="pos-menu" ref={ref}>
+      <button type="button" className={`pos-menu-btn${overridden ? ' overridden' : ''}`} aria-haspopup="true" aria-expanded={open} aria-label={`${name} positions: ${text}`} title={sourceText} onClick={() => setOpen((o) => !o)}>
+        {text}
+        <span aria-hidden="true" className="pos-chev">▾</span>
+      </button>
+      {open && (
+        <div className="pos-pop" role="group" aria-label={`${name} positions`}>
+          <PosToggles value={value} onChange={onChange} />
+          <div className="pos-pop-foot small muted">
+            <span>{sourceText}</span>
+            {overridden && (
+              <button type="button" className="btn ghost small" onClick={onReset} title={`Data: ${dataPositions.join('/')}`}>
+                reset
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </span>
   );
 }

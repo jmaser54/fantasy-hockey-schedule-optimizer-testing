@@ -189,8 +189,6 @@ td.n.rk-c, th.n.rk-c { text-align: center; } /* POS RK (2026-12-02): centered in
 tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
 /* My Roster (2026-12-03): rows carry no hover / tap highlight (it stuck after a tap and meant nothing); IR, starred and status marks are separate and unchanged. */
-.roster-table tbody tr:hover td { background: none; }
-.roster-table { -webkit-tap-highlight-color: transparent; }
 /* Selected window column: emphasized text; tables keep a plain background (no shading). */
 .col-selected { font-weight: 700; color: var(--text); }
 th.col-selected { box-shadow: inset 0 -2px 0 var(--accent); }
@@ -578,8 +576,6 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 /* My Roster table, desktop (owner request 2026-12-03): Status sits right after Eligible; the Eligible column is only as wide as its buttons so the gap before Games next week is
    not left over, and the Games next week numbers (and their heading) are centered. Phones place these cells by grid area (below), so none of this applies there. */
 @media (min-width: 601px) {
-  .roster-table .r-elig-h, .roster-table td.r-elig { width: 1%; white-space: nowrap; }
-  .roster-table .r-games-h, .roster-table td.r-games { text-align: center; }
 }
 .pos-toggles button { border: 1px solid var(--border); background: var(--surface); border-radius: 4px; font-size: 11px; font-weight: 700; padding: 1px 5px; color: var(--muted); }
 .pos-toggles button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -587,8 +583,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
    per page. The roster table is sized by its content, so its five buttons (24px + 2px gaps = 128px) keep the group exactly as wide as before (128.2px) and grow in height and
    type only, so no column moves; Daily Lineup Slots has spare room and gets wider buttons. Phones and touch screens keep their own sizes below. */
 @media (min-width: 601px) and (pointer: fine) {
-  .roster-table .pos-toggles button, .slot-row .pos-toggles button { box-sizing: border-box; height: 26px; padding: 0; }
-  .roster-table .pos-toggles button { width: 24px; font-size: 12px; }
+  .slot-row .pos-toggles button { box-sizing: border-box; height: 26px; padding: 0; }
   .slot-row .pos-toggles button { width: 32px; font-size: 13px; }
 }
 /* Trades */
@@ -848,31 +843,12 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .review-row { grid-template-columns: 22px minmax(0, 1fr); }
   .review-row .opts { grid-column: 2 / -1; }
 
-  .roster-table thead { display: none; }
   /* Phones (2026-12-01): one header row, Add Players and Clear Roster at the left and View Lineup at the right. The "Roster" title is kept for screen readers but not drawn:
      the tab right above already reads "My Roster 17". A player row is also a little tighter (6px above and below, 3px between its lines). */
   .roster-head { padding: 8px 12px; gap: 6px; flex-wrap: nowrap; }
   .roster-head h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .roster-head .roster-actions { margin-left: 0; gap: 6px; flex-wrap: nowrap; }
   .roster-head .roster-actions .btn, .roster-head .clear-roster-btn, .roster-head .roster-lineup-btn { padding-left: 10px; padding-right: 10px; font-size: 13px; white-space: nowrap; }
-  .roster-table tbody tr:not(.missing) {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'name team games games' 'elig elig status remove' 'rater rater rater rater';
-    align-items: center; gap: 3px 8px; padding: 6px 4px 6px 10px; border-bottom: 1px solid var(--border);
-  }
-  .roster-table tbody tr:not(.missing) td { border: 0; padding: 0; }
-  .roster-table .r-name { grid-area: name; white-space: normal; font-weight: 600; }
-  .roster-table .r-team { grid-area: team; justify-self: end; color: var(--muted); }
-  .roster-table .r-games { grid-area: games; justify-self: end; }
-  .roster-table .r-games::after { content: ' games next week'; color: var(--muted); font-weight: 400; }
-  .roster-table .r-elig { grid-area: elig; white-space: normal; }
-  .roster-table .r-status { grid-area: status; justify-self: end; }
-  .roster-table .r-remove { grid-area: remove; }
-  /* Player Rater (2026-11-29): one compact line per player instead of five columns. */
-  .roster-table .r-pr { display: none; }
-  .roster-table .r-rater { grid-area: rater; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .roster-table .r-rater > span { white-space: nowrap; }
-  /* 2026-12-02: bold labels, regular values. Bold labels and ROST are wider, so the font steps down (11px; 10.5px at 360px) to buy the gap (8px; 5px at 360px); the CI browser renders wider than local, so the line keeps about 30px spare there. It must stay on one row at 402, 390 and 360px. */
-  .roster-table .r-rater .r-lbl { font-weight: 700; }
 }
 /* iPhone widths and narrower (2026-12-01): sized to still fit one row with a wide fallback font (DejaVu Sans, what the CI runner draws), so it has room to spare with SF Pro. */
 @media (max-width: 430px) {
@@ -898,8 +874,8 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .icon-btn { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
   .pos-toggles { gap: 4px; }
   .pos-toggles button { min-width: 32px; min-height: 34px; font-size: 12px; padding: 2px 6px; }
-  .roster-table select { min-height: 40px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
   .btn.small { min-height: 36px; padding: 4px 12px; }
+  .r-acts .btn, .pos-menu-btn { min-height: 38px; padding-top: 0; padding-bottom: 0; }
   .segmented button, .mode-switch button { min-height: 40px; }
   .pos-btn { width: 52px; min-height: 44px; font-size: 13px; }
   .seat { grid-template-columns: 52px minmax(0, 1fr); }
@@ -1178,11 +1154,8 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 }
 
 /* Player Rater columns (2026-11-29). My Roster: the phone line is hidden on wider screens. */
-@media (min-width: 601px) { .roster-table .r-rater { display: none; } }
-.roster-table th.r-pr, .roster-table td.r-pr { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rater-foot { margin: 0; padding: 8px 14px; }
 @media (max-width: 380px) {
-  .roster-table .r-rater { gap: 2px 5px; font-size: 10.5px; }
 }
 
 /* None benchmark (2026-11-29): the raw value as one bold black number. */
@@ -1236,7 +1209,6 @@ input.needs-fill, .slot-row input.needs-fill { border-color: #b45309; box-shadow
     line-height: 20px;
   }
   .period-row input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='button']):not([type='submit']):not([type='file']) { line-height: 17.4px; }
-  .roster-table select { padding-left: 5px; padding-right: 5px; }
 }
 
 /* Daily Lineup Slots on phones (H12, 2026-12-02; one line, revised the same day): the name, count and the five position toggles share one line at 430px and narrower.
@@ -1445,4 +1417,38 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 360px) {
   .guided-row { gap: 4px; padding: 4px 6px; }
   .guided-row .btn { padding: 0 7px; gap: 4px; }
+}
+
+/* My Team and the Matchup opponent roster (Batch B): one compact row per player: star, name (team beneath on phones), positions, Drop and Move to IR / Activate. */
+.roster-list { list-style: none; margin: 0; padding: 0; }
+.rrow { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-top: 1px solid var(--border); }
+.rrow:first-child { border-top: 0; }
+.rrow.missing { gap: 8px; }
+.rrow.missing .icon-btn { margin-left: auto; }
+.r-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; font-weight: 600; }
+.r-name .star { flex: none; }
+.r-name-text { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+.r-name-text .name-link { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.r-name-text > * { min-width: 0; max-width: 100%; }
+.r-team { color: var(--muted); font-weight: 400; font-size: 13px; }
+.r-acts { display: inline-flex; gap: 6px; flex: none; }
+.r-acts .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; padding: 0 9px; font-size: 13px; }
+.r-confirm { flex: 1 0 100%; }
+.r-confirm .card-review { margin: 0; max-height: none; }
+.pos-menu { position: relative; flex: none; }
+.pos-menu-btn { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; }
+.pos-menu-btn.overridden { border-color: var(--accent); }
+.pos-chev { font-size: 10px; color: var(--muted); }
+.pos-pop { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 20px rgb(0 0 0 / 15%); }
+.pos-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+@media (max-width: 600px) {
+  .rrow { padding: 6px 10px; gap: 4px 6px; }
+  .r-name-text { flex-direction: column; align-items: flex-start; gap: 0; }
+  .r-acts { gap: 4px; }
+  .r-acts .btn { padding: 0 8px; }
+  .pos-menu { position: static; }
+  .pos-pop { right: auto; left: 10px; }
+}
+@media (max-width: 420px) {
+  .r-ir-pre { display: none; }
 }
