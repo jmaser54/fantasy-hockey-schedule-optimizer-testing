@@ -137,6 +137,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (dialog.current?.querySelector('[data-injury-open="true"]')) return; // the injury menu closes first
         e.preventDefault();
         e.stopPropagation(); // only the card closes: a Lineup sheet underneath stays open
         onClose();
@@ -215,6 +216,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
               <div className="card-sub">
                 <span className="card-team">{player.team}</span>
                 {positions.length > 0 && <span className="card-pos">{positions.join(', ')}{onIr && <> <span className="card-ir">[IR]</span></>}</span>}
+                <InjuryEditor player={player} />
               </div>
             )}
             <div className="card-rost" title="Percent of ESPN leagues that roster this player">
@@ -253,7 +255,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
           </div>
         )}
-        {player && <InjuryEditor player={player} />}
         {card.target === 'my-team' && player && card.team === 'me' && oppTeam && trade && (
           <div className="card-actions" role="group" aria-label={`${oppTeam.name} player`}>
             <button type="button" className="btn small act-trade" onClick={() => { trade.start(player.id); onClose(); }}>

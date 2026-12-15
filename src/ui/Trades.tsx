@@ -2,7 +2,7 @@ import { PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { optimizeDates } from '../domain/optimizer.ts';
-import { describeIssue, describeTradeIssue, newOrWorseIssues, toLineupPlayers, validateRoster } from '../domain/roster.ts';
+import { describeIssue, describeTradeCapacity, describeTradeIssue, newOrWorseIssues, toLineupPlayers, tradeCapacity, validateRoster } from '../domain/roster.ts';
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { sameTradeInputs } from '../state/simSnapshot.ts';
@@ -85,7 +85,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const proposedIssues = validateRoster(proposed, mapFor(proposed), state.league);
   // The saved roster's own issues are shown first (2026-12-04); the proposed-roster notice then lists only what the trade adds or changes.
   const savedIssues = validateRoster(trade.roster, mapFor(trade.roster), state.league);
-  const tradeIssues = savedIssues.length > 0 ? newOrWorseIssues(savedIssues, proposedIssues) : proposedIssues;
+  // The whole trade must fit on the regular roster before it can be simulated or applied; an open IR slot gives no room (the clear message replaces the plain over-roster line).
+  const capacity = tradeCapacity(trade.roster, proposed, state.league);
+  const noRoom = capacity.over > 0;
+  const tradeIssues = (savedIssues.length > 0 ? newOrWorseIssues(savedIssues, proposedIssues) : proposedIssues).filter((i) => !(noRoom && i.kind === 'over-roster'));
   const savedNotice = <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
   const onRoster = new Set(trade.roster.map((e) => e.playerId));
   const exclude = new Set([...onRoster, ...scenario.adds]);
@@ -119,11 +122,20 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   };
   // Update Roster applies the trade in the builder; from the results only while they are that trade (a changed trade is simulated again first).
   const updateButton = (
-    <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={added.length === 0 && dropped.length === 0} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
+    <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={(added.length === 0 && dropped.length === 0) || noRoom} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
       Update Roster
     </button>
   );
-  const issues = tradeIssues.length > 0 && (
+  const roomNotice = noRoom && (
+    <div className="notice" role="alert">
+      <b>This trade needs room on your roster</b>
+      <p style={{ margin: '4px 0 0' }}>{describeTradeCapacity(capacity)}</p>
+    </div>
+  );
+  const issues = (tradeIssues.length > 0 || noRoom) && (
+    <>
+      {roomNotice}
+      {tradeIssues.length > 0 && (
     <div className="notice">
       <b>{savedIssues.length > 0 ? 'This trade changes your roster issues' : 'The proposed roster doesn’t fit your league settings'}</b>
       <ul>
@@ -132,6 +144,8 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
         ))}
       </ul>
     </div>
+      )}
+    </>
   );
 
   if (results) {
@@ -150,7 +164,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           {pending && (
             <div className="tl-pending" role="status">
               <span>The trade has changed since this simulation. These are the previous results.</span>
-              <button className="btn small primary" disabled={!ready} onClick={simulate}>
+              <button className="btn small primary" disabled={!ready || noRoom} onClick={simulate}>
                 Simulate Again
               </button>
             </div>
@@ -241,7 +255,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             Last Results
           </button>
         )}
-        <button className="btn primary tl-simulate" disabled={!ready} onClick={simulate}>
+        <button className="btn primary tl-simulate" disabled={!ready || noRoom} onClick={simulate}>
           Simulate Trade
         </button>
       </div>

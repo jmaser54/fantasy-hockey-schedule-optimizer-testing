@@ -4005,9 +4005,11 @@ try {
     await p.locator('.search li, [role=option]').first().click();
     await p.waitForTimeout(500);
     const notes = await p.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => ({ t: n.querySelector('b')?.textContent, li: [...n.querySelectorAll('li')].map((x) => x.textContent) })));
-    if (notes.length !== 2 || notes[1].t !== 'This trade changes your roster issues' || !/^With this trade your roster would have \d+ players \(limit \d+\)\.$/.test(notes[1].li[0] ?? '') || notes[1].li.length !== 1) fail(`Trade Lab did not show saved and trade-change warnings: ${JSON.stringify(notes)}`);
+    // A pickup into an over-full roster is refused with the "needs room" notice (2026-12-16; the trade must fit on the regular roster, an IR slot gives no room): the saved warning first, then this one.
+    const roomText = await p.locator('.notice[role=alert]').innerText().catch(() => '');
+    if (notes.length !== 2 || notes[1].t !== 'This trade needs room on your roster' || !/would have \d+ active players \(limit \d+\)/.test(roomText) || !/open IR slot doesn’t make room/.test(roomText)) fail(`Trade Lab did not show saved and needs-room warnings: ${JSON.stringify(notes)} ${roomText}`);
     // The trade's own roster warning sits at the top (2026-12-07): below the heading, Update Roster and the description, directly above the Add / Drop boxes (not at the bottom), once.
-    const place = await p.evaluate(() => { const n = [...document.querySelectorAll('.notice')].filter((x) => /This trade changes|proposed roster/.test(x.textContent ?? '')); const r = n[0]?.getBoundingClientRect(); const top = document.querySelector('.tl-top').getBoundingClientRect(), grid = document.querySelector('.tl-build-grid').getBoundingClientRect(); return { count: n.length, belowIntro: r && r.top >= top.bottom - 1, aboveGrid: r && r.bottom <= grid.top + 1 }; });
+    const place = await p.evaluate(() => { const n = [...document.querySelectorAll('.notice')].filter((x) => /This trade changes|proposed roster|needs room on your roster/.test(x.textContent ?? '')); const r = n[0]?.getBoundingClientRect(); const top = document.querySelector('.tl-top').getBoundingClientRect(), grid = document.querySelector('.tl-build-grid').getBoundingClientRect(); return { count: n.length, belowIntro: r && r.top >= top.bottom - 1, aboveGrid: r && r.bottom <= grid.top + 1 }; });
     if (place.count !== 1 || !place.belowIntro || !place.aboveGrid) fail(`Trade Lab's trade warning is not between the page intro and the Add / Drop boxes: ${JSON.stringify(place)}`);
     await p.locator('.tl-drop input[type=checkbox]').first().check();
     await p.waitForTimeout(400);
@@ -4030,7 +4032,7 @@ try {
     await p.waitForTimeout(1200);
     if ((await p.locator('.notice').count()) !== 0) fail('Trade Lab warns although the roster fits');
     await ctx.close();
-    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Team and League Settings buttons that work; a trade adds only its own "With this trade…" lines and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
+    console.log(`roster mismatch OK: Lineup (above the period cards) and Trade Lab (above the page intro; results too) show the saved-roster warning with My Team and League Settings buttons that work; a trade that would not fit the active roster adds its own "needs room" notice and an equal-size trade repeats nothing; a fitting roster shows nothing; Schedules, Grid, Stats Normalizer and Player Rankings never show it (${Math.round((Date.now() - mStart) / 1000)}s)`);
   }
 
   // Document structure: one hidden H1 per destination, destination-first title, tab/tabpanel relations.

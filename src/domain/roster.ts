@@ -90,3 +90,29 @@ export function toLineupPlayers(entries: readonly RosterEntry[], players: Readon
   }
   return out;
 }
+
+/**
+ * Active-roster capacity of a proposed trade (2026-12-16). A trade must fit on the REGULAR roster to be completed: incoming players always arrive active (never on IR, injured or not), so an open IR
+ * slot gives no room, and a dropped IR player frees an IR slot but no active spot. The whole transaction is checked: the active players after all drops and adds against the roster limit.
+ * A roster already over its limit may make a trade that does not add to its active count (it keeps the notice it already had); only a trade that raises the active count past the limit is refused.
+ */
+export interface TradeCapacity {
+  /** Active (non-IR) players now and after the whole trade, and the limit. */
+  before: number;
+  after: number;
+  limit: number;
+  /** How many more active players the trade would need room for (0: it fits). */
+  over: number;
+}
+export function tradeCapacity(current: readonly RosterEntry[], proposed: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize'>): TradeCapacity {
+  const before = current.filter((e) => !e.onIr).length;
+  const after = proposed.filter((e) => !e.onIr).length;
+  const limit = league.rosterSize;
+  const over = Number.isFinite(limit) && after > limit && after > before ? Math.min(after - limit, after - before) : 0;
+  return { before, after, limit, over };
+}
+
+export function describeTradeCapacity(c: TradeCapacity): string {
+  const room = Math.max(0, c.limit - c.before);
+  return `Your active roster needs room for this trade: it would have ${c.after} active players (limit ${c.limit}), and ${room === 0 ? 'has no open spot' : `has room for ${room} more`}. Send out more players, or drop one first. Incoming players join your active roster, so an open IR slot doesn’t make room; you can move a player to IR after the trade is complete.`;
+}

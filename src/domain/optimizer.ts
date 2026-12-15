@@ -332,12 +332,12 @@ export function optimizeDay(
       st.reason = { kind: 'ir' };
       continue;
     }
-    if (sat.has(p.id)) {
-      st.reason = { kind: 'sat' };
-      continue;
-    }
     if (isOutOn(p, date)) {
       st.reason = { kind: 'injured' };
+      continue;
+    }
+    if (sat.has(p.id)) {
+      st.reason = { kind: 'sat' };
       continue;
     }
     const eligible = eligibleSeatIndices(p, seats);
@@ -361,7 +361,8 @@ export function optimizeDay(
     date,
     seats: seats.map((seat, i) => ({ seat, playerId: seatPlayer[i] })),
     players: statuses,
-    scheduled: playing.length,
+    // Scheduled games: players who can be in the default lineup, plus an injured player the user chose to seat (his game then counts, as any seated game does).
+    scheduled: playing.length + withGame.filter((p) => isOutOn(p, date) && statusById.get(p.id)!.seatKey).length,
     usable,
     goalieUsable,
     optimalUsable,
@@ -467,6 +468,7 @@ export function summarize(days: readonly DayResult[], roster: readonly LineupPla
   for (const day of days) {
     for (const st of day.players) {
       if (!st.game) continue;
+      if (st.reason?.kind === 'injured') continue; // an injured player left out of the default lineup contributes no games (current and future dates only; history is untouched)
       const t = totals.get(st.playerId);
       if (!t) continue;
       t.scheduled++;

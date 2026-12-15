@@ -209,6 +209,34 @@ describe('ESPN reconciliation', () => {
     ]);
   });
 
+  it('injury status: the parser keeps every ESPN status value except ACTIVE, and reads only a top-level injuryStatus string', () => {
+    const base = { fullName: 'A', proTeamId: 3, defaultPositionId: 1, eligibleSlots: [0] };
+    const statuses = ['ACTIVE', 'DAY_TO_DAY', 'OUT', 'INJURY_RESERVE', 'SUSPENSION'];
+    const parsed = parseEspnPlayers(statuses.map((injuryStatus, i) => ({ ...base, id: i + 1, injuryStatus })));
+    expect(parsed.map((p) => p.injuryStatus)).toEqual([undefined, 'DAY_TO_DAY', 'OUT', 'INJURY_RESERVE', 'SUSPENSION']);
+    // The shape the refresh currently receives from the players_wl view: no injury field at all, so nothing can be extracted (this is source data, not a parsing fault).
+    expect(parseEspnPlayers([{ ...base, id: 9 }])[0]!.injuryStatus).toBeUndefined();
+    // An injury field nested elsewhere (as another ESPN view nests it under `player`) is not read by this parser.
+    expect(parseEspnPlayers([{ ...base, id: 10, player: { injuryStatus: 'OUT' } }])[0]!.injuryStatus).toBeUndefined();
+  });
+
+  it('injury status survives reconciliation: matched players, ESPN-only players, and healthy players left without one', () => {
+    const { nhl, espn } = synthetic();
+    espn[0]!.injuryStatus = 'OUT';
+    espn[1]!.injuryStatus = 'DAY_TO_DAY';
+    nhl.push({ nhlId: 7777, name: 'Matched Hurt', team: 'AAA', positionCode: 'C' });
+    espn.push({ espnId: 7778, name: 'Matched Hurt', proTeamId: 1, defaultPositionId: 1, eligibleSlots: [0, 3, 6, 7, 8], injuryStatus: 'INJURY_RESERVE' });
+    espn.push({ espnId: 7779, name: 'Espn Only Hurt', proTeamId: 1, defaultPositionId: 1, eligibleSlots: [0, 3, 6, 7, 8], injuryStatus: 'SUSPENSION' });
+    const res = reconcilePlayers({ nhl, espn, today: '2027-03-01' });
+    const byNhl = (n: number) => res.players.find((p) => p.nhlId === n)!;
+    expect(byNhl(nhl[0]!.nhlId).injuryStatus).toBe('OUT');
+    expect(byNhl(nhl[1]!.nhlId).injuryStatus).toBe('DAY_TO_DAY');
+    expect(byNhl(7777).injuryStatus).toBe('INJURY_RESERVE'); // linked to the right player
+    expect(res.players.find((p) => p.espnId === 7779)).toMatchObject({ inactive: true, injuryStatus: 'SUSPENSION' });
+    const withStatus = res.players.filter((p) => p.injuryStatus);
+    expect(withStatus).toHaveLength(4); // exactly the four ESPN reported; no status appears for anyone else
+  });
+
   it('parses the ESPN player shape and ignores ACTIVE status', () => {
     const parsed = parseEspnPlayers([{ id: 1, fullName: 'A', proTeamId: 3, defaultPositionId: 1, eligibleSlots: [0], injuryStatus: 'ACTIVE' }]);
     expect(parsed[0]!.injuryStatus).toBeUndefined();

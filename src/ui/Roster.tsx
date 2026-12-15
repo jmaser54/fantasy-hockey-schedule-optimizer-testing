@@ -564,8 +564,10 @@ function RosterTable() {
               <span className="r-name">
                 {showStar && <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} />}
                 <span className="r-name-text">
-                  <PlayerName nhlId={p.nhlId} name={p.name} />
-                  <InjuryBadge nhlId={p.nhlId} />
+                  <span className="r-name-line">
+                    <PlayerName nhlId={p.nhlId} name={p.name} />
+                    <InjuryBadge nhlId={p.nhlId} />
+                  </span>
                   {p.stints && p.stints.length > 1 && (
                     <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
                       Traded

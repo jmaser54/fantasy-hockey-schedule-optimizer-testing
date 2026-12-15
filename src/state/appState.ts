@@ -1,6 +1,7 @@
 import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
+import { tradeCapacity } from '../domain/roster.ts';
 import { loadInjuryOverrides, type InjuryOverrides } from '../domain/injury.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
@@ -485,6 +486,9 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'load':
       return action.state;
     case 'scenarioApply': {
+      // The whole trade must fit on the regular roster (an IR slot gives no room); a trade that does not is not applied.
+      const now = hasEvents(state.rosterEvents) ? [...entriesOn(state.roster, state.rosterEvents, easternToday())] : state.roster;
+      if (tradeCapacity(now, proposedRoster({ roster: now, scenario: state.scenario }), state.league).over > 0) return state;
       if (hasEvents(state.rosterEvents)) {
         // Applying a trade drops and adds players like any other drop and add: dated events, no deletions.
         let next = state;

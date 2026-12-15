@@ -40,44 +40,83 @@ function mountRoster(extra: Record<string, string> = ESPN) {
   return box as HarnessBox;
 }
 
-describe('the Player Card is the one injury editor', () => {
-  it('shows ESPN’s status first, says it comes from ESPN, and a change is a manual status that persists in the saved state', () => {
+/** The compact injury chip in the card header, its menu opened, and the menu. */
+const chipOf = (card: HTMLElement) => within(card).getByRole('button', { name: /^Injury status:/ });
+const menuOf = (card: HTMLElement) => {
+  const chip = chipOf(card);
+  if (chip.getAttribute('aria-expanded') !== 'true') fireEvent.click(chip);
+  return within(card).getByRole('menu', { name: 'Injury status' });
+};
+const pick = (card: HTMLElement, label: string) => fireEvent.click(within(menuOf(card)).getByRole('menuitemradio', { name: label }));
+const checked = (card: HTMLElement) => within(menuOf(card)).getAllByRole('menuitemradio').filter((b) => b.getAttribute('aria-checked') === 'true').map((b) => b.textContent);
+
+describe('the Player Card is the one injury editor (a compact chip and menu)', () => {
+  it('is a small chip in the header line, with no persistent explanatory text and no extra section', () => {
+    mountRoster();
+    const card = openCard('Aaron Able');
+    const chip = chipOf(card);
+    expect(chip.textContent).toBe('Out');
+    expect(card.querySelector('.card-sub')!.contains(chip)).toBe(true); // in the existing header line
+    expect(card.querySelector('.card-injury')).toBeNull(); // no separate injury section
+    expect(card.textContent).not.toMatch(/No injury reported|Set by you|From ESPN/); // explanations live inside the menu only
+    expect(card.querySelector('[role="menu"]')).toBeNull();
+  });
+  it('a healthy player shows a quiet “Healthy” chip, not an empty area', () => {
+    mountRoster();
+    const card = openCard('Bruno Baker');
+    expect(chipOf(card).textContent).toBe('Healthy');
+    expect(card.querySelector('.card-injury')).toBeNull();
+  });
+  it('the menu shows ESPN’s status first, says it comes from ESPN, and a change is a manual status that persists in the saved state', () => {
     const box = mountRoster();
     const card = openCard('Aaron Able');
-    const select = within(card).getByLabelText('Injury') as HTMLSelectElement;
-    expect(select.value).toBe('OUT');
-    expect(card.querySelector('.card-injury-src')!.textContent).toBe('From ESPN');
-    expect(within(card).queryByRole('button', { name: 'Use ESPN' })).toBeNull();
-    fireEvent.change(select, { target: { value: 'ACTIVE' } });
+    expect(checked(card)).toEqual(['Out']);
+    expect(within(card).getByRole('menu').textContent).toContain('From ESPN');
+    expect(within(card).queryByRole('menuitem', { name: 'Use ESPN' })).toBeNull();
+    pick(card, 'Healthy');
     expect(box.state.injuryOverrides).toEqual({ 'nhl-1': 'ACTIVE' });
-    expect((within(card).getByLabelText('Injury') as HTMLSelectElement).value).toBe('ACTIVE');
-    expect(card.querySelector('.card-injury-src')!.textContent).toBe('Set by you · ESPN: Out');
+    expect(within(card).queryByRole('menu')).toBeNull(); // picking closes the menu
+    expect(chipOf(card).textContent).toBe('Healthy*'); // * marks a status set by the user
+    expect(menuOf(card).textContent).toContain('Set by you · ESPN: Out');
   });
   it('“Use ESPN” clears the manual status and returns to ESPN’s reported one', () => {
     const box = mountRoster();
     const card = openCard('Aaron Able');
-    fireEvent.change(within(card).getByLabelText('Injury'), { target: { value: 'ACTIVE' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Use ESPN' }));
+    pick(card, 'Healthy');
+    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Use ESPN' }));
     expect(box.state.injuryOverrides).toEqual({});
-    expect((within(card).getByLabelText('Injury') as HTMLSelectElement).value).toBe('OUT');
-    expect(card.querySelector('.card-injury-src')!.textContent).toBe('From ESPN');
+    expect(chipOf(card).textContent).toBe('Out');
+    expect(menuOf(card).textContent).toContain('From ESPN');
   });
   it('a player ESPN reports healthy can be marked injured by hand and restored', () => {
     const box = mountRoster({});
     const card = openCard('Bruno Baker');
-    expect(card.querySelector('.card-injury-src')!.textContent).toBe('No injury reported');
-    fireEvent.change(within(card).getByLabelText('Injury'), { target: { value: 'OUT' } });
+    expect(menuOf(card).textContent).toContain('ESPN: no injury');
+    pick(card, 'Out');
     expect(box.state.injuryOverrides).toEqual({ 'nhl-2': 'OUT' });
-    expect(card.querySelector('.card-injury-src')!.textContent).toBe('Set by you · ESPN: no injury');
-    fireEvent.click(within(card).getByRole('button', { name: 'Use ESPN' }));
+    expect(menuOf(card).textContent).toContain('Set by you · ESPN: no injury');
+    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Use ESPN' }));
     expect(box.state.injuryOverrides).toEqual({});
+  });
+  it('Escape closes the menu first and the card second; an outside click closes the menu', () => {
+    mountRoster();
+    const card = openCard('Aaron Able');
+    menuOf(card);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(within(card).queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Aaron Able' })).toBeTruthy();
+    menuOf(card);
+    fireEvent.mouseDown(card.querySelector('.card-metrics') ?? card);
+    expect(within(card).queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Aaron Able' })).toBeNull();
   });
   it('changing injury status never moves anyone to IR or touches a roster', () => {
     const box = mountRoster();
     const rosters = () => JSON.stringify({ roster: box.state.roster, opponents: box.state.opponents, matchup: box.state.matchup, manual: box.state.manual });
     const before = rosters();
     const card = openCard('Aaron Able');
-    for (const v of ['INJURY_RESERVE', 'SUSPENSION', 'ACTIVE', 'OUT']) fireEvent.change(within(card).getByLabelText('Injury'), { target: { value: v } });
+    for (const v of ['NHL injured reserve', 'Suspended', 'Healthy', 'Out']) pick(card, v);
     expect(rosters()).toBe(before);
     expect(box.state.roster.every((e) => !e.onIr)).toBe(true);
   });
@@ -89,7 +128,7 @@ describe('the same effective status shows everywhere the player is listed', () =
     expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('Out');
     expect(badges().find((r) => r[0] === 'Bruno Baker')![1]).toBeNull();
     const card = openCard('Aaron Able');
-    fireEvent.change(within(card).getByLabelText('Injury'), { target: { value: 'DAY_TO_DAY' } });
+    pick(card, 'Day-to-day');
     expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('DTD');
   });
   it('an Opponent Team’s rows show the same effective status, and the card edited from there changes it for every view', () => {
@@ -98,9 +137,26 @@ describe('the same effective status shows everywhere the player is listed', () =
     expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('DTD');
     expect(badges().find((r) => r[0] === 'Yuri Young')![1]).toBeNull();
     const card = openCard('Xavier Xu');
-    fireEvent.change(within(card).getByLabelText('Injury'), { target: { value: 'OUT' } });
+    pick(card, 'Out');
     expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('Out');
     expect(box.state!.opponents[0]!.roster.every((e) => !e.onIr)).toBe(true); // IR placement unchanged
+  });
+});
+
+describe('roster rows keep the badge inline with the name', () => {
+  it('the badge sits in the same line as the name (right of it), not in a row of its own', () => {
+    mountRoster();
+    const row = [...document.querySelectorAll('.rrow')].find((r) => r.textContent?.includes('Aaron Able'))!;
+    const line = row.querySelector('.r-name-line')!;
+    expect([...line.children].map((c) => c.className || c.tagName)).toEqual(['SPAN', 'inj-badge']); // [name, badge]
+    expect(line.firstElementChild!.textContent).toBe('Aaron Able');
+    expect(line.parentElement!.classList.contains('r-name-text')).toBe(true);
+    expect(row.querySelectorAll('.r-name-text > *').length).toBe(2); // the name line and the team: no third child row for the badge
+  });
+  it('a healthy player’s row has no badge element at all', () => {
+    mountRoster();
+    const row = [...document.querySelectorAll('.rrow')].find((r) => r.textContent?.includes('Bruno Baker'))!;
+    expect(row.querySelector('.inj-badge')).toBeNull();
   });
 });
 

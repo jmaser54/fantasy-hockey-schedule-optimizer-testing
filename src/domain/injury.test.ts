@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEALTHY, applyInjuries, injuryBadge, injuryLabel, isOutStatus, loadInjuryOverrides, reportedStatusOf, setInjuryOverride, withInjury } from './injury.ts';
-import { expandSeats, optimizeDay, startPlayer, type LineupPlayer } from './optimizer.ts';
+import { dailyGroupCounts, lineupGroupTotals } from './capacity.ts';
+import { expandSeats, optimizeDay, optimizeRange, startPlayer, type LineupPlayer } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
 import { easternToday } from './dates.ts';
 import { sched, slots } from './testUtils.ts';
@@ -95,5 +96,61 @@ describe('injury status informs the default lineup, never IR and never history',
     const r = optimizeDay(day, [star('OUT'), other], seats, schedule, { start: [], sit: [], lineup: { 'C#0': 'star' } });
     expect(r.seats[0]!.playerId).toBe('star');
     expect(r.manualIssues).toEqual([]);
+  });
+});
+
+describe('Games Optimizer totals leave out injured players in every calculation path', () => {
+  const start = '2027-03-01';
+  const end = '2027-03-07';
+  const schedule = sched([['2027-03-01', 'AAA', 'ZZZ'], ['2027-03-03', 'AAA', 'ZZZ'], ['2027-03-02', 'BBB', 'YYY']]);
+  const league = { slots: slots({ C: [2, ['C']] }) };
+  const entry = (id: string) => ({ playerId: id, onIr: false });
+  const roster = (injuredStatus?: string, overrides = {}) => {
+    const dir = applyInjuries([{ ...P('hurt', 1, injuredStatus), team: 'AAA' }, { ...P('fine', 2), team: 'BBB' }], overrides);
+    return toLineupPlayers([entry('hurt'), entry('fine')], new Map(dir.map((p) => [p.id, p])));
+  };
+  const totalOf = (r: ReturnType<typeof optimizeRange>, id: string) => r.players.find((p) => p.playerId === id)!;
+
+  it('non-day-by-day path (per-player totals): an injured player has zero scheduled and usable games, and the range totals agree', () => {
+    const r = optimizeRange(start, end, roster('OUT'), league, schedule);
+    expect(totalOf(r, 'hurt')).toMatchObject({ scheduled: 0, usable: 0 });
+    expect(totalOf(r, 'fine')).toMatchObject({ scheduled: 1, usable: 1 });
+    expect(r.scheduled).toBe(1);
+    const t = lineupGroupTotals(r.players, roster('OUT')); // no `days`: today's per-player totals decide
+    expect(t.all).toEqual({ inLineup: 1, scheduled: 1 });
+  });
+  it('day-by-day path: every day leaves him out and counts no game for him', () => {
+    const r = optimizeRange(start, end, roster('OUT'), league, schedule);
+    const t = lineupGroupTotals(r.players, roster('OUT'), r.days);
+    expect(t.all).toEqual({ inLineup: 1, scheduled: 1 });
+    for (const d of r.days) expect(d.seats.some((x) => x.playerId === 'hurt')).toBe(false);
+    expect(dailyGroupCounts(r.days.find((d) => d.date === '2027-03-01')!, roster('OUT'), league.slots).skaters.available).toBe(0);
+  });
+  it('a manual healthy override restores his games in both paths; day-to-day and healthy players are treated as before', () => {
+    for (const r of [roster('OUT', { 'nhl-1': HEALTHY }), roster('DAY_TO_DAY'), roster()]) {
+      const res = optimizeRange(start, end, r, league, schedule);
+      expect(totalOf(res, 'hurt')).toMatchObject({ scheduled: 2, usable: 2 });
+      expect(lineupGroupTotals(res.players, r).all.scheduled).toBe(3);
+      expect(lineupGroupTotals(res.players, r, res.days).all.scheduled).toBe(3);
+    }
+  });
+  it('a manual injury (ESPN healthy) removes his games the same way', () => {
+    const r = roster(undefined, { 'nhl-1': 'OUT' });
+    expect(totalOf(optimizeRange(start, end, r, league, schedule), 'hurt').scheduled).toBe(0);
+  });
+  it('history is intact: games on past dates still count for an injured player', () => {
+    const past = sched([['2020-01-01', 'AAA', 'ZZZ'], ['2020-01-02', 'AAA', 'ZZZ']]);
+    const r = optimizeRange('2020-01-01', '2020-01-07', roster('OUT'), league, past);
+    expect(totalOf(r, 'hurt')).toMatchObject({ scheduled: 2, usable: 2 });
+  });
+  it('a game of an injured player the user chose to seat counts, like any seated game', () => {
+    const r = optimizeRange(start, end, roster('OUT'), league, schedule, { '2027-03-01': startPlayer(undefined, 'hurt') });
+    expect(totalOf(r, 'hurt')).toMatchObject({ scheduled: 1, usable: 1 });
+    expect(r.days[0]!.scheduled).toBe(1);
+  });
+  it('the schedule-fit total (scheduled vs usable) is the same with and without the injured player when he adds nothing', () => {
+    const withHurt = optimizeRange(start, end, roster('OUT'), league, schedule);
+    const without = optimizeRange(start, end, roster('OUT').filter((p) => p.id !== 'hurt'), league, schedule);
+    expect([withHurt.scheduled, withHurt.usable, withHurt.optimalUsable]).toEqual([without.scheduled, without.usable, without.optimalUsable]);
   });
 });

@@ -46,7 +46,7 @@ export function dailyGroupCounts(day: DayResult, roster: readonly LineupPlayer[]
   for (const st of day.players) {
     if (!st.game) continue;
     const p = byId.get(st.playerId);
-    if (!p || p.onIr) continue;
+    if (!p || p.onIr || st.reason?.kind === 'injured') continue;
     if (isSkater(p.positions)) skaters++;
     if (isGoalie(p.positions)) goalies++;
   }

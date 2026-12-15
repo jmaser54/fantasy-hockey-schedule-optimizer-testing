@@ -1482,15 +1482,25 @@ html.card-open, html.card-open body { overflow: hidden; }
   .pool-pick select { width: 100%; }
 }
 
-/* Injury status (2026-12-15): the Player Card's one editor and the compact badge shown beside a player's name in rosters and lineups. */
-.card-injury { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 14px 8px; flex: none; font-size: 12px; }
-.card-injury label { font-weight: 600; color: var(--muted, #5b6472); }
-.card-injury select { min-height: 28px; padding: 2px 6px; font-size: 12px; width: auto; max-width: 100%; }
-.card-injury .card-injury-src { color: var(--muted, #5b6472); }
-.card-injury .btn.small { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+/* Injury status (2026-12-15; the Player Card editor became a header chip with a menu 2026-12-16) and the compact badge shown beside a player's name in rosters and lineups. */
+.injury-ctl { position: relative; display: inline-flex; align-items: center; }
+.inj-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; line-height: 18px; cursor: pointer; }
+.inj-chip[data-status='out'] { background: #fde8e8; border-color: #f3c2c2; color: #9b1c1c; }
+.inj-chip[data-status='dtd'] { background: #fff4d6; border-color: #f0dca0; color: #7a5200; }
+.injury-pop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 168px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); font-size: 13px; color: var(--text); }
+.injury-pop button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.injury-pop button[aria-checked='true']::before { content: '✓'; font-weight: 700; }
+.injury-pop button[aria-checked='false'] { padding-left: 21px; }
+.injury-pop button:hover { background: rgba(0, 0, 0, 0.06); }
+.injury-pop .injury-pop-reset { color: #0b63c4; font-weight: 600; }
+.injury-pop-src { padding: 4px 8px 2px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 2px; }
 .inj-badge { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: middle; background: #fde8e8; color: #9b1c1c; white-space: nowrap; }
 .inj-badge[data-out='false'] { background: #fff4d6; color: #7a5200; }
-@media (max-width: 600px) { .card-injury { padding: 0 10px 6px; } }
 .mp-avail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .mp-avail-list label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .mp-avail-list input { margin-top: 3px; }
+
+/* My Team / Opponent Team rows (2026-12-16): the injury badge sits right of the name, on the name's own line (no extra row). */
+.r-name-line { flex: 0 1 auto; display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.r-name-line .inj-badge { flex: none; margin-left: 0; }
+.r-name-line > span:first-child { min-width: 0; }
