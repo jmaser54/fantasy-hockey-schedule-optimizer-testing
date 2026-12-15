@@ -47,9 +47,17 @@ export interface LineupPlayer {
   /** Effective fantasy eligibility (overrides already applied). */
   positions: Position[];
   onIr: boolean;
+  /**
+   * From this date on the player is out of the DEFAULT lineup because his effective injury status says so (2026-12-15). An availability default, not IR and not a restriction: a start or an
+   * exact lineup the user sets still seats him, and dates before it are untouched (history stays as played). Absent: no injury default.
+   */
+  outFrom?: ISODate;
   /** Gets lineup spots first when players compete for them. */
   preferred?: boolean;
 }
+
+/** Is the player out of the default lineup on this date (injury default; see `LineupPlayer.outFrom`)? */
+export const isOutOn = (p: Pick<LineupPlayer, 'outFrom'>, date: ISODate): boolean => p.outFrom !== undefined && date >= p.outFrom;
 
 export interface Seat {
   key: string;
@@ -114,6 +122,7 @@ export function sitPlayer(o: DayOverride | undefined, id: string): DayOverride {
 
 export type UnusedReason =
   | { kind: 'ir' }
+  | { kind: 'injured' }
   | { kind: 'no-slot'; positions: Position[] }
   | { kind: 'slots-full'; slotLabels: string[]; occupants: string[] }
   | { kind: 'benched' }
@@ -240,9 +249,11 @@ export function optimizeDay(
   const byId = new Map(roster.map((p) => [p.id, p]));
   const statusById = new Map(statuses.map((s) => [s.playerId, s]));
 
-  const playing = priorityOrder(roster.filter((p) => !p.onIr && statusById.get(p.id)!.game));
+  // Players with a game who are not on IR; the default lineup leaves out those whose injury status says out (a start the user chose still seats them).
+  const withGame = priorityOrder(roster.filter((p) => !p.onIr && statusById.get(p.id)!.game));
+  const playing = withGame.filter((p) => !isOutOn(p, date));
   // Non-IR players without a game: they fill seats nobody with a game can take (2026-11-24).
-  const idle = priorityOrder(roster.filter((p) => !p.onIr && !statusById.get(p.id)!.game));
+  const idle = priorityOrder(roster.filter((p) => !p.onIr && !isOutOn(p, date) && !statusById.get(p.id)!.game));
   const optimalUsable = assignInOrder(playing, seats).filter((s) => s !== -1).length;
 
   const manualIssues: string[] = [];
@@ -285,7 +296,7 @@ export function optimizeDay(
     for (const id of sat) if (statusById.has(id)) statusById.get(id)!.choice = 'sit';
 
     // Starts first (playing ones before ones without a game, each in priority order), then everyone else playing and not sat.
-    const startOrder = [...playing.filter((p) => started.has(p.id)), ...priorityOrder(roster.filter((p) => started.has(p.id) && !statusById.get(p.id)!.game))];
+    const startOrder = [...withGame.filter((p) => started.has(p.id)), ...priorityOrder(roster.filter((p) => started.has(p.id) && !statusById.get(p.id)!.game))];
     // Then players without a game fill the seats still empty (after every player with a game).
     const ordered = [...startOrder, ...playing.filter((p) => !started.has(p.id) && !sat.has(p.id)), ...idle.filter((p) => !started.has(p.id) && !sat.has(p.id))];
     const assignment = assignInOrder(ordered, seats);
@@ -323,6 +334,10 @@ export function optimizeDay(
     }
     if (sat.has(p.id)) {
       st.reason = { kind: 'sat' };
+      continue;
+    }
+    if (isOutOn(p, date)) {
+      st.reason = { kind: 'injured' };
       continue;
     }
     const eligible = eligibleSeatIndices(p, seats);

@@ -7,6 +7,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
+import { injuryBadge, isOutStatus } from '../domain/injury.ts';
+import type { TeamKey } from '../state/matchupState.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { teamDays, type TeamDay } from '../domain/matchupLineup.ts';
@@ -166,8 +168,42 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
       ) : (
         <OpponentLineup dates={dates} model={oppModel} days={oppDays} seats={seats} oppName={oppName} />
       )}
+      {dates.length > 0 && poolSize > 0 && <ScenarioAvailability models={[{ key: 'me', label: 'Your team', model: meModel }, { key: 'opponent', label: oppName, model: oppModel }]} />}
       {cta(null, state.roster.length === 0 ? 'Add your roster in My Team to simulate.' : 'Set the lineups, then simulate.')}
     </div>
+  );
+}
+
+/**
+ * Scenario availability (2026-12-15): injured players (effective status out) on either team, each with a switch to treat them as available in THIS matchup. The switch is a hypothetical: it changes
+ * who is in the default lineup here only, never the player's injury status (edited on the Player Card) and never any team's IR placement. Shown only when someone qualifies.
+ */
+function ScenarioAvailability({ models }: { models: { key: TeamKey; label: string; model: TeamModel }[] }) {
+  const { state, dispatch, resolve } = useApp();
+  const rows = models.flatMap(({ key, label, model }) =>
+    model.players.flatMap((p) => {
+      const status = resolve(p.id)?.injuryStatus;
+      return isOutStatus(status) ? [{ key, label, id: p.id, name: p.name, status, available: !!state.matchup[key].available?.includes(p.id) }] : [];
+    }),
+  );
+  if (rows.length === 0) return null;
+  return (
+    <section className="tl-card mp-avail" aria-label="Injured players in this matchup">
+      <div className="tl-card-head">
+        <h3>Injured Players</h3>
+        <span className="small muted">Out of the default lineup · this matchup only</span>
+      </div>
+      <ul className="mp-avail-list">
+        {rows.map((r) => (
+          <li key={`${r.key}:${r.id}`}>
+            <label>
+              <input type="checkbox" checked={r.available} onChange={(e) => dispatch({ type: 'matchupSetAvailable', team: r.key, playerId: r.id, available: e.target.checked })} />
+              <span><b>{r.name}</b> <span className="inj-badge" data-out="true">{injuryBadge(r.status)}</span> <span className="muted small">{r.label} · treat as available</span></span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

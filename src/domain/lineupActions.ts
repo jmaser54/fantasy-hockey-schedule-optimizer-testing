@@ -6,7 +6,7 @@
  * (`maxBipartiteMatching`) in the same priority order (`priorityOrder`).
  */
 import { maxBipartiteMatching } from './matching.ts';
-import { canPlaySeat, moveInLineup, optimizeDay, priorityOrder, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
+import { canPlaySeat, isOutOn, moveInLineup, optimizeDay, priorityOrder, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
 import type { ScheduleIndex } from './schedule.ts';
 import type { Game, ISODate } from './types.ts';
 
@@ -218,10 +218,10 @@ export function planIrChange(
         const day = optimizeDay(date, after, seats, schedule);
         const games = gamesOf(day);
         const seatedIds = new Set(Object.values(lineup).filter(Boolean));
-        const bench = priorityOrder(after.filter((p) => !p.onIr && !seatedIds.has(p.id) && games.has(p.id)));
+        const bench = priorityOrder(after.filter((p) => !p.onIr && !isOutOn(p, date) && !seatedIds.has(p.id) && games.has(p.id)));
         const open = seats.filter((s) => vacated.includes(s.key));
         // Bench players with a game first, then (2026-11-24) players without one, so the seat isn't left empty.
-        const idle = priorityOrder(after.filter((p) => !p.onIr && !seatedIds.has(p.id) && !games.has(p.id)));
+        const idle = priorityOrder(after.filter((p) => !p.onIr && !isOutOn(p, date) && !seatedIds.has(p.id) && !games.has(p.id)));
         const candidates = [...bench, ...idle];
         const m = maxBipartiteMatching(candidates.length, open.length, candidates.map((p) => open.flatMap((s, i) => (canPlaySeat(p, s) ? [i] : []))));
         m.leftToRight.forEach((si, i) => si >= 0 && (lineup[open[si]!.key] = candidates[i]!.id));

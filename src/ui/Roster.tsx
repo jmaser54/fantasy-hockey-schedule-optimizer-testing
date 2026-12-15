@@ -1,4 +1,4 @@
-import { PlayerName } from './PlayerCard.tsx';
+import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
@@ -565,6 +565,7 @@ function RosterTable() {
                 {showStar && <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} />}
                 <span className="r-name-text">
                   <PlayerName nhlId={p.nhlId} name={p.name} />
+                  <InjuryBadge nhlId={p.nhlId} />
                   {p.stints && p.stints.length > 1 && (
                     <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
                       Traded

@@ -1,3 +1,5 @@
+import { easternToday } from './dates.ts';
+import { isOutStatus } from './injury.ts';
 import type { LineupPlayer } from './optimizer.ts';
 import type { LeagueConfig, Player, Position, RosterEntry } from './types.ts';
 
@@ -84,7 +86,7 @@ export function toLineupPlayers(entries: readonly RosterEntry[], players: Readon
   for (const e of entries) {
     const p = players.get(e.playerId);
     if (!p) continue;
-    out.push({ id: p.id, name: p.name, ...(p.nhlId !== undefined ? { nhlId: p.nhlId } : {}), team: p.team, stints: p.stints, positions: effectivePositions(e, p), onIr: e.onIr, ...(e.preferred ? { preferred: true } : {}) });
+    out.push({ id: p.id, name: p.name, ...(p.nhlId !== undefined ? { nhlId: p.nhlId } : {}), team: p.team, stints: p.stints, positions: effectivePositions(e, p), onIr: e.onIr, ...(isOutStatus(p.injuryStatus) ? { outFrom: easternToday() } : {}), ...(e.preferred ? { preferred: true } : {}) });
   }
   return out;
 }

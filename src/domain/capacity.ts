@@ -86,7 +86,7 @@ export function lineupGroupTotals(
     for (const day of days) {
       for (const st of day.players) {
         const p = byId.get(st.playerId);
-        if (!p || !st.game || st.reason?.kind === 'ir') continue;
+        if (!p || !st.game || st.reason?.kind === 'ir' || st.reason?.kind === 'injured') continue;
         for (const g of [isGoalieOnly(p) ? out.goalies : out.skaters, out.all]) {
           g.scheduled++;
           if (st.seatKey) g.inLineup++;

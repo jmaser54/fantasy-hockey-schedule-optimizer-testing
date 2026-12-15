@@ -1481,3 +1481,16 @@ html.card-open, html.card-open body { overflow: hidden; }
   .pool-pick { flex: 1 1 100%; }
   .pool-pick select { width: 100%; }
 }
+
+/* Injury status (2026-12-15): the Player Card's one editor and the compact badge shown beside a player's name in rosters and lineups. */
+.card-injury { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 14px 8px; flex: none; font-size: 12px; }
+.card-injury label { font-weight: 600; color: var(--muted, #5b6472); }
+.card-injury select { min-height: 28px; padding: 2px 6px; font-size: 12px; width: auto; max-width: 100%; }
+.card-injury .card-injury-src { color: var(--muted, #5b6472); }
+.card-injury .btn.small { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+.inj-badge { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: middle; background: #fde8e8; color: #9b1c1c; white-space: nowrap; }
+.inj-badge[data-out='false'] { background: #fff4d6; color: #7a5200; }
+@media (max-width: 600px) { .card-injury { padding: 0 10px 6px; } }
+.mp-avail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mp-avail-list label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.mp-avail-list input { margin-top: 3px; }

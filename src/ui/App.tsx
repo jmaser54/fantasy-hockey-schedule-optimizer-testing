@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
 import { applyEligibility } from '../domain/eligibility.ts';
+import { applyInjuries } from '../domain/injury.ts';
 import { buildPlayerLookup, isStale, loadDataset, type DataStatus } from '../data/load.ts';
 import { dayCount, eachDate, formatRange, formatShort, isValidISODate, easternToday, nextWeek, thisWeek } from '../domain/dates.ts';
 import { expandSeats, legacyFreezes, optimizeDatesOn, summarize, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
@@ -425,9 +426,10 @@ function Ready(props: {
 }) {
   const { state, book, dispatch: baseDispatch, toast } = props;
   // The user's league eligibility overrides (League Settings) are applied once, here, to the whole directory: every table, search, filter, lineup, schedule, trade and card below reads the same positions.
-  const data = useMemo(() => ({ ...props.data, players: applyEligibility(props.data.players, state.eligibility) as typeof props.data.players }), [props.data, state.eligibility]);
+  // The user's manual injury statuses are merged the same way (2026-12-15): ESPN's reported status stays in the data, a manual one replaces it for every view and says so on the player.
+  const data = useMemo(() => ({ ...props.data, players: applyInjuries(applyEligibility(props.data.players, state.eligibility), state.injuryOverrides) as typeof props.data.players }), [props.data, state.eligibility, state.injuryOverrides]);
 
-  const lookup = useMemo(() => buildPlayerLookup(data.players, state.customPlayers), [data.players, state.customPlayers]);
+  const lookup = useMemo(() => buildPlayerLookup(data.players, applyInjuries(state.customPlayers, state.injuryOverrides) as typeof state.customPlayers), [data.players, state.customPlayers, state.injuryOverrides]);
 
   // Saved ids that now resolve under a different id (e.g. espn-123 → nhl-456) are migrated once.
   useEffect(() => {

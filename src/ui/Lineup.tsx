@@ -1,4 +1,4 @@
-import { PlayerName } from './PlayerCard.tsx';
+import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addDays, easternToday, formatShort, weekday } from '../domain/dates.ts';
@@ -387,6 +387,7 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
           <span className={`lu-pos ${cls}`}>{posLabel}</span>
           <span className="lu-name">
             <PlayerName nhlId={p.nhlId} name={p.name} inButton />
+            <InjuryBadge nhlId={p.nhlId} />
             {kind !== 'starter' && <PosBadges positions={p.positions} />}
           </span>
           <span className={`lu-game ${m.game ? '' : 'muted'}`}>
@@ -579,7 +580,7 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
   const when = `${weekday(date)} ${formatShort(date)}`;
   const title = (
     <>
-      <b><PlayerName nhlId={p.nhlId} name={p.name} /></b> <PosBadges positions={p.positions} />
+      <b><PlayerName nhlId={p.nhlId} name={p.name} /></b> <InjuryBadge nhlId={p.nhlId} /> <PosBadges positions={p.positions} />
       <div className="small muted">
         {teams.get(p.team)?.name ?? p.team} · {when}: {m.text}
       </div>
@@ -789,6 +790,9 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
             </button>
           ))}
         </div>
+        {!seat && !p.onIr && day.players.find((x) => x.playerId === playerId)?.reason?.kind === 'injured' && (
+          <p className="small muted">{p.name} is out of the default lineup because of an injury status (change it on the Player Card). You can still choose a spot above.</p>
+        )}
         {!seat && !p.onIr && m.game && kind === 'constraint' && <p className="small muted">No lineup slot in your league accepts {p.positions.join('/')}.</p>}
         {onOpenInLineup && (
           <button className="btn small" onClick={onOpenInLineup}>

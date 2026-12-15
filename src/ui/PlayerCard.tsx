@@ -12,6 +12,8 @@ import { entryForNhlId } from '../domain/teamOwnership.ts';
 import { useTradeTarget } from './tradeContext.ts';
 import { resolveCardTarget, type CardTarget } from '../domain/cardActions.ts';
 import { CardActions } from './CardActions.tsx';
+import { injuryBadge, injuryLabel, isOutStatus } from '../domain/injury.ts';
+import { InjuryEditor } from './InjuryEditor.tsx';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
 import { Ctx, useApp } from './context.ts';
 import { useToday } from './useToday.ts';
@@ -28,6 +30,18 @@ interface OpenCard extends CardContext {
 }
 const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement | null, context: CardContext & { target: CardTarget }) => void) | null>(null);
 const CardStateCtx = createContext<{ card: OpenCard | null; close: () => void }>({ card: null, close: () => {} });
+
+/** The player's effective injury status as a compact badge (nothing when healthy). Global to the player: the same in every roster, lineup and list; edited only on the Player Card. */
+export function InjuryBadge({ nhlId }: { nhlId: number | undefined }) {
+  const ctx = useContext(Ctx);
+  const p = nhlId === undefined ? undefined : ctx?.resolve(`nhl-${nhlId}`) ?? ctx?.data?.players?.find((x) => x.nhlId === nhlId);
+  if (!p?.injuryStatus) return null;
+  return (
+    <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={`${injuryLabel(p.injuryStatus)}${p.injurySource === 'manual' ? ' (set by you)' : ' (ESPN)'}`}>
+      {injuryBadge(p.injuryStatus)}
+    </span>
+  );
+}
 
 /** A player's name: opens the Player Card. Without an NHL id (an ESPN-only or custom player) it is plain text. */
 export function PlayerName({ nhlId, name, inButton = false, className, team, readOnly = false }: { nhlId: number | undefined; name: string; /** The name sits inside another button (a Lineup row): a span, so no button nests in a button. */ inButton?: boolean; className?: string; /** The team this name belongs to, when the call site names one (Matchup Results). Default: the surrounding Matchup Planner view's team, else the user's. */ team?: CardTeam; /** The card opened from here never offers roster changes (Matchup Results, Trade Lab). */ readOnly?: boolean }) {
@@ -239,6 +253,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
           </div>
         )}
+        {player && <InjuryEditor player={player} />}
         {card.target === 'my-team' && player && card.team === 'me' && oppTeam && trade && (
           <div className="card-actions" role="group" aria-label={`${oppTeam.name} player`}>
             <button type="button" className="btn small act-trade" onClick={() => { trade.start(player.id); onClose(); }}>

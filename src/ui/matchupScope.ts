@@ -65,6 +65,10 @@ export interface TeamModel {
   input: TeamDayInput;
 }
 
+/** The scenario's availability assumptions applied to lineup players: one the user treats as available in this matchup is no longer out by default (his injury status itself is untouched). */
+const withScenario = (players: LineupPlayer[], available: readonly string[] | undefined): LineupPlayer[] =>
+  !available?.length ? players : players.map((p) => (p.outFrom !== undefined && available.includes(p.id) ? (({ outFrom: _o, ...rest }) => rest)(p) : p));
+
 /** The opponent's players by date when it has roster events of its own (Batch 2); otherwise undefined and every pool member counts on every date, as before. */
 function opponentPlayersOn(root: AppCtx): ((date: ISODate) => LineupPlayer[]) | undefined {
   const opp = root.state.matchup.opponent;
@@ -75,7 +79,7 @@ function opponentPlayersOn(root: AppCtx): ((date: ISODate) => LineupPlayer[]) | 
     const p = root.resolve(e.playerId);
     if (p) map.set(e.playerId, p);
   }
-  return (date) => toLineupPlayers(entriesOn(opp.roster, events, date), map);
+  return (date) => withScenario(toLineupPlayers(entriesOn(opp.roster, events, date), map), opp.available);
 }
 
 export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
@@ -84,7 +88,9 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   const team: { intervals: MembershipInterval[]; overrides: Record<ISODate, DayOverride> } = key === 'me' ? { intervals: [], overrides: {} } : { intervals: [], overrides: m.opponent.overrides };
   const current: readonly RosterEntry[] = key === 'me' ? root.rosterBook ?? root.state.roster : m.opponent.roster;
   // The user's roster events resolve my team's membership and IR per date (Matchup Planner 2.0); the opponent's pool and a save without events are unchanged.
-  const playersOn = key === 'me' ? root.rosterOn : opponentPlayersOn(root);
+  const available = m[key].available;
+  const basePlayersOn = key === 'me' ? root.rosterOn : opponentPlayersOn(root);
+  const playersOn = basePlayersOn && available?.length ? (date: ISODate) => withScenario(basePlayersOn(date), available) : basePlayersOn;
   const currentIds = new Set(current.map((e) => e.playerId));
   const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
   const map = new Map<string, Player>();
@@ -92,7 +98,7 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
     const p = root.resolve(e.playerId);
     if (p) map.set(e.playerId, p);
   }
-  const players = toLineupPlayers([...current, ...former], map);
+  const players = withScenario(toLineupPlayers([...current, ...former], map), available);
   const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals, ...(playersOn ? { playersOn } : {}) };
   return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}) } };
 }

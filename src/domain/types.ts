@@ -57,8 +57,11 @@ export interface Player {
   eligibilitySource: 'espn' | 'nhl' | 'user';
   /** Set only when the user's League Settings override replaced `positions` (2026-12-02): the data source's own positions, which Reset restores. Never in published data. */
   defaultPositions?: Position[];
-  /** Injury flag from the data source, if any (e.g. "IR", "OUT"). */
+  /** The player's EFFECTIVE injury status (an ESPN value such as DAY_TO_DAY, OUT, INJURY_RESERVE, SUSPENSION); absent: healthy. ESPN's report, or the user's manual status where `injurySource` is 'manual'. */
   injuryStatus?: string;
+  /** Set only when the user's manual status replaced ESPN's (2026-12-15): `injuryStatus` is then the user's, and `reportedInjuryStatus` is what ESPN reports (absent: healthy). Never in published data. */
+  injurySource?: 'manual';
+  reportedInjuryStatus?: string;
   nhlId?: number;
   espnId?: number;
 }

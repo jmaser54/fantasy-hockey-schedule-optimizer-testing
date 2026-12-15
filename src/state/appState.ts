@@ -1,11 +1,12 @@
 import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
+import { loadInjuryOverrides, type InjuryOverrides } from '../domain/injury.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, withVacated,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
@@ -60,6 +61,8 @@ export interface AppState {
   txLog: TxLog;
   /** The user's league eligibility overrides (League Settings, 2026-12-02): player key → positions. Browser-local, never in the published data; empty for users who never customize. */
   eligibility: EligibilityOverrides;
+  /** The user's manual injury statuses (2026-12-15): player key → status. Global to the player, browser-local, never in the published data; a data refresh never touches them. Separate from every team's IR placement. */
+  injuryOverrides: InjuryOverrides;
   /** Players the user created because no data record matched. */
   customPlayers: Player[];
   /** The user's start/sit choices by date, for the saved roster. Dates without choices are fully automatic. */
@@ -144,6 +147,7 @@ export function initialState(): AppState {
     rosterEvents: [],
     txLog: emptyTxLog(),
     eligibility: {},
+    injuryOverrides: {},
     customPlayers: [],
     manual: {},
     scenario: EMPTY_SCENARIO,
@@ -160,6 +164,7 @@ export type Action =
   | { type: 'setLeague'; league: LeagueConfig }
   | { type: 'setScoring'; scoring: ScoringSettings }
   | { type: 'setEligibility'; eligibility: EligibilityOverrides }
+  | { type: 'setInjuryOverrides'; overrides: InjuryOverrides }
   /** `date` (default: today, US Eastern) matters only once the save has roster events: it is when a re-added or dropped player's new status starts. */
   | { type: 'addPlayers'; ids: string[]; /** Imports only (paste, screenshot, import review): warning-only, no limit enforcement. A search or single addition is a `rosterTransaction`. */ source: 'import'; date?: ISODate }
   /** Commits one planner-validated plan atomically (Batch 2). Rejected, state unchanged, when the plan is invalid, stale or does not match its request. `today` (default: today, US Eastern) is for tests. */
@@ -187,6 +192,8 @@ export type Action =
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
+  /** Scenario availability (2026-12-15): treat an injured player as available (or not) in this matchup only. Touches only `matchup`. */
+  | { type: 'matchupSetAvailable'; team: TeamKey; playerId: string; available: boolean }
   | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
@@ -311,6 +318,8 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, scoring: action.scoring };
     case 'setEligibility':
       return { ...state, eligibility: action.eligibility };
+    case 'setInjuryOverrides':
+      return { ...state, injuryOverrides: action.overrides };
     case 'addPlayers': {
       const have = new Set(state.roster.map((e) => e.playerId));
       const added = action.ids.filter((id) => !have.has(id) && (have.add(id), true));
@@ -411,6 +420,8 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const team = state.matchup[action.team];
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, intervals: setPlayerIntervals(team.intervals, action.playerId, action.intervals) } } };
     }
+    case 'matchupSetAvailable':
+      return { ...state, matchup: { ...state.matchup, [action.team]: setScenarioAvailable(state.matchup[action.team], action.playerId, action.available) } };
     case 'matchupClearIntervals':
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...state.matchup[action.team], intervals: [] } } };
     case 'matchupSetOverride': {
@@ -676,6 +687,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     rosterEvents: loadEvents(data.rosterEvents),
     txLog: loadTxLog(data.txLog),
     eligibility: loadEligibility(data.eligibility),
+    injuryOverrides: loadInjuryOverrides(data.injuryOverrides),
     customPlayers: loadCustomPlayers(data.customPlayers),
     manual: loadManual(data.manual),
     scenario: loadScenario(data.scenario),

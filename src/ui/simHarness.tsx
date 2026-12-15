@@ -5,6 +5,7 @@ import { DEFAULT_LEAGUE } from '../domain/league.ts';
 import { optimizeDates, summarize } from '../domain/optimizer.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
 import { player, sched, slots } from '../domain/testUtils.ts';
+import { applyInjuries } from '../domain/injury.ts';
 import type { Player } from '../domain/types.ts';
 import { initialState, reducer, type Action, type AppState } from '../state/appState.ts';
 import { savedPeriodOf } from './periodModes.ts';
@@ -24,7 +25,6 @@ export const players = [
   P('x', 'Xavier Xu', 'ZZZ', 11), P('y', 'Yuri Young', 'YYY', 12), P('z', 'Zane Zed', 'XXX', 13), P('w', 'Walt West', 'ZZZ', 14),
   P('gk', 'Gus Keeper', 'GKA', 21, ['G']), P('gx', 'Gil Xeno', 'GKZ', 22, ['G']),
 ];
-const baseDir = new Map(players.map((p) => [p.id, p]));
 export const window2: Window = { id: 'thisWeek', name: 'This Week', start: D1, end: D2, dates: [D1, D2] };
 
 /** The user's own team: a few skaters and a goalie, set as the saved roster. */
@@ -42,15 +42,16 @@ export interface HarnessBox {
 }
 
 /** Hosts `children` in an app context whose state is the real reducer's; `box` always holds the latest state. `show` mounts or unmounts the view (navigating away and back). */
-export function Host({ initial, box, show = true, extra = [], children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; /** More players for the directory (a test that needs a long list). */ extra?: readonly Player[]; children: ReactNode }) {
+export function Host({ initial, box, show = true, extra = [], espn = {}, children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; /** More players for the directory (a test that needs a long list). */ extra?: readonly Player[]; /** ESPN's reported injury status by player id, as the published data would carry it (the user's manual statuses are applied on top, as the app does). */ espn?: Record<string, string>; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initial);
   box.state = state;
   box.dispatch = dispatch;
   box.setPeriodMode ??= vi.fn();
   box.toast ??= vi.fn();
   const ctx = useMemo<AppCtx>(() => {
-    const dir = extra.length ? new Map([...baseDir, ...extra.map((p) => [p.id, p] as const)]) : baseDir;
-    const directory = extra.length ? [...players, ...extra] : players;
+    const raw = [...players, ...extra].map((p) => (espn[p.id] ? { ...p, injuryStatus: espn[p.id] } : p));
+    const directory = [...applyInjuries(raw, state.injuryOverrides)];
+    const dir = new Map(directory.map((p) => [p.id, p] as const));
     const roster = toLineupPlayers(state.roster, new Map(state.roster.flatMap((e) => (dir.has(e.playerId) ? [[e.playerId, dir.get(e.playerId)!] as const] : []))));
     const days = optimizeDates(window2.dates, roster, state.league, schedule, state.manual);
     return {

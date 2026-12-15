@@ -5,7 +5,7 @@
  * Repair is derived and never stored. Games Optimizer's own behavior is not changed by any of this.
  */
 import { maxBipartiteMatching } from './matching.ts';
-import { canPlaySeat, isEmptyOverride, optimizeDay, priorityOrder, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
+import { canPlaySeat, isEmptyOverride, isOutOn, optimizeDay, priorityOrder, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
 import { playerGameOn, type ScheduleIndex } from './schedule.ts';
 import type { ISODate } from './types.ts';
 import { intervalsContain, type MembershipInterval, type VacatedSeat } from '../state/matchupState.ts';
@@ -94,7 +94,7 @@ export function repairVacancies(date: ISODate, lineup: Lineup, members: readonly
 
   const filled: string[] = [];
   if (stillVacant.length > 0) {
-    const candidates = priorityOrder(members.filter((p) => !p.onIr && !seated.has(p.id) && playerGameOn(schedule, p, date)));
+    const candidates = priorityOrder(members.filter((p) => !p.onIr && !isOutOn(p, date) && !seated.has(p.id) && playerGameOn(schedule, p, date)));
     const adjacency = candidates.map((p) =>
       stillVacant.flatMap((s, i) => (canPlaySeat(p, s) ? [i] : [])).sort((a, b) => stillVacant[a]!.accepts.length - stillVacant[b]!.accepts.length),
     );
