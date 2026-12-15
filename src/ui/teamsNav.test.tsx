@@ -28,10 +28,11 @@ describe('Teams navigation (Batch 1, 2026-12-13)', () => {
     expect(areaOf('matchup')).toBe('matchup');
     expect(areaOf('trades')).toBe('trades');
   });
-  it('Opponent Teams is a labeled placeholder', () => {
-    render(<OpponentTeamsView />);
+  it('Opponent Teams is a real page (Batch C): its heading, an add-team form and no placeholder', () => {
+    render(<Host initial={initialState()} box={{}}><OpponentTeamsView /></Host>);
     expect(screen.getByRole('heading', { name: 'Opponent Teams' })).toBeTruthy();
-    expect(screen.getByText(/Coming soon/)).toBeTruthy();
+    expect(screen.getByLabelText('New team')).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
   });
 });
 

@@ -684,9 +684,9 @@ try {
   await page.locator('#ir').fill('5');
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
   if ((await page.getByRole('tab', { name: /^My Team/ }).getAttribute('aria-selected')) !== 'true') fail('confirming the unsaved-changes prompt did not navigate');
-  // Opponent Teams (placeholder) and the #roster / #opponent-teams hashes.
+  // Opponent Teams (real page) and the #roster / #opponent-teams hashes.
   await page.getByRole('tab', { name: /^Opponent Teams/ }).click();
-  if (!page.url().endsWith('#opponent-teams') || !(await page.getByRole('heading', { name: 'Opponent Teams' }).isVisible()) || !(await page.getByText(/Coming soon/).isVisible())) fail('Opponent Teams placeholder is missing');
+  if (!page.url().endsWith('#opponent-teams') || !(await page.getByRole('heading', { name: 'Opponent Teams' }).isVisible()) || (await page.getByText(/Coming soon/).count()) > 0 || !(await page.getByRole('button', { name: 'Add Team' }).isVisible())) fail('Opponent Teams page is missing its New team form (or still shows the placeholder)');
   await page.getByRole('tab', { name: /^My Team/ }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   if ((await page.locator('#ir').inputValue()) !== '2') fail('confirming the unsaved-changes prompt did not discard the edits');

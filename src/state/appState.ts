@@ -69,13 +69,45 @@ export interface AppState {
   tradeSim: TradeSim | null;
   /** Matchup Planner (2026-12-09): the opponent, each team's roster-membership intervals and matchup-only lineups, and vacancy provenance. Separate from `roster` and `manual`. */
   matchup: MatchupState;
+  /** The user's persistent Opponent Teams (Batch C): the other fantasy teams of their league, each with its own roster. Independent of `roster` and of `matchup.opponent`. */
+  opponents: OpponentTeam[];
 }
+
+/**
+ * A persistent Opponent Team (Batch C): another fantasy team in the user's league, kept by the user. It is not an NHL team and not a Matchup Planner scenario (`matchup.opponent` stays a
+ * separate, hypothetical pool). Its roster is a plain list of entries (stars, position overrides, the IR flag) with no dated timeline: dropping removes the entry.
+ */
+export interface OpponentTeam {
+  id: string;
+  name: string;
+  roster: RosterEntry[];
+}
+export const OPPONENT_TEAMS_MAX = 30;
 
 export const TEAM_NAME_MAX = 40;
 /** A team name as stored: trimmed, single-spaced, at most `TEAM_NAME_MAX` characters. */
 export const cleanTeamName = (name: string): string => name.replace(/\s+/g, ' ').trim().slice(0, TEAM_NAME_MAX);
 /** What the app shows for a team name: the saved name, else "My Team". */
 export const displayTeamName = (state: Pick<AppState, 'teamName'>): string => state.teamName || 'My Team';
+
+export type TeamNameIssue = 'empty' | 'taken';
+/**
+ * Why a name cannot be used for an Opponent Team (null: it can). `exceptId` is the team being renamed. A name is taken when another opponent, or the user's own team (as it is shown), has it
+ * already, ignoring case and spacing: the Stats Normalizer's pool selector and a Player Card name teams by this name alone.
+ */
+export function teamNameIssue(state: Pick<AppState, 'teamName' | 'opponents'>, name: string, exceptId?: string): TeamNameIssue | null {
+  const clean = cleanTeamName(name);
+  if (!clean) return 'empty';
+  const key = clean.toLowerCase();
+  if (key === displayTeamName(state).toLowerCase()) return 'taken';
+  return state.opponents.some((t) => t.id !== exceptId && t.name.toLowerCase() === key) ? 'taken' : null;
+}
+
+/** The player ids on the user's own roster today or on any Opponent Team except `exceptTeam` (a player is on one persistent team at a time). */
+export function claimedPlayerIds(state: Pick<AppState, 'roster' | 'rosterEvents' | 'opponents'>, today: ISODate, exceptTeam?: string): Set<string> {
+  const mine = hasEvents(state.rosterEvents) ? entriesOn(state.roster, state.rosterEvents, today) : state.roster;
+  return new Set([...mine.map((e) => e.playerId), ...state.opponents.filter((t) => t.id !== exceptTeam).flatMap((t) => t.roster.map((e) => e.playerId))]);
+}
 
 export const EMPTY_SCENARIO: Scenario = { drops: [], adds: [] };
 
@@ -117,6 +149,7 @@ export function initialState(): AppState {
     scenario: EMPTY_SCENARIO,
     tradeSim: null,
     matchup: emptyMatchup(),
+    opponents: [],
   };
 }
 
@@ -161,6 +194,12 @@ export type Action =
   | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
   | { type: 'matchupReplaceId'; from: string; to: string }
+  /** Persistent Opponent Teams (Batch C). Each touches only `opponents`. `id` is chosen by the caller so the reducer stays pure; invalid or duplicate names and a full list change nothing. */
+  | { type: 'opponentCreate'; id: string; name: string }
+  | { type: 'opponentRename'; id: string; name: string }
+  | { type: 'opponentDelete'; id: string }
+  /** A roster edit for one Opponent Team's roster only (the same edits the user's roster has). A player already on the user's roster or another Opponent Team is not added. */
+  | { type: 'opponentRoster'; id: string; action: OpponentRosterAction }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
 
@@ -405,6 +444,33 @@ export function baseReducer(state: AppState, action: Action): AppState {
     }
     case 'matchupReplaceId':
       return { ...state, matchup: migrateMatchupId(state.matchup, action.from, action.to) };
+    case 'opponentCreate': {
+      const name = cleanTeamName(action.name);
+      if (teamNameIssue(state, name) || state.opponents.length >= OPPONENT_TEAMS_MAX || !action.id || state.opponents.some((t) => t.id === action.id)) return state;
+      return { ...state, opponents: [...state.opponents, { id: action.id, name, roster: [] }] };
+    }
+    case 'opponentRename': {
+      const name = cleanTeamName(action.name);
+      const team = state.opponents.find((t) => t.id === action.id);
+      if (!team || team.name === name || teamNameIssue(state, name, action.id)) return state;
+      return { ...state, opponents: state.opponents.map((t) => (t.id === action.id ? { ...t, name } : t)) };
+    }
+    case 'opponentDelete':
+      return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;
+    case 'opponentRoster': {
+      const team = state.opponents.find((t) => t.id === action.id);
+      if (!team) return state;
+      let inner = action.action;
+      if (inner.type === 'addPlayers') {
+        const taken = claimedPlayerIds(state, easternToday(), team.id);
+        const ids = inner.ids.filter((id) => !taken.has(id));
+        if (ids.length === 0) return state;
+        inner = { ...inner, ids };
+      }
+      // The user's own roster edits, run on this team's entries only. Only the resulting roster is taken: nothing of the user's roster, lineups or events is read or written.
+      const ran = baseReducer({ ...state, roster: team.roster, rosterEvents: [], manual: {}, scenario: EMPTY_SCENARIO }, inner);
+      return { ...state, opponents: state.opponents.map((t) => (t.id === team.id ? { ...t, roster: ran.roster } : t)) };
+    }
     case 'load':
       return action.state;
     case 'scenarioApply': {
@@ -521,6 +587,26 @@ function loadRoster(v: unknown): RosterEntry[] | undefined {
   return out;
 }
 
+/** Saved Opponent Teams: tolerant, so a malformed team is skipped without discarding the rest. A name that repeats an earlier one, and a player already on an earlier team, are dropped. */
+function loadOpponents(v: unknown): OpponentTeam[] {
+  if (!Array.isArray(v)) return [];
+  const out: OpponentTeam[] = [];
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const players = new Set<string>();
+  for (const t of v) {
+    if (out.length >= OPPONENT_TEAMS_MAX || !isObj(t) || typeof t.id !== 'string' || !t.id || ids.has(t.id) || typeof t.name !== 'string') continue;
+    const name = cleanTeamName(t.name);
+    if (!name || names.has(name.toLowerCase())) continue;
+    ids.add(t.id);
+    names.add(name.toLowerCase());
+    const roster = (loadRoster(t.roster) ?? []).filter((e) => !players.has(e.playerId));
+    for (const e of roster) players.add(e.playerId);
+    out.push({ id: t.id, name, roster });
+  }
+  return out;
+}
+
 function loadCustomPlayers(v: unknown): Player[] {
   if (!Array.isArray(v)) return [];
   return v
@@ -595,6 +681,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     scenario: loadScenario(data.scenario),
     tradeSim: null,
     matchup: emptyMatchup(),
+    opponents: loadOpponents(data.opponents),
   };
   state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);

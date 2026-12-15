@@ -74,6 +74,14 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
 
   const add = (p: Player) => {
     if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);
+    // An Opponent Team's roster (Batch C): a plain addition, refused for a player another persistent team already has.
+    if (team?.persistent) {
+      const other = team.persistent.claimedElsewhere(p.id);
+      if (other) return toast(`${p.name} is already on ${other}`);
+      dispatch({ type: 'addPlayers', source: 'import', ids: [p.id] });
+      toast(`Added ${p.name}`);
+      return;
+    }
     // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers`.
     const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
     // The user's own roster only (an unscoped context): a full roster opens the guided Add with this player instead of a notification. The opponent's scenario pool keeps its own handling.
@@ -90,7 +98,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
    */
   const importText = (text: string): ImportOutcome => {
     const r = extractRosterNames(text, index, teamIds);
-    const fresh = r.matched.filter((p) => !onRoster.has(p.id));
+    const fresh = r.matched.filter((p) => !onRoster.has(p.id) && !team?.persistent?.claimedElsewhere(p.id));
     if (fresh.length) dispatch({ type: 'addPlayers', source: 'import', ids: fresh.map((p) => p.id) });
     // A name whose candidate is already on the roster needs no decision: count it, don't ask.
     const settled = (x: (typeof r.review)[number]) =>
@@ -371,7 +379,10 @@ function ImportReview(props: {
           onCreate={(p) => {
             dispatch({ type: 'addCustomPlayer', player: p });
             if (onCreated) onCreated(p);
-            else {
+            else if (team?.persistent) {
+              dispatch({ type: 'addPlayers', source: 'import', ids: [p.id] });
+              toast(`Added ${p.name}`);
+            } else {
               // A single custom player the user just created is one addition: a roster transaction, limits enforced.
               const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] }, [p]);
               if (plan.valid) {

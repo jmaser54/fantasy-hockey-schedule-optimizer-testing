@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deserialize, serialize, type AppState } from '../state/appState.ts';
+import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { OpponentTeamsView } from './Teams.tsx';
+
+vi.mock('./usePlayerRater.ts', async (orig) => ({
+  ...(await orig<typeof import('./usePlayerRater.ts')>()),
+  usePlayerRater: () => ({ ready: true, of: () => undefined, historical: false, rostered: () => null, posRank: () => undefined, ratings: undefined, file: { gamesThrough: '2027-02-28', skaters: {}, goalies: {} } }),
+}));
+
+afterEach(cleanup);
+
+function mount(initial: AppState = seeded(), show = true) {
+  const box: Partial<HarnessBox> = {};
+  const ui = (visible: boolean) => <Host initial={initial} box={box} show={visible}><OpponentTeamsView /></Host>;
+  const r = render(ui(show));
+  return { box: box as HarnessBox, rerender: (visible: boolean) => r.rerender(ui(visible)) };
+}
+const createTeam = (name: string) => {
+  fireEvent.change(screen.getByLabelText('New team'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
+};
+const searchAdd = (name: string) => {
+  const search = screen.getByPlaceholderText('Add a player by name…');
+  fireEvent.change(search, { target: { value: name } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+};
+const rowNames = () => [...document.querySelectorAll('.rrow .r-name-text')].map((r) => r.textContent!.replace(/[A-Z]{3}$/, '').trim());
+const chips = () => [...document.querySelectorAll('.opp-chip')].map((c) => [c.querySelector('.opp-chip-name')!.textContent, c.querySelector('.count')!.textContent, c.getAttribute('aria-pressed')]);
+
+describe('Opponent Teams page (Batch C)', () => {
+  it('starts empty with an explanation and a form; creating a team selects it and shows its (empty) roster', () => {
+    const { box } = mount();
+    expect(screen.getByRole('heading', { name: 'Opponent Teams' })).toBeTruthy();
+    expect(screen.getByText(/Add the other teams in your league/)).toBeTruthy();
+    expect(screen.queryByText(/Coming soon/)).toBeNull();
+    createTeam("Dave's  Dynamos & Co. (A-team)!");
+    expect(box.state.opponents.map((t) => t.name)).toEqual(["Dave's Dynamos & Co. (A-team)!"]);
+    expect(chips()).toEqual([["Dave's Dynamos & Co. (A-team)!", '0', 'true']]);
+    expect(screen.getByRole('region', { name: "Dave's Dynamos & Co. (A-team)! roster" })).toBeTruthy();
+    expect((screen.getByLabelText('Team name') as HTMLInputElement).value).toBe("Dave's Dynamos & Co. (A-team)!");
+    expect((screen.getByLabelText('New team') as HTMLInputElement).value).toBe('');
+  });
+  it('refuses an empty name and a repeated name with a message; nothing is created', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('   ');
+    expect(screen.getByRole('alert').textContent).toBe('Enter a team name.');
+    createTeam('ALPHA');
+    expect(screen.getByRole('alert').textContent).toContain('already exists');
+    createTeam('My Team');
+    expect(screen.getByRole('alert').textContent).toContain('already exists'); // My Team's own displayed name
+    expect(box.state.opponents).toHaveLength(1);
+  });
+  it('lists every team and selects the one clicked, identifying its roster', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('Beta');
+    expect(chips().map((c) => [c[0], c[2]])).toEqual([['Alpha', 'false'], ['Beta', 'true']]);
+    fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+    expect(chips().map((c) => c[2])).toEqual(['true', 'false']);
+    expect(screen.getByRole('region', { name: 'Alpha roster' })).toBeTruthy();
+    expect(box.state.opponents).toHaveLength(2);
+  });
+  it('renames a team in place (saved on blur; a clashing name is refused and the field goes back)', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('Beta');
+    const field = () => screen.getByLabelText('Team name') as HTMLInputElement;
+    fireEvent.change(field(), { target: { value: 'Beta: The Sequel!' } });
+    fireEvent.blur(field());
+    expect(box.state.opponents.map((t) => t.name)).toEqual(['Alpha', 'Beta: The Sequel!']);
+    expect(chips().map((c) => c[0])).toEqual(['Alpha', 'Beta: The Sequel!']);
+    fireEvent.change(field(), { target: { value: 'alpha' } });
+    fireEvent.blur(field());
+    expect(box.state.opponents.map((t) => t.name)).toEqual(['Alpha', 'Beta: The Sequel!']);
+    expect(field().value).toBe('Beta: The Sequel!');
+    expect(box.toast).toHaveBeenCalledWith(expect.stringContaining('already exists'));
+  });
+  it('adds and removes players on the selected team; the rows are the same compact rows as My Team', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    searchAdd('Xavier');
+    searchAdd('Yuri');
+    expect(box.state.opponents[0]!.roster.map((e) => e.playerId)).toEqual(['x', 'y']);
+    expect(rowNames()).toEqual(['Xavier Xu', 'Yuri Young']);
+    expect(chips()[0]![1]).toBe('2');
+    fireEvent.click(within(document.querySelectorAll<HTMLElement>('.rrow')[0]!).getByRole('button', { name: 'Drop' }));
+    expect(box.state.opponents[0]!.roster.map((e) => e.playerId)).toEqual(['y']);
+    expect(rowNames()).toEqual(['Yuri Young']);
+  });
+  it('a roster edit reaches that team alone: My Team, the other team and the Matchup Planner pool are the same objects afterwards', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('Beta');
+    const before = { roster: box.state.roster, events: box.state.rosterEvents, manual: box.state.manual, matchup: box.state.matchup, scenario: box.state.scenario, alpha: box.state.opponents[0] };
+    searchAdd('Zane');
+    fireEvent.click(within(document.querySelector<HTMLElement>('.rrow')!).getByRole('button', { name: 'Move to IR' }));
+    expect(box.state.opponents[1]!.roster).toEqual([{ playerId: 'z', onIr: true }]);
+    expect(box.state.roster).toBe(before.roster);
+    expect(box.state.rosterEvents).toBe(before.events);
+    expect(box.state.manual).toBe(before.manual);
+    expect(box.state.matchup).toBe(before.matchup);
+    expect(box.state.scenario).toBe(before.scenario);
+    expect(box.state.opponents[0]).toBe(before.alpha);
+  });
+  it('refuses a player who is already on My Team or another Opponent Team, saying which', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('Beta');
+    searchAdd('Zane'); // Beta
+    fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+    searchAdd('Zane');
+    expect(box.toast).toHaveBeenLastCalledWith('Zane Zed is already on Beta');
+    searchAdd('Aaron'); // on My Team (seeded)
+    expect(box.toast).toHaveBeenLastCalledWith('Aaron Able is already on My Team');
+    expect(box.state.opponents[0]!.roster).toEqual([]);
+    expect(box.state.opponents[1]!.roster.map((e) => e.playerId)).toEqual(['z']);
+  });
+  it('deleting asks first: Cancel changes nothing, Delete removes only that team and keeps My Team and the others', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    searchAdd('Xavier');
+    createTeam('Beta');
+    searchAdd('Yuri');
+    fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+    const mine = box.state.roster;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Team' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete Alpha' });
+    expect(dialog.textContent).toContain('Delete Alpha and its 1 player?');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(box.state.opponents.map((t) => t.name)).toEqual(['Alpha', 'Beta']);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Team' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(box.state.opponents.map((t) => t.name)).toEqual(['Beta']);
+    expect(box.state.opponents[0]!.roster.map((e) => e.playerId)).toEqual(['y']);
+    expect(box.state.roster).toBe(mine);
+    expect(chips()).toEqual([['Beta', '1', 'true']]); // the next team is selected
+    expect(screen.getByRole('region', { name: 'Beta roster' })).toBeTruthy();
+  });
+  it('teams and rosters are still there after leaving the page and coming back, and after a reload of the saved data', () => {
+    const { box, rerender } = mount();
+    createTeam('Alpha');
+    searchAdd('Xavier');
+    rerender(false);
+    expect(screen.queryByRole('heading', { name: 'Opponent Teams' })).toBeNull();
+    rerender(true);
+    expect(chips()).toEqual([['Alpha', '1', 'true']]);
+    expect(rowNames()).toEqual(['Xavier Xu']);
+    cleanup();
+    mount(deserialize(serialize(box.state)).state); // a reload: the saved state is read back
+    expect(chips()).toEqual([['Alpha', '1', 'true']]);
+    expect(rowNames()).toEqual(['Xavier Xu']);
+  });
+  it('nothing dispatched from a team page can reach the user’s roster, lineups or Trade Lab draft', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    searchAdd('Xavier');
+    const roster = box.state.roster;
+    act(() => document.querySelector<HTMLElement>('.rrow .name-link')?.click());
+    expect(box.state.roster).toBe(roster);
+    expect(box.state.scenario).toEqual({ drops: [], adds: [] });
+  });
+});

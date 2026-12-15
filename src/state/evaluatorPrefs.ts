@@ -48,6 +48,11 @@ export interface EvaluatorPrefs {
   /** Custom range dates as typed (empty until entered); validated against the latest complete night where they are used. */
   windowFrom: string;
   windowTo: string;
+  /**
+   * The Player Rankings pool (Batch C): 'all' (the league-wide player pool, the default), 'me' (the user's own team) or 'opp:<team id>' (one of their Opponent Teams). Read back through `activePool`, so a team
+   * that was deleted shows as All Players; the saved value is kept as it was.
+   */
+  pool: string;
 }
 
 export type StatsWindowKind = 'days' | 'range';
@@ -55,7 +60,7 @@ export type StatsWindowKind = 'days' | 'range';
 export type HistoricalBasis = 'full-season' | 'per-game';
 
 export function defaultEvaluatorPrefs(): EvaluatorPrefs {
-  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season', window: null, windowDays: WINDOW_DAYS_DEFAULT, windowFrom: '', windowTo: '' };
+  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season', window: null, windowDays: WINDOW_DAYS_DEFAULT, windowFrom: '', windowTo: '', pool: 'all' };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -97,7 +102,8 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   const windowDays = typeof data.windowDays === 'number' ? (parseWindowDays(data.windowDays) ?? base.windowDays) : base.windowDays;
   const windowFrom = typeof data.windowFrom === 'string' ? data.windowFrom : '';
   const windowTo = typeof data.windowTo === 'string' ? data.windowTo : '';
-  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis, window, windowDays, windowFrom, windowTo };
+  const pool = typeof data.pool === 'string' && (data.pool === 'all' || data.pool === 'me' || (data.pool.startsWith('opp:') && data.pool.length > 4 && data.pool.length < 80)) ? data.pool : 'all';
+  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis, window, windowDays, windowFrom, windowTo, pool };
 }
 
 /**
@@ -121,7 +127,7 @@ export function togglePin(prefs: EvaluatorPrefs, nhlId: number): EvaluatorPrefs 
 }
 
 /** What can be saved: the window fields are optional so a caller that predates them (a saved-prefs fixture) still works; absent ones are saved as the defaults. */
-type SavablePrefs = Omit<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo'> & Partial<Pick<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo'>>;
+type SavablePrefs = Omit<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool'> & Partial<Pick<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool'>>;
 
 export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
   return JSON.stringify({
@@ -135,6 +141,7 @@ export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
     windowDays: prefs.windowDays ?? WINDOW_DAYS_DEFAULT,
     windowFrom: prefs.windowFrom ?? '',
     windowTo: prefs.windowTo ?? '',
+    pool: prefs.pool ?? 'all',
   });
 }
 

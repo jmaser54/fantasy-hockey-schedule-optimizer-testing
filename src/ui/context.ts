@@ -32,6 +32,11 @@ export interface TeamCaps {
   starrable?: boolean;
   /** The roster entry's opening tool (default: paste). The opponent's opens on search: players are added by name. */
   entryMode?: 'search' | 'paste' | 'image';
+  /**
+   * A persistent Opponent Team's roster page (Batch C). Its roster edits are plain `addPlayers` / `removePlayer` / `updateEntry` actions (no planner, no confirmation, no limits), and a player on the user's
+   * team or another Opponent Team cannot be added: `claimedElsewhere` names the team that has them (null: free to add).
+   */
+  persistent?: { claimedElsewhere: (playerId: string) => string | null };
   /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */
   labels?: { changed?: string; optimized?: string; note?: string; reset?: string; /** Roster entry copy: "your" by default, "the opponent's" for the opponent's roster. */ owner?: string };
 }

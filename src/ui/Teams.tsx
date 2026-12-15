@@ -1,16 +1,18 @@
 /**
- * Teams (Batch 1, 2026-12-13). My Team is the existing roster page (`RosterView`, rendered by App) under a compact team-name field (2026-12-14); Opponent Teams is a placeholder until
- * persistent opponent records exist. The only saved state written here is the user's team name.
+ * Teams (Batch 1, 2026-12-13). My Team is the existing roster page (`RosterView`, rendered by App) under a compact team-name field (2026-12-14). Opponent Teams (Batch C) manages the user's persistent
+ * Opponent Teams: create, rename, delete (with a confirmation) and each team's roster, which reuses the roster page in a scoped context (`opponentTeamScope.ts`).
  */
 import { useEffect, useRef, useState } from 'react';
-import { TEAM_NAME_MAX } from '../state/appState.ts';
-import { useApp } from './context.ts';
+import { cleanTeamName, OPPONENT_TEAMS_MAX, TEAM_NAME_MAX, teamNameIssue } from '../state/appState.ts';
+import { Ctx, useApp } from './context.ts';
+import { RosterView } from './Roster.tsx';
+import { opponentTeamCtx } from './opponentTeamScope.ts';
 
 /**
  * A team's name, edited in place: saved when the field loses focus or Enter is pressed, restored by Escape. Presentational (name, placeholder and `onSave` come from the caller), so the
  * same field can head an opponent's page later.
  */
-export function TeamNameField({ name, placeholder, onSave, label = 'Team name' }: { name: string; placeholder: string; onSave: (name: string) => void; label?: string }) {
+export function TeamNameField({ name, placeholder, onSave, label = 'Team name', id = 'team-name-input' }: { name: string; placeholder: string; /** Returning false means the name was refused: the field goes back to the saved name. */ onSave: (name: string) => boolean | void; label?: string; id?: string }) {
   const [draft, setDraft] = useState(name);
   useEffect(() => setDraft(name), [name]);
   const cancelled = useRef(false);
@@ -18,14 +20,15 @@ export function TeamNameField({ name, placeholder, onSave, label = 'Team name' }
     if (cancelled.current) {
       cancelled.current = false;
       setDraft(name);
-    } else if (draft.trim() !== name) onSave(draft);
-    else setDraft(name);
+    } else if (draft.trim() !== name) {
+      if (onSave(draft) === false) setDraft(name);
+    } else setDraft(name);
   };
   return (
     <div className="team-name">
-      <label htmlFor="team-name-input">{label}</label>
+      <label htmlFor={id}>{label}</label>
       <input
-        id="team-name-input"
+        id={id}
         type="text"
         value={draft}
         placeholder={placeholder}
@@ -52,16 +55,136 @@ export function MyTeamHeader() {
   return <TeamNameField name={state.teamName} placeholder="My Team" onSave={(name) => dispatch({ type: 'setTeamName', name })} />;
 }
 
+
+let lastSelected: string | null = null;
+
+const issueText = (issue: 'empty' | 'taken', name: string) => (issue === 'empty' ? 'Enter a team name.' : `A team named “${cleanTeamName(name)}” already exists.`);
+
 export function OpponentTeamsView() {
+  const root = useApp();
+  const { state, dispatch, toast } = root;
+  const [selectedId, setSelected] = useState<string | null>(lastSelected);
+  const selected = state.opponents.find((t) => t.id === selectedId) ?? state.opponents[0];
+  useEffect(() => {
+    lastSelected = selected?.id ?? null;
+  }, [selected?.id]);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => setConfirmDelete(false), [selected?.id]);
+  const full = state.opponents.length >= OPPONENT_TEAMS_MAX;
+
+  const create = () => {
+    const issue = teamNameIssue(state, draft);
+    if (issue) return setError(issueText(issue, draft));
+    const id = `opp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    dispatch({ type: 'opponentCreate', id, name: draft });
+    setSelected(id);
+    setDraft('');
+    setError(null);
+    toast(`Added ${cleanTeamName(draft)}`);
+  };
+  const rename = (name: string): boolean => {
+    if (!selected) return false;
+    const issue = teamNameIssue(state, name, selected.id);
+    if (issue) {
+      toast(issueText(issue, name));
+      return false;
+    }
+    dispatch({ type: 'opponentRename', id: selected.id, name });
+    return true;
+  };
+  const remove = () => {
+    if (!selected) return;
+    const next = state.opponents.find((t) => t.id !== selected.id);
+    dispatch({ type: 'opponentDelete', id: selected.id });
+    setSelected(next?.id ?? null);
+    setConfirmDelete(false);
+    toast(`Deleted ${selected.name}`);
+  };
+
   return (
-    <section className="panel" aria-label="Opponent Teams">
-      <div className="panel-head">
-        <h2>Opponent Teams</h2>
-      </div>
-      <div className="panel-body">
-        <p>Coming soon: keep a record of each opponent’s roster here, so the Matchup Planner can start from it.</p>
-        <p className="small muted">Until then, the Matchup Planner’s Opponent Roster step works as it always has.</p>
-      </div>
-    </section>
+    <div className="stack">
+      <section className="panel" aria-label="Opponent Teams">
+        <div className="panel-head">
+          <h2>Opponent Teams</h2>
+        </div>
+        <div className="panel-body opp-teams">
+          <form
+            className="opp-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              create();
+            }}
+          >
+            <label htmlFor="opp-new-name">New team</label>
+            <input
+              id="opp-new-name"
+              type="text"
+              value={draft}
+              placeholder="Opponent team name"
+              maxLength={TEAM_NAME_MAX}
+              autoComplete="off"
+              disabled={full}
+              aria-invalid={!!error}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(null);
+              }}
+            />
+            <button className="btn primary" type="submit" disabled={full}>
+              Add Team
+            </button>
+          </form>
+          {error && <p className="small opp-error" role="alert">{error}</p>}
+          {full && <p className="small muted">You can keep up to {OPPONENT_TEAMS_MAX} Opponent Teams.</p>}
+          {state.opponents.length === 0 ? (
+            <p className="small muted">Add the other teams in your league to keep their rosters here and research them in the Stats Normalizer.</p>
+          ) : (
+            <div className="opp-list" role="group" aria-label="Your Opponent Teams">
+              {state.opponents.map((t) => (
+                <button key={t.id} type="button" className="opp-chip" aria-pressed={t.id === selected?.id} onClick={() => setSelected(t.id)}>
+                  <span className="opp-chip-name">{t.name}</span>
+                  <span className="count">{t.roster.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+      {selected && (
+        <section className="stack" aria-label={`${selected.name} roster`}>
+          <div className="panel">
+            <div className="panel-body opp-selected">
+              <TeamNameField id="opp-team-name" key={selected.id} name={selected.name} placeholder="Team name" label="Team name" onSave={rename} />
+              {confirmDelete ? (
+                <div className="opp-confirm" role="alertdialog" aria-label={`Delete ${selected.name}`}>
+                  <span>
+                    Delete {selected.name}
+                    {selected.roster.length > 0 ? ` and its ${selected.roster.length} player${selected.roster.length === 1 ? '' : 's'}` : ''}? This can’t be undone.
+                  </span>
+                  <span className="opp-confirm-btns">
+                    <button type="button" className="btn small danger" onClick={remove}>
+                      Delete
+                    </button>
+                    <button type="button" className="btn small" onClick={() => setConfirmDelete(false)}>
+                      Cancel
+                    </button>
+                  </span>
+                </div>
+              ) : (
+                <button type="button" className="clear-roster-btn opp-delete" onClick={() => setConfirmDelete(true)}>
+                  Delete Team
+                </button>
+              )}
+            </div>
+          </div>
+          {/* The same roster page the user's own team uses, scoped to this team: its edits reach this team's roster only. */}
+          <Ctx.Provider value={opponentTeamCtx(root, selected)} key={selected.id}>
+            <RosterView />
+          </Ctx.Provider>
+        </section>
+      )}
+    </div>
   );
 }

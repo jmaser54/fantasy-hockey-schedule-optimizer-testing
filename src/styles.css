@@ -1399,7 +1399,10 @@ html.card-open, html.card-open body { overflow: hidden; }
 .btn.act-ir:hover { background: var(--warn-soft); filter: brightness(0.97); }
 .btn.act-activate { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn.act-activate:hover { background: var(--accent-soft); filter: brightness(0.97); }
+.btn.act-trade { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn.act-trade:hover { filter: brightness(0.97); }
 .card-chip-mine { color: var(--good); border-color: var(--good); }
+.card-chip-team { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 
 /* Guided full-roster Add (Batch 3): a minimal list, name on the left, Drop and Move to IR on the right. */
 .guided { max-width: 640px; }
@@ -1451,4 +1454,30 @@ html.card-open, html.card-open body { overflow: hidden; }
 }
 @media (max-width: 420px) {
   .r-ir-pre { display: none; }
+}
+
+/* Opponent Teams (Batch C): the team list, the selected team's name row and the Stats Normalizer's pool selector. */
+.opp-teams { display: flex; flex-direction: column; gap: 10px; }
+.opp-add { display: flex; align-items: center; gap: 8px; }
+.opp-add label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }
+.opp-add input { flex: 1 1 260px; min-width: 0; max-width: 360px; font-size: 16px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.opp-add .btn { flex: none; }
+.opp-error { color: var(--bad); margin: 0; }
+.opp-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.opp-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.opp-chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.opp-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opp-selected { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.opp-selected .team-name { margin: 0; flex: 1 1 260px; min-width: 0; }
+.opp-confirm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; flex: 1 1 100%; }
+.opp-confirm-btns { display: inline-flex; gap: 6px; }
+.eval-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.pool-pick { display: inline-flex; min-width: 0; }
+.pool-pick select { max-width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px; font-size: 14px; font-weight: 600; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+@media (max-width: 600px) {
+  .opp-add { flex-wrap: wrap; }
+  .opp-add input { max-width: none; flex-basis: 100%; order: 2; }
+  .opp-add .btn { order: 3; }
+  .pool-pick { flex: 1 1 100%; }
+  .pool-pick select { width: 100%; }
 }

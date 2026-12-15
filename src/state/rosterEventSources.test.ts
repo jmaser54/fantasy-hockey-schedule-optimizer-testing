@@ -17,7 +17,7 @@ describe('roster event sources: UI dispatch sites', () => {
     const all = sources.flatMap((s) => s.text.match(/type: 'addPlayers'(?! \|)[^}]*/g) ?? []);
     expect(all.length).toBeGreaterThan(0);
     expect(all.every((m) => /source: 'import'/.test(m))).toBe(true);
-    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 2 }); // importText, the import review's Done
+    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 4 }); // importText, the import review's Done, and (Batch C) an Opponent Team's search and custom-player additions: plain additions to that team's own list
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
@@ -29,7 +29,7 @@ describe('roster event sources: UI dispatch sites', () => {
     expect(count(/type: 'applyIrChange'/g)).toEqual({ 'Lineup.tsx': 1 }); // routed to an IR move
     expect(count(/type: 'scenarioApply'/g)).toEqual({ 'Trades.tsx': 1 }); // routed to one multi-operation transaction
     expect(count(/type: 'clearRoster'/g)).toEqual({ 'Roster.tsx': 1 }); // a deliberate full reset; keeps history on a save with a timeline
-    expect(count(/type: 'replacePlayer'/g)).toEqual({ 'App.tsx': 1 }); // an id change, not membership
+    expect(count(/type: 'replacePlayer'/g)).toEqual({ 'App.tsx': 2 }); // an id change, not membership (the user's roster, and each Opponent Team's)
     expect(count(/type: 'matchupReplaceId'/g)).toEqual({ 'App.tsx': 1 });
     // updateEntry: stars (common.tsx), position overrides and reset (Roster.tsx), and the opponent's scenario IR / Activate (routed).
     expect(count(/type: 'updateEntry'/g)).toEqual({ 'common.tsx': 1, 'Roster.tsx': 4 });

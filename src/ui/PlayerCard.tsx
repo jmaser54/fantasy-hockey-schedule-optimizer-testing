@@ -8,6 +8,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
 import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
 import { cardLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
+import { entryForNhlId } from '../domain/teamOwnership.ts';
+import { useTradeTarget } from './tradeContext.ts';
 import { resolveCardTarget, type CardTarget } from '../domain/cardActions.ts';
 import { CardActions } from './CardActions.tsx';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
@@ -18,6 +20,8 @@ import { formatRating, formatRostered, usePlayerRater } from './usePlayerRater.t
 interface OpenCard extends CardContext {
   /** The one team this card may change (My Team), or null: no roster action is offered. Fixed when the card opens, from where it opened. */
   target: CardTarget;
+  /** Opened from the Stats Normalizer: the card names the persistent Opponent Team that has the player, and offers Trade for that player instead of Add. */
+  teams: boolean;
   nhlId: number;
   name: string;
   opener: HTMLElement | null;
@@ -61,13 +65,15 @@ export function PlayerName({ nhlId, name, inButton = false, className, team, rea
  * Trade Lab). A card opens with a target only when both the opening name and this page allow it, and it closes by itself when the page changes, so a review opened on one page can never
  * be confirmed on another.
  */
-export function PlayerCardProvider({ children, contextKey, actionsAllowed = true }: { children: ReactNode; contextKey?: string; actionsAllowed?: boolean }) {
+export function PlayerCardProvider({ children, contextKey, actionsAllowed = true, teamsShown = false }: { children: ReactNode; contextKey?: string; actionsAllowed?: boolean; /** The page is the Stats Normalizer: its cards show the fantasy team that has the player. */ teamsShown?: boolean }) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const allowed = useRef(actionsAllowed);
   allowed.current = actionsAllowed;
+  const teamsOn = useRef(teamsShown);
+  teamsOn.current = teamsShown;
   const open = useCallback(
     (nhlId: number, name: string, opener: HTMLElement | null, context: CardContext & { target: CardTarget }) =>
-      setCard({ nhlId, name, opener, ...context, target: allowed.current ? context.target : null }),
+      setCard({ nhlId, name, opener, ...context, target: allowed.current ? context.target : null, teams: teamsOn.current }),
     [],
   );
   useEffect(() => {
@@ -160,6 +166,13 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   );
   const myName = state.teamName || 'Your Team'; // read from the saved state on every render: a renamed team shows at once
   const labels = cardLabels(card.team, owner, myName);
+  // Stats Normalizer cards (Batch C): the persistent Opponent Team that has the player, by its own name. Read only from the user's saved teams: a Matchup Planner opponent never counts, and a player on no known
+  // team shows no label at all (the app cannot know who else has them, so never "Available").
+  const oppTeam = useMemo(
+    () => (card.teams && card.team === 'me' && owner.status === 'out' ? state.opponents.find((t) => entryForNhlId(t.roster, card.nhlId, resolve)) : undefined),
+    [card.teams, card.team, card.nhlId, owner.status, state.opponents, resolve],
+  );
+  const trade = useTradeTarget();
   const positions = useMemo(() => {
     if (!player) return [];
     const mine = owner.entry;
@@ -218,14 +231,25 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             </div>
           </div>
         </div>
-        {(card.team === 'opponent' || labels.current || labels.scheduled) && (
+        {(card.team === 'opponent' || labels.current || labels.scheduled || oppTeam) && (
           <div className="card-status" aria-label="Team ownership">
             {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
             {labels.current && <span className={`card-chip card-chip-${card.team === 'opponent' ? owner.status : 'mine'}`}>{labels.current}</span>}
+            {oppTeam && <span className="card-chip card-chip-team" title="One of your Opponent Teams">{oppTeam.name}</span>}
             {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
           </div>
         )}
-        {card.target === 'my-team' && player && card.team === 'me' && (
+        {card.target === 'my-team' && player && card.team === 'me' && oppTeam && trade && (
+          <div className="card-actions" role="group" aria-label={`${oppTeam.name} player`}>
+            <button type="button" className="btn small act-trade" onClick={() => { trade.start(player.id); onClose(); }}>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Trade
+            </button>
+          </div>
+        )}
+        {card.target === 'my-team' && player && card.team === 'me' && !oppTeam && (
           <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} teamName={myName} onDone={onClose} />
         )}
         <div className="card-metrics">

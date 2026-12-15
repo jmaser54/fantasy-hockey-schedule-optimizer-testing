@@ -24,7 +24,7 @@ export const players = [
   P('x', 'Xavier Xu', 'ZZZ', 11), P('y', 'Yuri Young', 'YYY', 12), P('z', 'Zane Zed', 'XXX', 13), P('w', 'Walt West', 'ZZZ', 14),
   P('gk', 'Gus Keeper', 'GKA', 21, ['G']), P('gx', 'Gil Xeno', 'GKZ', 22, ['G']),
 ];
-const dir = new Map(players.map((p) => [p.id, p]));
+const baseDir = new Map(players.map((p) => [p.id, p]));
 export const window2: Window = { id: 'thisWeek', name: 'This Week', start: D1, end: D2, dates: [D1, D2] };
 
 /** The user's own team: a few skaters and a goalie, set as the saved roster. */
@@ -42,17 +42,19 @@ export interface HarnessBox {
 }
 
 /** Hosts `children` in an app context whose state is the real reducer's; `box` always holds the latest state. `show` mounts or unmounts the view (navigating away and back). */
-export function Host({ initial, box, show = true, children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; children: ReactNode }) {
+export function Host({ initial, box, show = true, extra = [], children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; /** More players for the directory (a test that needs a long list). */ extra?: readonly Player[]; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initial);
   box.state = state;
   box.dispatch = dispatch;
   box.setPeriodMode ??= vi.fn();
   box.toast ??= vi.fn();
   const ctx = useMemo<AppCtx>(() => {
+    const dir = extra.length ? new Map([...baseDir, ...extra.map((p) => [p.id, p] as const)]) : baseDir;
+    const directory = extra.length ? [...players, ...extra] : players;
     const roster = toLineupPlayers(state.roster, new Map(state.roster.flatMap((e) => (dir.has(e.playerId) ? [[e.playerId, dir.get(e.playerId)!] as const] : []))));
     const days = optimizeDates(window2.dates, roster, state.league, schedule, state.manual);
     return {
-      state, dispatch, data: { schedule, players, teams: [], season: '20262027' }, teams: new Map(), toast: box.toast as never, resolve: (id: string) => dir.get(id),
+      state, dispatch, data: { schedule, players: directory, teams: [], season: '20262027' }, teams: new Map(), toast: box.toast as never, resolve: (id: string) => dir.get(id),
       windows: [window2], playoffWindows: [], weekWindow: window2, selected: window2, lineupPlayers: roster, days,
       summarizeWindow: (w: Window, d = days, r = roster) => summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), r, w.start, w.end),
       transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),

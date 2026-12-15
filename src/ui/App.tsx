@@ -23,6 +23,7 @@ import { ContactForm } from './Contact.tsx';
 import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { GuidedAdd } from './GuidedAdd.tsx';
+import { TradeTargetCtx } from './tradeContext.ts';
 import { GuidedAddCtx } from './guidedAddContext.ts';
 import { useGuidedAddFlow } from './guidedAddFlow.ts';
 import { LineupView } from './Lineup.tsx';
@@ -187,6 +188,22 @@ export function App() {
     setAbout(false);
   };
   const guided = useGuidedAddFlow<TabId>(tab, about, go, 'roster');
+  // Trade (Batch C): from a Stats Normalizer card of a player on a persistent Opponent Team. The player joins Trade Lab's draft as an acquisition, as Trade Lab's own search would add them, and Trade Lab opens;
+  // nothing is written to any roster here. Reads the stored draft at click time.
+  const scenarioRef = useRef(state.scenario);
+  scenarioRef.current = state.scenario;
+  const goRef = useRef(go);
+  goRef.current = go;
+  const tradeTarget = useMemo(
+    () => ({
+      start: (playerId: string) => {
+        const sc = scenarioRef.current;
+        if (!sc.adds.includes(playerId)) dispatch({ type: 'scenario', scenario: { ...sc, adds: [...sc.adds, playerId] } });
+        goRef.current('trades');
+      },
+    }),
+    [],
+  );
   // Braces matter: newer browsers return a Promise from scrollTo, and an effect must not return one (React treats it as cleanup).
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -203,7 +220,8 @@ export function App() {
 
   return (
     <GuidedAddCtx.Provider value={{ start: guided.start }}>
-    <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)}>
+    <TradeTargetCtx.Provider value={tradeTarget}>
+    <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)} teamsShown={!about && isEvaluatorTab(tab)}>
       <header className="topbar">
         <div className="topbar-inner">
           {/* Approved CalendarStick V1 logo (vector, brand/calendarstick-v1.svg; this is its tight crop) beside the name in the site's own font. */}
@@ -315,6 +333,7 @@ export function App() {
       {contactOpen && <ContactModal onClose={() => setContactOpen(false)} onSent={() => { setContactOpen(false); setToastMsg('Message sent. Thanks for getting in touch!'); }} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </PlayerCardProvider>
+    </TradeTargetCtx.Provider>
     </GuidedAddCtx.Provider>
   );
 }
@@ -417,6 +436,15 @@ function Ready(props: {
       if (p && p.id !== e.playerId) baseDispatch({ type: 'replacePlayer', from: e.playerId, to: p.id });
     }
   }, [lookup, book, baseDispatch]);
+  // The same for each Opponent Team's roster.
+  useEffect(() => {
+    for (const t of state.opponents) {
+      for (const e of t.roster) {
+        const p = lookup.resolve(e.playerId);
+        if (p && p.id !== e.playerId) baseDispatch({ type: 'opponentRoster', id: t.id, action: { type: 'replacePlayer', from: e.playerId, to: p.id } });
+      }
+    }
+  }, [lookup, state.opponents, baseDispatch]);
 
   // The same for the ids the matchup holds (the opponent's roster, roster-membership intervals, matchup lineups, vacancy records): rewritten once, everywhere.
   useEffect(() => {
