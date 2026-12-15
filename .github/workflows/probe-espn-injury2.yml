@@ -1,0 +1,23 @@
+name: Probe ESPN injury request size (temporary)
+
+# TEMPORARY, Testing only: read-only diagnostic of request size options. Prints a summary to the job log; writes nothing. Deleted right after one run.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/probe-espn-injury2.mjs'
+      - '.github/workflows/probe-espn-injury2.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/probe-espn-injury2.mjs
