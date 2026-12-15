@@ -7,6 +7,7 @@
  */
 import { useRef, useState } from 'react';
 import { actionsFor, CARD_ACTION_LABEL, confirmQuestion, DONE_VERB, planErrors, requestFor, type CardAction } from '../domain/cardActions.ts';
+import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import type { RosterStatus } from '../domain/rosterTimeline.ts';
 import { easternToday } from '../domain/dates.ts';
@@ -42,7 +43,7 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
           <button key={a} type="button" className={LOOK[a].cls} onClick={() => {
             const p = plan(a);
             // A full active roster is not an error screen: the guided Add takes over (the card closes; the incoming player is kept there).
-            if (a === 'add' && guided && !p.valid && p.errors.length > 0 && p.errors.every((e) => e.code === 'over-roster')) {
+            if (a === 'add' && guided && refusedOnlyForFullRoster(p)) {
               guided.start(playerId);
               onDone();
               return;

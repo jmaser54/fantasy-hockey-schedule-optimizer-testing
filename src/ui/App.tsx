@@ -301,7 +301,8 @@ export function App() {
               </div>
             )}
             {!about && tab === 'roster' && guidedId && <GuidedAdd incomingId={guidedId} onDone={() => setGuidedId(null)} onCancel={() => setGuidedId(null)} />}
-            {!about && tab === 'roster' && !guidedId && <><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></>}
+            {/* Kept mounted (hidden) while the guided Add is open, so the search tools come back as they were. */}
+            {!about && tab === 'roster' && <div style={{ display: guidedId ? 'none' : 'contents' }}><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></div>}
             {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}

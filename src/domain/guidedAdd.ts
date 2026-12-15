@@ -49,3 +49,6 @@ export function guidedSummary(incoming: string, picks: GuidedPicks, nameOf: (id:
 
 /** The planner's refusal reasons other than the two limits the guided screen exists to resolve (e.g. the player is already on the roster). */
 export const otherErrors = (plan: TransactionPlan): string[] => plan.errors.filter((e) => e.code !== 'over-roster' && e.code !== 'over-ir').map((e) => e.message);
+
+/** True when the planner refuses an Add only because the active roster is full: the one refusal the guided Add resolves (any other refusal keeps its own message). */
+export const refusedOnlyForFullRoster = (plan: TransactionPlan): boolean => !plan.valid && plan.errors.length > 0 && plan.errors.every((e) => e.code === 'over-roster');

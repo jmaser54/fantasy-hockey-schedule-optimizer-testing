@@ -7,6 +7,8 @@ import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts'
 import { describeIssue, effectivePositions, validateRoster } from '../domain/roster.ts';
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
+import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
+import { useGuidedAdd } from './guidedAddContext.ts';
 import { PlayerSearch, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 import { ROSTER_RATER_COLUMNS } from './evaluatorFormat.ts';
 import { formatRating, formatRostered, raterNotes, usePlayerRater } from './usePlayerRater.ts';
@@ -39,6 +41,7 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
 /** `onGoLineup` is optional: the Matchup Planner's opponent roster has no lineup page to go to (no button then). */
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const { state, dispatch, resolve, toast, team, transact } = useApp();
+  const guided = useGuidedAdd();
   const owner = team?.labels?.owner ?? 'your';
   const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'search');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
@@ -72,6 +75,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);
     // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers`.
     const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
+    // The user's own roster only (an unscoped context): a full roster opens the guided Add with this player instead of a notification. The opponent's scenario pool keeps its own handling.
+    if (!team && guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
     if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
     dispatch({ type: 'rosterTransaction', plan });
     toast(`Added ${p.name}`);
@@ -342,7 +347,8 @@ function ImportReview(props: {
   onDone: (ids: string[]) => void;
   onRoster: ReadonlySet<string>;
 }) {
-  const { teams, dispatch, toast, transact } = useApp();
+  const { teams, dispatch, toast, transact, team } = useApp();
+  const guided = useGuidedAdd();
   const [creating, setCreating] = useState<string | null>(null);
   const owner = useApp().team?.labels?.owner ?? 'your';
   const lines = props.outcome.review;
@@ -370,7 +376,8 @@ function ImportReview(props: {
               if (plan.valid) {
                 dispatch({ type: 'rosterTransaction', plan });
                 toast(`Added ${p.name}`);
-              } else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
+              } else if (!team && guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
+              else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             }
             setCreating(null);
           }}
