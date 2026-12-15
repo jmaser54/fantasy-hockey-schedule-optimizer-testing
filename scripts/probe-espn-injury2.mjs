@@ -25,14 +25,15 @@ async function run(label, view, filter, extraHeaders = {}) {
 }
 const idsFilter = (ids) => JSON.stringify({ players: { filterIds: { value: ids } } });
 console.log('directory players with an ESPN id:', mine.length);
-await run('A control players_wl', 'players_wl', JSON.stringify({ filterActive: { value: true } }));
-await run('B kona unwrapped filterActive', 'kona_player_info', JSON.stringify({ filterActive: { value: true } }));
-await run('C kona wrapped filterActive limit 2000', 'kona_player_info', JSON.stringify({ players: { filterActive: { value: true }, limit: 2000 } }));
-await run('D kona filterIds (all our ESPN ids)', 'kona_player_info', idsFilter(mine));
-await run('E kona filterIds (50 ids)', 'kona_player_info', idsFilter(mine.slice(0, 50)));
-await run('F kona filterStatus ONTEAM+FREEAGENT+WAIVERS', 'kona_player_info', JSON.stringify({ players: { filterStatus: { value: ['FREEAGENT', 'WAIVERS', 'ONTEAM'] }, filterSlotIds: { value: [0, 1, 2, 3, 4, 5] }, limit: 2000 } }));
-await run('G kona_playercard (50 ids)', 'kona_playercard', idsFilter(mine.slice(0, 50)));
-await run('H players_wl + kona_player_info (50 ids)', 'players_wl&view=kona_player_info', idsFilter(mine.slice(0, 50)));
-await run('I no view, 50 ids', '', idsFilter(mine.slice(0, 50)));
-await run('J players_wl with filterIds (50)', 'players_wl', idsFilter(mine.slice(0, 50)));
-await run('K kona filterInjured?', 'kona_player_info', JSON.stringify({ players: { filterInjured: { value: true }, limit: 500 } }));
+const j = JSON.stringify;
+const ids50 = mine.slice(0, 50);
+await run('L kona unwrapped filterIds (50)', 'kona_player_info', j({ filterIds: { value: ids50 } }));
+await run('M kona unwrapped filterIds (all ours)', 'kona_player_info', j({ filterIds: { value: mine } }));
+await run('N kona unwrapped filterActive + limit 100', 'kona_player_info', j({ filterActive: { value: true }, limit: 100 }));
+await run('O kona unwrapped filterIds(50) + stats for 1 period', 'kona_player_info', j({ filterIds: { value: ids50 }, filterStatsForTopScoringPeriodIds: { value: 1, additionalValue: [] } }));
+await run('P kona unwrapped filterIds(50) + filterStatsForSplitTypeIds []', 'kona_player_info', j({ filterIds: { value: ids50 }, filterStatsForSplitTypeIds: { value: [] }, filterStatsForSeasonIds: { value: [] } }));
+await run('Q kona_playercard unwrapped filterIds(50)', 'kona_playercard', j({ filterIds: { value: ids50 } }));
+await run('R kona_playercard unwrapped filterIds(all ours)', 'kona_playercard', j({ filterIds: { value: mine } }));
+await run('S players_wl unwrapped filterIds(50)', 'players_wl', j({ filterIds: { value: ids50 } }));
+await run('T players_wl + kona_player_info unwrapped filterActive', 'players_wl&view=kona_player_info', j({ filterActive: { value: true } }));
+await run('U kona unwrapped filterInjured', 'kona_player_info', j({ filterActive: { value: true }, filterInjured: { value: true } }));
