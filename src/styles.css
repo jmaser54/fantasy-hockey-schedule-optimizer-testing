@@ -1439,14 +1439,10 @@ html.card-open, html.card-open body { overflow: hidden; }
 .guided-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border); }
 .guided-row:first-child { border-top: 0; }
 .guided-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.guided-row .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
-.guided-row .btn.danger-outline { color: var(--bad); border-color: var(--bad); background: transparent; }
-.guided-row .btn.danger-outline.selected { background: var(--bad); color: #fff; }
-.guided-row .btn.act-ir-outline { color: var(--warn); border-color: var(--warn); background: transparent; }
-.guided-row .btn.act-ir-outline.selected { background: var(--warn); color: #fff; }
-.guided-row .btn.selected { font-weight: 700; }
-@media (max-width: 600px) {
-  .guided-row { flex-wrap: wrap; }
-  .guided-name { flex-basis: 100%; }
-  .guided-row .btn { flex: 1 1 0; justify-content: center; }
+.guided-row .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 36px; padding: 0 9px; font-size: 13px; }
+/* The same red Drop and amber Move to IR as on the Player Card (.btn.danger, .btn.act-ir); a chosen action gets a ring. */
+.guided-row .btn.selected { outline: 2px solid var(--text); outline-offset: 2px; font-weight: 700; }
+@media (max-width: 360px) {
+  .guided-row { gap: 4px; padding: 4px 6px; }
+  .guided-row .btn { padding: 0 7px; gap: 4px; }
 }

@@ -14,11 +14,11 @@ import { useApp } from './context.ts';
 import { useGuidedAdd } from './guidedAddContext.ts';
 
 /** Each action's look: the site's own button, with its green (Add), destructive (Drop), amber (Move to IR) or accent (Activate) colour and a small icon. */
-const LOOK: Record<CardAction, { cls: string; path: string; turn?: boolean }> = {
-  add: { cls: 'btn small act-add', path: 'M8 3v10M3 8h10' },
-  drop: { cls: 'btn small danger', path: 'M6 2.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4M2 14c0-2.6 1.8-4.2 4-4.2s4 1.6 4 4.2M11 7h4' }, // a person with a minus
-  ir: { cls: 'btn small act-ir', path: 'M5 5.2h6a2.8 2.8 0 0 1 0 5.6H5a2.8 2.8 0 0 1 0-5.6zM7 5.2v5.6M9 5.2v5.6', turn: true }, // a Band-Aid, drawn flat and turned 45°
-  activate: { cls: 'btn small act-activate', path: 'M8 13V6M5 8.5L8 5.5L11 8.5M4 3h8' },
+export const LOOK: Record<CardAction, { cls: string; path: string; turn?: boolean; size: number }> = {
+  add: { cls: 'btn small act-add', path: 'M8 3v10M3 8h10', size: 12 },
+  drop: { cls: 'btn small danger', path: 'M6 2a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2M1.5 14.5c0-3 2-5 4.5-5s4.5 2 4.5 5M11.5 7h3.5', size: 13 }, // a person with a minus
+  ir: { cls: 'btn small act-ir', path: 'M4.5 4.5h7a3 3 0 0 1 0 7h-7a3 3 0 0 1 0-7zM6.5 4.5v7M9.5 4.5v7M8 6.7h.01M8 9.3h.01', turn: true, size: 15 }, // a Band-Aid, drawn flat and turned 45°
+  activate: { cls: 'btn small act-activate', path: 'M8 13V6M5 8.5L8 5.5L11 8.5M4 3h8', size: 12 },
 };
 
 interface Pending {
@@ -49,7 +49,7 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
             }
             setPending({ action: a, plan: p, updated: false });
           }}>
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width={LOOK[a].size} height={LOOK[a].size} aria-hidden="true">
               <path d={LOOK[a].path} transform={LOOK[a].turn ? 'rotate(-45 8 8)' : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             {CARD_ACTION_LABEL[a]}

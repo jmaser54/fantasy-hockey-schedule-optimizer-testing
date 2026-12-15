@@ -6,9 +6,9 @@ import { useMemo, useRef, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { guidedRequest, guidedSummary, irBlocked, otherErrors, togglePick, type GuidedPick, type GuidedPicks } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
+import { LOOK } from './CardActions.tsx';
 import { useApp } from './context.ts';
 
-const ICON: Record<GuidedPick, string> = { drop: 'M6 2.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4M2 14c0-2.6 1.8-4.2 4-4.2s4 1.6 4 4.2M11 7h4', ir: 'M5 5.2h6a2.8 2.8 0 0 1 0 5.6H5a2.8 2.8 0 0 1 0-5.6zM7 5.2v5.6M9 5.2v5.6' };
 
 export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string; onDone: () => void; onCancel: () => void }) {
   const { state, transact, dispatch, toast, resolve } = useApp();
@@ -88,13 +88,13 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
                   <button
                     key={k}
                     type="button"
-                    className={`btn small ${k === 'drop' ? 'danger-outline' : 'act-ir-outline'}${chosen === k ? ' selected' : ''}`}
+                    className={`${LOOK[k].cls}${chosen === k ? ' selected' : ''}`}
                     aria-pressed={chosen === k}
                     disabled={disabled}
                     onClick={() => pick(e.playerId, k)}
                   >
-                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                      <path d={ICON[k]} transform={k === 'ir' ? 'rotate(-45 8 8)' : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <svg viewBox="0 0 16 16" width={LOOK[k].size} height={LOOK[k].size} aria-hidden="true">
+                      <path d={LOOK[k].path} transform={LOOK[k].turn ? 'rotate(-45 8 8)' : undefined} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                     {k === 'drop' ? 'Drop' : 'Move to IR'}
                   </button>

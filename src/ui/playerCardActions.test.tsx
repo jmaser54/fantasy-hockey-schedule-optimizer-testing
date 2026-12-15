@@ -434,13 +434,13 @@ describe('ownership wording and styling (2026-12-14)', () => {
     expect(actionNames()).toEqual(['Add']);
     expect(within(actions()!).getByRole('button').textContent).toBe('Add');
   });
-  it('Move to IR carries a 12px icon, the same size as Add and Drop', () => {
+  it('Drop (13px) and Move to IR (15px) icons are drawn a little larger than Add’s 12px, as their artwork is lighter', () => {
     mount(team());
     open('Aaron Able');
-    for (const label of ['Drop', 'Move to IR']) {
-      const svg = within(actions()!).getByRole('button', { name: label }).querySelector('svg')!;
-      expect(svg.getAttribute('width')).toBe('12');
-      expect(svg.getAttribute('height')).toBe('12');
+    for (const [label, size] of [['Drop', '13'], ['Move to IR', '15']]) {
+      const svg = within(actions()!).getByRole('button', { name: label! }).querySelector('svg')!;
+      expect(svg.getAttribute('width')).toBe(size);
+      expect(svg.getAttribute('height')).toBe(size);
     }
   });
   it('a player who is only in the Matchup Planner scenario opponent’s pool is not shown as owned by anyone on a normal card', () => {
