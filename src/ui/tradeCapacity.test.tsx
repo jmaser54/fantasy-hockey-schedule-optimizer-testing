@@ -111,6 +111,24 @@ describe('Trade Lab: injured players are tradeable, but an IR slot never makes r
     fireEvent.click(simulate());
     expect(fits.state.tradeSim).toMatchObject({ adds: ['y'], drops: ['a'] });
   });
+  it('the same rule applies to every incoming player: a healthy 1-for-2 into a full roster with an open IR slot is refused exactly like an injured one', () => {
+    const s = team(4, 1, { adds: ['y', 'z'], drops: ['a'] }); // neither is injured
+    const box = mount(s, {});
+    expect(screen.getByRole('alert').textContent).toMatch(/needs room on your roster/);
+    expect(simulate().disabled).toBe(true);
+    expect(apply(box.state)).toBe(box.state);
+  });
+  it('players leaving in the same trade free active spots: the complete resulting roster decides, for healthy and injured players alike', () => {
+    for (const [adds, espn] of [[['y', 'z'], {}], [['x', 'z'], { x: 'OUT' }], [['x', 'y', 'z'], { x: 'OUT', y: 'INJURY_RESERVE' }]] as const) {
+      const drops = adds.length === 3 ? ['a', 'b', 'c'] : ['a', 'b'];
+      const s = team(4, 1, { adds: [...adds], drops });
+      expect(apply(s).roster.map((e) => e.playerId).sort()).toEqual(['gk', ...(adds.length === 3 ? [] : ['c']), ...adds].sort());
+      cleanup();
+      mount(s, { ...espn });
+      expect(screen.queryByRole('alert')).toBeNull();
+      cleanup();
+    }
+  });
   it('an injured player can still be found and added to a trade (nothing filters him out)', () => {
     const box = mount(team(4, 1));
     const input = screen.getByPlaceholderText(/Find a player/i);
