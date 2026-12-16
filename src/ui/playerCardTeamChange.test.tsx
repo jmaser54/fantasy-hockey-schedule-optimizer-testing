@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GameLogFile, GameLogRow } from '../data/format.ts';
+import type { Player } from '../domain/types.ts';
+import { PlayerCardHost, PlayerName } from './PlayerCard.tsx';
+import { Host, seeded } from './simHarness.tsx';
+
+vi.mock('./usePlayerRater.ts', async (orig) => ({
+  ...(await orig<typeof import('./usePlayerRater.ts')>()),
+  usePlayerRater: () => ({ ready: true, of: () => undefined, historical: false, rostered: () => null, posRank: () => undefined, ratings: undefined, file: undefined }),
+}));
+const zero = Array(15).fill(0);
+const row = (date: string, team: string, opp: string): GameLogRow => [date, opp, 1, team, 'p', ...zero];
+const LOGS: Record<number, GameLogFile> = {
+  // Aaron Able (nhl 1): two games for WPG, then two for NSH.
+  1: { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-12-15', nhlId: 1, kind: 'S', games: [row('2026-11-26', 'WPG', 'BOS'), row('2026-11-28', 'WPG', 'TOR'), row('2026-12-13', 'NSH', 'DAL'), row('2026-12-15', 'NSH', 'CHI')] },
+  // Bruno Baker (nhl 2): one team all season.
+  2: { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-12-15', nhlId: 2, kind: 'S', games: [row('2026-11-26', 'BBB', 'BOS'), row('2026-11-28', 'BBB', 'TOR')] },
+};
+vi.mock('../data/load.ts', async (orig) => ({ ...(await orig<typeof import('../data/load.ts')>()), loadGameLog: async (id: number) => ({ status: 'ok' as const, file: LOGS[id] }) }));
+
+afterEach(cleanup);
+
+// Nino Nash (nhl 99): the directory's team history has the WPG -> NSH move on 12/5, between his last WPG game and his first NSH game.
+const NASH: Player = { id: 'n', name: 'Nino Nash', team: 'NSH', positions: ['RW'], eligibilitySource: 'nhl', nhlId: 99, stints: [{ team: 'WPG', to: '2026-12-04' }, { team: 'NSH', from: '2026-12-05' }] };
+LOGS[99] = { ...LOGS[1]!, nhlId: 99 };
+
+function open(nhlId: number, name: string) {
+  render(
+    <Host initial={seeded()} box={{}} extra={[NASH]}>
+      <PlayerName nhlId={nhlId} name={name} />
+      <PlayerCardHost />
+    </Host>,
+  );
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
+describe('Player Card team-change marker', () => {
+  it('sits between the last game for the old team and the first for the new one', async () => {
+    open(1, 'Aaron Able');
+    const dialog = screen.getByRole('dialog');
+    const marker = await within(dialog).findByText(/WPG → NSH/);
+    const rows = [...dialog.querySelectorAll('tbody tr')];
+    const at = rows.indexOf(marker.closest('tr')!);
+    // Newest first: the two NSH games above, the two WPG games below.
+    expect(rows.slice(0, at).map((r) => r.querySelector('.card-c-date')?.textContent)).toEqual(['12/15', '12/13']);
+    expect(rows.slice(at + 1).map((r) => r.querySelector('.card-c-date')?.textContent)).toEqual(['11/28', '11/26']);
+    expect(dialog.querySelectorAll('.card-move')).toHaveLength(1);
+    // The simulated directory has no team history for him: no date is shown.
+    expect(marker.textContent).toBe('WPG → NSH');
+  });
+
+  it('adds the NHL roster date when the directory\'s team history agrees with the games', async () => {
+    open(99, 'Nino Nash');
+    const marker = await within(screen.getByRole('dialog')).findByText(/WPG → NSH/);
+    expect(marker.textContent).toBe('WPG → NSH · 12/5');
+    expect(marker.closest('tr')!.getAttribute('title')).toBe('WPG to NSH: on the NSH NHL roster from 12/5');
+  });
+
+  it('shows no marker for a player with one team', async () => {
+    open(2, 'Bruno Baker');
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByText('11/28');
+    expect(dialog.querySelector('.card-move')).toBeNull();
+  });
+});

@@ -8,9 +8,10 @@
  * Derived categories follow the Player Rater / normalizer definitions (src/domain/categoryStats.ts): PPA = PPP - PPG, SHA = SHP - SHG, STP* sums, HAT = 3+ goals,
  * DEF = a defenseman's points (forwards 0), ATOI = that game's ice time as m:ss. Goalies: W / L / OTL only from the official result, single-game SV% and GAA.
  */
-import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
+import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
 import { goalieFromRow, skaterFromRow } from './playerRater.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from './scoring.ts';
+import type { TeamStint } from './types.ts';
 
 export const NOT_PLAYED = '—';
 export const NOT_AVAILABLE = 'n/a';
@@ -175,4 +176,113 @@ export function cardSeasonRow(file: PlayerRaterFile | undefined, nhlId: number, 
     gs: [nn(t.gs), 'int'], w: [t.w, 'int'], l: [nn(t.l), 'int'], otl: [nn(t.otl), 'int'], sv: [sv, 'int'], ga: [ga, 'int'],
     svpct: [sv === null || sa === null || sa === 0 ? null : sv / sa, 'svpct'], gaa: [ga === null || toi === null || toi === 0 ? null : (ga * 3600) / toi, 'gaa'], so: [t.so, 'int'],
   });
+}
+
+/**
+ * A team change on the Player Card (owner request 2026-12-16): the boundary between a player's games for one NHL team and his games for the next, read from the game log's own
+ * rows (each row names the team whose game it is, from the NHL's boxscores). Nothing is estimated: the marker sits exactly between the last listed game for `before` and the first
+ * for `after` (the log lists no game in between, see src/data/pipeline/gamelogs.ts).
+ * `date` is the day the NHL roster first listed the player with `after`, from the player directory's team history (`stints`, recorded by the data refresh). It is given only when
+ * the directory has that exact move (`before` straight to `after`) and its day falls after the last `before` game and no later than the first `after` game; otherwise no date is
+ * shown (it would contradict the games, or there is no record of it).
+ */
+export interface CardTeamChange {
+  before: string;
+  after: string;
+  /** Date of the last listed game for `before`. */
+  lastBefore: string;
+  /** Date of the first listed game for `after`. */
+  firstAfter: string;
+  date?: string;
+}
+
+/**
+ * The team changes in a card's game rows (newest first, as the card lists them), keyed by the index of the row the marker sits directly above: the latest `before` game. The rows
+ * above it are the `after` team's. An empty map when every row is for one team.
+ */
+export function cardTeamChanges(games: readonly { date: string; team: string }[], stints?: readonly TeamStint[]): Map<number, CardTeamChange> {
+  const out = new Map<number, CardTeamChange>();
+  for (let i = 1; i < games.length; i++) {
+    const newer = games[i - 1]!;
+    const older = games[i]!;
+    if (!newer.team || !older.team || newer.team === older.team) continue;
+    const change: CardTeamChange = { before: older.team, after: newer.team, lastBefore: older.date, firstAfter: newer.date };
+    const moves = stints ?? [];
+    for (let k = 1; k < moves.length; k++) {
+      const from = moves[k]!.from;
+      if (moves[k - 1]!.team === change.before && moves[k]!.team === change.after && from !== undefined && from > change.lastBefore && from <= change.firstAfter) {
+        change.date = from;
+        break;
+      }
+    }
+    out.set(i, change);
+  }
+  return out;
+}
+
+/** One team game as the card's timeline needs it (a schedule game, from one team's side). */
+export interface TimelineTeamGame {
+  date: string;
+  opponent: string;
+  home: boolean;
+}
+
+/**
+ * The card's game timeline with the directory's team history (owner request 2026-12-16). The published log lists, for a player who changed teams, only the games from his first to
+ * his last appearance for each team: the games his old team played after his last appearance (an injury, a scratch) and the games his new team played before his first are left out,
+ * so the card jumped from one team's games to the other's with no sign of the games he missed (Dylan Larkin: DET 10/26 straight to MTL 11/23, with 11 DET games in between).
+ *
+ * When the directory's team history (`stints`: the day each team's NHL roster first listed him) agrees with every listed game (each game's team is the stint's team on that date),
+ * the timeline follows the roster: from the first listed game to the latest game night, every game of the team he was rostered by on that date is a row. A game the log lists keeps
+ * its row; any other is added as a non-appearance ("—", `m`) when `complete` (every appearance is in the log: his played rows reach the season's games played), else as not
+ * available (`u`, "n/a"), never as a played game. A marker sits at each move, dated by the new team's roster date (`stints[k].from`), between the games before that date and the
+ * games on or after it (at the top while the new team has not played yet). The timeline starts on the roster date of the team of his first listed game when the history has it
+ * (else at that game), and that move is shown below the oldest row (key = the number of rows): the old team's games predate the log. Earlier moves are not shown.
+ *
+ * Without team history, or when it contradicts a listed game, the log is used as published and the markers come from the games alone (`cardTeamChanges`, dated only when the
+ * history agrees). Returns the log rows (oldest first) to show and the markers keyed by the index of the newest-first row each sits above.
+ */
+export function cardTimeline(
+  file: GameLogFile,
+  stints: readonly TeamStint[] | undefined,
+  teamGames: (team: string, start: string, end: string) => readonly TimelineTeamGame[],
+  complete: boolean,
+): { file: GameLogFile; moves: Map<number, CardTeamChange> } {
+  const rows = file.games;
+  const fallback = () => ({ file, moves: cardTeamChanges([...rows].reverse().map((g) => ({ date: g[0], team: g[3] })), stints) });
+  if (!stints || stints.length < 2 || rows.length === 0) return fallback();
+  const teamOn = (date: string) => stints.find((s) => (s.from === undefined || date >= s.from) && (s.to === undefined || date <= s.to))?.team;
+  if (rows.some((r) => teamOn(r[0]) !== r[3])) return fallback();
+  // The timeline starts on the day the roster first listed him with the team of his first listed game (when the history has that day), else at that game.
+  const first = stints.findIndex((s) => s.team === rows[0]![3] && (s.from === undefined || rows[0]![0] >= s.from) && (s.to === undefined || rows[0]![0] <= s.to));
+  const start = stints[first]!.from ?? rows[0]![0];
+  const last = rows[rows.length - 1]![0];
+  const end = file.gamesThrough !== null && file.gamesThrough > last ? file.gamesThrough : last;
+  const listed = new Set(rows.map((r) => `${r[0]}|${r[3]}`));
+  const added: GameLogRow[] = [];
+  for (const s of stints) {
+    const from = s.from !== undefined && s.from > start ? s.from : start;
+    const to = s.to !== undefined && s.to < end ? s.to : end;
+    if (from > to) continue;
+    for (const g of teamGames(s.team, from, to)) {
+      if (!listed.has(`${g.date}|${s.team}`)) added.push([g.date, g.opponent, g.home ? 1 : 0, s.team, complete ? 'm' : 'u']);
+    }
+  }
+  const games = [...rows, ...added].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+  const newest = [...games].reverse();
+  const moves = new Map<number, CardTeamChange>();
+  for (let k = 1; k < stints.length; k++) {
+    const date = stints[k]!.from;
+    if (date === undefined || date > end || date < start) continue;
+    if (k === first) {
+      // The move to the team of his first listed game: below the oldest row (his games for the old team, if any, predate the log).
+      moves.set(newest.length, { before: stints[k - 1]!.team, after: stints[k]!.team, lastBefore: '', firstAfter: newest[newest.length - 1]![0], date });
+      continue;
+    }
+    const at = newest.findIndex((g) => g[0] < date);
+    const before = newest[at];
+    const after = at > 0 ? newest[at - 1] : undefined;
+    moves.set(at, { before: stints[k - 1]!.team, after: stints[k]!.team, lastBefore: before![0], firstAfter: after?.[0] ?? '', date });
+  }
+  return { file: { ...file, games }, moves };
 }

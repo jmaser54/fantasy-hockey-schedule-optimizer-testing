@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from './categoryStats.ts';
-import { cardCategories, cardGameRows, cardSeasonRow, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
+import { cardCategories, cardGameRows, cardSeasonRow, cardTable, cardTeamChanges, cardTimeline, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 
 const base = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1 };
@@ -186,5 +186,128 @@ describe('cardSeasonRow: the complete season values, not the games shown', () =>
     expect(cardSeasonRow(old, 1, 'S', ['g', 'ppg', 'hat', 'fol', 'atoi'])).toEqual(['10', 'n/a', 'n/a', 'n/a', '20:00']);
     expect(cardSeasonRow(file, 99, 'S', ['g'])).toBeUndefined();
     expect(cardSeasonRow(undefined, 1, 'S', ['g'])).toBeUndefined();
+  });
+});
+
+describe('cardTeamChanges', () => {
+  // Newest first, as the card lists them.
+  const g = (date: string, team: string) => ({ date, team });
+  const games = [g('2026-12-15', 'NSH'), g('2026-12-13', 'NSH'), g('2026-11-28', 'WPG'), g('2026-11-26', 'WPG')];
+
+  it('marks nothing when every game is for one team', () => {
+    expect(cardTeamChanges([g('2026-11-28', 'WPG'), g('2026-11-26', 'WPG')]).size).toBe(0);
+    expect(cardTeamChanges([]).size).toBe(0);
+  });
+
+  it('sits directly above the latest game for the old team, with the directory date when it falls between the two teams\' games', () => {
+    const m = cardTeamChanges(games, [{ team: 'WPG', to: '2026-12-04' }, { team: 'NSH', from: '2026-12-05' }]);
+    expect([...m.keys()]).toEqual([2]);
+    expect(m.get(2)).toEqual({ before: 'WPG', after: 'NSH', lastBefore: '2026-11-28', firstAfter: '2026-12-13', date: '2026-12-05' });
+  });
+
+  it('accepts a roster date on the first game day for the new team, and rejects one that contradicts the games', () => {
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-12-13' }]).get(2)!.date).toBe('2026-12-13');
+    // After his first game for the new team, or on / before his last game for the old one: no date.
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-12-14' }]).get(2)!.date).toBeUndefined();
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-11-28' }]).get(2)!.date).toBeUndefined();
+  });
+
+  it('keeps the marker without a date when the directory has no matching move', () => {
+    expect(cardTeamChanges(games).get(2)!.date).toBeUndefined();
+    expect(cardTeamChanges(games, [{ team: 'NSH' }]).get(2)!.date).toBeUndefined();
+    // The directory went WPG -> MIN -> NSH (no games for MIN): not the WPG -> NSH move the games show.
+    const via = [{ team: 'WPG', to: '2026-12-01' }, { team: 'MIN', from: '2026-12-02', to: '2026-12-06' }, { team: 'NSH', from: '2026-12-07' }];
+    expect(cardTeamChanges(games, via).get(2)).toEqual({ before: 'WPG', after: 'NSH', lastBefore: '2026-11-28', firstAfter: '2026-12-13' });
+  });
+
+  it('marks every change for a player who moved more than once, each with its own date', () => {
+    const back = [g('2026-12-20', 'AAA'), g('2026-12-10', 'BBB'), g('2026-12-08', 'BBB'), g('2026-11-30', 'AAA')];
+    const stints = [{ team: 'AAA', to: '2026-12-02' }, { team: 'BBB', from: '2026-12-03', to: '2026-12-14' }, { team: 'AAA', from: '2026-12-15' }];
+    const m = cardTeamChanges(back, stints);
+    expect([...m.entries()].map(([i, c]) => [i, c.before, c.after, c.date])).toEqual([[1, 'BBB', 'AAA', '2026-12-15'], [3, 'AAA', 'BBB', '2026-12-03']]);
+  });
+
+  it('marks the change across missed and unavailable rows, which carry their stint\'s team', () => {
+    const file = skater([
+      ['2026-11-01', 'BBB', 1, 'WPG', 'p', ...Array(15).fill(0)],
+      ['2026-11-03', 'CCC', 0, 'WPG', 'm'],
+      ['2026-11-09', 'DDD', 1, 'NSH', 'u'],
+      ['2026-11-11', 'EEE', 1, 'NSH', 'p', ...Array(15).fill(0)],
+    ]);
+    const m = cardTeamChanges(cardGameRows(file, ['g']).games, [{ team: 'WPG', to: '2026-11-05' }, { team: 'NSH', from: '2026-11-06' }]);
+    expect([...m.keys()]).toEqual([2]);
+    expect(m.get(2)!.date).toBe('2026-11-06');
+  });
+});
+
+describe('cardTimeline: the game timeline with the directory\'s team history', () => {
+  const zero = Array(15).fill(0);
+  const p = (date: string, team: string): GameLogRow => [date, 'OPP', 1, team, 'p', ...zero];
+  // Team games by team (the schedule), oldest first.
+  const SCHEDULE: Record<string, string[]> = {
+    DET: ['2026-10-06', '2026-10-26', '2026-10-29', '2026-11-05', '2026-11-21', '2026-11-25'],
+    MTL: ['2026-10-07', '2026-11-20', '2026-11-23', '2026-11-28', '2026-12-14'],
+  };
+  const teamGames = (team: string, a: string, b: string) => (SCHEDULE[team] ?? []).filter((d) => d >= a && d <= b).map((date) => ({ date, opponent: 'XXX', home: true }));
+  // Larkin: played DET 10/06 and 10/26, injured, on the MTL roster from 11/23, played every MTL game since. The published log has no row between 10/26 and 11/23.
+  const larkin: GameLogFile = { ...base, gamesThrough: '2026-12-14', kind: 'S', games: [p('2026-10-06', 'DET'), p('2026-10-26', 'DET'), p('2026-11-23', 'MTL'), p('2026-11-28', 'MTL'), p('2026-12-14', 'MTL')] };
+  const stints = [{ team: 'DET', to: '2026-11-22' }, { team: 'MTL', from: '2026-11-23' }];
+  const view = (t: { file: GameLogFile }) => [...t.file.games].reverse().map((r) => `${r[0].slice(5)} ${r[3]} ${r[4]}`);
+
+  it('lists the old team\'s games he missed while still on its roster (the Larkin gap), then marks the move on the new team\'s roster date', () => {
+    const t = cardTimeline(larkin, stints, teamGames, true);
+    expect(view(t)).toEqual(['12-14 MTL p', '11-28 MTL p', '11-23 MTL p', '11-21 DET m', '11-05 DET m', '10-29 DET m', '10-26 DET p', '10-06 DET p']);
+    expect([...t.moves]).toEqual([[3, { before: 'DET', after: 'MTL', lastBefore: '2026-11-21', firstAfter: '2026-11-23', date: '2026-11-23' }]]);
+    // Every added game is a non-appearance with "—" cells, never a played game.
+    expect(cardGameRows(t.file, ['g']).games.filter((g) => g.status === 'm').every((g) => g.cells[0] === NOT_PLAYED)).toBe(true);
+  });
+
+  it('adds the games as not available (n/a) when the log may be missing an appearance', () => {
+    const t = cardTimeline(larkin, stints, teamGames, false);
+    expect(view(t).filter((r) => r.includes('DET') && !r.endsWith('p'))).toEqual(['11-21 DET u', '11-05 DET u', '10-29 DET u']);
+  });
+
+  it('lists the new team\'s games before his first appearance from its roster date, and puts the marker on that date', () => {
+    const late = { ...larkin, games: [p('2026-10-06', 'DET'), p('2026-11-28', 'MTL')] };
+    const t = cardTimeline(late, [{ team: 'DET', to: '2026-11-19' }, { team: 'MTL', from: '2026-11-20' }], teamGames, true);
+    expect(view(t)).toEqual(['12-14 MTL m', '11-28 MTL p', '11-23 MTL m', '11-20 MTL m', '11-05 DET m', '10-29 DET m', '10-26 DET m', '10-06 DET p']);
+    expect(t.moves.get(4)?.date).toBe('2026-11-20');
+  });
+
+  it('marks a move whose new team has not played yet at the top', () => {
+    const t = cardTimeline({ ...larkin, gamesThrough: '2026-12-14', games: [p('2026-10-06', 'DET'), p('2026-10-26', 'DET')] }, [{ team: 'DET', to: '2026-12-13' }, { team: 'MTL', from: '2026-12-14' }], teamGames, true);
+    expect(view(t)[0]).toBe('12-14 MTL m');
+    expect(t.moves.get(1)).toMatchObject({ before: 'DET', after: 'MTL', date: '2026-12-14' });
+  });
+
+  it('starts at the roster date of his first team and marks that move below the oldest game', () => {
+    const t = cardTimeline({ ...larkin, games: [p('2026-11-28', 'MTL'), p('2026-12-14', 'MTL')] }, stints, teamGames, true);
+    expect(view(t)).toEqual(['12-14 MTL p', '11-28 MTL p', '11-23 MTL m']);
+    expect([...t.moves]).toEqual([[3, { before: 'DET', after: 'MTL', lastBefore: '', firstAfter: '2026-11-23', date: '2026-11-23' }]]);
+  });
+
+  it('marks every move for a player who moved twice, including a team he never played for', () => {
+    const SCHED: Record<string, string[]> = { OTT: ['2026-10-10', '2026-10-20'], MIN: ['2026-10-25', '2026-11-01'], VAN: ['2026-11-05', '2026-11-12'] };
+    const tg = (team: string, a: string, b: string) => (SCHED[team] ?? []).filter((d) => d >= a && d <= b).map((date) => ({ date, opponent: 'XXX', home: false }));
+    const f: GameLogFile = { ...base, gamesThrough: '2026-11-12', kind: 'S', games: [p('2026-10-10', 'OTT'), p('2026-11-12', 'VAN')] };
+    const t = cardTimeline(f, [{ team: 'OTT', to: '2026-10-22' }, { team: 'MIN', from: '2026-10-23', to: '2026-11-02' }, { team: 'VAN', from: '2026-11-03' }], tg, true);
+    expect(view(t)).toEqual(['11-12 VAN p', '11-05 VAN m', '11-01 MIN m', '10-25 MIN m', '10-20 OTT m', '10-10 OTT p']);
+    expect([...t.moves].map(([i, m]) => [i, `${m.before}>${m.after} ${m.date}`])).toEqual([[4, 'OTT>MIN 2026-10-23'], [2, 'MIN>VAN 2026-11-03']]);
+  });
+
+  it('keeps the published log, and game-only markers, when the history is missing or contradicts a game', () => {
+    expect(cardTimeline(larkin, undefined, teamGames, true).file).toBe(larkin);
+    expect(cardTimeline(larkin, [{ team: 'MTL' }], teamGames, true).file).toBe(larkin);
+    // The roster date is after his first MTL game: the history disagrees with the games.
+    const off = cardTimeline(larkin, [{ team: 'DET', to: '2026-11-24' }, { team: 'MTL', from: '2026-11-25' }], teamGames, true);
+    expect(off.file).toBe(larkin);
+    expect([...off.moves]).toEqual([[3, { before: 'DET', after: 'MTL', lastBefore: '2026-10-26', firstAfter: '2026-11-23' }]]);
+  });
+
+  it('leaves a one-team player\'s log exactly as published', () => {
+    const one: GameLogFile = { ...base, kind: 'S', games: [p('2026-10-06', 'DET'), ['2026-10-26', 'OPP', 0, 'DET', 'm'], p('2026-10-29', 'DET')] };
+    const t = cardTimeline(one, undefined, teamGames, true);
+    expect(t.file).toBe(one);
+    expect(t.moves.size).toBe(0);
   });
 });
