@@ -4,9 +4,9 @@
  * column per League Settings category. Focus returns to the clicked name on close, without any scrolling or zoom (focus is only moved to buttons, never to a text field).
  * The ratings come from `usePlayerRater` (the one Player Rater load every other surface uses); the game rows from the validated game log. Nothing else is fetched.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
-import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
+import { cardGameRows, cardSeasonRow, cardTeamChanges, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
 import { cardLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
 import { entryForNhlId } from '../domain/teamOwnership.ts';
 import { useTradeTarget } from './tradeContext.ts';
@@ -187,6 +187,9 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     () => (card.teams && card.team === 'me' && owner.status === 'out' ? state.opponents.find((t) => entryForNhlId(t.roster, card.nhlId, resolve)) : undefined),
     [card.teams, card.team, card.nhlId, owner.status, state.opponents, resolve],
   );
+  // Team changes (2026-12-16): a thin marker between the last game for the old NHL team and the first for the new one, from the game rows' own teams; the date only when the
+  // directory's team history agrees with the games (`cardTeamChanges`).
+  const moves = useMemo(() => (table ? cardTeamChanges(table.games, player?.stints) : new Map()), [table, player?.stints]);
   const trade = useTradeTarget();
   const positions = useMemo(() => {
     if (!player) return [];
@@ -315,22 +318,41 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                       ))}
                     </tr>
                   )}
-                  {table.games.map((g, i) => (
-                    <tr key={i} className={g.status === 'p' ? undefined : 'card-off'}>
-                      <th scope="row" className="card-c-date" title={g.date}>
-                        {compactDate(g.date)}
-                      </th>
-                      <th scope="row" className="card-c-opp" title={`${g.date} ${g.home ? 'vs' : '@'} ${g.opponent}`}>
-                        {g.home ? '' : '@'}
-                        {g.opponent}
-                      </th>
-                      {g.cells.map((x, j) => (
-                        <td key={j} className={x === NOT_PLAYED || x === NOT_AVAILABLE ? 'card-none' : undefined} title={x === NOT_PLAYED ? 'Did not play' : x === NOT_AVAILABLE ? 'Not available' : undefined}>
-                          {x}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                  {table.games.map((g, i) => {
+                    const move = moves.get(i);
+                    return (
+                      <Fragment key={i}>
+                        {move && (
+                          <tr
+                            className="card-move"
+                            title={`Last ${move.before} game ${compactDate(move.lastBefore)}, first ${move.after} game ${compactDate(move.firstAfter)}${move.date ? `; on the NHL roster with ${move.after} from ${compactDate(move.date)}` : ''}`}
+                          >
+                            <th scope="row" colSpan={2} className="card-c-move">
+                              <span>
+                                {move.before} → {move.after}
+                                {move.date && <> · {compactDate(move.date)}</>}
+                              </span>
+                            </th>
+                            <td colSpan={table.categories.length} aria-hidden="true" />
+                          </tr>
+                        )}
+                        <tr className={g.status === 'p' ? undefined : 'card-off'}>
+                          <th scope="row" className="card-c-date" title={g.date}>
+                            {compactDate(g.date)}
+                          </th>
+                          <th scope="row" className="card-c-opp" title={`${g.date} ${g.home ? 'vs' : '@'} ${g.opponent}`}>
+                            {g.home ? '' : '@'}
+                            {g.opponent}
+                          </th>
+                          {g.cells.map((x, j) => (
+                            <td key={j} className={x === NOT_PLAYED || x === NOT_AVAILABLE ? 'card-none' : undefined} title={x === NOT_PLAYED ? 'Did not play' : x === NOT_AVAILABLE ? 'Not available' : undefined}>
+                              {x}
+                            </td>
+                          ))}
+                        </tr>
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

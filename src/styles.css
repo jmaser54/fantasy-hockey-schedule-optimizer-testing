@@ -1280,6 +1280,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .card-table .card-season-row th, .card-table .card-season-row td { height: 35px; }
 .card-season-row td > span { position: absolute; top: 0; bottom: 0; right: 10px; display: flex; align-items: center; white-space: nowrap; }
 .card-none { color: var(--muted); }
+/* Team change (2026-12-16): a thin accent rule between the last game for the old NHL team and the first for the new one, with a small label held in the Date / Opp columns. */
+.card-table .card-move th, .card-table .card-move td { padding: 2px 10px; height: 20px; box-sizing: border-box; border-top: 2px solid var(--accent); border-bottom: 1px solid var(--border); background: var(--accent-soft); }
+.card-table .card-move .card-c-move { position: sticky; left: 0; z-index: 1; text-align: left; font-size: 11px; font-weight: 600; color: var(--accent); line-height: 14px; }
 @media (max-width: 600px) {
   .card-backdrop { padding: 12px 10px; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .player-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
@@ -1292,6 +1295,7 @@ html.card-open, html.card-open body { overflow: hidden; }
   .card-season-row td > span { right: 8px; }
   .card-table .card-c-date { width: 46px; min-width: 46px; max-width: 46px; }
   .card-table .card-c-opp { left: 46px; }
+  .card-table .card-move th, .card-table .card-move td { padding: 2px 8px; }
 }
 
 /* League Settings section headings (2026-12-02): larger than the input text, one size, weight and colour for Daily Lineup Slots, Adjust Player Position Eligibility, Scoring Categories and Fantasy Playoff Rounds. */

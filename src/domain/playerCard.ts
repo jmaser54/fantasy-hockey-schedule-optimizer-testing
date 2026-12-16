@@ -11,6 +11,7 @@
 import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
 import { goalieFromRow, skaterFromRow } from './playerRater.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from './scoring.ts';
+import type { TeamStint } from './types.ts';
 
 export const NOT_PLAYED = '—';
 export const NOT_AVAILABLE = 'n/a';
@@ -175,4 +176,46 @@ export function cardSeasonRow(file: PlayerRaterFile | undefined, nhlId: number, 
     gs: [nn(t.gs), 'int'], w: [t.w, 'int'], l: [nn(t.l), 'int'], otl: [nn(t.otl), 'int'], sv: [sv, 'int'], ga: [ga, 'int'],
     svpct: [sv === null || sa === null || sa === 0 ? null : sv / sa, 'svpct'], gaa: [ga === null || toi === null || toi === 0 ? null : (ga * 3600) / toi, 'gaa'], so: [t.so, 'int'],
   });
+}
+
+/**
+ * A team change on the Player Card (owner request 2026-12-16): the boundary between a player's games for one NHL team and his games for the next, read from the game log's own
+ * rows (each row names the team whose game it is, from the NHL's boxscores). Nothing is estimated: the marker sits exactly between the last listed game for `before` and the first
+ * for `after` (the log lists no game in between, see src/data/pipeline/gamelogs.ts).
+ * `date` is the day the NHL roster first listed the player with `after`, from the player directory's team history (`stints`, recorded by the data refresh). It is given only when
+ * the directory has that exact move (`before` straight to `after`) and its day falls after the last `before` game and no later than the first `after` game; otherwise no date is
+ * shown (it would contradict the games, or there is no record of it).
+ */
+export interface CardTeamChange {
+  before: string;
+  after: string;
+  /** Date of the last listed game for `before`. */
+  lastBefore: string;
+  /** Date of the first listed game for `after`. */
+  firstAfter: string;
+  date?: string;
+}
+
+/**
+ * The team changes in a card's game rows (newest first, as the card lists them), keyed by the index of the row the marker sits directly above: the latest `before` game. The rows
+ * above it are the `after` team's. An empty map when every row is for one team.
+ */
+export function cardTeamChanges(games: readonly { date: string; team: string }[], stints?: readonly TeamStint[]): Map<number, CardTeamChange> {
+  const out = new Map<number, CardTeamChange>();
+  for (let i = 1; i < games.length; i++) {
+    const newer = games[i - 1]!;
+    const older = games[i]!;
+    if (!newer.team || !older.team || newer.team === older.team) continue;
+    const change: CardTeamChange = { before: older.team, after: newer.team, lastBefore: older.date, firstAfter: newer.date };
+    const moves = stints ?? [];
+    for (let k = 1; k < moves.length; k++) {
+      const from = moves[k]!.from;
+      if (moves[k - 1]!.team === change.before && moves[k]!.team === change.after && from !== undefined && from > change.lastBefore && from <= change.firstAfter) {
+        change.date = from;
+        break;
+      }
+    }
+    out.set(i, change);
+  }
+  return out;
 }

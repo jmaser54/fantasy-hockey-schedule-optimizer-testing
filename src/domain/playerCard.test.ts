@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
 import type { SkaterStatLine } from '../data/format.ts';
 import { withCategoryStat } from './categoryStats.ts';
-import { cardCategories, cardGameRows, cardSeasonRow, cardTable, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
+import { cardCategories, cardGameRows, cardSeasonRow, cardTable, cardTeamChanges, formatCardValue, NOT_AVAILABLE, NOT_PLAYED } from './playerCard.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 
 const base = { version: 1, season: '20262027', statsFetchedAt: 'x', gamesThrough: '2026-11-05', nhlId: 1 };
@@ -186,5 +186,56 @@ describe('cardSeasonRow: the complete season values, not the games shown', () =>
     expect(cardSeasonRow(old, 1, 'S', ['g', 'ppg', 'hat', 'fol', 'atoi'])).toEqual(['10', 'n/a', 'n/a', 'n/a', '20:00']);
     expect(cardSeasonRow(file, 99, 'S', ['g'])).toBeUndefined();
     expect(cardSeasonRow(undefined, 1, 'S', ['g'])).toBeUndefined();
+  });
+});
+
+describe('cardTeamChanges', () => {
+  // Newest first, as the card lists them.
+  const g = (date: string, team: string) => ({ date, team });
+  const games = [g('2026-12-15', 'NSH'), g('2026-12-13', 'NSH'), g('2026-11-28', 'WPG'), g('2026-11-26', 'WPG')];
+
+  it('marks nothing when every game is for one team', () => {
+    expect(cardTeamChanges([g('2026-11-28', 'WPG'), g('2026-11-26', 'WPG')]).size).toBe(0);
+    expect(cardTeamChanges([]).size).toBe(0);
+  });
+
+  it('sits directly above the latest game for the old team, with the directory date when it falls between the two teams\' games', () => {
+    const m = cardTeamChanges(games, [{ team: 'WPG', to: '2026-12-04' }, { team: 'NSH', from: '2026-12-05' }]);
+    expect([...m.keys()]).toEqual([2]);
+    expect(m.get(2)).toEqual({ before: 'WPG', after: 'NSH', lastBefore: '2026-11-28', firstAfter: '2026-12-13', date: '2026-12-05' });
+  });
+
+  it('accepts a roster date on the first game day for the new team, and rejects one that contradicts the games', () => {
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-12-13' }]).get(2)!.date).toBe('2026-12-13');
+    // After his first game for the new team, or on / before his last game for the old one: no date.
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-12-14' }]).get(2)!.date).toBeUndefined();
+    expect(cardTeamChanges(games, [{ team: 'WPG' }, { team: 'NSH', from: '2026-11-28' }]).get(2)!.date).toBeUndefined();
+  });
+
+  it('keeps the marker without a date when the directory has no matching move', () => {
+    expect(cardTeamChanges(games).get(2)!.date).toBeUndefined();
+    expect(cardTeamChanges(games, [{ team: 'NSH' }]).get(2)!.date).toBeUndefined();
+    // The directory went WPG -> MIN -> NSH (no games for MIN): not the WPG -> NSH move the games show.
+    const via = [{ team: 'WPG', to: '2026-12-01' }, { team: 'MIN', from: '2026-12-02', to: '2026-12-06' }, { team: 'NSH', from: '2026-12-07' }];
+    expect(cardTeamChanges(games, via).get(2)).toEqual({ before: 'WPG', after: 'NSH', lastBefore: '2026-11-28', firstAfter: '2026-12-13' });
+  });
+
+  it('marks every change for a player who moved more than once, each with its own date', () => {
+    const back = [g('2026-12-20', 'AAA'), g('2026-12-10', 'BBB'), g('2026-12-08', 'BBB'), g('2026-11-30', 'AAA')];
+    const stints = [{ team: 'AAA', to: '2026-12-02' }, { team: 'BBB', from: '2026-12-03', to: '2026-12-14' }, { team: 'AAA', from: '2026-12-15' }];
+    const m = cardTeamChanges(back, stints);
+    expect([...m.entries()].map(([i, c]) => [i, c.before, c.after, c.date])).toEqual([[1, 'BBB', 'AAA', '2026-12-15'], [3, 'AAA', 'BBB', '2026-12-03']]);
+  });
+
+  it('marks the change across missed and unavailable rows, which carry their stint\'s team', () => {
+    const file = skater([
+      ['2026-11-01', 'BBB', 1, 'WPG', 'p', ...Array(15).fill(0)],
+      ['2026-11-03', 'CCC', 0, 'WPG', 'm'],
+      ['2026-11-09', 'DDD', 1, 'NSH', 'u'],
+      ['2026-11-11', 'EEE', 1, 'NSH', 'p', ...Array(15).fill(0)],
+    ]);
+    const m = cardTeamChanges(cardGameRows(file, ['g']).games, [{ team: 'WPG', to: '2026-11-05' }, { team: 'NSH', from: '2026-11-06' }]);
+    expect([...m.keys()]).toEqual([2]);
+    expect(m.get(2)!.date).toBe('2026-11-06');
   });
 });
