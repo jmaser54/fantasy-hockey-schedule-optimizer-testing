@@ -1438,6 +1438,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .r-acts .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; padding: 0 9px; font-size: 13px; }
 .r-confirm { flex: 1 0 100%; }
 .r-confirm .card-review { margin: 0; max-height: none; }
+/* Full-IR swap (2026-12-16): the message sits directly above the IR players, with Cancel beside it. */
+.ir-swap { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.ir-swap .notice { flex: 1 1 auto; min-width: 0; font-weight: 600; }
 .pos-menu { position: relative; flex: none; }
 .pos-menu-btn { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; }
 .pos-menu-btn.overridden { border-color: var(--accent); }

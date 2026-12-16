@@ -9,12 +9,13 @@ import { useState } from 'react';
 import { irEligible } from '../domain/injury.ts';
 import { actionsFor, CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
+import { refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import type { RosterStatus } from '../domain/rosterTimeline.ts';
 import { easternToday } from '../domain/dates.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
 import { useApp } from './context.ts';
-import { useGuidedAdd } from './guidedAddContext.ts';
+import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 
 /** Each action's look: the site's own button, with its green (Add), destructive (Drop), amber (Move to IR) or accent (Activate) colour and a small icon. */
 export const LOOK: Record<CardAction, { cls: string; path: string; turn?: boolean; size: number }> = {
@@ -33,6 +34,7 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
   const { transact, state, resolve } = useApp();
   const [pending, setPending] = useState<Pending | null>(null);
   const guided = useGuidedAdd();
+  const swap = useIrSwap();
   const plan = (action: CardAction) => transact(requestFor(action, playerId, easternToday()));
 
   if (!pending) {
@@ -44,6 +46,12 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
             // A full active roster is not an error screen: the guided Add takes over (for an Activate too: the player on IR is the incoming one) (the card closes; the incoming player is kept there).
             if ((a === 'add' || a === 'activate') && guided && refusedOnlyForFullRoster(p)) {
               guided.start(playerId);
+              onDone();
+              return;
+            }
+            // A full IR is not an error screen either: My Team asks which player on IR to activate, and the swap is one transaction (2026-12-16).
+            if (a === 'ir' && swap && refusedOnlyForFullIr(p)) {
+              swap.start(playerId);
               onDone();
               return;
             }
