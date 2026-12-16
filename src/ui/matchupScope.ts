@@ -11,7 +11,7 @@ import { summarize, type DayOverride, type LineupPlayer, type Seat } from '../do
 import type { ScheduleIndex } from '../domain/schedule.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import { easternToday } from '../domain/dates.ts';
-import { routeRosterAction } from '../state/rosterRouting.ts';
+import { refusesIr, routeRosterAction } from '../state/rosterRouting.ts';
 import { EMPTY_SCENARIO, type Action } from '../state/appState.ts';
 import type { MembershipInterval, TeamKey } from '../state/matchupState.ts';
 import type { AppCtx } from './context.ts';
@@ -30,6 +30,7 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
       if (a.plan.side === 'opponent') root.dispatch(a);
       return;
     }
+    if (refusesIr(a, root.resolve)) return; // fantasy IR needs an explicit injury designation (the unplanned pool path included)
     // On an opponent roster with a timeline, removals and IR changes are planner transactions for the opponent too.
     const routed = OPPONENT_ROSTER_ACTIONS.has(a.type) ? routeRosterAction(root.state, a, { today: easternToday(), schedule: root.data.schedule, slots: root.state.league.slots, resolve: root.resolve }, 'opponent') : null;
     if (routed) {

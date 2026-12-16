@@ -12,9 +12,10 @@ vi.mock('./usePlayerRater.ts', async (orig) => ({
 
 afterEach(cleanup);
 
-function mount(initial: AppState = seeded(), show = true) {
+/** `espn`: reported injury statuses (fantasy IR needs an explicit designation; injuryIrEligibility.test.ts covers the rule). */
+function mount(initial: AppState = seeded(), show = true, espn: Record<string, string> = {}) {
   const box: Partial<HarnessBox> = {};
-  const ui = (visible: boolean) => <Host initial={initial} box={box} show={visible}><OpponentTeamsView /></Host>;
+  const ui = (visible: boolean) => <Host espn={espn} initial={initial} box={box} show={visible}><OpponentTeamsView /></Host>;
   const r = render(ui(show));
   return { box: box as HarnessBox, rerender: (visible: boolean) => r.rerender(ui(visible)) };
 }
@@ -93,7 +94,7 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(rowNames()).toEqual(['Yuri Young']);
   });
   it('a roster edit reaches that team alone: My Team, the other team and the Matchup Planner pool are the same objects afterwards', () => {
-    const { box } = mount();
+    const { box } = mount(seeded(), true, { z: 'OUT' });
     createTeam('Alpha');
     createTeam('Beta');
     const before = { roster: box.state.roster, events: box.state.rosterEvents, manual: box.state.manual, matchup: box.state.matchup, scenario: box.state.scenario, alpha: box.state.opponents[0] };

@@ -13,7 +13,7 @@ import { matchupIdMigrations } from '../state/matchupState.ts';
 import { timelineRosters } from '../domain/rosterTimeline.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
-import { planFor, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
+import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -531,6 +531,7 @@ function Ready(props: {
         chosePeriod();
         setChosenRound((cur) => roundChosen(mode, cur, a.selection));
       }
+      if (refusesIr(a, planEnvRef.current.resolve)) return; // fantasy IR needs an explicit injury designation, also for the legacy actions of a save with no timeline
       // A legacy roster action on a save with a timeline becomes a planner transaction here, where the schedule is known.
       const routed = routeRosterAction(storedRef.current, a, { ...planEnvRef.current, today: easternToday() });
       if (routed) {

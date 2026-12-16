@@ -72,12 +72,12 @@ describe('the Stats Normalizer player card names the fantasy team (Batch C)', ()
     expect(trade).toHaveBeenCalledWith('x'); // Trade Lab's acquisition target; nothing is written here
     expect(screen.queryByRole('dialog', { name: 'Xavier Xu' })).toBeNull();
   });
-  it('a player on My Team: the My Team name, and the usual Drop / Move to IR (no Trade)', async () => {
+  it('a player on My Team: the My Team name, and the usual Drop (no Trade; Move to IR only with an injury designation)', async () => {
     mount();
     const card = await open('Aaron Able');
     expect(chips(card)).toEqual(['Ducks']);
     expect(within(card).getByRole('button', { name: 'Drop' })).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Move to IR' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Move to IR' })).toBeNull(); // healthy: fantasy IR needs an explicit designation (injuryIrEligibility.test.ts)
     expect(within(card).queryByRole('button', { name: 'Trade' })).toBeNull();
   });
   it('a player on no team the user entered: no team label, the usual Add, and never “Available”', async () => {

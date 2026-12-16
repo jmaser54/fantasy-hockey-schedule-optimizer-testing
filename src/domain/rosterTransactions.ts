@@ -17,6 +17,7 @@
  *    over the limit may still swap or drop). `enforceLimits: false` (the legacy single-player actions) reports the same findings as warnings.
  */
 import { eachDate, addDays } from './dates.ts';
+import { HEALTHY, isIrEligibleStatus } from './injury.ts';
 import { maxBipartiteMatching } from './matching.ts';
 import { canPlaySeat, expandSeats, freezeOverride, isEmptyOverride, optimizeDay, priorityOrder, type DayOverride, type LineupPlayer, type Seat } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
@@ -60,7 +61,7 @@ export interface PlanEnv {
 }
 
 export type IssueCode =
-  | 'empty' | 'bad-date' | 'unknown-player' | 'already-rostered' | 'not-rostered' | 'not-active' | 'not-on-ir' | 'duplicate-op'
+  | 'empty' | 'bad-date' | 'unknown-player' | 'already-rostered' | 'not-rostered' | 'not-active' | 'not-ir-eligible' | 'not-on-ir' | 'duplicate-op'
   | 'no-such-transaction' | 'not-editable' | 'over-roster' | 'over-ir' | 'effect-removed';
 export interface PlanIssue {
   code: IssueCode;
@@ -138,6 +139,8 @@ export interface TransactionPlan {
   whatChanges: { now: string[]; later: string[] };
   rescoring: string | null;
   effects: PlanEffects;
+  /** The effective injury status each player newly moved to IR had when the plan was made (`manual`: the user's own override), so the reducer can re-check eligibility without player data. */
+  irEligibility?: Record<string, { status: string; manual: boolean }>;
 }
 
 const statusOfKind = (k: TxKind): RosterStatus => (k === 'drop' ? 'out' : k === 'toIr' ? 'ir' : 'active');
@@ -509,6 +512,16 @@ function releaseOp(w: Work, op: OpRecord, finalEvents: readonly RosterEvent[], b
 const dayUsable = (date: ISODate, book: readonly RosterEntry[], events: readonly RosterEvent[], lineups: Lineups, seats: readonly Seat[], env: PlanEnv) =>
   optimizeDay(date, lineupPlayers(book, events, date, env), seats, env.schedule, lineups[date]).usable;
 
+/** The players a request newly moves to IR (an added toIr operation, or an edit that turns an operation into one). Eligibility is judged only for these. */
+export function newIrPlayers(inputs: Pick<PlanInputs, 'log'>, req: TransactionRequest): string[] {
+  if (req.type === 'apply') return [...new Set(req.ops.filter((o) => o.kind === 'toIr').map((o) => o.playerId))];
+  if (req.type === 'delete') return [];
+  const tx = inputs.log.txs.find((t) => t.txId === req.txId);
+  const target = (req.opId ? tx?.ops.filter((o) => o.opId === req.opId) : tx?.ops)?.[0];
+  return target && (req.patch.kind ?? target.kind) === 'toIr' && target.kind !== 'toIr' ? [target.playerId] : [];
+}
+const irEligibilityMessage = (name: string) => `${name} can't move to IR: only a player with an Out, NHL injured reserve or Suspended designation can.`;
+
 export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request: TransactionRequest): TransactionPlan {
   const basis = basisOf(inputs);
   const rep = replayRequest(inputs, env.resolve, request);
@@ -520,6 +533,16 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
     effects: { events: [...inputs.events], bookAdds: [], bookRemoves: [], entryFlags: {}, lineups: {}, log: inputs.log },
   });
   if (rep.errors.length) return empty(rep.errors);
+  // Fantasy IR needs an explicit injury designation (the effective status: ESPN's or the user's manual one). Judged here, where player data exists; the plan records what it saw for `checkPlan`.
+  const irEligibility: Record<string, { status: string; manual: boolean }> = {};
+  const ineligible: PlanIssue[] = [];
+  for (const id of newIrPlayers(inputs, request)) {
+    const p = env.resolve(id);
+    const status = p?.injuryStatus;
+    if (p && isIrEligibleStatus(status)) irEligibility[id] = { status: status!, manual: p.injurySource === 'manual' };
+    else ineligible.push(issue('not-ir-eligible', irEligibilityMessage(p?.name ?? id), { playerId: id }));
+  }
+  if (ineligible.length) return empty(ineligible);
 
   const enforce = request.type !== 'apply' || request.enforceLimits !== false;
   const rows = rep.from ? capacityRows(inputs.book, inputs.events, rep.book, rep.events, inputs.limits, rep.from) : [];
@@ -617,6 +640,7 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
     whatChanges: { now: nowChanges, later: laterChanges },
     rescoring: histDates || ops.some((o) => o.status === 'historical') ? 'Past lineups are scored from the roster as corrected. Real game-log production is never rewritten; only who held a seat can change.' : null,
     effects: { events: rep.events, bookAdds: rep.bookAdds, bookRemoves: rep.bookRemoves, entryFlags: entryFlagsOf(rep.book, rep.events, touchedPlayers(rep), inputs.today), lineups, log: { ...rep.log, userSet: w.userSet, review: w.review } },
+    ...(Object.keys(irEligibility).length ? { irEligibility } : {}),
   };
 }
 
@@ -638,13 +662,21 @@ export function entryFlagsOf(book: readonly RosterEntry[], events: readonly Rost
 }
 const touchedPlayers = (rep: Replay): string[] => [...new Set([...rep.apply.map((a) => a.op.playerId), ...rep.release.map((o) => o.playerId)])];
 
-export function checkPlan(inputs: PlanInputs, plan: TransactionPlan): { ok: true } | { ok: false; reason: string } {
+export function checkPlan(inputs: PlanInputs, plan: TransactionPlan, injuryOverrides?: Readonly<Record<string, string>>): { ok: true } | { ok: false; reason: string } {
   if (!plan.valid) return { ok: false, reason: 'The plan is not valid.' };
   if (plan.side !== inputs.side) return { ok: false, reason: 'The plan is for the other team.' };
   if (plan.today !== inputs.today) return { ok: false, reason: 'The date changed since the plan was made.' };
   if (plan.basis !== basisOf(inputs)) return { ok: false, reason: 'The roster or lineups changed since the plan was made.' };
   const rep = replayRequest(inputs, undefined, plan.request);
   if (rep.errors.length) return { ok: false, reason: rep.errors[0]!.message };
+  // IR eligibility without player data: the plan must record a qualifying status for every player it newly moves to IR. A manual override in force now (when the caller knows the overrides) beats the
+  // recorded status, and a plan that relied on a manual status that has since been cleared is stale: it is refused rather than guessed.
+  for (const id of newIrPlayers(inputs, plan.request)) {
+    const seen = plan.irEligibility?.[id];
+    const now = injuryOverrides?.[id];
+    const status = now !== undefined ? (now === HEALTHY ? undefined : now) : seen?.status;
+    if (!seen || !isIrEligibleStatus(status) || (injuryOverrides && now === undefined && seen.manual)) return { ok: false, reason: 'A player in this plan is not eligible for IR.' };
+  }
   if (JSON.stringify(rep.events) !== JSON.stringify(plan.effects.events)) return { ok: false, reason: 'The plan does not match its request.' };
   if (JSON.stringify([rep.bookAdds, rep.bookRemoves]) !== JSON.stringify([plan.effects.bookAdds, plan.effects.bookRemoves])) return { ok: false, reason: 'The plan does not match its request.' };
   if (JSON.stringify(entryFlagsOf(rep.book, rep.events, touchedPlayers(rep), inputs.today)) !== JSON.stringify(plan.effects.entryFlags)) return { ok: false, reason: 'The plan does not match its request.' };

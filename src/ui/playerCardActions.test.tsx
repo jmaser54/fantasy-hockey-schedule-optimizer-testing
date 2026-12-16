@@ -29,7 +29,9 @@ const TODAY = easternToday();
 const FUTURE = '2099-01-10';
 // nhl ids (simHarness): a 1, b 2, c 3, d 4 | x 11, y 12, z 13, w 14 | gk 21, gx 22
 const NAMES: Record<string, [number, string]> = { a: [1, 'Aaron Able'], b: [2, 'Bruno Baker'], c: [3, 'Carl Cole'], d: [4, 'Dmitri Dale'], x: [11, 'Xavier Xu'], y: [12, 'Yuri Young'] };
-const env = { today: TODAY, schedule, slots: league.slots, resolve: (id: string) => players.find((p) => p.id === id) };
+/** Fantasy IR needs an explicit injury designation (injuryIrEligibility.test.ts covers the rule): these tests are about limits and confirmations, so every player is reported OUT. */
+const ALL_OUT = Object.fromEntries(players.map((q) => [q.id, 'OUT']));
+const env = { today: TODAY, schedule, slots: league.slots, resolve: (id: string) => { const p = players.find((q) => q.id === id); return p && { ...p, injuryStatus: 'OUT' }; } };
 
 /**
  * My Team: a, c, gk active and b on IR, with a saved lineup for D1 that seats a (C#0) and gk and leaves C#1 empty, so c is free to replace a. The opponent's pool: x active, y on IR.
@@ -61,7 +63,7 @@ function Scoped({ scope, children }: { scope: (root: AppCtx) => AppCtx; children
 }
 function mount(initial: AppState, ui: React.ReactNode = <Names />) {
   const box: Partial<HarnessBox> = {};
-  render(<Host initial={initial} box={box}>{ui}<PlayerCardHost /></Host>);
+  render(<Host espn={ALL_OUT} initial={initial} box={box}>{ui}<PlayerCardHost /></Host>);
   return box as HarnessBox;
 }
 const open = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -302,7 +304,7 @@ describe('context isolation: only a normal card can change My Team', () => {
   const asOpponent = (root: AppCtx) => opponentRosterCtx(root);
   const lineupOf = (key: 'me' | 'opponent') => (root: AppCtx) => teamEditorCtx(root, buildTeamModel(root, key), [], []);
   it('Matchup Planner, own side (lineup editor): no actions', () => {
-    render(<Host initial={team()} box={{}}><Scoped scope={lineupOf('me')}><Names /></Scoped><PlayerCardHost /></Host>);
+    render(<Host espn={ALL_OUT} initial={team()} box={{}}><Scoped scope={lineupOf('me')}><Names /></Scoped><PlayerCardHost /></Host>);
     open('Aaron Able');
     expect(card().getAttribute('data-target')).toBe('none');
     expect(actions()).toBeNull();
@@ -310,7 +312,7 @@ describe('context isolation: only a normal card can change My Team', () => {
   it('Matchup Planner, opponent side (roster entry and lineup editor): no actions, and never My Team', () => {
     for (const scope of [asOpponent, lineupOf('opponent')]) {
       const box: Partial<HarnessBox> = {};
-      render(<Host initial={team()} box={box}><Scoped scope={scope}><Names /></Scoped><PlayerCardHost /></Host>);
+      render(<Host espn={ALL_OUT} initial={team()} box={box}><Scoped scope={scope}><Names /></Scoped><PlayerCardHost /></Host>);
       for (const name of ['Xavier Xu', 'Yuri Young', 'Dmitri Dale']) {
         open(name);
         expect(card().getAttribute('data-target')).toBe('none');
@@ -342,7 +344,7 @@ describe('context isolation: only a normal card can change My Team', () => {
   it('Trade Lab exploration cards offer no actions, and Update Roster still applies the simulated trade to My Team', () => {
     const box: Partial<HarnessBox> = {};
     const s0 = { ...team(), scenario: { adds: ['x'], drops: ['a'] } };
-    render(<Host initial={s0} box={box}><TradesView onGoRoster={() => {}} /><PlayerCardHost /></Host>);
+    render(<Host espn={ALL_OUT} initial={s0} box={box}><TradesView onGoRoster={() => {}} /><PlayerCardHost /></Host>);
     fireEvent.click(screen.getByRole('button', { name: 'Xavier Xu' }));
     noActionsCheck();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -375,7 +377,7 @@ describe('context isolation: only a normal card can change My Team', () => {
   });
   it('a page that does not allow My Team changes (Matchup Planner, Trade Lab) suppresses them even for a normal name', () => {
     const box: Partial<HarnessBox> = {};
-    render(<Host initial={team()} box={box}><PlayerCardProvider actionsAllowed={false}><Names /><PlayerCardHost /></PlayerCardProvider></Host>);
+    render(<Host espn={ALL_OUT} initial={team()} box={box}><PlayerCardProvider actionsAllowed={false}><Names /><PlayerCardHost /></PlayerCardProvider></Host>);
     open('Aaron Able');
     noActionsCheck();
   });
@@ -387,7 +389,7 @@ describe('context isolation: only a normal card can change My Team', () => {
       setKey = set;
       return <PlayerCardProvider contextKey={key}><Names /><PlayerCardHost /></PlayerCardProvider>;
     }
-    render(<Host initial={team()} box={box}><Nav /></Host>);
+    render(<Host espn={ALL_OUT} initial={team()} box={box}><Nav /></Host>);
     open('Aaron Able');
     choose('Drop');
     const before = box.state!;

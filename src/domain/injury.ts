@@ -75,3 +75,14 @@ export function loadInjuryOverrides(v: unknown): InjuryOverrides {
   for (const [k, s] of Object.entries(v)) if (k && typeof s === 'string' && /^[A-Z0-9_]{1,40}$/.test(s)) out[k] = s;
   return out;
 }
+
+/**
+ * Fantasy IR eligibility (2026-12-16). A player may be MOVED to a fantasy IR slot only while his EFFECTIVE injury status (ESPN's, or the user's manual one, which wins) is explicitly one of these.
+ * They are the statuses the data actually carries that mean "unavailable": OUT, INJURY_RESERVE (the NHL's own injured reserve, which includes long-term IR) and SUSPENSION. Healthy (no
+ * status, ESPN's ACTIVE, or a manual Healthy), DAY_TO_DAY and any other or unknown value are not eligible. Eligibility gates only the move INTO IR: a player already on IR stays there when his
+ * status changes, and can always be activated.
+ */
+export const IR_ELIGIBLE_STATUSES: readonly string[] = ['OUT', 'INJURY_RESERVE', 'SUSPENSION'];
+export const isIrEligibleStatus = (status: string | undefined): boolean => !!status && IR_ELIGIBLE_STATUSES.includes(status);
+export const irEligible = (p: Pick<Player, 'injuryStatus'> | undefined): boolean => isIrEligibleStatus(p?.injuryStatus);
+export const IR_INELIGIBLE_HINT = 'Only a player with an Out, NHL injured reserve or Suspended designation can move to IR.';

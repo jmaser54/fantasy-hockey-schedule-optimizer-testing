@@ -6,6 +6,7 @@
  * differs from the one reviewed (the basis moved) it is shown as an updated review and nothing is committed. The reducer re-checks the plan atomically on commit.
  */
 import { useState } from 'react';
+import { irEligible } from '../domain/injury.ts';
 import { actionsFor, CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
@@ -29,7 +30,7 @@ interface Pending {
 }
 
 export function CardActions({ name, playerId, status, teamName, onDone }: { name: string; playerId: string; status: RosterStatus; /** The saved team name, else "Your Team". */ teamName: string; onDone: () => void }) {
-  const { transact, state } = useApp();
+  const { transact, state, resolve } = useApp();
   const [pending, setPending] = useState<Pending | null>(null);
   const guided = useGuidedAdd();
   const plan = (action: CardAction) => transact(requestFor(action, playerId, easternToday()));
@@ -37,7 +38,7 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
   if (!pending) {
     return (
       <div className="card-actions" role="group" aria-label="Change My Team">
-        {actionsFor(status).filter((a) => !(a === 'ir' && state.league.irSlots === 0)).map((a) => ( // no IR slots in the league: Move to IR is not offered
+        {actionsFor(status).filter((a) => !(a === 'ir' && (state.league.irSlots === 0 || !irEligible(resolve(playerId))))).map((a) => ( // no IR slots in the league, or no injury designation: Move to IR is not offered
           <button key={a} type="button" className={LOOK[a].cls} onClick={() => {
             const p = plan(a);
             // A full active roster is not an error screen: the guided Add takes over (the card closes; the incoming player is kept there).

@@ -10,6 +10,7 @@
  */
 import { planRosterTransaction, type PlanEnv, type PlayerOp, type Side, type TransactionPlan, type TransactionRequest } from '../domain/rosterTransactions.ts';
 import { statusOn } from '../domain/rosterTimeline.ts';
+import { irEligible } from '../domain/injury.ts';
 import type { ISODate, Player } from '../domain/types.ts';
 import { planInputsOf, type Action, type AppState } from './appState.ts';
 
@@ -56,3 +57,10 @@ export function routeRosterAction(state: AppState, action: Action, env: RouteEnv
   }
   return null;
 }
+
+/**
+ * A legacy roster action that would put a player on IR without a qualifying injury designation (fantasy IR eligibility, 2026-12-16). The planner refuses these for routed actions; this closes the
+ * saves with no timeline, where `updateEntry` / `applyIrChange` reach the reducer unplanned. The reducer has no player data, so the dispatch layers (App, the Matchup opponent's roster entry) call it.
+ */
+export const refusesIr = (action: Action, resolve: (id: string) => Player | undefined): boolean =>
+  (action.type === 'applyIrChange' && action.onIr && !irEligible(resolve(action.id))) || (action.type === 'updateEntry' && action.patch.onIr === true && !irEligible(resolve(action.id)));

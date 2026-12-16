@@ -6,7 +6,7 @@ import { planTeamAdds, planTeamRoster, rosterAfterPlan, teamCounts, teamPlanInpu
 import type { Player, RosterEntry } from './types.ts';
 
 const TODAY = '2027-03-01';
-const P = (id: string): Player => ({ id, name: `Player ${id}`, team: 'AAA', positions: ['C'], eligibilitySource: 'nhl' });
+const P = (id: string): Player => ({ id, name: `Player ${id}`, team: 'AAA', positions: ['C'], eligibilitySource: 'nhl', injuryStatus: 'OUT' }); // an explicit designation: IR needs one
 const dir = new Map(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => [id, P(id)] as const));
 const resolve = (id: string) => dir.get(id);
 const league = (rosterSize: number, irSlots: number) => ({ rosterSize, irSlots });

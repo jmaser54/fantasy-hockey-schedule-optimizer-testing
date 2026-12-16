@@ -1,5 +1,6 @@
 import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
+import { irEligible, IR_INELIGIBLE_HINT } from '../domain/injury.ts';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addDays, easternToday, formatShort, weekday } from '../domain/dates.ts';
 import {
@@ -561,7 +562,7 @@ type IrStep = { kind: 'confirm' | 'done'; plan: IrPlan; toIr: boolean };
  * grid row; IR belongs to the Lineup view), plus a way to open that day in the Lineup view.
  */
 export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void }) {
-  const { state, days, dispatch, selected, data, teams, toast, team } = useApp();
+  const { state, days, dispatch, selected, data, teams, toast, team, resolve } = useApp();
   const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
@@ -577,6 +578,7 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
   const irCount = state.roster.filter((e) => e.onIr).length;
   const activeCount = state.roster.length - irCount;
   const irFull = irCount >= state.league.irSlots;
+  const noIrDesignation = !irEligible(resolve(playerId)); // fantasy IR needs an explicit injury designation (the planner and the dispatch enforce it too)
   const when = `${weekday(date)} ${formatShort(date)}`;
   const title = (
     <>
@@ -780,7 +782,8 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
           ) : (
             <button
               className="option-btn"
-              disabled={irFull}
+              disabled={irFull || noIrDesignation}
+              title={noIrDesignation ? IR_INELIGIBLE_HINT : undefined}
               onClick={() => setIrStep({ kind: 'confirm', toIr: true, plan: planIrChange(playerId, true, roster, selected.dates, seats, data.schedule, state.manual) })}
             >
               <span>

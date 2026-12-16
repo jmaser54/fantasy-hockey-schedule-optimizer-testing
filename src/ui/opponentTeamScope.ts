@@ -7,6 +7,7 @@ import { easternToday } from '../domain/dates.ts';
 import { planTeamRoster } from '../domain/teamRoster.ts';
 import type { Player } from '../domain/types.ts';
 import { displayTeamName, EMPTY_SCENARIO, type Action, type OpponentRosterAction, type OpponentTeam } from '../state/appState.ts';
+import { refusesIr } from '../state/rosterRouting.ts';
 import type { AppCtx } from './context.ts';
 
 /**
@@ -23,6 +24,7 @@ export function opponentTeamCtx(root: AppCtx, team: OpponentTeam): AppCtx {
       if (a.plan.side === 'team') root.dispatch({ type: 'opponentTransaction', id: team.id, plan: a.plan });
       return; // a plan for My Team or the Matchup Planner's opponent can never pass through here
     }
+    if (refusesIr(a, root.resolve)) return; // fantasy IR needs an explicit injury designation, also for the unplanned `updateEntry`
     if (TEAM_ROSTER_ACTIONS.has(a.type)) root.dispatch({ type: 'opponentRoster', id: team.id, action: a as OpponentRosterAction });
     else if (a.type === 'addCustomPlayer') root.dispatch(a);
     // anything else (a planner transaction, the user's lineups, Trade Lab, settings) is ignored: this page can never reach it

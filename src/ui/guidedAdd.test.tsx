@@ -19,9 +19,11 @@ vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () =
 vi.mock('../data/load.ts', async (orig) => ({ ...(await orig<typeof import('../data/load.ts')>()), loadGameLog: () => new Promise(() => {}) }));
 
 afterEach(cleanup);
+/** Fantasy IR needs an explicit injury designation (injuryIrEligibility.test.ts covers the rule): these tests are about limits and confirmations, so every player is reported OUT. */
+const ALL_OUT = Object.fromEntries(players.map((q) => [q.id, 'OUT']));
 
 const TODAY = easternToday();
-const env = { today: TODAY, schedule, slots: league.slots, resolve: (id: string) => players.find((p) => p.id === id) };
+const env = { today: TODAY, schedule, slots: league.slots, resolve: (id: string) => { const p = players.find((q) => q.id === id); return p && { ...p, injuryStatus: 'OUT' }; } };
 
 /** My Team: a, c, gk active; b on IR; a saved lineup for D1 seating a (C#0) and gk. `roster`/`ir` are the league limits. */
 function team(roster = 3, ir = 2): AppState {
@@ -43,7 +45,7 @@ function Shell() {
 }
 function mount(s: AppState) {
   const box: Partial<HarnessBox> = {};
-  render(<Host initial={s} box={box}><Shell /></Host>);
+  render(<Host espn={ALL_OUT} initial={s} box={box}><Shell /></Host>);
   return box as HarnessBox;
 }
 const startGuided = () => {

@@ -38,8 +38,8 @@ export const planTeamRoster = (roster: readonly RosterEntry[], league: Pick<Leag
  * The roster a valid plan leaves (dropped players gone, IR moves flagged, new players appended), or null when the plan is invalid, stale (the roster, the league limits or the day moved since it
  * was made) or does not match its request.
  */
-export function rosterAfterPlan(roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>, today: ISODate, plan: TransactionPlan): RosterEntry[] | null {
-  if (!checkPlan(teamPlanInputs(roster, league, today), plan).ok) return null;
+export function rosterAfterPlan(roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>, today: ISODate, plan: TransactionPlan, injuryOverrides?: Readonly<Record<string, string>>): RosterEntry[] | null {
+  if (!checkPlan(teamPlanInputs(roster, league, today), plan, injuryOverrides).ok) return null;
   const fx = plan.effects;
   const gone = new Set(fx.bookRemoves);
   const book = [...roster.filter((e) => !gone.has(e.playerId)), ...fx.bookAdds].map((e) => (e.playerId in fx.entryFlags && e.onIr !== fx.entryFlags[e.playerId] ? { ...e, onIr: fx.entryFlags[e.playerId]! } : e));

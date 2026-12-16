@@ -7,7 +7,7 @@ import type { Player } from '../domain/types.ts';
 import { deserialize, initialState, reducer, serialize, type AppState } from './appState.ts';
 
 const TODAY = '2027-03-01';
-const P = (id: string): Player => ({ id, name: `Player ${id}`, team: 'AAA', positions: ['C'], eligibilitySource: 'nhl' });
+const P = (id: string): Player => ({ id, name: `Player ${id}`, team: 'AAA', positions: ['C'], eligibilitySource: 'nhl', injuryStatus: 'OUT' }); // an explicit designation: fantasy IR needs one
 const dir = new Map(['a', 'b', 'c', 'x', 'y', 'z', 'u', 'v', 'w', 'q'].map((id) => [id, P(id)] as const));
 const resolve = (id: string) => dir.get(id);
 

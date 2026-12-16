@@ -476,7 +476,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const team = state.opponents.find((t) => t.id === action.id);
       if (!team || action.plan.side !== 'team') return state;
       const today = action.today ?? easternToday();
-      const roster = rosterAfterPlan(team.roster, state.league, today, action.plan);
+      const roster = rosterAfterPlan(team.roster, state.league, today, action.plan, state.injuryOverrides);
       if (!roster) return state; // invalid, stale or tampered: nothing changes
       const taken = claimedPlayerIds(state, today, team.id);
       if (action.plan.ops.some((o) => o.kind === 'add' && taken.has(o.playerId))) return state; // a player is on one persistent team at a time
@@ -516,7 +516,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'rosterTransaction': {
       if (action.plan.side === 'team') return state; // an Opponent Team's plan is committed by `opponentTransaction` only
       const inputs = planInputsOf(state, action.plan.side, action.today ?? easternToday());
-      if (!checkPlan(inputs, action.plan).ok) return state; // invalid, stale or tampered: nothing changes
+      if (!checkPlan(inputs, action.plan, state.injuryOverrides).ok) return state; // invalid, stale or tampered: nothing changes
       const fx = action.plan.effects;
       const gone = new Set(fx.bookRemoves);
       const book = [...inputs.book.filter((e) => !gone.has(e.playerId)), ...fx.bookAdds].map((e) => (e.playerId in fx.entryFlags && e.onIr !== fx.entryFlags[e.playerId] ? { ...e, onIr: fx.entryFlags[e.playerId]! } : e));

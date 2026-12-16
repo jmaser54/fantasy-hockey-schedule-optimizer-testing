@@ -1,5 +1,6 @@
 import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { irEligible } from '../domain/injury.ts';
 import { createPortal } from 'react-dom';
 import { CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
 import { easternToday } from '../domain/dates.ts';
@@ -553,12 +554,12 @@ function RosterTable() {
       <span className={action === 'ir' ? 'r-act-text r-ir-text' : 'r-act-text'}>{action === 'ir' ? <><span className="r-ir-pre">Move to </span>IR</> : CARD_ACTION_LABEL[action]}</span>
     </button>
   );
-  const actions = (e: RosterEntry) => {
+  const actions = (e: RosterEntry, p?: Player) => {
     const id = e.playerId;
     const run = (action: CardAction, scenario: () => void) => () => (mine ? ask(id, action) : scenario());
     const out: React.ReactNode[] = [act('drop', run('drop', () => dispatch({ type: 'removePlayer', id })))];
     if (e.onIr) out.push(act('activate', run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
-    else if (state.league.irSlots !== 0) out.push(act('ir', run('ir', () => dispatch({ type: 'updateEntry', id, patch: { onIr: true } }))));
+    else if (state.league.irSlots !== 0 && irEligible(p)) out.push(act('ir', run('ir', () => dispatch({ type: 'updateEntry', id, patch: { onIr: true } }))));
     return out;
   };
   return (
@@ -603,7 +604,7 @@ function RosterTable() {
                 onChange={(v) => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: sameSet(v, p.positions) ? undefined : v } })}
                 onReset={() => dispatch({ type: 'updateEntry', id: e.playerId, patch: { positionsOverride: undefined } })}
               />
-              <span className="r-acts">{actions(e)}</span>
+              <span className="r-acts">{actions(e, p)}</span>
               {confirming && (
                 <div className="r-confirm">
                   <ActionConfirm action={confirming.action} playerId={e.playerId} name={p.name} teamName={teamName} plan={confirming.plan} onCancel={() => setPending(null)} onDone={() => setPending(null)} />

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { deserialize, initialState, planInputsOf, reducer, serialize, type AppState } from '../state/appState.ts';
 import { planFor, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { expandSeats, type DayOverride, type LineupPlayer, optimizeDay } from './optimizer.ts';
@@ -16,6 +16,10 @@ const [C0, C1, U0] = seats.map((s) => s.key) as [string, string, string];
 const TEAMS: Record<string, string> = { a: 'AAA', b: 'BBB', c: 'CCC', d: 'DDD', e: 'EEE', f: 'FFF' };
 const schedule = sched(DAYS.flatMap((d) => Object.values(TEAMS).map((t, i) => [d, t, `OPP${i}`] as [string, string, string])));
 const dir = new Map<string, Player>(Object.entries(TEAMS).map(([id, team]) => [id, { ...player(id, team, ['C' as Position]) } as unknown as Player]));
+const healthy = new Map(dir);
+/** Fantasy IR needs an explicit injury designation (injuryIrEligibility.test.ts covers the rule): these tests are about IR limits, lineups and timelines, so their players are marked OUT where they move to IR. */
+const injure = (...ids: string[]) => ids.forEach((id) => dir.set(id, { ...dir.get(id)!, injuryStatus: 'OUT' }));
+afterEach(() => healthy.forEach((p, id) => dir.set(id, p)));
 const env: RouteEnv = { today: TODAY, schedule, slots: SLOTS, resolve: (id) => dir.get(id) };
 const planEnv: PlanEnv = env;
 const lineup = (o: Record<string, string | null>): DayOverride => ({ start: [], sit: [], lineup: o });
@@ -92,6 +96,7 @@ describe('planner: transaction types and effective dates', () => {
     expect(day.seats.some((x) => x.playerId === 'e')).toBe(true);
   });
   it('moves to IR and activates from IR: an IR player leaves the lineup; activating applies from its date', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const { next: ir } = run(mk(), apply(op('toIr', 'a', TODAY)));
     expect(statusOn(ir.rosterEvents, ir.roster[0], 'a', TODAY)).toBe('ir');
     expect(seat(ir, TODAY, C0)).toBe('d');
@@ -134,6 +139,7 @@ describe('planner: roster and IR limits', () => {
     expect(swap.counts.find((r) => r.date === TODAY)!.after).toEqual({ active: 4, ir: 0 });
   });
   it('a move to IR frees a roster spot; IR slots are enforced', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const s = mk();
     expect(plan(s, apply(op('toIr', 'a', TODAY), op('add', 'e', TODAY))).valid).toBe(true);
     const two = plan(s, apply(op('toIr', 'a', TODAY), op('toIr', 'b', TODAY)));
@@ -276,6 +282,7 @@ describe('transaction edits and deletions, provenance and user-set seats', () =>
     expect(statusOn(next.rosterEvents, next.roster[0], 'a', TODAY)).toBe('active');
   });
   it('edits a drop into an IR move (kind change) and rejects an edit that changes nothing', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const s = run(mk(), apply(op('drop', 'a', TODAY))).next;
     const next = commit(s, plan(s, { type: 'edit', txId: 't1', opId: 't1.0', patch: { kind: 'toIr' } }));
     expect(statusOn(next.rosterEvents, next.roster[0], 'a', TODAY)).toBe('ir');
@@ -416,6 +423,7 @@ describe('legacy compatibility and routing', () => {
   });
   const withTimeline = () => run(mk(), apply(op('drop', 'd', TODAY))).next;
   it('on a save with a timeline, Roster ✕, the IR select, the IR plan and Trade Lab apply become planner transactions', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const s = withTimeline();
     const rm = routeRosterAction(s, { type: 'removePlayer', id: 'a' }, env)!;
     expect(rm).toHaveLength(1);
@@ -462,6 +470,7 @@ describe('legacy compatibility and routing', () => {
 
 describe('planner outputs for the confirmation preview', () => {
   it('reports before/after counts, limits, what changes now and later, usable games and per-date changes', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const s = mk();
     const p = planRosterTransaction(planInputsOf(s, 'me', TODAY), planEnv, apply(op('drop', 'a', '2027-03-05'), op('toIr', 'b', TODAY)));
     expect(p.counts.map((r) => r.date)).toEqual([TODAY, '2027-03-05']);
@@ -477,6 +486,7 @@ describe('planner outputs for the confirmation preview', () => {
 
 describe('stored entry flags', () => {
   it('keep the IR flag in step with the status today for readers of the stored book, and follow an undo', () => {
+    injure('a', 'b', 'c', 'd', 'e', 'f');
     const { next } = run(mk(), apply(op('toIr', 'a', TODAY)));
     expect(next.roster.find((e) => e.playerId === 'a')!.onIr).toBe(true);
     const later = run(mk(), apply(op('toIr', 'a', '2027-03-05'))).next;

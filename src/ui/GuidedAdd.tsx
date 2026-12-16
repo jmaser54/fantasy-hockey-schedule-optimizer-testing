@@ -3,6 +3,7 @@
  * Drop / Move to IR selections are held here. Every validity decision comes from the shared planner (`useApp().transact`), and the reducer commits the whole thing atomically.
  */
 import { useMemo, useRef, useState } from 'react';
+import { irEligible, IR_INELIGIBLE_HINT } from '../domain/injury.ts';
 import { easternToday } from '../domain/dates.ts';
 import { guidedRequest, guidedSummary, irBlocked, otherErrors, togglePick, type GuidedPick, type GuidedPicks } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
@@ -83,7 +84,8 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
             <li key={e.playerId} className="guided-row">
               <span className="guided-name">{nameOf(e.playerId)}</span>
               {(['drop', 'ir'] as const).map((k) => {
-                const disabled = k === 'ir' && irOff && chosen !== 'ir';
+                const noDesignation = k === 'ir' && !irEligible(resolve(e.playerId)); // fantasy IR needs an explicit injury designation
+                const disabled = noDesignation || (k === 'ir' && irOff && chosen !== 'ir');
                 return (
                   <button
                     key={k}
@@ -91,6 +93,7 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
                     className={`${LOOK[k].cls}${chosen === k ? ' selected' : ''}`}
                     aria-pressed={chosen === k}
                     disabled={disabled}
+                    title={noDesignation ? IR_INELIGIBLE_HINT : undefined}
                     onClick={() => pick(e.playerId, k)}
                   >
                     <svg viewBox="0 0 16 16" width={LOOK[k].size} height={LOOK[k].size} aria-hidden="true">

@@ -1196,8 +1196,24 @@ try {
     const mcCell = () => page.locator('.sg-scroll .sg-row', { hasText: 'Connor McDavid' }).locator('.sg-cell').first();
     const sheet = page.locator('.sheet');
     await mcCell().click();
+    // Fantasy IR needs an explicit injury designation (2026-12-16): a healthy player is not offered Move to IR; setting Out on the Player Card (the user's manual status) makes it available.
+    if (await sheet.getByRole('button', { name: /^Move to IR/ }).isEnabled()) fail('Team Schedule panel offers Move to IR for a healthy player');
+    const setMcDavidInjury = async (choice) => {
+      await page.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+      await page.locator('.r-name').first().waitFor({ timeout: 30_000 });
+      await page.locator('.rrow', { hasText: 'Connor McDavid' }).locator('.name-link').first().click();
+      await page.locator('.inj-chip').first().click();
+      await page.getByRole(choice === 'Use ESPN' ? 'menuitem' : 'menuitemradio', { name: choice }).click();
+      await page.keyboard.press('Escape');
+      await page.goto(`${base}#lineup`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Team Schedule', exact: true }).click();
+      await mcCell().waitFor({ timeout: 30_000 });
+    };
+    await page.keyboard.press('Escape');
+    await setMcDavidInjury('Out');
+    await mcCell().click();
     const toIr = sheet.getByRole('button', { name: /^Move to IR/ });
-    if (!(await toIr.isEnabled())) fail('Team Schedule panel does not offer Move to IR');
+    if (!(await toIr.isEnabled())) fail('Team Schedule panel does not offer Move to IR for a player set to Out');
     await toIr.click();
     if (!/games fit your lineup/.test(await sheet.innerText())) fail('Move to IR confirmation (before/after games) not shown from Team Schedule');
     await sheet.getByRole('button', { name: 'Cancel' }).click();
@@ -1215,6 +1231,7 @@ try {
     await sheet.locator('.sheet-actions').getByRole('button', { name: 'Move off IR' }).click();
     await sheet.getByRole('button', { name: 'Done' }).click();
     if (await onIr()) fail('Move off IR from Team Schedule did not restore the player');
+    await setMcDavidInjury('Use ESPN'); // back to healthy for the steps that follow
     await page.getByRole('button', { name: 'Set Lineup', exact: true }).click();
     console.log('team schedule IR OK: Move to IR offered, Cancel keeps the roster, confirm moves to IR (IR section, Move off IR)');
   }
@@ -2091,7 +2108,11 @@ try {
     await pick.click();
     await d.waitFor({ timeout: 10_000 });
     if ((await d.getAttribute('data-target')) !== 'my-team') fail('a My Team page card has no My Team target');
-    if ((await buttons()).join('|') !== 'Drop|Move to IR') fail(`active roster player actions: ${await buttons()}`);
+    // Fantasy IR needs an explicit injury designation (2026-12-16): a healthy player is offered Drop only; the card's own injury status set to Out adds Move to IR (this context's saved data is a copy).
+    if ((await buttons()).join('|') !== 'Drop') fail(`active healthy roster player actions: ${await buttons()}`);
+    await d.locator('.inj-chip').first().click();
+    await pg.getByRole('menuitemradio', { name: 'Out' }).click();
+    if ((await buttons()).join('|') !== 'Drop|Move to IR') fail(`active roster player actions after setting Out: ${await buttons()}`);
     // Choosing an action only reviews: nothing is written until Confirm, and Cancel leaves the roster as it was.
     const before = await stored();
     await d.getByRole('button', { name: 'Drop', exact: true }).click();

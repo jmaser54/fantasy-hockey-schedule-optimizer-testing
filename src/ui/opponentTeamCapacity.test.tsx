@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
-import { Host, league as harnessLeague, type HarnessBox } from './simHarness.tsx';
+import { Host, league as harnessLeague, type HarnessBox, players } from './simHarness.tsx';
 import { OpponentTeamsView } from './Teams.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -13,6 +13,8 @@ beforeEach(() => {
   window.scrollTo = vi.fn() as never; // the guided screen opens at the top of the page
 });
 afterEach(cleanup);
+/** Fantasy IR needs an explicit injury designation (injuryIrEligibility.test.ts covers the rule): these tests are about limits and confirmations, so every player is reported OUT. */
+const ALL_OUT = Object.fromEntries(players.map((q) => [q.id, 'OUT']));
 
 /** My Team a, b, c, gk. Alpha: x, y, z (full at 3 active). Beta: empty. League: 3 active, `ir` IR slots. */
 function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
@@ -25,7 +27,7 @@ function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
 }
 function mount(initial: AppState) {
   const box: Partial<HarnessBox> = {};
-  render(<Host initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
+  render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
   fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
   return box as HarnessBox;
 }
