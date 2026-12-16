@@ -25,7 +25,8 @@ import { playerGameOn, type ScheduleIndex } from './schedule.ts';
 import type { ISODate, LineupSlot, Player, RosterEntry } from './types.ts';
 import { TX_KINDS, emptyTxLog, type GeneratedSeat, type OpRecord, type ReviewItem, type TxKind, type TxLog } from './txLog.ts';
 
-export type Side = 'me' | 'opponent';
+/** 'team': a persistent Opponent Team's plain roster (`teamRoster.ts`); such a plan is never committed by the `rosterTransaction` action. */
+export type Side = 'me' | 'opponent' | 'team';
 
 export interface PlayerOp {
   kind: TxKind;

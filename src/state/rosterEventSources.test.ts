@@ -17,12 +17,12 @@ describe('roster event sources: UI dispatch sites', () => {
     const all = sources.flatMap((s) => s.text.match(/type: 'addPlayers'(?! \|)[^}]*/g) ?? []);
     expect(all.length).toBeGreaterThan(0);
     expect(all.every((m) => /source: 'import'/.test(m))).toBe(true);
-    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 4 }); // importText, the import review's Done, and (Batch C) an Opponent Team's search and custom-player additions: plain additions to that team's own list
+    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 2 }); // importText and the import review's Done on My Team (an Opponent Team's additions are planner transactions since 2026-12-16)
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
     // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 3, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
     expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)

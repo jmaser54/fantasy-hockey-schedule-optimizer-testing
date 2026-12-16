@@ -33,7 +33,7 @@ export interface TeamCaps {
   /** The roster entry's opening tool (default: paste). The opponent's opens on search: players are added by name. */
   entryMode?: 'search' | 'paste' | 'image';
   /**
-   * A persistent Opponent Team's roster page (Batch C). Its roster edits are plain `addPlayers` / `removePlayer` / `updateEntry` actions (no planner, no confirmation, no limits), and a player on the user's
+   * A persistent Opponent Team's roster page (Batch C). Its additions, drops and IR moves are planner transactions with the league's roster and IR limits (2026-12-16), and a player on the user's
    * team or another Opponent Team cannot be added: `claimedElsewhere` names the team that has them (null: free to add).
    */
   persistent?: { claimedElsewhere: (playerId: string) => string | null };

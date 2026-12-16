@@ -88,6 +88,7 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(rowNames()).toEqual(['Xavier Xu', 'Yuri Young']);
     expect(chips()[0]![1]).toBe('2');
     fireEvent.click(within(document.querySelectorAll<HTMLElement>('.rrow')[0]!).getByRole('button', { name: 'Drop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' })); // a drop is confirmed, like My Team's (2026-12-16)
     expect(box.state.opponents[0]!.roster.map((e) => e.playerId)).toEqual(['y']);
     expect(rowNames()).toEqual(['Yuri Young']);
   });
@@ -98,6 +99,7 @@ describe('Opponent Teams page (Batch C)', () => {
     const before = { roster: box.state.roster, events: box.state.rosterEvents, manual: box.state.manual, matchup: box.state.matchup, scenario: box.state.scenario, alpha: box.state.opponents[0] };
     searchAdd('Zane');
     fireEvent.click(within(document.querySelector<HTMLElement>('.rrow')!).getByRole('button', { name: 'Move to IR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(box.state.opponents[1]!.roster).toEqual([{ playerId: 'z', onIr: true }]);
     expect(box.state.roster).toBe(before.roster);
     expect(box.state.rosterEvents).toBe(before.events);

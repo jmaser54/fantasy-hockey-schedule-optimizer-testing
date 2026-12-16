@@ -10,6 +10,7 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
+import { rosterAfterPlan } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
@@ -208,6 +209,8 @@ export type Action =
   | { type: 'opponentDelete'; id: string }
   /** A roster edit for one Opponent Team's roster only (the same edits the user's roster has). A player already on the user's roster or another Opponent Team is not added. */
   | { type: 'opponentRoster'; id: string; action: OpponentRosterAction }
+  /** A roster transaction for one Opponent Team (owner request 2026-12-16): a plan made by `planTeamRoster` (the shared planner, the league's roster and IR limits), committed atomically as the plain roster it leaves. Stale, invalid or cross-team plans, and any player another persistent team has, change nothing. */
+  | { type: 'opponentTransaction'; id: string; plan: TransactionPlan; today?: ISODate }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
 
@@ -469,6 +472,16 @@ export function baseReducer(state: AppState, action: Action): AppState {
     }
     case 'opponentDelete':
       return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;
+    case 'opponentTransaction': {
+      const team = state.opponents.find((t) => t.id === action.id);
+      if (!team || action.plan.side !== 'team') return state;
+      const today = action.today ?? easternToday();
+      const roster = rosterAfterPlan(team.roster, state.league, today, action.plan);
+      if (!roster) return state; // invalid, stale or tampered: nothing changes
+      const taken = claimedPlayerIds(state, today, team.id);
+      if (action.plan.ops.some((o) => o.kind === 'add' && taken.has(o.playerId))) return state; // a player is on one persistent team at a time
+      return { ...state, opponents: state.opponents.map((t) => (t.id === team.id ? { ...t, roster } : t)) };
+    }
     case 'opponentRoster': {
       const team = state.opponents.find((t) => t.id === action.id);
       if (!team) return state;
@@ -501,6 +514,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO, tradeSim: null };
     }
     case 'rosterTransaction': {
+      if (action.plan.side === 'team') return state; // an Opponent Team's plan is committed by `opponentTransaction` only
       const inputs = planInputsOf(state, action.plan.side, action.today ?? easternToday());
       if (!checkPlan(inputs, action.plan).ok) return state; // invalid, stale or tampered: nothing changes
       const fx = action.plan.effects;

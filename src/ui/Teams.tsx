@@ -5,6 +5,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { cleanTeamName, OPPONENT_TEAMS_MAX, TEAM_NAME_MAX, teamNameIssue } from '../state/appState.ts';
 import { Ctx, useApp } from './context.ts';
+import { GuidedAdd } from './GuidedAdd.tsx';
+import { GuidedAddCtx } from './guidedAddContext.ts';
+import type { OpponentTeam } from '../state/appState.ts';
 import { RosterView } from './Roster.tsx';
 import { opponentTeamCtx } from './opponentTeamScope.ts';
 
@@ -179,12 +182,29 @@ export function OpponentTeamsView() {
               )}
             </div>
           </div>
-          {/* The same roster page the user's own team uses, scoped to this team: its edits reach this team's roster only. */}
-          <Ctx.Provider value={opponentTeamCtx(root, selected)} key={selected.id}>
-            <RosterView />
-          </Ctx.Provider>
+          {/* The same roster page the user's own team uses, scoped to this team: its edits reach this team's roster only, under the league's roster and IR limits. */}
+          <OpponentRosterPane team={selected} key={selected.id} />
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * One Opponent Team's roster page with the guided full-roster Add (owner request 2026-12-16): the same screen My Team shows when an Add meets a full roster, in this team's scoped context. The
+ * incoming player lives here (in memory only); the screen replaces the roster page while it is open and ends on Cancel, Confirm or when another team is selected (keyed by team).
+ */
+function OpponentRosterPane({ team }: { team: OpponentTeam }) {
+  const root = useApp();
+  const [guidedId, setGuidedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (guidedId) window.scrollTo(0, 0);
+  }, [guidedId]);
+  return (
+    <Ctx.Provider value={opponentTeamCtx(root, team)}>
+      <GuidedAddCtx.Provider value={{ start: setGuidedId }}>
+        {guidedId ? <GuidedAdd incomingId={guidedId} onDone={() => setGuidedId(null)} onCancel={() => setGuidedId(null)} /> : <RosterView />}
+      </GuidedAddCtx.Provider>
+    </Ctx.Provider>
   );
 }

@@ -9,6 +9,7 @@ import { describeIssue, effectivePositions, validateRoster } from '../domain/ros
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
+import { planTeamAdds } from '../domain/teamRoster.ts';
 import { useGuidedAdd } from './guidedAddContext.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
 import { LOOK } from './CardActions.tsx';
@@ -26,6 +27,8 @@ interface ReviewLine {
 /** What one Add Players action did, shown until dismissed. Only `review` needs the user. */
 interface ImportOutcome {
   added: number;
+  /** An Opponent Team's import that did not fit the league's roster limit: how many players were left out (they were never added). */
+  notAdded?: number;
   alreadyOnRoster: number;
   review: ReviewLine[];
   unrecognized: string[];
@@ -72,20 +75,24 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   }, [state.roster, resolve]);
   const issues = validateRoster(state.roster, playersMap, state.league);
 
+  const persistent = !!team?.persistent;
+  /** An Opponent Team's several incoming players (paste, screenshot, review): as many as the planner accepts as one transaction, in order; the rest are never added. */
+  const addToTeam = (ids: string[]): { added: number; notAdded: number } => {
+    const r = planTeamAdds(state.roster, easternToday(), transact, ids);
+    if (r.plan) dispatch({ type: 'rosterTransaction', plan: r.plan });
+    return { added: r.added.length, notAdded: r.refused.length };
+  };
   const add = (p: Player) => {
     if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);
-    // An Opponent Team's roster (Batch C): a plain addition, refused for a player another persistent team already has.
+    // An Opponent Team's roster (Batch C): a player another persistent team already has is refused; the rest is a planner transaction like My Team's (2026-12-16).
     if (team?.persistent) {
       const other = team.persistent.claimedElsewhere(p.id);
       if (other) return toast(`${p.name} is already on ${other}`);
-      dispatch({ type: 'addPlayers', source: 'import', ids: [p.id] });
-      toast(`Added ${p.name}`);
-      return;
     }
-    // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers`.
+    // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers` (on My Team).
     const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
-    // The user's own roster only (an unscoped context): a full roster opens the guided Add with this player instead of a notification. The opponent's scenario pool keeps its own handling.
-    if (!team && guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
+    // My Team and persistent Opponent Teams: a full roster opens the guided Add with this player instead of a notification. The Matchup Planner's opponent scenario pool keeps its own handling.
+    if ((!team || persistent) && guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
     if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
     dispatch({ type: 'rosterTransaction', plan });
     toast(`Added ${p.name}`);
@@ -99,21 +106,26 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const importText = (text: string): ImportOutcome => {
     const r = extractRosterNames(text, index, teamIds);
     const fresh = r.matched.filter((p) => !onRoster.has(p.id) && !team?.persistent?.claimedElsewhere(p.id));
-    if (fresh.length) dispatch({ type: 'addPlayers', source: 'import', ids: fresh.map((p) => p.id) });
+    // An Opponent Team's import obeys the league's limits: what does not fit is left out (never silently over the limit) and reported.
+    const fit = persistent ? addToTeam(fresh.map((p) => p.id)) : null;
+    if (!persistent && fresh.length) dispatch({ type: 'addPlayers', source: 'import', ids: fresh.map((p) => p.id) });
+    const addedCount = fit ? fit.added : fresh.length;
     // A name whose candidate is already on the roster needs no decision: count it, don't ask.
     const settled = (x: (typeof r.review)[number]) =>
       x.preselect ? onRoster.has(x.preselect) : x.result.status === 'ambiguous' && x.result.candidates.some((c) => onRoster.has(c.id));
     const open = r.review.filter((x) => !settled(x));
     const result: ImportOutcome = {
-      added: fresh.length,
+      added: addedCount,
+      ...(fit && fit.notAdded ? { notAdded: fit.notAdded } : {}),
       alreadyOnRoster: r.matched.length - fresh.length + (r.review.length - open.length),
       review: open.map((x) => ({ raw: x.raw, name: x.name, teamHint: x.teamHint, result: x.result, choice: x.preselect ?? null })),
       unrecognized: r.unrecognized,
       ignored: r.ignored,
     };
-    if (fresh.length) toast(`Added ${fresh.length} player${fresh.length === 1 ? '' : 's'}`);
-    // A fully successful import (players added, nothing to review, no unrecognized names) folds the tools away.
-    if (fresh.length > 0 && result.review.length === 0 && result.unrecognized.length === 0) {
+    if (addedCount) toast(`Added ${addedCount} player${addedCount === 1 ? '' : 's'}`);
+    if (fit?.notAdded) toast(`Roster is full. Drop or move a player to IR. ${fit.notAdded} not added.`);
+    // A fully successful import (players added, nothing to review, no unrecognized names, nothing left out) folds the tools away.
+    if (addedCount > 0 && result.review.length === 0 && result.unrecognized.length === 0 && !fit?.notAdded) {
       closeEntry();
       return result;
     }
@@ -186,8 +198,11 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                 onChange={(review) => setOutcome({ ...outcome, review })}
                 onDone={(ids) => {
                   if (ids.length) {
-                    dispatch({ type: 'addPlayers', source: 'import', ids });
-                    toast(`Added ${ids.length} player${ids.length === 1 ? '' : 's'}`);
+                    const fit = persistent ? addToTeam(ids) : null;
+                    if (!persistent) dispatch({ type: 'addPlayers', source: 'import', ids });
+                    const n = fit ? fit.added : ids.length;
+                    if (n) toast(`Added ${n} player${n === 1 ? '' : 's'}`);
+                    if (fit?.notAdded) toast(`Roster is full. Drop or move a player to IR. ${fit.notAdded} not added.`);
                   }
                   // The import is finished once its review is: with players on the roster, Done here folds the tools
                   // away like the collapse chevron (both mean "finished adding").
@@ -367,6 +382,7 @@ function ImportReview(props: {
   const summary = [
     o.added ? `${o.added} added` : '',
     o.alreadyOnRoster ? `${o.alreadyOnRoster} already on ${owner} roster` : '',
+    o.notAdded ? `${o.notAdded} not added (roster full)` : '',
     lines.length ? `${lines.length} need${lines.length === 1 ? 's' : ''} a look` : '',
   ].filter(Boolean);
   const createForm = (key: string, name: string, teamHint?: string, onCreated?: (p: Player) => void) =>
@@ -379,16 +395,13 @@ function ImportReview(props: {
           onCreate={(p) => {
             dispatch({ type: 'addCustomPlayer', player: p });
             if (onCreated) onCreated(p);
-            else if (team?.persistent) {
-              dispatch({ type: 'addPlayers', source: 'import', ids: [p.id] });
-              toast(`Added ${p.name}`);
-            } else {
-              // A single custom player the user just created is one addition: a roster transaction, limits enforced.
+            else {
+              // A single custom player the user just created is one addition: a roster transaction, limits enforced (My Team and persistent Opponent Teams alike).
               const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] }, [p]);
               if (plan.valid) {
                 dispatch({ type: 'rosterTransaction', plan });
                 toast(`Added ${p.name}`);
-              } else if (!team && guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
+              } else if ((!team || team.persistent) && guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
               else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             }
             setCreating(null);
@@ -415,6 +428,11 @@ function ImportReview(props: {
           </button>
         )}
       </div>
+      {o.notAdded ? (
+        <div className="panel-body small" role="status">
+          Roster is full. Drop or move a player to IR, then add the {o.notAdded === 1 ? 'player' : 'players'} left out.
+        </div>
+      ) : null}
       {lines.length > 0 && (
         <div className="panel-body review">
           {lines.map((l, i) => {
@@ -519,7 +537,7 @@ function CustomPlayerForm(props: { initialName: string; initialTeam?: string; te
 function RosterTable() {
   const { state, dispatch, resolve, teams, team, transact } = useApp();
   const [pending, setPending] = useState<{ id: string; action: CardAction; plan: TransactionPlan } | null>(null);
-  const mine = !team; // the user's own roster: planner transactions with confirmation. A scoped roster (the Matchup opponent's scenario pool) keeps its own scenario-only actions.
+  const mine = !team || !!team.persistent; // the user's own roster and a persistent Opponent Team: planner transactions with confirmation (limits enforced). A scoped scenario pool (the Matchup opponent's) keeps its own scenario-only actions.
   const showStar = !team?.rosterLocked || !!team.starrable;
   const teamName = state.teamName || 'Your Team';
   const rows = state.roster.map((e) => ({ e, p: resolve(e.playerId) }));

@@ -1,5 +1,5 @@
 /**
- * Guided full-roster Add (Batch 3): a stripped-down My Team screen for making room for one incoming player. Nothing is written until the single final Confirm; the incoming player and the
+ * Guided full-roster Add (Batch 3; also a persistent Opponent Team's, 2026-12-16, in that team's scoped context): a stripped-down roster screen for making room for one incoming player. Nothing is written until the single final Confirm; the incoming player and the
  * Drop / Move to IR selections are held here. Every validity decision comes from the shared planner (`useApp().transact`), and the reducer commits the whole thing atomically.
  */
 import { useMemo, useRef, useState } from 'react';
@@ -11,7 +11,7 @@ import { useApp } from './context.ts';
 
 
 export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string; onDone: () => void; onCancel: () => void }) {
-  const { state, transact, dispatch, toast, resolve } = useApp();
+  const { state, transact, dispatch, toast, resolve, team: scope } = useApp();
   const [picks, setPicks] = useState<GuidedPicks>({});
   const [confirming, setConfirming] = useState<{ plan: TransactionPlan; updated: boolean } | null>(null);
   const busy = useRef(false);
@@ -65,7 +65,7 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
   }
 
   return (
-    <section className="guided" aria-label="Make room on your roster">
+    <section className="guided" aria-label={`Make room on ${scope?.labels?.owner ?? 'your'} roster`}>
       <div className="guided-head">
         <h2 className="guided-title">Adding {incoming}</h2>
         <div className="guided-buttons">
