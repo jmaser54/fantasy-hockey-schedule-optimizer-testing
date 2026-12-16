@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { irEligible, IR_INELIGIBLE_HINT } from '../domain/injury.ts';
 import { easternToday } from '../domain/dates.ts';
+import { ROSTER_FULL_MESSAGE } from '../domain/irSwap.ts';
 import { guidedRequest, guidedSummary, irBlocked, otherErrors, togglePick, type GuidedPick, type GuidedPicks, type IncomingKind } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import { LOOK } from './CardActions.tsx';
@@ -76,7 +77,7 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
           <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
         </div>
       </div>
-      <div className="notice small" role="status">Roster is already full. Drop or move a player to IR.</div>
+      <div className="notice small" role="status">{ROSTER_FULL_MESSAGE}</div>
       {others.length > 0 && <div className="notice error small" role="alert">{others.map((m) => <div key={m}>{m}</div>)}</div>}
       <ul className="guided-list">
         {active.map((e) => {

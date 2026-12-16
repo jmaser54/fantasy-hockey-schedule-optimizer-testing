@@ -64,7 +64,7 @@ describe('entry', () => {
     const box = mount(team(9, 2));
     startGuided();
     expect(screen.getByText('Add Dmitri Dale to Your Team?')).toBeTruthy();
-    expect(screen.queryByText(/Roster is already full/)).toBeNull();
+    expect(screen.queryByText(/Roster is (already )?full/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(ids(box.state)).toContain('d');
   });
@@ -73,7 +73,7 @@ describe('entry', () => {
     const box = mount(s0);
     startGuided();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText('Roster is already full. Drop or move a player to IR.')).toBeTruthy();
+    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
     expect(screen.getByText('Adding Dmitri Dale')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/would have|limit is/i);
     // active players only (b is on IR), each with Drop and Move to IR; nothing else

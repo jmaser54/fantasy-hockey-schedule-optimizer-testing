@@ -26,6 +26,7 @@ import { lineupGroupTotals } from '../domain/capacity.ts';
 import { useApp, type Window } from './context.ts';
 import { PosBadges, PreferredToggle, RosterMismatchNotice } from './common.tsx';
 import { validateRoster } from '../domain/roster.ts';
+import { useIrSwap } from './guidedAddContext.ts';
 import { ScheduleGrid } from './Schedule.tsx';
 
 /**
@@ -568,6 +569,7 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
   const save = useSaveDay();
   const [pending, setPending] = useState<Pending | null>(null);
   const [irStep, setIrStep] = useState<IrStep | null>(null);
+  const swap = useIrSwap();
   const day = days.get(date)!;
   const byId = new Map(roster.map((x) => [x.id, x]));
   const p = byId.get(playerId);
@@ -578,6 +580,8 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
   const irCount = state.roster.filter((e) => e.onIr).length;
   const activeCount = state.roster.length - irCount;
   const irFull = irCount >= state.league.irSlots;
+  // My Team with every IR slot taken: Move to IR opens My Team to pick a player on IR to activate (the full-IR swap, 2026-12-16) instead of being disabled.
+  const canSwap = irFull && !team && !!swap && state.league.irSlots > 0 && irCount > 0;
   const noIrDesignation = !irEligible(resolve(playerId)); // fantasy IR needs an explicit injury designation (the planner and the dispatch enforce it too)
   const when = `${weekday(date)} ${formatShort(date)}`;
   const title = (
@@ -782,9 +786,9 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
           ) : (
             <button
               className="option-btn"
-              disabled={irFull || noIrDesignation}
+              disabled={(irFull && !canSwap) || noIrDesignation}
               title={noIrDesignation ? IR_INELIGIBLE_HINT : undefined}
-              onClick={() => setIrStep({ kind: 'confirm', toIr: true, plan: planIrChange(playerId, true, roster, selected.dates, seats, data.schedule, state.manual) })}
+              onClick={() => canSwap ? (swap!.start(playerId), onClose()) : setIrStep({ kind: 'confirm', toIr: true, plan: planIrChange(playerId, true, roster, selected.dates, seats, data.schedule, state.manual) })}
             >
               <span>
                 Move to IR

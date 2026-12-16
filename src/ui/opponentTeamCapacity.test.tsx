@@ -42,7 +42,7 @@ const searchAdd = (name: string) => {
 };
 const alpha = (box: HarnessBox) => box.state.opponents.find((t) => t.id === 'alpha')!.roster.map((e) => `${e.playerId}${e.onIr ? '*' : ''}`);
 const guidedRow = (name: string) => screen.getByText(name).closest('li') as HTMLElement;
-const FULL = 'Roster is already full. Drop or move a player to IR.';
+const FULL = 'Roster is full. Drop or move a player to IR.';
 
 describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
   it('with room, adding works normally: no guided screen, no refusal', () => {
