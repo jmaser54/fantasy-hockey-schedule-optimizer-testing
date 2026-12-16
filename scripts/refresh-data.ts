@@ -19,7 +19,7 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { DATA_VERSION, type GoalieStatsFile, type OwnershipFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from '../src/data/format.ts';
-import { ESPN_FILTER, espnPlayersUrl, parseEspnPlayers, type EspnPlayer } from '../src/data/pipeline/espn.ts';
+import { ESPN_FILTER, ESPN_INJURY_FILTER, espnInjuriesUrl, espnPlayersUrl, mergeEspnInjuries, parseEspnInjuries, parseEspnPlayers, type EspnPlayer } from '../src/data/pipeline/espn.ts';
 import { mergeClubSchedules, NHL_BASE, parseClubSchedule, parseRoster, parseStandingsTeams, type NhlRosterPlayer } from '../src/data/pipeline/nhl.ts';
 import { newSnapshotId } from '../src/data/snapshot.ts';
 import { chooseCutoff, combineStates } from '../src/data/pipeline/cutoff.ts';
@@ -150,6 +150,20 @@ async function main() {
       }
     } catch (err) {
       log(`ESPN unavailable: ${(err as Error).message}`);
+    }
+    // Injury statuses (optional, 2026-12-15): a small supplemental request merged by ESPN id. Any failure is logged and the refresh goes on without them.
+    if (espn) {
+      try {
+        const injuries = parseEspnInjuries(await getJson(espnInjuriesUrl(ESPN_SEASON), { 'x-fantasy-filter': ESPN_INJURY_FILTER }));
+        const merged = mergeEspnInjuries(espn, injuries);
+        if (merged.skipped) log(`ESPN injury statuses not used: ${merged.skipped}`);
+        else {
+          espn = merged.players;
+          log(`ESPN injury statuses (supplemental request): ${JSON.stringify(espn.reduce<Record<string, number>>((a, p) => (p.injuryStatus ? ((a[p.injuryStatus] = (a[p.injuryStatus] ?? 0) + 1), a) : a), {}))}`);
+        }
+      } catch (err) {
+        log(`ESPN injury statuses unavailable: ${(err as Error).message}`);
+      }
     }
   }
 

@@ -13,6 +13,16 @@ export const espnPlayersUrl = (espnSeason: number) =>
 /** ESPN filter header; asks for every active player in the pool. */
 export const ESPN_FILTER = JSON.stringify({ filterActive: { value: true } });
 
+/**
+ * Supplemental, optional injury request (2026-12-15). `players_wl` carries no injury fields; ESPN's `kona_player_info` view does, but
+ * unrestricted it is ~46 MB (per-player season stats). The undocumented `filterStatsForTopScoringPeriodIds` filter drops those stats:
+ * the same 1,736 players come back at ~1.8 MB (~0.2 MB gzipped). (`filterIds` and `filterInjured` also work but are not used: the
+ * first would need our id list, the second omits healthy players, so a status ESPN clears could not be told from a missing record.)
+ */
+export const espnInjuriesUrl = (espnSeason: number) =>
+  `https://lm-api-reads.fantasy.espn.com/apis/v3/games/fhl/seasons/${espnSeason}/players?scoringPeriodId=0&view=kona_player_info`;
+export const ESPN_INJURY_FILTER = JSON.stringify({ filterActive: { value: true }, filterStatsForTopScoringPeriodIds: { value: 1, additionalValue: [] } });
+
 export interface EspnPlayer {
   espnId: number;
   name: string;
@@ -49,6 +59,47 @@ export function parseEspnPlayers(body: unknown): EspnPlayer[] {
     });
   }
   return out;
+}
+
+/** ESPN id → reported status, from the supplemental response. Tolerant: entries without a numeric id or a well-formed status string are skipped; 'ACTIVE' is kept (an explicit healthy). */
+export function parseEspnInjuries(body: unknown): Map<number, string> {
+  if (!Array.isArray(body)) throw new Error('ESPN injuries: response is not an array');
+  const out = new Map<number, string>();
+  for (const p of body) {
+    if (!isObj(p) || typeof p.id !== 'number' || typeof p.injuryStatus !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(p.injuryStatus)) continue;
+    out.set(p.id, p.injuryStatus);
+  }
+  return out;
+}
+
+export interface InjuryMerge {
+  players: EspnPlayer[];
+  /** ESPN players that now carry a non-healthy status. */
+  injured: number;
+  /** Set when the supplemental data was judged unusable and nothing was merged. */
+  skipped?: string;
+}
+
+/** Smallest share of the main response's players the supplemental response must cover; below it the data is treated as unusable. */
+export const MIN_INJURY_COVERAGE = 0.5;
+
+/**
+ * Merge statuses into the main ESPN players by ESPN id only (never by name). Only `injuryStatus` is touched: a player missing from the
+ * supplemental response, or listed without a status, keeps what he has (nothing, from `players_wl`); an explicit 'ACTIVE' clears it.
+ * A response that covers too few of the main players is ignored whole, so a truncated or wrong response cannot pass for "everyone healthy".
+ */
+export function mergeEspnInjuries(players: EspnPlayer[], injuries: ReadonlyMap<number, string> | undefined): InjuryMerge {
+  if (!injuries) return { players, injured: 0, skipped: 'no injury data' };
+  const matched = players.filter((p) => injuries.has(p.espnId)).length;
+  if (players.length === 0 || matched < players.length * MIN_INJURY_COVERAGE) {
+    return { players, injured: 0, skipped: `injury data covers ${matched} of ${players.length} players` };
+  }
+  const merged = players.map((p) => {
+    const status = injuries.get(p.espnId);
+    if (status === undefined) return p;
+    return { ...p, injuryStatus: status === 'ACTIVE' ? undefined : status };
+  });
+  return { players: merged, injured: merged.filter((p) => p.injuryStatus !== undefined).length };
 }
 
 export interface SlotInference {

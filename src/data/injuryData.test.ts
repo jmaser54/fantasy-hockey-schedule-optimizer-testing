@@ -6,7 +6,7 @@ import { applyInjuries, HEALTHY } from '../domain/injury.ts';
 const players = (JSON.parse(readFileSync(new URL('../../public/data/players.json', import.meta.url), 'utf8')) as PlayersFile).players;
 
 /**
- * What the committed player data holds for injuries. As of 2026-12-16 ESPN's `players_wl` view returns no injury field, so the snapshot carries no statuses (refresh log:
+ * What the committed player data holds for injuries. ESPN's `players_wl` view returns no injury field, so snapshots from before the supplemental injury request (2026-12-15) carry no statuses (refresh log:
  * `ESPN fields: defaultPositionId droppable eligibleSlots firstName fullName id lastName lastNewsDate ownership proTeamId universeId`, `ESPN injury statuses: {"none":1736}`).
  * These checks hold either way: when ESPN (or a changed pipeline) supplies statuses, they must be well formed and reach the app; manual overrides still win.
  */
