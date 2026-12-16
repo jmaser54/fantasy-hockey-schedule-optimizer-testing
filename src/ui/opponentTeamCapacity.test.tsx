@@ -25,10 +25,12 @@ function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
   if (alpha.length) s = reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'addPlayers', source: 'import', ids: alpha } });
   return s;
 }
+/** Selects a team in the Opponent Teams picker (a select since the compact layout, 2026-12-16). */
+const pickTeam = (id: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Opponent team' }), { target: { value: id } });
 function mount(initial: AppState) {
   const box: Partial<HarnessBox> = {};
   render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
-  fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+  pickTeam('alpha');
   return box as HarnessBox;
 }
 const searchAdd = (name: string) => {
@@ -40,7 +42,7 @@ const searchAdd = (name: string) => {
 };
 const alpha = (box: HarnessBox) => box.state.opponents.find((t) => t.id === 'alpha')!.roster.map((e) => `${e.playerId}${e.onIr ? '*' : ''}`);
 const guidedRow = (name: string) => screen.getByText(name).closest('li') as HTMLElement;
-const FULL = 'Roster is already full. Drop or move a player to IR.';
+const FULL = 'Roster is full. Drop or move a player to IR.';
 
 describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
   it('with room, adding works normally: no guided screen, no refusal', () => {
@@ -114,7 +116,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect((within(guidedRow('Xavier Xu')).getByRole('button', { name: /Move to IR/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a Drop or Move to IR from the team’s list is confirmed, and an IR move with no slot left is refused with the reason', () => {
+  it('a Drop or Move to IR from the team’s list is confirmed, and an IR move with no slot left opens the full-IR swap', () => {
     const box = mount(world(1, ['x', 'y']));
     const rows = () => [...document.querySelectorAll<HTMLElement>('.rrow')];
     fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'Move to IR' }));
@@ -123,8 +125,10 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(alpha(box)).toEqual(['x*', 'y']);
     const yuri = rows().find((r) => r.textContent!.includes('Yuri Young'))!;
     fireEvent.click(within(yuri).getByRole('button', { name: 'Move to IR' }));
-    expect(screen.getByText(/IR would have 2 players.*limit is 1/)).toBeTruthy();
+    // IR full (2026-12-16): no refusal; the full-IR swap asks which player on IR to activate (irSwap.test.tsx covers it). Cancel changes nothing.
+    expect(screen.getByText('IR is full. Select a player to activate from IR.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(alpha(box)).toEqual(['x*', 'y']);
   });
 
@@ -175,11 +179,11 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
 
   it('each team has its own room: Beta takes a player while Alpha is full', () => {
     const box = mount(world());
-    fireEvent.click(screen.getByRole('button', { name: /^Beta/ }));
+    pickTeam('beta');
     searchAdd('Walt');
     expect(box.state.opponents[1]!.roster.map((e) => e.playerId)).toEqual(['w']);
     expect(screen.queryByText(FULL)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+    pickTeam('alpha');
     searchAdd('Dmitri');
     expect(screen.getByText(FULL)).toBeTruthy(); // Alpha is still full
   });
@@ -188,7 +192,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     mount(world());
     searchAdd('Walt');
     expect(screen.getByText(FULL)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Beta/ }));
+    pickTeam('beta');
     expect(screen.queryByText(FULL)).toBeNull();
   });
 });

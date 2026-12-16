@@ -6,3 +6,12 @@ export interface GuidedAddApi {
 }
 export const GuidedAddCtx = createContext<GuidedAddApi | null>(null);
 export const useGuidedAdd = () => useContext(GuidedAddCtx);
+
+/** The full-IR swap (2026-12-16): `start` begins it for the player whose Move to IR found the IR full; My Team shows it while `outgoingId` is set. Absent in isolated views. */
+export interface IrSwapApi {
+  outgoingId: string | null;
+  start: (playerId: string) => void;
+  end: () => void;
+}
+export const IrSwapCtx = createContext<IrSwapApi | null>(null);
+export const useIrSwap = () => useContext(IrSwapCtx);

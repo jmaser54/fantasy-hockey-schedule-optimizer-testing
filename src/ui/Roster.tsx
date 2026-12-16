@@ -11,7 +11,8 @@ import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { planTeamAdds } from '../domain/teamRoster.ts';
-import { useGuidedAdd } from './guidedAddContext.ts';
+import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
+import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
 import { LOOK } from './CardActions.tsx';
 import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
@@ -536,7 +537,7 @@ function CustomPlayerForm(props: { initialName: string; initialTeam?: string; te
 }
 
 function RosterTable() {
-  const { state, dispatch, resolve, teams, team, transact } = useApp();
+  const { state, dispatch, resolve, teams, team, transact, toast } = useApp();
   const [pending, setPending] = useState<{ id: string; action: CardAction; plan: TransactionPlan } | null>(null);
   const mine = !team || !!team.persistent; // the user's own roster and a persistent Opponent Team: planner transactions with confirmation (limits enforced). A scoped scenario pool (the Matchup opponent's) keeps its own scenario-only actions.
   const showStar = !team?.rosterLocked || !!team.starrable;
@@ -549,8 +550,30 @@ function RosterTable() {
     const plan = transact(requestFor(action, id, easternToday()));
     // Activating a player when the active roster is full opens the guided screen (the same one an Add uses) instead of an error.
     if (action === 'activate' && guided && refusedOnlyForFullRoster(plan)) return guided.start(id);
+    // Moving a player to IR when the IR is full (My Team and persistent Opponent Teams): pick a player on IR to activate instead; the swap is one transaction (2026-12-16).
+    if (action === 'ir' && swapApi && refusedOnlyForFullIr(plan)) return swapApi.start(id);
     setPending({ id, action, plan });
   };
+  // The full-IR swap in progress on My Team: the player waiting to go to IR, the message above the IR players (scrolled into view) and their Activate completing the swap.
+  // My Team uses the app's swap (it can be started from other pages and returns there); a persistent Opponent Team's swap starts and ends on its own roster page, so it is held here
+  // (in memory only; the page is keyed by team, so selecting another team ends it). The Matchup Planner's scenario pool has no limits and no swap.
+  const appSwap = useIrSwap();
+  const [teamSwapOut, setTeamSwapOut] = useState<string | null>(null);
+  const swapApi = !team ? appSwap : team.persistent ? { outgoingId: teamSwapOut, start: setTeamSwapOut, end: () => setTeamSwapOut(null) } : null;
+  const swapOut = swapApi?.outgoingId ?? null;
+  const swapRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (swapOut) swapRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [swapOut]);
+  const swapIn = (activateId: string) => {
+    if (!swapOut || !swapApi) return;
+    const plan = transact(irSwapRequest(swapOut, activateId, easternToday()));
+    if (!plan.valid) return toast(plan.errors[0]?.message ?? 'That change is not allowed');
+    dispatch({ type: 'rosterTransaction', plan });
+    toast(`Activated ${resolve(activateId)?.name ?? activateId}. ${resolve(swapOut)?.name ?? swapOut} moved to IR.`);
+    swapApi.end();
+  };
+  const firstIr = rows.find((r) => r.e.onIr && r.p)?.e.playerId;
   // One action button: the Player Card's own look (red Drop, amber Move to IR, accent Activate), 12-15px icon, a full accessible name on every width.
   const act = (action: CardAction, run: () => void) => (
     <button key={action} type="button" className={`${LOOK[action].cls} r-act r-act-${action}`} aria-label={CARD_ACTION_LABEL[action]} title={CARD_ACTION_LABEL[action]} onClick={run}>
@@ -564,7 +587,7 @@ function RosterTable() {
     const id = e.playerId;
     const run = (action: CardAction, scenario: () => void) => () => (mine ? ask(id, action) : scenario());
     const out: React.ReactNode[] = [act('drop', run('drop', () => dispatch({ type: 'removePlayer', id })))];
-    if (e.onIr) out.push(act('activate', run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
+    if (e.onIr) out.push(act('activate', swapOut ? () => swapIn(id) : run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
     else if (state.league.irSlots !== 0 && irEligible(p)) out.push(act('ir', run('ir', () => dispatch({ type: 'updateEntry', id, patch: { onIr: true } }))));
     return out;
   };
@@ -585,6 +608,13 @@ function RosterTable() {
           const pos = effectivePositions(e, p);
           const confirming = mine && pending?.id === e.playerId ? pending : null;
           return (
+            <Fragment key={e.playerId}>
+            {swapOut && e.playerId === firstIr && (
+              <li className="ir-swap" ref={swapRef}>
+                <span className="notice small" role="status">{IR_FULL_MESSAGE}</span>
+                <button type="button" className="btn small" onClick={swapApi!.end}>Cancel</button>
+              </li>
+            )}
             <li key={e.playerId} className={`rrow${e.onIr ? ' on-ir' : ''}`}>
               <span className="r-name">
                 {showStar && <PreferredToggle id={e.playerId} name={p.name} preferred={!!e.preferred} />}
@@ -593,11 +623,6 @@ function RosterTable() {
                     <PlayerName nhlId={p.nhlId} name={p.name} />
                     <InjuryBadge nhlId={p.nhlId} />
                   </span>
-                  {p.stints && p.stints.length > 1 && (
-                    <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
-                      Traded
-                    </span>
-                  )}
                   <span className="r-team" title={teams.get(p.team)?.name}>{p.team}</span>
                 </span>
               </span>
@@ -617,6 +642,7 @@ function RosterTable() {
                 </div>
               )}
             </li>
+            </Fragment>
           );
         })}
       </ul>

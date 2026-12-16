@@ -175,11 +175,12 @@ describe('My Team rows (Batch B)', () => {
     expect(box.state.roster.find((e) => e.playerId === 'a')!.preferred).toBe(true);
   });
 
-  it('a traded player carries the Traded badge; an unknown id is shown as Missing from Player Data and can be removed', () => {
+  it('a traded player has no Traded badge (the Player Card marks the team change); an unknown id is shown as Missing from Player Data and can be removed', () => {
     const traded = { ...players.find((p) => p.id === 'a')!, stints: [{ team: 'AAA', from: '2027-01-01' }, { team: 'BBB', to: '2027-01-01' }] };
     const base = reducer(team(), { type: 'addPlayers', source: 'import', ids: ['ghost'] });
     const box = mount(base, (root) => ({ ...root, resolve: (id) => (id === 'a' ? (traded as never) : root.resolve(id)) }));
-    expect(within(row('Aaron Able')).getByText('Traded')).toBeTruthy();
+    expect(within(row('Aaron Able')).queryByText('Traded')).toBeNull();
+    expect(row('Aaron Able').querySelector('.badge')).toBeNull();
     const missing = rows().find((r) => r.classList.contains('missing'))!;
     expect(missing.textContent).toMatch(/Missing from Player Data/);
     fireEvent.click(within(missing).getByRole('button', { name: 'Remove' }));

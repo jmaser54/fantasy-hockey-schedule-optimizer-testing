@@ -1791,9 +1791,9 @@ try {
       const info = await pg.evaluate(() => {
         const sc = document.querySelector('.card-scroll');
         const heads = [...document.querySelectorAll('.card-table thead th')].map((t) => t.textContent);
-        const rowsEl = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')];
-        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-date');
-        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-opp');
+        const rowsEl = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move)')];
+        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date');
+        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-opp');
         const head = document.querySelector('.card-head').getBoundingClientRect();
         const rk = document.querySelector('.card-rk').getBoundingClientRect();
         const rost = document.querySelector('.card-rost').getBoundingClientRect();
@@ -1806,7 +1806,7 @@ try {
           season: (() => {
             const sr = document.querySelector('.card-table tbody tr:first-child.card-season-row');
             if (!sr) return null;
-            const heads = [...document.querySelectorAll('.card-table thead th')], cells = [...sr.children], g1 = [...document.querySelector('.card-table tbody tr:not(.card-season-row)').children];
+            const heads = [...document.querySelectorAll('.card-table thead th')], cells = [...sr.children], g1 = [...document.querySelector('.card-table tbody tr:not(.card-season-row):not(.card-move)').children];
             const R = (e) => e.getBoundingClientRect();
             const label = cells[0], span = label.querySelector('span'), rng = document.createRange();
             rng.selectNodeContents(span);
@@ -1879,13 +1879,13 @@ try {
       if (/Game Log|Scroll|swipe/i.test(info.text)) fail(`${label}: the card has explanatory text: ${info.text.slice(0, 80)}`);
       if (touch && (info.dialog.w >= info.vw - 4 || info.dialog.h >= info.vh - 4 || info.dialog.w < info.vw - 40)) fail(`${label}: the card is not an inset card (${JSON.stringify(info.dialog)} in ${info.vw}x${info.vh})`);
       // newest first, and the category column stays in view while the games scroll
-      const dates = await pg.locator('.card-table tbody tr:not(.card-season-row) .card-c-date').allInnerTexts();
+      const dates = await pg.locator('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date').allInnerTexts();
       const asNum = (t) => { const [m, d] = t.split('/').map(Number); return (m >= 8 ? m - 12 : m) * 40 + d; };
       if (dates.some((t, i) => i > 0 && asNum(t) > asNum(dates[i - 1]))) fail(`${label}: games are not newest first: ${dates.slice(0, 6)}`);
       const stay = await pg.evaluate(async () => {
         const sc = document.querySelector('.card-scroll');
-        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-date');
-        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row) .card-c-opp');
+        const cat = document.querySelector('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date');
+        const opp = document.querySelector('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-opp');
         // Widen the table so there is something to scroll sideways even with few categories, then scroll both ways.
         document.querySelector('.card-table').style.minWidth = '1400px';
         sc.scrollLeft = 300; sc.scrollTop = 60; await new Promise((r) => setTimeout(r, 150));
@@ -1906,7 +1906,7 @@ try {
       await gLink.waitFor({ timeout: 15_000 });
       await press(pg, gLink, touch);
       await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, season: [...document.querySelector('.card-season-row').children].map((c) => c.textContent), cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
+      const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move)')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, season: [...document.querySelector('.card-season-row').children].map((c) => c.textContent), cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
       if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card columns are ${g.labels}`);
       {
         const line = canonGoalies.find((x) => x.nhlId === goalieId);
@@ -1947,7 +1947,9 @@ try {
     let missed;
     for (const s of stats.skaters.filter((x) => x.gamesPlayed >= 8 && x.gamesPlayed <= 24).slice(0, 120)) {
       const f = JSON.parse(await (await fetch(`${base}data/gamelogs/${s.nhlId}.json`)).text());
-      if (f.games.some((r) => r[4] === 'm') && f.games.some((r) => r[4] === 'p') && players.some((p) => p.nhlId === s.nhlId)) { missed = { id: s.nhlId, name: s.name, rows: f.games }; break; }
+      // One team, on an NHL roster, no dated team move: the card's timeline then lists exactly the published log's rows (src/domain/playerTimeline.ts).
+      const dir = players.find((p) => p.nhlId === s.nhlId);
+      if (f.games.some((r) => r[4] === 'm') && f.games.some((r) => r[4] === 'p') && dir && !dir.inactive && !(dir.stints ?? []).some((t) => t.from) && new Set(f.games.map((r) => r[3])).size === 1) { missed = { id: s.nhlId, name: s.name, rows: f.games }; break; }
     }
     if (!missed) fail('no skater with a missed team game was found in the published game logs');
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -1962,7 +1964,7 @@ try {
     const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
     await link.click();
     await pg.locator('.card-table').waitFor({ timeout: 15_000 });
-    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row)')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
+    const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move)')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
     const expectedMissed = missed.rows.filter((r) => r[4] === 'm').length;
     const shown = cols.filter((c) => c.missed);
     if (shown.length !== expectedMissed || !shown.every((c) => c.cells.every((x) => x === '—'))) fail(`the card shows ${shown.length} missed games (expected ${expectedMissed}) or they are not all — : ${JSON.stringify(shown.slice(0, 2))}`);
@@ -1970,6 +1972,34 @@ try {
     const playedCols = cols.filter((c) => !c.missed);
     if (!playedCols.every((c) => c.cells.every((x) => x !== '—'))) fail('a game the player appeared in shows — instead of numbers');
     await pg.keyboard.press('Escape');
+    // A skater with a dated team move (2026-12-16): the card lists his teams' games across the move, one row per date, every appearance as published, and a team-change marker.
+    let moved;
+    for (const s of stats.skaters.filter((x) => x.gamesPlayed >= 3)) {
+      const dir = players.find((p) => p.nhlId === s.nhlId);
+      if (!dir || dir.inactive || !(dir.stints ?? []).some((t) => t.from)) continue;
+      const res = await fetch(`${base}data/gamelogs/${s.nhlId}.json`);
+      if (!res.ok) continue;
+      moved = { name: s.name, rows: JSON.parse(await res.text()).games };
+      break;
+    }
+    if (moved) {
+      await search.fill(moved.name);
+      await pg.locator('.suggest li', { hasText: moved.name }).first().click();
+      await pg.locator('.rank-table tbody.pinned-rows tr', { hasText: moved.name }).locator('.name-link').first().click();
+      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      const t = await pg.evaluate(() => ({
+        dates: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date')].map((c) => c.getAttribute('title')),
+        played: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move):not(.card-off) .card-c-date')].map((c) => c.getAttribute('title')),
+        moves: document.querySelectorAll('.card-table .card-move').length,
+      }));
+      const playedLog = moved.rows.filter((r) => r[4] === 'p').map((r) => r[0]).reverse();
+      if (new Set(t.dates).size !== t.dates.length) fail(`${moved.name}'s card lists a date twice`);
+      if (t.played.join() !== playedLog.join()) fail(`${moved.name}'s card played rows ${t.played.length} differ from the published log's ${playedLog.length}`);
+      if (t.dates.length < moved.rows.length) fail(`${moved.name}'s card has ${t.dates.length} rows, fewer than the published log's ${moved.rows.length}`);
+      if (t.moves < 1) fail(`${moved.name}'s card has no team-change marker`);
+      await pg.keyboard.press('Escape');
+      console.log(`player card timeline OK: ${moved.name} (team move) lists ${t.dates.length} team games (${moved.rows.length} in the published log), every appearance once, ${t.moves} team-change marker(s)`);
+    } else console.log('player card timeline: no skater with a dated team move today, check skipped');
     // A player without an NHL id has no card link (My Roster).
     const noId = saved.roster.map((r) => players.find((p) => p.id === r.playerId)).find((p) => p && p.nhlId === undefined);
     await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
