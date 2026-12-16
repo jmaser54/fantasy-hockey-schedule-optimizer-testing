@@ -41,8 +41,8 @@ export function CardActions({ name, playerId, status, teamName, onDone }: { name
         {actionsFor(status).filter((a) => !(a === 'ir' && (state.league.irSlots === 0 || !irEligible(resolve(playerId))))).map((a) => ( // no IR slots in the league, or no injury designation: Move to IR is not offered
           <button key={a} type="button" className={LOOK[a].cls} onClick={() => {
             const p = plan(a);
-            // A full active roster is not an error screen: the guided Add takes over (the card closes; the incoming player is kept there).
-            if (a === 'add' && guided && refusedOnlyForFullRoster(p)) {
+            // A full active roster is not an error screen: the guided Add takes over (for an Activate too: the player on IR is the incoming one) (the card closes; the incoming player is kept there).
+            if ((a === 'add' || a === 'activate') && guided && refusedOnlyForFullRoster(p)) {
               guided.start(playerId);
               onDone();
               return;

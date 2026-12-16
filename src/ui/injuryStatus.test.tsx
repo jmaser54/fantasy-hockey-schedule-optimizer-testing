@@ -20,6 +20,8 @@ vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSo
 vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
 vi.mock('../data/load.ts', async (orig) => ({ ...(await orig<typeof import('../data/load.ts')>()), loadGameLog: () => new Promise(() => {}) }));
 
+/** Nothing on the card says where an injury status came from or that the user changed it. */
+const SOURCE_TEXT = /ESPN|Set by you|set by you|From |manual|No injury reported/i;
 afterEach(cleanup);
 
 /** ESPN reports Aaron Able (a, on My Team) OUT and Xavier Xu (x, on Opponent Team t1) day-to-day. */
@@ -58,7 +60,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     expect(chip.textContent).toBe('Out');
     expect(card.querySelector('.card-sub')!.contains(chip)).toBe(true); // in the existing header line
     expect(card.querySelector('.card-injury')).toBeNull(); // no separate injury section
-    expect(card.textContent).not.toMatch(/No injury reported|Set by you|From ESPN/); // explanations live inside the menu only
+    expect(card.textContent).not.toMatch(SOURCE_TEXT); // explanations live inside the menu only
     expect(card.querySelector('[role="menu"]')).toBeNull();
   });
   it('a healthy player shows a quiet “Healthy” chip, not an empty area', () => {
@@ -66,36 +68,40 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     const card = openCard('Bruno Baker');
     expect(chipOf(card).textContent).toBe('Healthy');
     expect(card.querySelector('.card-injury')).toBeNull();
+    expect(card.textContent).not.toMatch(SOURCE_TEXT);
+    expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT); // opening the menu adds no source text for a healthy player either
   });
-  it('the menu shows ESPN’s status first, says it comes from ESPN, and a change is a manual status that persists in the saved state', () => {
+  it('the menu shows the status with no source text, and a change is a manual status that persists in the saved state', () => {
     const box = mountRoster();
     const card = openCard('Aaron Able');
     expect(checked(card)).toEqual(['Out']);
-    expect(within(card).getByRole('menu').textContent).toContain('From ESPN');
-    expect(within(card).queryByRole('menuitem', { name: 'Use ESPN' })).toBeNull();
+    expect(within(card).getByRole('menu').textContent).not.toMatch(SOURCE_TEXT);
+    expect(within(card).queryByRole('menuitem', { name: 'Reset' })).toBeNull(); // nothing to reset while no manual status is set
     pick(card, 'Healthy');
     expect(box.state.injuryOverrides).toEqual({ 'nhl-1': 'ACTIVE' });
     expect(within(card).queryByRole('menu')).toBeNull(); // picking closes the menu
-    expect(chipOf(card).textContent).toBe('Healthy*'); // * marks a status set by the user
-    expect(menuOf(card).textContent).toContain('Set by you · ESPN: Out');
+    expect(chipOf(card).textContent).toBe('Healthy'); // no marker for a status set by the user
+    expect(card.textContent).not.toMatch(SOURCE_TEXT);
+    expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT);
   });
-  it('“Use ESPN” clears the manual status and returns to ESPN’s reported one', () => {
+  it('“Reset” clears the manual status and returns to ESPN’s reported one, with no source text', () => {
     const box = mountRoster();
     const card = openCard('Aaron Able');
     pick(card, 'Healthy');
-    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Use ESPN' }));
+    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Reset' }));
     expect(box.state.injuryOverrides).toEqual({});
     expect(chipOf(card).textContent).toBe('Out');
-    expect(menuOf(card).textContent).toContain('From ESPN');
+    expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT);
   });
   it('a player ESPN reports healthy can be marked injured by hand and restored', () => {
     const box = mountRoster({});
     const card = openCard('Bruno Baker');
-    expect(menuOf(card).textContent).toContain('ESPN: no injury');
+    expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT);
     pick(card, 'Out');
     expect(box.state.injuryOverrides).toEqual({ 'nhl-2': 'OUT' });
-    expect(menuOf(card).textContent).toContain('Set by you · ESPN: no injury');
-    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Use ESPN' }));
+    expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT); // manually injured over ESPN's healthy: still no source text
+    expect(card.textContent).not.toMatch(SOURCE_TEXT);
+    fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Reset' }));
     expect(box.state.injuryOverrides).toEqual({});
   });
   it('Escape closes the menu first and the card second; an outside click closes the menu', () => {

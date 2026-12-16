@@ -1203,7 +1203,7 @@ try {
       await page.locator('.r-name').first().waitFor({ timeout: 30_000 });
       await page.locator('.rrow', { hasText: 'Connor McDavid' }).locator('.name-link').first().click();
       await page.locator('.inj-chip').first().click();
-      await page.getByRole(choice === 'Use ESPN' ? 'menuitem' : 'menuitemradio', { name: choice }).click();
+      await page.getByRole(choice === 'Reset' ? 'menuitem' : 'menuitemradio', { name: choice }).click();
       await page.keyboard.press('Escape');
       await page.goto(`${base}#lineup`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Team Schedule', exact: true }).click();
@@ -1231,7 +1231,7 @@ try {
     await sheet.locator('.sheet-actions').getByRole('button', { name: 'Move off IR' }).click();
     await sheet.getByRole('button', { name: 'Done' }).click();
     if (await onIr()) fail('Move off IR from Team Schedule did not restore the player');
-    await setMcDavidInjury('Use ESPN'); // back to healthy for the steps that follow
+    await setMcDavidInjury('Reset'); // back to healthy for the steps that follow
     await page.getByRole('button', { name: 'Set Lineup', exact: true }).click();
     console.log('team schedule IR OK: Move to IR offered, Cancel keeps the roster, confirm moves to IR (IR section, Move off IR)');
   }

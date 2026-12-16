@@ -37,7 +37,7 @@ export function InjuryBadge({ nhlId }: { nhlId: number | undefined }) {
   const p = nhlId === undefined ? undefined : ctx?.resolve(`nhl-${nhlId}`) ?? ctx?.data?.players?.find((x) => x.nhlId === nhlId);
   if (!p?.injuryStatus) return null;
   return (
-    <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={`${injuryLabel(p.injuryStatus)}${p.injurySource === 'manual' ? ' (set by you)' : ' (ESPN)'}`}>
+    <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={injuryLabel(p.injuryStatus)}>
       {injuryBadge(p.injuryStatus)}
     </span>
   );

@@ -1493,7 +1493,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .injury-pop button[aria-checked='false'] { padding-left: 21px; }
 .injury-pop button:hover { background: rgba(0, 0, 0, 0.06); }
 .injury-pop .injury-pop-reset { color: #0b63c4; font-weight: 600; }
-.injury-pop-src { padding: 4px 8px 2px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 2px; }
 .inj-badge { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: middle; background: #fde8e8; color: #9b1c1c; white-space: nowrap; }
 .inj-badge[data-out='false'] { background: #fff4d6; color: #7a5200; }
 .mp-avail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

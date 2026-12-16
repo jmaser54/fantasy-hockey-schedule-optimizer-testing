@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { irEligible, IR_INELIGIBLE_HINT } from '../domain/injury.ts';
 import { easternToday } from '../domain/dates.ts';
-import { guidedRequest, guidedSummary, irBlocked, otherErrors, togglePick, type GuidedPick, type GuidedPicks } from '../domain/guidedAdd.ts';
+import { guidedRequest, guidedSummary, irBlocked, otherErrors, togglePick, type GuidedPick, type GuidedPicks, type IncomingKind } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import { LOOK } from './CardActions.tsx';
 import { useApp } from './context.ts';
@@ -20,15 +20,17 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
   const nameOf = (id: string) => resolve(id)?.name ?? id;
   const team = state.teamName || 'Your Team';
   const incoming = nameOf(incomingId);
+  // A player on IR whose Activate found the active roster full: the same screen, the same selections; the planner request ends with `activate` instead of `add`.
+  const kind: IncomingKind = state.roster.some((e) => e.playerId === incomingId && e.onIr) ? 'activate' : 'add';
   const active = state.roster.filter((e) => !e.onIr && e.playerId !== incomingId);
-  const plan = transact(guidedRequest(incomingId, picks, today));
-  const blockedIr = useMemo(() => new Map(active.map((e) => [e.playerId, irBlocked(transact, picks, e.playerId, today)])), [active, picks, transact, today]);
+  const plan = transact(guidedRequest(incomingId, picks, today, kind));
+  const blockedIr = useMemo(() => new Map(active.map((e) => [e.playerId, irBlocked(transact, picks, e.playerId, today, { kind, playerId: incomingId })])), [active, picks, transact, today, kind, incomingId]);
   const others = otherErrors(plan);
 
   const pick = (id: string, p: GuidedPick) => setPicks((cur) => togglePick(cur, id, p));
   const commit = () => {
     if (busy.current) return; // a second click while the first is being committed
-    const fresh = transact(guidedRequest(incomingId, picks, easternToday()));
+    const fresh = transact(guidedRequest(incomingId, picks, easternToday(), kind));
     if (confirming && fresh.basis !== confirming.plan.basis) {
       setConfirming({ plan: fresh, updated: true }); // the roster or lineups moved under the confirmation: nothing is committed, ask again
       return;
@@ -36,12 +38,12 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
     if (!fresh.valid) return;
     busy.current = true;
     dispatch({ type: 'rosterTransaction', plan: fresh });
-    toast(`Added ${incoming}`);
+    toast(`${kind === 'activate' ? 'Activated' : 'Added'} ${incoming}`);
     onDone();
   };
 
   if (confirming) {
-    const s = guidedSummary(incoming, picks, nameOf, team);
+    const s = guidedSummary(incoming, picks, nameOf, team, kind);
     const ok = confirming.plan.valid;
     return (
       <section className="guided" role="region" aria-label="Confirm roster changes">
@@ -68,7 +70,7 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
   return (
     <section className="guided" aria-label={`Make room on ${scope?.labels?.owner ?? 'your'} roster`}>
       <div className="guided-head">
-        <h2 className="guided-title">Adding {incoming}</h2>
+        <h2 className="guided-title">{kind === 'activate' ? 'Activating' : 'Adding'} {incoming}</h2>
         <div className="guided-buttons">
           <button type="button" className="btn small primary" disabled={!plan.valid} onClick={() => setConfirming({ plan, updated: false })}>Update Roster</button>
           <button type="button" className="btn small" onClick={onCancel}>Cancel</button>

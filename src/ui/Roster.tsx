@@ -544,7 +544,13 @@ function RosterTable() {
   const rows = state.roster.map((e) => ({ e, p: resolve(e.playerId) }));
   const order = (r: { e: RosterEntry; p?: Player }) => (r.e.onIr ? 2 : r.p && effectivePositions(r.e, r.p).every((x) => x === 'G') ? 1 : 0);
   rows.sort((a, b) => order(a) - order(b));
-  const ask = (id: string, action: CardAction) => setPending({ id, action, plan: transact(requestFor(action, id, easternToday())) });
+  const guided = useGuidedAdd();
+  const ask = (id: string, action: CardAction) => {
+    const plan = transact(requestFor(action, id, easternToday()));
+    // Activating a player when the active roster is full opens the guided screen (the same one an Add uses) instead of an error.
+    if (action === 'activate' && guided && refusedOnlyForFullRoster(plan)) return guided.start(id);
+    setPending({ id, action, plan });
+  };
   // One action button: the Player Card's own look (red Drop, amber Move to IR, accent Activate), 12-15px icon, a full accessible name on every width.
   const act = (action: CardAction, run: () => void) => (
     <button key={action} type="button" className={`${LOOK[action].cls} r-act r-act-${action}`} aria-label={CARD_ACTION_LABEL[action]} title={CARD_ACTION_LABEL[action]} onClick={run}>
