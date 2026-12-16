@@ -1,19 +1,29 @@
 name: Notify Live
 
-# After "Refresh NHL data" finishes, ask Live to run its snapshot sync (which is still a dry run) right away instead of waiting for
-# Live's own schedule. Non-fatal and separate from the refresh: it cannot affect what was published. Does nothing until the
-# LIVE_DISPATCH_TOKEN secret exists. A separate workflow, so the refresh pipeline (and its pipeline revision) is unchanged.
+# MANUAL ONLY (owner decision 2026-12-16). This workflow used to run automatically after every "Refresh NHL data" run and dispatch Live's
+# sync-snapshot.yml; that automatic trigger is removed, so nothing on Testing notifies Live by itself. To ask Live to sync a published
+# snapshot deliberately: Actions > Notify Live > Run workflow on main, give the id of the successful "Refresh NHL data" run and type
+# "NOTIFY LIVE". The script still notifies only if that run's publish job succeeded, and Live's own guards (approved pipeline revision,
+# integrity, freshness) still decide whether it accepts the snapshot. Non-fatal and separate from the refresh; outside the pipeline
+# revision. Live's own schedule still pulls Testing's latest snapshot independently of this workflow.
 on:
-  workflow_run:
-    workflows: ['Refresh NHL data']
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'ID of the successful "Refresh NHL data" run whose snapshot Live should sync'
+        type: string
+        required: true
+      confirm:
+        description: 'Type NOTIFY LIVE to confirm you are deliberately dispatching to Live'
+        type: string
+        required: true
 
 permissions:
   actions: read
 
 jobs:
   notify:
+    if: inputs.confirm == 'NOTIFY LIVE'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true
@@ -26,6 +36,6 @@ jobs:
         env:
           LIVE_DISPATCH_TOKEN: ${{ secrets.LIVE_DISPATCH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ inputs.run_id }}
           REPO: ${{ github.repository }}
         run: node --experimental-strip-types --no-warnings scripts/notify-live.ts

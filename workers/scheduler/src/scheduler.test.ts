@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notifyLive } from '../../../scripts/notify-live.ts';
 import { assessRuns, dispatchWorkflow, listRunsSince, type Fetcher, type RunInfo } from './github.ts';
@@ -252,11 +252,20 @@ describe('notifyLive (Testing → Live, non-fatal)', () => {
     expect((await notifyLive(base, { fetcher: boom, sleep: noSleep })).outcome).toBe('failed');
   });
 
-  it('the workflow is separate, non-fatal and triggered only by the refresh workflow completing on main', () => {
+  it('the workflow is separate, non-fatal and manual only: no automatic trigger can dispatch Live (2026-12-16)', () => {
     const wf = readFileSync('.github/workflows/notify-live.yml', 'utf8');
-    expect(wf).toContain("workflows: ['Refresh NHL data']");
+    const code = wf.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+    const on = code.slice(code.indexOf('on:'), code.indexOf('permissions:'));
+    expect(on).toContain('workflow_dispatch:');
+    for (const auto of ['workflow_run', 'push:', 'schedule:', 'pull_request', 'workflow_call', 'repository_dispatch', 'release:']) expect(on, auto).not.toContain(auto);
+    expect(code).toContain("if: inputs.confirm == 'NOTIFY LIVE'");
+    expect(code).toContain('RUN_ID: ${{ inputs.run_id }}');
     expect(wf).toContain('continue-on-error: true');
     expect(wf).toMatch(/permissions:\s*\n\s*actions: read/);
     expect(wf).toContain('secrets.LIVE_DISPATCH_TOKEN');
+    // No other Testing workflow names Live's repository or its sync workflow.
+    for (const f of readdirSync('.github/workflows').filter((n) => n !== 'notify-live.yml')) {
+      expect(readFileSync(`.github/workflows/${f}`, 'utf8'), f).not.toMatch(/sync-snapshot|LIVE_DISPATCH_TOKEN|fantasy-hockey-schedule-optimizer\/actions/);
+    }
   });
 });

@@ -9,7 +9,7 @@ GitHub's own cron starts only some of its slots, so this Worker is a second cloc
 
 Failures throw, so Cloudflare shows the cron invocation as an error; every outcome is also one JSON log line (`dispatch_accepted`, `dispatch_failed`, `verify_ok|pending|failed|missing|unavailable`). Duplicates are harmless: the workflow serializes in its concurrency group and publishes only a snapshot that passes its gates. The GitHub crons stay as backups.
 
-After a refresh publishes, `.github/workflows/notify-live.yml` (Testing, non-fatal, separate workflow) asks Live to run `sync-snapshot.yml`. It does nothing until the `LIVE_DISPATCH_TOKEN` secret exists. Live's sync is still a dry run.
+`.github/workflows/notify-live.yml` (Testing, non-fatal, separate workflow) can ask Live to run `sync-snapshot.yml`, but since 2026-12-16 only when run manually (run id + typed confirmation); it no longer runs after a refresh. It does nothing until the `LIVE_DISPATCH_TOKEN` secret exists. Live's sync is still a dry run.
 
 Free plan fit (Cloudflare docs, checked 2026-12-05): 100,000 requests/day, 10 ms CPU per cron run (waiting on `fetch` is not CPU), 50 subrequests per invocation, 5 cron triggers per account, 15 min wall time for scheduled runs. This uses 2 cron triggers, 8 invocations a day and at most about 6 subrequests per invocation.
 
@@ -36,7 +36,7 @@ Two tokens, each limited to one repository, so neither can reach both. A GitHub 
 - Wait for the next `:17` slot (02:17, 08:17, 14:17 or 20:17 UTC). Cloudflare Logs should show `dispatch_accepted`.
 - In GitHub → Testing → Actions → "Refresh NHL data", a `workflow_dispatch` run should appear within a minute and complete. **That run, not the log line, is the proof of a refresh.**
 - At `:47` the Worker logs `verify_ok` (or `verify_pending` while it is still running). `verify_failed` means the run finished red, for example a data safeguard held the publication; open the run URL in the log.
-- After a successful publish, Testing → Actions → "Notify Live" should show "accepted", and Live → Actions → "Sync snapshot (dry run)" should show a `workflow_dispatch` run. That Live run's log is the proof of the sync (still dry run).
+- "Notify Live" no longer runs by itself after a publish (manual only since 2026-12-16), so no Live run should appear from a refresh.
 
 ## Limitations
 - A 204 only means GitHub accepted the request. Workflow results are read from the workflow runs.
