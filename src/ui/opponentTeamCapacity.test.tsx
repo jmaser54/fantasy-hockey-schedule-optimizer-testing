@@ -25,10 +25,12 @@ function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
   if (alpha.length) s = reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'addPlayers', source: 'import', ids: alpha } });
   return s;
 }
+/** Selects a team in the Opponent Teams picker (a select since the compact layout, 2026-12-16). */
+const pickTeam = (id: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Opponent team' }), { target: { value: id } });
 function mount(initial: AppState) {
   const box: Partial<HarnessBox> = {};
   render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
-  fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+  pickTeam('alpha');
   return box as HarnessBox;
 }
 const searchAdd = (name: string) => {
@@ -175,11 +177,11 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
 
   it('each team has its own room: Beta takes a player while Alpha is full', () => {
     const box = mount(world());
-    fireEvent.click(screen.getByRole('button', { name: /^Beta/ }));
+    pickTeam('beta');
     searchAdd('Walt');
     expect(box.state.opponents[1]!.roster.map((e) => e.playerId)).toEqual(['w']);
     expect(screen.queryByText(FULL)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Alpha/ }));
+    pickTeam('alpha');
     searchAdd('Dmitri');
     expect(screen.getByText(FULL)).toBeTruthy(); // Alpha is still full
   });
@@ -188,7 +190,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     mount(world());
     searchAdd('Walt');
     expect(screen.getByText(FULL)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Beta/ }));
+    pickTeam('beta');
     expect(screen.queryByText(FULL)).toBeNull();
   });
 });
