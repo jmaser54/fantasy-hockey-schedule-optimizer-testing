@@ -550,24 +550,28 @@ function RosterTable() {
     const plan = transact(requestFor(action, id, easternToday()));
     // Activating a player when the active roster is full opens the guided screen (the same one an Add uses) instead of an error.
     if (action === 'activate' && guided && refusedOnlyForFullRoster(plan)) return guided.start(id);
-    // Moving a player to IR when the IR is full (My Team only): pick a player on IR to activate instead; the swap is one transaction (2026-12-16).
-    if (action === 'ir' && !team && swap && refusedOnlyForFullIr(plan)) return swap.start(id);
+    // Moving a player to IR when the IR is full (My Team and persistent Opponent Teams): pick a player on IR to activate instead; the swap is one transaction (2026-12-16).
+    if (action === 'ir' && swapApi && refusedOnlyForFullIr(plan)) return swapApi.start(id);
     setPending({ id, action, plan });
   };
   // The full-IR swap in progress on My Team: the player waiting to go to IR, the message above the IR players (scrolled into view) and their Activate completing the swap.
-  const swap = useIrSwap();
-  const swapOut = !team && swap?.outgoingId ? swap.outgoingId : null;
+  // My Team uses the app's swap (it can be started from other pages and returns there); a persistent Opponent Team's swap starts and ends on its own roster page, so it is held here
+  // (in memory only; the page is keyed by team, so selecting another team ends it). The Matchup Planner's scenario pool has no limits and no swap.
+  const appSwap = useIrSwap();
+  const [teamSwapOut, setTeamSwapOut] = useState<string | null>(null);
+  const swapApi = !team ? appSwap : team.persistent ? { outgoingId: teamSwapOut, start: setTeamSwapOut, end: () => setTeamSwapOut(null) } : null;
+  const swapOut = swapApi?.outgoingId ?? null;
   const swapRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (swapOut) swapRef.current?.scrollIntoView?.({ block: 'center' });
   }, [swapOut]);
   const swapIn = (activateId: string) => {
-    if (!swapOut || !swap) return;
+    if (!swapOut || !swapApi) return;
     const plan = transact(irSwapRequest(swapOut, activateId, easternToday()));
     if (!plan.valid) return toast(plan.errors[0]?.message ?? 'That change is not allowed');
     dispatch({ type: 'rosterTransaction', plan });
     toast(`Activated ${resolve(activateId)?.name ?? activateId}. ${resolve(swapOut)?.name ?? swapOut} moved to IR.`);
-    swap.end();
+    swapApi.end();
   };
   const firstIr = rows.find((r) => r.e.onIr && r.p)?.e.playerId;
   // One action button: the Player Card's own look (red Drop, amber Move to IR, accent Activate), 12-15px icon, a full accessible name on every width.
@@ -608,7 +612,7 @@ function RosterTable() {
             {swapOut && e.playerId === firstIr && (
               <li className="ir-swap" ref={swapRef}>
                 <span className="notice small" role="status">{IR_FULL_MESSAGE}</span>
-                <button type="button" className="btn small" onClick={swap!.end}>Cancel</button>
+                <button type="button" className="btn small" onClick={swapApi!.end}>Cancel</button>
               </li>
             )}
             <li key={e.playerId} className={`rrow${e.onIr ? ' on-ir' : ''}`}>

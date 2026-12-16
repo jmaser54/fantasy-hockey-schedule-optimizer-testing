@@ -6,7 +6,9 @@ import { easternToday } from '../domain/dates.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
 import { planFor } from '../state/rosterRouting.ts';
+import { Ctx, useApp } from './context.ts';
 import { IrSwapCtx, type IrSwapApi } from './guidedAddContext.ts';
+import { opponentTeamCtx } from './opponentTeamScope.ts';
 import { useIrSwapFlow } from './guidedAddFlow.ts';
 import { PlayerSheet } from './Lineup.tsx';
 import { PlayerCardHost } from './PlayerCard.tsx';
@@ -199,5 +201,60 @@ describe('the page flow', () => {
     tab = 'lineup';
     rerender();
     expect(result.current.outgoingId).toBeNull();
+  });
+});
+
+describe('Move to IR with a full IR on a persistent Opponent Team (its own roster page)', () => {
+  /** My Team as above; Alpha: x, y active, w (Walt West) on IR; the league has `ir` IR slots. */
+  const ALL_OUT = { ...ESPN, x: 'OUT', y: 'OUT', w: 'OUT', z: 'OUT' };
+  function world(ir = 1): AppState {
+    let s = team(ir);
+    s = reducer(s, { type: 'opponentCreate', id: 'alpha', name: 'Alpha' });
+    s = reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w'] } });
+    return reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'updateEntry', id: 'w', patch: { onIr: true } } });
+  }
+  /** The Opponent Team page's own scoping (`opponentTeamCtx`), with My Team's app-level swap present as in the app, to prove the two never mix. */
+  function Pane({ appSwap }: { appSwap: IrSwapApi }) {
+    const root = useApp();
+    const t = root.state.opponents.find((o) => o.id === 'alpha')!;
+    return (
+      <IrSwapCtx.Provider value={appSwap}>
+        <Ctx.Provider value={opponentTeamCtx(root, t)}><RosterView /></Ctx.Provider>
+      </IrSwapCtx.Provider>
+    );
+  }
+  function mountTeam(s: AppState) {
+    const box: Partial<HarnessBox> = {};
+    const appSwap = { outgoingId: null, start: vi.fn(), end: vi.fn() };
+    render(<Host espn={ALL_OUT} initial={s} box={box}><Pane appSwap={appSwap} /></Host>);
+    return { box: box as HarnessBox, appSwap };
+  }
+  const alpha = (s: AppState) => s.opponents.find((t) => t.id === 'alpha')!.roster.map((e) => `${e.playerId}${e.onIr ? '*' : ''}`).sort();
+
+  it('shows the same message above the team’s IR players; selecting one swaps both in ONE transaction on that team only', () => {
+    const s0 = world(1);
+    const { box, appSwap } = mountTeam(s0);
+    moveToIr('Xavier Xu');
+    expect(screen.getByText(IR_FULL_MESSAGE).closest('li')!.nextElementSibling).toBe(row('Walt West'));
+    expect(appSwap.start).not.toHaveBeenCalled(); // never My Team's swap, never a page change
+    expect(box.state).toBe(s0);
+    fireEvent.click(within(row('Walt West')).getByRole('button', { name: 'Activate' }));
+    expect(alpha(box.state)).toEqual(['w', 'x*', 'y']);
+    expect(box.state.roster).toEqual(s0.roster); // My Team untouched
+    expect(screen.queryByText(IR_FULL_MESSAGE)).toBeNull();
+    expect(box.toast).toHaveBeenLastCalledWith('Activated Walt West. Xavier Xu moved to IR.');
+  });
+  it('Cancel changes nothing; with an IR slot free the ordinary confirmation is kept', () => {
+    const s0 = world(1);
+    const { box } = mountTeam(s0);
+    moveToIr('Xavier Xu');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(IR_FULL_MESSAGE)).toBeNull();
+    expect(box.state).toBe(s0);
+    cleanup();
+    mountTeam(world(2));
+    moveToIr('Xavier Xu');
+    expect(screen.queryByText(IR_FULL_MESSAGE)).toBeNull();
+    expect(screen.getByText(/Move Xavier Xu to IR/)).toBeTruthy();
   });
 });
