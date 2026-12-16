@@ -6,7 +6,7 @@
  */
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
-import { cardGameRows, cardSeasonRow, cardTeamChanges, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
+import { cardGameRows, cardSeasonRow, cardTimeline, NOT_AVAILABLE, NOT_PLAYED, type CardTeamChange } from '../domain/playerCard.ts';
 import { cardLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
 import { entryForNhlId } from '../domain/teamOwnership.ts';
 import { useTradeTarget } from './tradeContext.ts';
@@ -117,6 +117,24 @@ export function PlayerCardHost() {
 
 const compactDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 
+/** A team-change marker row in the card's table (2026-12-16): a thin accent rule with `OLD → NEW · date` held in the sticky Date / Opp columns. */
+function MoveRow({ move, span }: { move: CardTeamChange; span: number }) {
+  return (
+    <tr
+      className="card-move"
+      title={move.date ? `${move.before} to ${move.after}: on the ${move.after} NHL roster from ${compactDate(move.date)}` : `${move.before} to ${move.after}: last ${move.before} game ${compactDate(move.lastBefore)}, first ${move.after} game ${compactDate(move.firstAfter)}`}
+    >
+      <th scope="row" colSpan={2} className="card-c-move">
+        <span>
+          {move.before} → {move.after}
+          {move.date && <> · {compactDate(move.date)}</>}
+        </span>
+      </th>
+      <td colSpan={span} aria-hidden="true" />
+    </tr>
+  );
+}
+
 function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => void }) {
   const { data, state } = useApp();
   const rater = usePlayerRater();
@@ -158,18 +176,27 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
       document.documentElement.classList.remove('card-open');
     };
   }, [onClose]);
-  const table = useMemo(() => {
+  // Header facts: the directory entry for this NHL id (team, eligibility, team history), with the roster's own eligibility override when he is on the roster.
+  const player = useMemo(() => data.players.find((p) => p.nhlId === card.nhlId), [data.players, card.nhlId]);
+  // Season games played: the Player Rater file's season row (the canonical season statistics), first column for skaters and goalies alike.
+  const seasonGp = rater.file ? (rater.file.skaters[`nhl-${card.nhlId}`]?.s ?? rater.file.goalies[`nhl-${card.nhlId}`]?.s)?.[0] : undefined;
+  // The game timeline with the directory's team history (2026-12-16, `cardTimeline`): a traded player's games are listed by the team whose roster he was on, with a marker at each
+  // move dated by the new team's roster date. Games added from the schedule are non-appearances only when the log holds every appearance (played rows reach the season GP).
+  const timeline = useMemo(() => {
     if (result === 'loading' || result.status !== 'ok') return null;
-    return cardGameRows(result.file, result.file.kind === 'S' ? scoring.skater : scoring.goalie);
-  }, [result, scoring]);
+    const played = result.file.games.filter((g) => g[4] === 'p').length;
+    const complete = typeof seasonGp === 'number' && played >= seasonGp;
+    const teamGames = (team: string, start: string, end: string) => data.schedule.teamGames(team, start, end).map((g) => ({ date: g.date, opponent: g.home === team ? g.away : g.home, home: g.home === team }));
+    return cardTimeline(result.file, player?.stints, teamGames, complete);
+  }, [result, player?.stints, seasonGp, data.schedule]);
+  const table = useMemo(() => (timeline ? cardGameRows(timeline.file, timeline.file.kind === 'S' ? scoring.skater : scoring.goalie) : null), [timeline, scoring]);
+  const moves = timeline?.moves ?? new Map<number, CardTeamChange>();
   // The SEASON / TOTAL row: the player's complete season values from the Player Rater file's season row (a copy of the canonical season statistics), not the games listed.
   const seasonCells = useMemo(
     () => (table && result !== 'loading' && result.status === 'ok' ? cardSeasonRow(rater.file, card.nhlId, result.file.kind, table.categories.map((c) => c.id)) : undefined),
     [table, result, rater.file, card.nhlId],
   );
 
-  // Header facts: the directory entry for this NHL id (team, eligibility), with the roster's own eligibility override when he is on the roster.
-  const player = useMemo(() => data.players.find((p) => p.nhlId === card.nhlId), [data.players, card.nhlId]);
   // Ownership is read from the team the card was opened for: the user's roster book and events, or the opponent's pool and events. The app's `state.roster` (the user's roster today) is never
   // consulted for the opponent, and the opponent is only ever the team the opening place named (src/domain/cardOwnership.ts).
   const today = useToday();
@@ -187,9 +214,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     () => (card.teams && card.team === 'me' && owner.status === 'out' ? state.opponents.find((t) => entryForNhlId(t.roster, card.nhlId, resolve)) : undefined),
     [card.teams, card.team, card.nhlId, owner.status, state.opponents, resolve],
   );
-  // Team changes (2026-12-16): a thin marker between the last game for the old NHL team and the first for the new one, from the game rows' own teams; the date only when the
-  // directory's team history agrees with the games (`cardTeamChanges`).
-  const moves = useMemo(() => (table ? cardTeamChanges(table.games, player?.stints) : new Map()), [table, player?.stints]);
   const trade = useTradeTarget();
   const positions = useMemo(() => {
     if (!player) return [];
@@ -197,8 +221,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     return mine?.positionsOverride && mine.positionsOverride.length > 0 ? mine.positionsOverride : player.positions;
   }, [player, owner.entry]);
   const onIr = owner.status === 'ir';
-  // Season games played: the Player Rater file's season row (the canonical season statistics), first column for skaters and goalies alike.
-  const seasonGp = rater.file ? (rater.file.skaters[`nhl-${card.nhlId}`]?.s ?? rater.file.goalies[`nhl-${card.nhlId}`]?.s)?.[0] : undefined;
   const ratings = rater.of(card.nhlId);
   const rank = rater.posRank(card.nhlId);
   const rost = rater.rostered(card.nhlId);
@@ -322,20 +344,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                     const move = moves.get(i);
                     return (
                       <Fragment key={i}>
-                        {move && (
-                          <tr
-                            className="card-move"
-                            title={`Last ${move.before} game ${compactDate(move.lastBefore)}, first ${move.after} game ${compactDate(move.firstAfter)}${move.date ? `; on the NHL roster with ${move.after} from ${compactDate(move.date)}` : ''}`}
-                          >
-                            <th scope="row" colSpan={2} className="card-c-move">
-                              <span>
-                                {move.before} → {move.after}
-                                {move.date && <> · {compactDate(move.date)}</>}
-                              </span>
-                            </th>
-                            <td colSpan={table.categories.length} aria-hidden="true" />
-                          </tr>
-                        )}
+                        {move && <MoveRow move={move} span={table.categories.length} />}
                         <tr className={g.status === 'p' ? undefined : 'card-off'}>
                           <th scope="row" className="card-c-date" title={g.date}>
                             {compactDate(g.date)}
@@ -353,6 +362,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
                       </Fragment>
                     );
                   })}
+                  {moves.get(table.games.length) && <MoveRow move={moves.get(table.games.length)!} span={table.categories.length} />}
                 </tbody>
               </table>
             </div>

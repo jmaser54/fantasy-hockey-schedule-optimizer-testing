@@ -55,7 +55,7 @@ describe('Player Card team-change marker', () => {
     open(99, 'Nino Nash');
     const marker = await within(screen.getByRole('dialog')).findByText(/WPG → NSH/);
     expect(marker.textContent).toBe('WPG → NSH · 12/5');
-    expect(marker.closest('tr')!.getAttribute('title')).toBe('Last WPG game 11/28, first NSH game 12/13; on the NHL roster with NSH from 12/5');
+    expect(marker.closest('tr')!.getAttribute('title')).toBe('WPG to NSH: on the NSH NHL roster from 12/5');
   });
 
   it('shows no marker for a player with one team', async () => {
