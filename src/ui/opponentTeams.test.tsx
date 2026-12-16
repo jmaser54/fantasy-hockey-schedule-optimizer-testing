@@ -19,7 +19,9 @@ function mount(initial: AppState = seeded(), show = true, espn: Record<string, s
   const r = render(ui(show));
   return { box: box as HarnessBox, rerender: (visible: boolean) => r.rerender(ui(visible)) };
 }
+/** With teams listed the New team form is closed behind the Add Team chip (compact layout, 2026-12-16); it opens in place. */
 const createTeam = (name: string) => {
+  if (!screen.queryByLabelText('New team')) fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
   fireEvent.change(screen.getByLabelText('New team'), { target: { value: name } });
   fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
 };
@@ -29,7 +31,7 @@ const searchAdd = (name: string) => {
   fireEvent.keyDown(search, { key: 'Enter' });
 };
 const rowNames = () => [...document.querySelectorAll('.rrow .r-name-text')].map((r) => r.textContent!.replace(/[A-Z]{3}$/, '').trim());
-const chips = () => [...document.querySelectorAll('.opp-chip')].map((c) => [c.querySelector('.opp-chip-name')!.textContent, c.querySelector('.count')!.textContent, c.getAttribute('aria-pressed')]);
+const chips = () => [...document.querySelectorAll('.opp-chip:not(.opp-add-chip)')].map((c) => [c.querySelector('.opp-chip-name')!.textContent, c.querySelector('.count')!.textContent, c.getAttribute('aria-pressed')]);
 
 describe('Opponent Teams page (Batch C)', () => {
   it('starts empty with an explanation and a form; creating a team selects it and shows its (empty) roster', () => {
@@ -42,7 +44,32 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(chips()).toEqual([["Dave's Dynamos & Co. (A-team)!", '0', 'true']]);
     expect(screen.getByRole('region', { name: "Dave's Dynamos & Co. (A-team)! roster" })).toBeTruthy();
     expect((screen.getByLabelText('Team name') as HTMLInputElement).value).toBe("Dave's Dynamos & Co. (A-team)!");
+    expect(screen.queryByLabelText('New team')).toBeNull(); // the form closes behind the Add Team chip once a team exists
+    expect(screen.getByRole('button', { name: 'Add Team' }).classList.contains('opp-add-chip')).toBe(true);
+  });
+  it('compact layout: the chips and Add Team share one row, the name and Delete sit in the same panel, and the roster follows directly', () => {
+    mount();
+    createTeam('Alpha');
+    const panel = screen.getByRole('region', { name: 'Opponent Teams' });
+    const list = within(panel).getByRole('group', { name: 'Your Opponent Teams' });
+    expect(within(list).getByRole('button', { name: 'Add Team' })).toBeTruthy();
+    expect(within(panel).getByLabelText('Team name')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Delete Team' })).toBeTruthy();
+    expect(panel.nextElementSibling).toBe(screen.getByRole('region', { name: 'Alpha roster' }));
+  });
+  it('Add Team opens the form in place; Cancel and Escape close it without creating anything', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
+    fireEvent.change(screen.getByLabelText('New team'), { target: { value: 'Beta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('New team')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
     expect((screen.getByLabelText('New team') as HTMLInputElement).value).toBe('');
+    fireEvent.keyDown(screen.getByLabelText('New team'), { key: 'Escape' });
+    expect(screen.queryByLabelText('New team')).toBeNull();
+    expect(box.state.opponents.map((t) => t.name)).toEqual(['Alpha']);
+    expect(chips().map((c) => c[2])).toEqual(['true']);
   });
   it('refuses an empty name and a repeated name with a message; nothing is created', () => {
     const { box } = mount();

@@ -73,6 +73,7 @@ export function OpponentTeamsView() {
   }, [selected?.id]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => setConfirmDelete(false), [selected?.id]);
   const full = state.opponents.length >= OPPONENT_TEAMS_MAX;
@@ -85,6 +86,7 @@ export function OpponentTeamsView() {
     setSelected(id);
     setDraft('');
     setError(null);
+    setAdding(false);
     toast(`Added ${cleanTeamName(draft)}`);
   };
   const rename = (name: string): boolean => {
@@ -106,6 +108,16 @@ export function OpponentTeamsView() {
     toast(`Deleted ${selected.name}`);
   };
 
+  const noTeams = state.opponents.length === 0;
+  const showForm = !full && (adding || noTeams);
+  const closeForm = () => {
+    setAdding(false);
+    setDraft('');
+    setError(null);
+  };
+
+  /* One compact panel (owner request 2026-12-16): the team chips with Add Team beside them, the selected team's name (renamed in place) with a small Delete, then that team's roster
+     directly below. Add Team opens a one-line form in place; with no teams yet the form is already open. */
   return (
     <div className="stack">
       <section className="panel" aria-label="Opponent Teams">
@@ -113,37 +125,7 @@ export function OpponentTeamsView() {
           <h2>Opponent Teams</h2>
         </div>
         <div className="panel-body opp-teams">
-          <form
-            className="opp-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              create();
-            }}
-          >
-            <label htmlFor="opp-new-name">New team</label>
-            <input
-              id="opp-new-name"
-              type="text"
-              value={draft}
-              placeholder="Opponent team name"
-              maxLength={TEAM_NAME_MAX}
-              autoComplete="off"
-              disabled={full}
-              aria-invalid={!!error}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setError(null);
-              }}
-            />
-            <button className="btn primary" type="submit" disabled={full}>
-              Add Team
-            </button>
-          </form>
-          {error && <p className="small opp-error" role="alert">{error}</p>}
-          {full && <p className="small muted">You can keep up to {OPPONENT_TEAMS_MAX} Opponent Teams.</p>}
-          {state.opponents.length === 0 ? (
-            <p className="small muted">Add the other teams in your league to keep their rosters here and research them in the Stats Normalizer.</p>
-          ) : (
+          {!noTeams && (
             <div className="opp-list" role="group" aria-label="Your Opponent Teams">
               {state.opponents.map((t) => (
                 <button key={t.id} type="button" className="opp-chip" aria-pressed={t.id === selected?.id} onClick={() => setSelected(t.id)}>
@@ -151,14 +133,56 @@ export function OpponentTeamsView() {
                   <span className="count">{t.roster.length}</span>
                 </button>
               ))}
+              {!showForm && !full && (
+                <button type="button" className="opp-chip opp-add-chip" onClick={() => setAdding(true)}>
+                  <span aria-hidden="true">+</span> Add Team
+                </button>
+              )}
             </div>
           )}
-        </div>
-      </section>
-      {selected && (
-        <section className="stack" aria-label={`${selected.name} roster`}>
-          <div className="panel">
-            <div className="panel-body opp-selected">
+          {showForm && (
+            <form
+              className="opp-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                create();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !noTeams) closeForm();
+              }}
+            >
+              <label htmlFor="opp-new-name">New team</label>
+              <input
+                id="opp-new-name"
+                type="text"
+                value={draft}
+                placeholder="Opponent team name"
+                maxLength={TEAM_NAME_MAX}
+                autoComplete="off"
+                autoFocus={!noTeams}
+                aria-invalid={!!error}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setError(null);
+                }}
+              />
+              <span className="opp-add-btns">
+                <button className="btn primary" type="submit">
+                  Add Team
+                </button>
+                {!noTeams && (
+                  <button className="btn" type="button" onClick={closeForm}>
+                    Cancel
+                  </button>
+                )}
+              </span>
+            </form>
+          )}
+          {error && <p className="small opp-error" role="alert">{error}</p>}
+          {full && <p className="small muted">You can keep up to {OPPONENT_TEAMS_MAX} Opponent Teams.</p>}
+          {noTeams && <p className="small muted">Add the other teams in your league to keep their rosters here and research them in the Stats Normalizer.</p>}
+          {selected && (
+            <div className="opp-selected">
               <TeamNameField id="opp-team-name" key={selected.id} name={selected.name} placeholder="Team name" label="Team name" onSave={rename} />
               {confirmDelete ? (
                 <div className="opp-confirm" role="alertdialog" aria-label={`Delete ${selected.name}`}>
@@ -176,12 +200,18 @@ export function OpponentTeamsView() {
                   </span>
                 </div>
               ) : (
-                <button type="button" className="clear-roster-btn opp-delete" onClick={() => setConfirmDelete(true)}>
-                  Delete Team
+                <button type="button" className="opp-delete" aria-label="Delete Team" title={`Delete ${selected.name}`} onClick={() => setConfirmDelete(true)}>
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+                  </svg>
                 </button>
               )}
             </div>
-          </div>
+          )}
+        </div>
+      </section>
+      {selected && (
+        <section className="stack" aria-label={`${selected.name} roster`}>
           {/* The same roster page the user's own team uses, scoped to this team: its edits reach this team's roster only, under the league's roster and IR limits. */}
           <OpponentRosterPane team={selected} key={selected.id} />
         </section>

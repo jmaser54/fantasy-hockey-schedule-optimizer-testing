@@ -1461,14 +1461,20 @@ html.card-open, html.card-open body { overflow: hidden; }
 .opp-add { display: flex; align-items: center; gap: 8px; }
 .opp-add label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }
 .opp-add input { flex: 1 1 260px; min-width: 0; max-width: 360px; font-size: 16px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.opp-add .btn { flex: none; }
+.opp-add-btns { display: inline-flex; gap: 6px; flex: none; }
 .opp-error { color: var(--bad); margin: 0; }
 .opp-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .opp-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .opp-chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .opp-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opp-selected { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.opp-selected .team-name { margin: 0; flex: 1 1 260px; min-width: 0; }
+.opp-add-chip { border-style: dashed; color: var(--accent); }
+.opp-add-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+.opp-selected { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
+.opp-selected .team-name { margin: 0; flex: 1 1 200px; min-width: 0; }
+.opp-selected .team-name input { flex: 0 1 380px; }
+.opp-delete { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: 8px; background: var(--surface); color: var(--bad); cursor: pointer; }
+.opp-delete:hover { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.opp-delete:focus-visible { outline: 2px solid color-mix(in srgb, var(--bad) 50%, transparent); outline-offset: 2px; }
 .opp-confirm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; flex: 1 1 100%; }
 .opp-confirm-btns { display: inline-flex; gap: 6px; }
 .eval-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
@@ -1477,7 +1483,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 600px) {
   .opp-add { flex-wrap: wrap; }
   .opp-add input { max-width: none; flex-basis: 100%; order: 2; }
-  .opp-add .btn { order: 3; }
+  .opp-add-btns { order: 3; }
+  .opp-selected { flex-wrap: nowrap; }
+  .opp-selected:has(.opp-confirm) { flex-wrap: wrap; }
   .pool-pick { flex: 1 1 100%; }
   .pool-pick select { width: 100%; }
 }
