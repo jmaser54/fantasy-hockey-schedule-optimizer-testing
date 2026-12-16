@@ -63,7 +63,7 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     const box = mount(team(4, 1));
     activate();
     expect(screen.getByText('Activate Bruno Baker on Your Team?')).toBeTruthy();
-    expect(screen.queryByText(/Roster is already full/)).toBeNull();
+    expect(screen.queryByText(/Roster is (already )?full/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(onIr(box.state, 'b')).toBe(false);
   });
@@ -73,7 +73,7 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     activate();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Activating Bruno Baker')).toBeTruthy();
-    expect(screen.getByText('Roster is already full. Drop or move a player to IR.')).toBeTruthy();
+    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
     expect(screen.queryByText('Bruno Baker', { selector: '.guided-name' })).toBeNull(); // cannot be picked for Drop or Move to IR
     expect(document.body.textContent).not.toMatch(/would have|limit is/i);
     expect(update().disabled).toBe(true);

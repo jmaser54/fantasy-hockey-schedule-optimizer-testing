@@ -25,8 +25,8 @@ import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { GuidedAdd } from './GuidedAdd.tsx';
 import { TradeTargetCtx } from './tradeContext.ts';
-import { GuidedAddCtx } from './guidedAddContext.ts';
-import { useGuidedAddFlow } from './guidedAddFlow.ts';
+import { GuidedAddCtx, IrSwapCtx } from './guidedAddContext.ts';
+import { useGuidedAddFlow, useIrSwapFlow } from './guidedAddFlow.ts';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
 import { RosterView } from './Roster.tsx';
@@ -189,6 +189,7 @@ export function App() {
     setAbout(false);
   };
   const guided = useGuidedAddFlow<TabId>(tab, about, go, 'roster');
+  const irSwap = useIrSwapFlow<TabId>(tab, about, go, 'roster');
   // Trade (Batch C): from a Stats Normalizer card of a player on a persistent Opponent Team. The player joins Trade Lab's draft as an acquisition, as Trade Lab's own search would add them, and Trade Lab opens;
   // nothing is written to any roster here. Reads the stored draft at click time.
   const scenarioRef = useRef(state.scenario);
@@ -221,6 +222,7 @@ export function App() {
 
   return (
     <GuidedAddCtx.Provider value={{ start: guided.start }}>
+    <IrSwapCtx.Provider value={irSwap}>
     <TradeTargetCtx.Provider value={tradeTarget}>
     <PlayerCardProvider contextKey={about ? 'about' : tab} actionsAllowed={!about && CARD_ACTION_TABS.includes(tab)} teamsShown={!about && isEvaluatorTab(tab)}>
       <header className="topbar">
@@ -335,6 +337,7 @@ export function App() {
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </PlayerCardProvider>
     </TradeTargetCtx.Provider>
+    </IrSwapCtx.Provider>
     </GuidedAddCtx.Provider>
   );
 }

@@ -21,8 +21,8 @@ describe('roster event sources: UI dispatch sites', () => {
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
-    // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 3, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
+    // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm. Roster.tsx's fourth (2026-12-16): the full-IR swap, one planner transaction (activate + Move to IR) committed when the user picks the player on IR.
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 4, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
     expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)
