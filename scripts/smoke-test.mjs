@@ -118,6 +118,10 @@ const browser = await chromium.launch();
 // A context (not browser.newPage) so a second tab can share this tab's saved data.
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
+// Browser errors, kept only so a failing check can report them (see the My Players sort step).
+const browserErrors = [];
+page.on('pageerror', (e) => browserErrors.push(`pageerror: ${e.message}`));
+page.on('console', (m) => m.type() === 'error' && browserErrors.push(`console.error: ${m.text()}`));
 
 // Storage isolation: the live and testing sites share one domain, so each uses its own key. Seed
 // the other site's key with a different roster; this site must never read, sync from or change it.
@@ -381,14 +385,42 @@ async function checkHistoricalSeasons(rosterSaved) {
       await goalsTh.click();
       const before = await sortedHeader();
       if (!/^G:/.test(before)) fail(`My Players: sorting Goals did not register (${before})`);
+      // Wait for the season change itself, not for any table: the old season's table matches `.eval-table tbody tr` until the new one replaces it. Settled = the selector shows the new season, no
+      // loading placeholder is up, the table has rows, and that held on two checks 150 ms apart (so a placeholder that appears a moment later is caught).
+      const settled = async (season) => {
+        try {
+          await page.waitForFunction(
+            ([want, stamp]) => {
+              const w = window;
+              const ok = document.querySelector('#season-select')?.value === want && !document.querySelector('.empty') && document.querySelectorAll('.eval-table tbody tr').length > 0;
+              if (!ok) { w[stamp] = 0; return false; }
+              w[stamp] = w[stamp] || Date.now();
+              return Date.now() - w[stamp] >= 150;
+            },
+            [season, '__seasonSettledSince'],
+            { timeout: 30_000, polling: 50 },
+          );
+        } catch {
+          fail(`My Players: the season change to ${season} never settled (selector, loading placeholder or table rows)\n${await sortDiagnostics()}`);
+        }
+      };
+      const sortDiagnostics = async () => {
+        const d = await page.evaluate(() => ({
+          selectedSeason: document.querySelector('#season-select')?.value,
+          placeholders: [...document.querySelectorAll('.empty')].map((e) => e.textContent.trim().slice(0, 80)),
+          tables: document.querySelectorAll('.eval-table').length,
+          rows: document.querySelectorAll('.eval-table tbody tr').length,
+          headers: [...document.querySelectorAll('.eval-table thead th')].map((t) => `${t.textContent.replace(/[↓↑\s]/g, '')}[${t.getAttribute('aria-sort') ?? '-'}]`).join(' '),
+          panelHtml: (document.querySelector('.eval-table')?.closest('section, .panel, main') ?? document.body).innerHTML.slice(0, 600),
+        }));
+        return `  selected season: ${d.selectedSeason}\n  loading placeholders: ${JSON.stringify(d.placeholders)}\n  tables: ${d.tables}, rows: ${d.rows}\n  headers: ${d.headers}\n  browser errors: ${browserErrors.length ? browserErrors.slice(-5).join(' | ') : 'none'}\n  DOM: ${d.panelHtml.replace(/\s+/g, ' ')}`;
+      };
       await select.selectOption(current);
-      await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(500);
-      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing ${last} to ${current}: "${before}" became "${await sortedHeader()}"`);
+      await settled(current);
+      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing ${last} to ${current}: "${before}" became "${await sortedHeader()}"\n${await sortDiagnostics()}`);
       await select.selectOption(last);
-      await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(500);
-      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing back to ${last}: "${before}" became "${await sortedHeader()}"`);
+      await settled(last);
+      if ((await sortedHeader()) !== before) fail(`My Players lost its sort changing back to ${last}: "${before}" became "${await sortedHeader()}"\n${await sortDiagnostics()}`);
       for (let i = 0; i < 3 && (await sortedHeader()); i++) await page.locator('.eval-table thead th.sortable', { hasText: /^\s*G\s*$/ }).first().click();
       console.log('my players sort OK: a sorted column and direction survive season changes both ways');
     }
