@@ -623,11 +623,6 @@ function RosterTable() {
                     <PlayerName nhlId={p.nhlId} name={p.name} />
                     <InjuryBadge nhlId={p.nhlId} />
                   </span>
-                  {p.stints && p.stints.length > 1 && (
-                    <span className="badge" title={p.stints.map((s) => `${s.team}${s.from ? ` from ${s.from}` : ''}${s.to ? ` to ${s.to}` : ''}`).join('; ')}>
-                      Traded
-                    </span>
-                  )}
                   <span className="r-team" title={teams.get(p.team)?.name}>{p.team}</span>
                 </span>
               </span>
