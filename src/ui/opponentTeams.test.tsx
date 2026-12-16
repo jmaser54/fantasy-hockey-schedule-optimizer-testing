@@ -76,6 +76,15 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(panel.querySelectorAll('.opp-row')).toHaveLength(1);
     expect(within(panel.querySelector<HTMLElement>('.opp-row')!).getByLabelText('New team')).toBeTruthy();
   });
+  it('the picker face shows the selected name and its player count as separate parts, so a long name cannot hide the count', () => {
+    mount();
+    createTeam('A Very Long Opponent Team Name Here, OK');
+    searchAdd('Xavier');
+    const face = document.querySelector<HTMLElement>('.opp-pick-face')!;
+    expect(face.getAttribute('aria-hidden')).toBe('true'); // the select carries the accessible name
+    expect(face.querySelector('.opp-pick-name')!.textContent).toBe('A Very Long Opponent Team Name Here, OK');
+    expect(face.querySelector('.opp-pick-count')!.textContent).toBe('1');
+  });
   it('Add Team opens the form in place; Cancel and Escape close it without creating anything', () => {
     const { box } = mount();
     createTeam('Alpha');

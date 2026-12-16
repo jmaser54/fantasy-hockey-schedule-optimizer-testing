@@ -69,6 +69,7 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 const PENCIL = 'M10.5 2.5l3 3L6 13H3v-3l7.5-7.5zM9 4l3 3';
+const CROSS = 'M4 4l8 8M12 4l-8 8';
 const TRASH = 'M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5';
 
 /**
@@ -145,7 +146,7 @@ export function OpponentTeamsView() {
           type="text"
           aria-label="New team"
           value={draft}
-          placeholder="Opponent team name"
+          placeholder="Team name"
           maxLength={TEAM_NAME_MAX}
           autoComplete="off"
           autoFocus={!noTeams}
@@ -159,8 +160,8 @@ export function OpponentTeamsView() {
           Add Team
         </button>
         {!noTeams && (
-          <button className="btn opp-btn" type="button" onClick={back}>
-            Cancel
+          <button className="opp-icon" type="button" aria-label="Cancel" title="Cancel" onClick={back}>
+            <Icon d={CROSS} />
           </button>
         )}
       </form>
@@ -186,13 +187,23 @@ export function OpponentTeamsView() {
   else if (selected)
     row = (
       <div className="opp-row">
-        <select className="opp-field opp-pick" aria-label="Opponent team" value={selected.id} onChange={(e) => setSelected(e.target.value)}>
-          {state.opponents.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} ({t.roster.length})
-            </option>
-          ))}
-        </select>
+        {/* A native select (keyboard, phone pickers, accessible name) under a drawn face: the face ellipsizes the name and keeps the player count visible, which the select's own text cannot. */}
+        <span className="opp-field opp-pick">
+          <span className="opp-pick-face" aria-hidden="true">
+            <span className="opp-pick-name">{selected.name}</span>
+            <span className="opp-pick-count">{selected.roster.length}</span>
+            <svg className="opp-pick-chev" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </span>
+          <select aria-label="Opponent team" value={selected.id} onChange={(e) => setSelected(e.target.value)}>
+            {state.opponents.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({t.roster.length})
+              </option>
+            ))}
+          </select>
+        </span>
         <button type="button" className="opp-icon" aria-label="Rename Team" title={`Rename ${selected.name}`} onClick={() => setMode('rename')}>
           <Icon d={PENCIL} />
         </button>

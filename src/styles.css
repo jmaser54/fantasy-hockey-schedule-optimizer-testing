@@ -1457,11 +1457,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 }
 
 /* Opponent Teams (compact layout 2026-12-16): a short panel (title + Add Team in the head, one control row in the body) above the selected team's roster; and the Stats Normalizer's pool selector. */
-.opp-head { padding: 8px 14px; flex-wrap: nowrap; min-height: 34px; }
+.opp-head { padding: 8px 14px; flex-wrap: nowrap; min-height: 43px; box-sizing: border-box; } /* the same height with or without the Add Team button, so switching modes does not shift the page */
 .opp-add-btn { flex: none; }
 .opp-teams { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; padding-bottom: 10px; }
 .opp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .opp-field { flex: 1 1 auto; min-width: 0; max-width: 420px; height: 36px; box-sizing: border-box; padding: 4px 8px; font: inherit; font-size: 16px; font-weight: 600; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.opp-pick { position: relative; display: flex; align-items: center; padding: 0; }
+.opp-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.opp-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.opp-pick-face { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 0 8px 0 10px; }
+.opp-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opp-pick-count { flex: none; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
+.opp-pick-chev { flex: none; margin-left: auto; color: var(--muted); }
 .opp-btn { flex: none; height: 36px; white-space: nowrap; }
 .opp-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; }
 .opp-icon:hover { border-color: var(--accent); color: var(--accent); }
