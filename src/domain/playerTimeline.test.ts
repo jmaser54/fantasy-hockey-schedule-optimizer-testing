@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayersFile, PlayerRaterFile, ScheduleFile } from '../data/format.ts';
 import { buildSequence } from '../data/pipeline/participation.ts';
 import { cardGameRows, NOT_PLAYED } from './playerCard.ts';
-import { buildPlayerTimeline, timelineAvailability, type TimelinePlayer, type TimelineTeamGame } from './playerTimeline.ts';
+import { buildPlayerTimeline, type TimelinePlayer, type TimelineTeamGame } from './playerTimeline.ts';
 import { teamOnDate } from './schedule.ts';
 import { GOALIE_CATEGORIES } from './scoring.ts';
 
@@ -207,16 +207,6 @@ describe('buildPlayerTimeline: synthetic cases', () => {
     const off = (d: string) => d >= '2026-11-06' && d <= '2026-11-09';
     const t = synth([P('04', 'AAA'), M('06', 'AAA'), P('12', 'BBB')], moveAB, { AAA: '04 06 08', BBB: '10 12' }, { offRoster: off });
     expect(rows(t.games)).toEqual(['11-04 AAA p', '11-10 BBB m', '11-12 BBB p']);
-  });
-});
-
-describe('timelineAvailability', () => {
-  // The card no longer shows an availability line (owner decision 2026-12-17); these counts are no longer rendered anywhere.
-  it('counts listed team games, games played and the current missed run', () => {
-    const games = [P('02', 'AAA'), M('04', 'AAA'), M('06', 'AAA'), P('08', 'AAA'), M('10', 'AAA'), M('12', 'AAA')];
-    expect(timelineAvailability(games)).toEqual({ teamGames: 6, played: 2, streak: 2 });
-    // Unknown rows are not counted either way.
-    expect(timelineAvailability([P('02', 'AAA'), M('04', 'AAA'), ['2026-11-06', 'ZZZ', 1, 'AAA', 'u']])).toEqual({ teamGames: 2, played: 1, streak: 1 });
   });
 });
 
