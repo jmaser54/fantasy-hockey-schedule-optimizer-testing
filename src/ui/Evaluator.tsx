@@ -375,8 +375,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       const byMeasure = r.removed.filter((c) => removalReason(c, filterCtx).reason === 'measure');
       const parts: string[] = [];
       if (byCategory.length > 0) {
-        const names = [...new Set(byCategory.map((c) => removalReason(c, filterCtx).label))].join(', ');
-        parts.push(`Filter removed: ${text(byCategory)}. ${names} ${byCategory.length > 1 && names.includes(',') ? 'are' : 'is'} no longer enabled in League Settings.`);
+        const labels = [...new Set(byCategory.map((c) => removalReason(c, filterCtx).label))];
+        const names = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0];
+        parts.push(`Filter removed: ${text(byCategory)}. ${names} ${labels.length > 1 ? 'are' : 'is'} no longer enabled in League Settings.`);
       }
       if (byMeasure.length > 0) parts.push(`Filter removed: ${text(byMeasure)}. The table now measures stats differently.`);
       toast(parts.join(' '));

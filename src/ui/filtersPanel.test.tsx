@@ -200,7 +200,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(opts).toEqual(['gp', 'toiPerGame', 'goals', 'hits', 'faceoffLosses', 'g:w', 'g:so']);
     act(() => box.dispatch!({ type: 'setScoring', scoring: { skater: ['g'], goalie: ['w'], confirmed: true } }));
     await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
-    expect(box.toast).toHaveBeenCalledWith('Filter removed: HIT ≥ 1, SO ≥ 0. Hits, Shutouts are no longer enabled in League Settings.');
+    expect(box.toast).toHaveBeenCalledWith('Filter removed: HIT ≥ 1, SO ≥ 0. Hits and Shutouts are no longer enabled in League Settings.');
     expect(box.toast).not.toHaveBeenCalledWith(expect.stringContaining('measures stats differently'));
     const after = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
     expect(after).toEqual(['gp', 'toiPerGame', 'goals', 'g:w']);
