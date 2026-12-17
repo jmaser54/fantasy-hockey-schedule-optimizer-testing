@@ -241,9 +241,10 @@ function lineTokens(line: string): string[] {
     .replace(/(^|\s)[§$](?=[.:]\s*[A-ZÀ-Þ])/g, '$1S')
     // The same for the other initials OCR reads as a look-alike symbol (the owner's ESPN opponent screenshots, 2026-12-15): "O." as
     // the digit "0." ("0. Power": Owen Power was dropped silently, since "Power" alone is no name) and "I." as a pipe ("|. Barbashev").
-    // Only right before ". Name" / ": Name", so a stat ("0.5") or a table border ("| Name") is untouched; a list is never numbered 0.
-    .replace(/(^|\s)0(?=[.:]\s*[A-ZÀ-Þ])/g, '$1O')
-    .replace(/(^|\s)\|(?=[.:]\s*[A-ZÀ-Þ])/g, '$1I')
+    // Only right before ". Name" / ": Name", so a stat ("0.5") or a table border ("| Name") is untouched; a list is never numbered 0. A look-alike
+    // is weaker evidence than a real letter, so not before a page phrase either: "0. Power Play" is a stat beside ESPN's legend, not Owen Power.
+    .replace(/(^|\s)([0|])(?=[.:]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, pre: string, ch: string, next?: string) =>
+      next && PAGE_WORDS.has(next.toLowerCase()) ? m : `${pre}${ch === '0' ? 'O' : 'I'}`)
     // …and its dot as a colon ("S: Gostisbehere"): a lone capital + colon before a name word is an initial.
     .replace(/(^|\s)([A-Z]):(?=\s*[A-ZÀ-Þ][a-zà-ÿ])/g, '$1$2.')
     // …or as a hyphen ("Co S-Gostisbehere", "T-Stutzle", seen on an ESPN screenshot 2026-11-27): a single

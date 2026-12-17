@@ -254,7 +254,8 @@ describe('extractRosterNames (whole roster pages, pasted or from screenshots)', 
       expect([line, ids(r.matched), r.review]).toEqual([line, [id], []]);
     }
     // Only right before ". Name": stats, times and table borders are untouched.
-    for (const line of ['0.5 Power', '0 Power', '7:00 PM', '| Power Play', '10. Power']) expect([line, extractRosterNames(line, idx, t).matched]).toEqual([line, []]);
+    // …and not before a page phrase: a "0." stat beside ESPN's "Power Play" legend is not Owen Power.
+    for (const line of ['0.5 Power', '0 Power', '7:00 PM', '| Power Play', '10. Power', '0. Power Play', 'TOTALS 0: Power Play', '|. Power Play']) expect([line, extractRosterNames(line, idx, t).matched]).toEqual([line, []]);
   });
 
   it('adds every visible player from the OCR text of the owner ESPN opponent screenshots, Owen Power included', () => {
