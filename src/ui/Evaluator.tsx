@@ -34,7 +34,7 @@ import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
-import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
+import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, removalReason, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
 import { ConditionsField, FiltersPanel, TeamField, useSessionState, type FilterChip } from './FiltersPanel.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
@@ -132,24 +132,15 @@ export function restoreScroll(m: ScrollMemo): void {
 function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void }) {
   const { state, data, toast, resolve } = useApp();
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
-  // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02);
-  // choosing Normalized Stats Only sorts by the normalized stats (until the user leaves it, unless they picked a basis themselves meanwhile). Presentation is separate: the cells always show the normalized value on top.
-  const [sortBasis, setSortBasisState] = useState<SortBasis>('actual');
-  const autoBasis = useRef(false);
-  const setSortBasis = (b: SortBasis) => {
-    autoBasis.current = false;
-    setSortBasisState(b);
-  };
+  // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02).
+  // Stat Display and Sort by (owner decision 2026-12-17, Confirmed): Regular Stats Only sets Sort by to Regular Stats, Normalized Stats Only to Normalized Stats, and
+  // Regular + Normalized Stats leaves Sort by as it is. Sort by stays user-controlled afterwards (any basis, shown or not). Presentation is separate: the cells always show the
+  // normalized value on top. Filters reconcile only when the measurement actually changes (setting the same basis again changes nothing).
+  const [sortBasis, setSortBasis] = useState<SortBasis>('actual');
   // What the stat cells show (regular + normalized by default, or either alone); shared by both destinations for this visit (not saved).
   const [statDisplay, setStatDisplayState] = useState<StatDisplay>('both');
   const setStatDisplay = (d: StatDisplay) => {
-    if (d === 'normalized' && sortBasis !== 'normalized') {
-      autoBasis.current = true;
-      setSortBasisState('normalized');
-    } else if (d !== 'normalized' && statDisplay === 'normalized' && autoBasis.current) {
-      autoBasis.current = false;
-      setSortBasisState('actual');
-    }
+    if (d !== 'both') setSortBasis(d);
     setStatDisplayState(d);
   };
   // Player Rankings' view settings (position, stat group, sort, rows shown), kept across season changes.
@@ -378,8 +369,17 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     if (!r.changed) return;
     setRowFilters((f) => ({ ...f, conditions: reconcileConditions(f.conditions, filterCtx).conditions }));
     if (r.removed.length > 0) {
-      const what = r.removed.map((c) => conditionText(c, measureFromKey(c.measure)) || 'a condition').join(', ');
-      toast(`Filter removed: ${what}. The table now measures stats differently.`);
+      // Say why: a statistic whose League Settings category is no longer selected, or a counting stat the table now measures differently.
+      const text = (cs: typeof r.removed) => cs.map((c) => conditionText(c, measureFromKey(c.measure)) || 'a condition').join(', ');
+      const byCategory = r.removed.filter((c) => removalReason(c, filterCtx).reason === 'category');
+      const byMeasure = r.removed.filter((c) => removalReason(c, filterCtx).reason === 'measure');
+      const parts: string[] = [];
+      if (byCategory.length > 0) {
+        const names = [...new Set(byCategory.map((c) => removalReason(c, filterCtx).label))].join(', ');
+        parts.push(`Filter removed: ${text(byCategory)}. ${names} ${byCategory.length > 1 && names.includes(',') ? 'are' : 'is'} no longer enabled in League Settings.`);
+      }
+      if (byMeasure.length > 0) parts.push(`Filter removed: ${text(byMeasure)}. The table now measures stats differently.`);
+      toast(parts.join(' '));
     }
   }, [ctxKey, page, !!liveMeasure]); // eslint-disable-line react-hooks/exhaustive-deps
   const applied = useMemo<RowFilters>(() => ({ team: rowFilters.team, conditions: activeConditions(rowFilters.conditions, filterCtx) }), [rowFilters, filterCtx]);

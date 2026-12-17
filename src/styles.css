@@ -1580,3 +1580,12 @@ html.card-open, html.card-open body { overflow: hidden; }
   .cond-row { grid-template-columns: minmax(0, 1fr) 56px auto 34px; justify-content: stretch; }
   .cond-value input { width: 64px; }
 }
+/* Phones: the statistic takes its own line (beside ✕) so long names like "Time on ice per game" are never clipped; comparison and value go beneath. */
+@media (max-width: 440px) {
+  .cond-row { grid-template-columns: 56px minmax(0, 1fr) 34px; grid-template-areas: 'metric metric remove' 'op value value'; row-gap: 4px; }
+  .cond-row + .cond-row { margin-top: 4px; }
+  .cond-metric { grid-area: metric; }
+  .cond-op { grid-area: op; }
+  .cond-value { grid-area: value; }
+  .cond-remove { grid-area: remove; }
+}

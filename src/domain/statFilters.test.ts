@@ -4,7 +4,7 @@ import type { Benchmark, StatKey } from './evaluator.ts';
 import type { GoalieCategory } from './scoring.ts';
 import {
   activeConditions, conditionText, filterMeasure, filterMetrics, matchesRowFilters, measureFromKey, measureKey, measureSentence, meetsCondition, metricIn, newCondition, parseThreshold,
-  reconcileConditions, rowFiltersEmpty, unitLabel, type ConditionOperator, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters,
+  reconcileConditions, removalReason, rowFiltersEmpty, unitLabel, type ConditionOperator, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters,
 } from './statFilters.ts';
 
 const line = (over: Partial<SkaterStatLine> = {}): SkaterStatLine => ({
@@ -144,6 +144,12 @@ describe('reconciling conditions when a main-page setting changes', () => {
     expect(r.removed.map((c) => c.metric)).toEqual(['goals']);
     expect(r.conditions.map((c) => c.metric)).toEqual(['gp', 'toiPerGame', 'plusMinus', 'g:w']);
     expect(r.conditions.map((c) => c.id)).toEqual([0, 2, 3, 4].map((i) => conds[i]!.id));
+  });
+  it('says why a condition was removed: a category no longer in League Settings, or a new measurement', () => {
+    const noHits = ctx(PER_GAME, ['goals'], ['w']);
+    expect(removalReason(cond('hits', 'gte', '50', ACTUAL), noHits)).toEqual({ reason: 'category', label: 'Hits' });
+    expect(removalReason(cond('g:so', 'gte', '1'), noHits)).toEqual({ reason: 'category', label: 'Shutouts' });
+    expect(removalReason(cond('goals', 'gte', '30', ACTUAL), noHits)).toEqual({ reason: 'measure', label: 'Goals' });
   });
   it('Regular to Normalized and back, and a different benchmark GP, are incompatible for counting stats', () => {
     const n34: FilterMeasure = { kind: 'scaled', gamesPlayed: 34 };

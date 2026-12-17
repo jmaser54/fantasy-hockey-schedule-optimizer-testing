@@ -1062,7 +1062,7 @@ try {
   await page.getByRole('button', { name: /^Sort columns by/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
   if ((await topNames()) !== defaultNames) fail('returning Sort by to Regular Stats did not restore the default order');
-  // Normalized Stats Only sorts by the normalized stats; leaving it returns to the regular default (a basis picked by hand is kept).
+  // Display and Sort by (owner decision 2026-12-17): Normalized Stats Only sets Sort by to Normalized Stats, Regular + Normalized Stats keeps it, Regular Stats Only sets Regular.
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Normalized Stats Only', exact: true }).click();
   await page.waitForTimeout(300);
@@ -1072,8 +1072,16 @@ try {
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('leaving Normalized Stats Only did not return to the regular default order');
-  console.log('default sort OK: Sort by starts on Regular Stats (regular PR order, normalized bold on top); Normalized Stats Only sorts by the normalized PR and leaving it returns to the regular order');
+  if ((await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Regular + Normalized Stats did not keep Sort by on Normalized Stats');
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Regular Stats Only did not return Sort by to Regular Stats and the regular default order');
+  await page.getByRole('button', { name: /^Stat display/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
+  await page.waitForTimeout(300);
+  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Regular + Normalized Stats changed Sort by or the order');
+  console.log('default sort OK: Sort by starts on Regular Stats (regular PR order, normalized bold on top); Normalized Stats Only sorts by the normalized PR, Regular + Normalized Stats keeps the basis, Regular Stats Only returns to the regular order');
   const checkSorts = async (heads, scope) => {
   for (const head of heads) {
     const orders = {};

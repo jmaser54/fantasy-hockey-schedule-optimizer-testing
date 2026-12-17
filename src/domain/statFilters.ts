@@ -278,6 +278,14 @@ export function reconcileConditions(conditions: readonly StatCondition[], ctx: F
   return { conditions: changed ? kept : [...conditions], removed, changed };
 }
 
+/**
+ * Why an incompatible condition was removed: its statistic is no longer a selected League Settings category ('category'), or the table now measures
+ * its counting stat differently ('measure'). The statistic's full name is returned for the message.
+ */
+export function removalReason(c: StatCondition, ctx: Pick<FilterContext, 'skaterStats' | 'goalieCategories'>): { reason: 'category' | 'measure'; label: string } {
+  return { reason: metricIn(ctx, c.metric) ? 'measure' : 'category', label: EVERY_METRIC.get(c.metric)?.label ?? c.metric };
+}
+
 /** Does one row meet one condition? Compared at the precision the table shows; a row without the metric does not match; an inactive condition passes. */
 export function meetsCondition(s: FilterSubject, c: StatCondition, ctx: FilterContext): boolean {
   const t = parseThreshold(c.value);
