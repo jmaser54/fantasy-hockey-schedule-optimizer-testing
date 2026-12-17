@@ -86,7 +86,7 @@ describe('rostered goalies without games in the selected season stay on My Playe
     expect(noGameGoalies([], new Set([1]), info).map((g) => g.nhlId)).toEqual([1]);
   });
   it('a GP condition that 0 games fails (GP ≥ 1) leaves a goalie without games out, as it does a skater without games; GP ≥ 0 keeps it', () => {
-    const keep = (conditions: StatCondition[]) => (g: { gp: number; team: string; noGames?: boolean }) => matchesRowFilters({ gamesPlayed: g.gp, teams: [g.team] }, { team: null, conditions });
+    const keep = (conditions: StatCondition[]) => (g: { gp: number; team: string; noGames?: boolean }) => matchesRowFilters({ gamesPlayed: g.gp, teams: [g.team] }, { team: null, conditions }, { measure: { kind: 'actual', benchmark: 'regular' }, skaterStats: [], goalieCategories: ['w'] });
     expect(noGameGoalies(have, new Set([2]), info, keep([newCondition('gp', 'gte', '1')]))).toEqual([]);
     expect(noGameGoalies(have, new Set([2]), info, keep([newCondition('gp', 'gte', '0')])).map((g) => g.nhlId)).toEqual([2]);
     expect(noGameGoalies(have, new Set([2]), info, keep([newCondition('g:w', 'gte', '0')]))).toEqual([]);

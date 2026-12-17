@@ -34,7 +34,7 @@ import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
-import { activeConditions, conditionText, matchesRowFilters, NO_ROW_FILTERS, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
+import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
 import { ConditionsField, FiltersPanel, TeamField, useSessionState, type FilterChip } from './FiltersPanel.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
@@ -354,13 +354,36 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // None benchmark (2026-11-29): the same raw totals, with each stat as one bold number.
   const raw = totals && choice.kind === 'none';
 
-  // Filters (2026-12-17). Team and the statistical conditions test each row's ACTUAL statistics for the season or window shown (the same lines the table reads), never a
-  // normalized value; pinned rows always show. The NHL team is the one the table shows: the directory team in the current season, the season's teams in a completed one.
+  // Filters (2026-12-17). Team and the statistical conditions test the rows of the season or window shown; pinned rows always show. The NHL team is the one the table
+  // shows: the directory team in the current season, the season's teams in a completed one. Conditions follow the table's measurement (round 4, 2026-12-17): counting
+  // stats are tested on the values Sort by ranks on (Regular totals, or the benchmark's normalized values), never on what Stat Display happens to show, and only the
+  // League Settings statistics (plus GP and TOI) are offered.
   const rowFilters = page === 'rankings' ? rankFilters : rosterFilters;
   const setRowFilters = page === 'rankings' ? setRankFilters : setRosterFilters;
   const position = page === 'rankings' ? rankPosition : rosterPosition;
   const setPosition = page === 'rankings' ? setRankPosition : setRosterPosition;
-  const applied = useMemo<RowFilters>(() => ({ team: rowFilters.team, conditions: activeConditions(rowFilters.conditions) }), [rowFilters]);
+  const liveMeasure = filterMeasure(result?.evaluation.benchmark, sortBasis);
+  // While a season loads there is no benchmark yet: the panel keeps the last measurement (nothing is reconciled until the new one is known).
+  const lastMeasure = useRef<FilterMeasure>({ kind: 'actual', benchmark: 'regular' });
+  if (liveMeasure) lastMeasure.current = liveMeasure;
+  const measure = liveMeasure ?? lastMeasure.current;
+  const filterSkaterStats = visibleStats(STAT_GROUPS.find((g) => g.id === 'all')!.stats, state.scoring.skater);
+  const ctxKey = `${measureKey(measure)}|${filterSkaterStats.join()}|${state.scoring.goalie.join()}`;
+  const filterCtx = useMemo<FilterContext>(() => ({ measure, skaterStats: filterSkaterStats, goalieCategories: state.scoring.goalie }), [ctxKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A main-page setting that changes what a counting-stat condition measures (benchmark, Sort by, the benchmark's GP) or drops its League Settings category clears that
+  // condition, and says so, rather than applying the old threshold to another unit; compatible conditions (GP, TOI, +/-, goalie stats, same units) and team / position stay.
+  useEffect(() => {
+    if (!liveMeasure) return;
+    const r = reconcileConditions(rowFilters.conditions, filterCtx);
+    if (!r.changed) return;
+    setRowFilters((f) => ({ ...f, conditions: reconcileConditions(f.conditions, filterCtx).conditions }));
+    if (r.removed.length > 0) {
+      const what = r.removed.map((c) => conditionText(c, measureFromKey(c.measure)) || 'a condition').join(', ');
+      toast(`Filter removed: ${what}. The table now measures stats differently.`);
+    }
+  }, [ctxKey, page, !!liveMeasure]); // eslint-disable-line react-hooks/exhaustive-deps
+  const applied = useMemo<RowFilters>(() => ({ team: rowFilters.team, conditions: activeConditions(rowFilters.conditions, filterCtx) }), [rowFilters, filterCtx]);
+  // No measurement in the key: a change of measurement already changes `applied` when it changes the outcome (the old counting-stat conditions stop applying), and Sort by alone must not reset the rows shown.
   const filterKey = `${season}|${windowKind ?? ''}|${applied.team ?? ''}|${applied.conditions.map((c) => `${c.metric}${c.op}${c.value.trim()}`).join(',')}`;
   const rowFilter = useMemo<RowFilter>(() => {
     const teamsOf = (nhlId: number | undefined, line?: SkaterStatLine): readonly string[] => {
@@ -368,17 +391,17 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       const dir = nhlId !== undefined ? directoryByNhlId.get(nhlId)?.team : undefined;
       return dir ? [dir] : (line?.teams ?? []);
     };
-    const skater = (nhlId: number | undefined, line?: SkaterStatLine) => matchesRowFilters({ gamesPlayed: line?.gamesPlayed ?? 0, skater: line, teams: teamsOf(nhlId, line) } satisfies FilterSubject, applied);
-    const goalie = (g: GoalieEntry) => matchesRowFilters({ gamesPlayed: g.gp, goalie: g.noGames ? undefined : g, teams: g.team.split('/') } satisfies FilterSubject, applied);
+    const skater = (nhlId: number | undefined, line?: SkaterStatLine) => matchesRowFilters({ gamesPlayed: line?.gamesPlayed ?? 0, skater: line, teams: teamsOf(nhlId, line) } satisfies FilterSubject, applied, filterCtx);
+    const goalie = (g: GoalieEntry) => matchesRowFilters({ gamesPlayed: g.gp, goalie: g.noGames ? undefined : g, teams: g.team.split('/') } satisfies FilterSubject, applied, filterCtx);
     return { key: filterKey, skater, goalie };
-  }, [filterKey, applied, historical, directoryByNhlId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filterKey, applied, filterCtx, historical, directoryByNhlId]); // eslint-disable-line react-hooks/exhaustive-deps
   const poolName = pool === 'all' ? 'All Players' : pool === 'me' ? displayTeamName(state) : (oppTeam?.name ?? 'Opponent team');
   const teamName = (id: string) => data.teams.find((t) => t.id === id)?.name ?? id;
   const chips: FilterChip[] = [
     ...(page === 'rankings' && pool !== 'all' ? [{ key: 'pool', text: poolName, onClear: () => setPrefs((p) => ({ ...p, pool: 'all' })) }] : []),
     ...(position !== 'all' ? [{ key: 'position', text: POSITION_FILTERS.find((p) => p.id === position)!.label, onClear: () => setPosition('all') }] : []),
     ...(rowFilters.team ? [{ key: 'team', text: teamName(rowFilters.team), onClear: () => setRowFilters((f) => ({ ...f, team: null })) }] : []),
-    ...applied.conditions.map((c) => ({ key: c.id, text: conditionText(c), onClear: () => setRowFilters((f) => ({ ...f, conditions: f.conditions.filter((x) => x.id !== c.id) })) })),
+    ...applied.conditions.map((c) => ({ key: c.id, text: conditionText(c, measure), onClear: () => setRowFilters((f) => ({ ...f, conditions: f.conditions.filter((x) => x.id !== c.id) })) })),
   ];
   const resetFilters = () => {
     if (page === 'rankings') setPrefs((p) => ({ ...p, pool: 'all' }));
@@ -510,7 +533,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         )}
         <PositionField position={position} onPosition={setPosition} showGoalies={showGoalies} />
         <TeamField teams={data.teams} value={rowFilters.team} onChange={(team) => setRowFilters((f) => ({ ...f, team }))} />
-        <ConditionsField conditions={rowFilters.conditions} onChange={(conditions) => setRowFilters((f) => ({ ...f, conditions }))} />
+        <ConditionsField conditions={rowFilters.conditions} ctx={filterCtx} onChange={(conditions) => setRowFilters((f) => ({ ...f, conditions }))} />
       </FiltersPanel>
       {windowKind && (
         <p className="small muted win-note">
@@ -694,6 +717,8 @@ function BenchmarkBar(props: {
           )}
         </div>
         {!benchmark.available && props.benchmark && <div className="small muted">Choose a benchmark to see normalized stats.</div>}
+        {/* Roster max said only "Normalized to N GP"; the short line says where N comes from (2026-12-17). */}
+        {benchmark.available && benchmark.basis === 'roster-max' && benchmark.name && <div className="small muted">Roster max: most GP on the roster ({benchmark.name})</div>}
         {benchmark.available && benchmark.choice.kind === 'roster-max' && benchmark.basis === 'league-max' && !props.rosterEmpty && (
           <div className="small muted">Roster max unavailable, using league max</div>
         )}

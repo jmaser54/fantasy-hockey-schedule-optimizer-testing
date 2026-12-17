@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkaterStatLine, SkaterStatsFile } from '../data/format.ts';
 import { HISTORICAL_SEASONS } from '../data/format.ts';
 import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
-import { Host, seeded } from './simHarness.tsx';
+import { Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { EvaluatorView, type EvaluatorPage } from './Evaluator.tsx';
 import { resetFilterSession } from './FiltersPanel.tsx';
 
@@ -55,6 +55,11 @@ const addCondition = (metric: string, op: string, value: string) => {
   fireEvent.change(screen.getByLabelText(`Condition ${n}: statistic`), { target: { value: metric } });
   fireEvent.change(screen.getByLabelText(`Condition ${n}: comparison`), { target: { value: op } });
   fireEvent.change(screen.getByLabelText(`Condition ${n}: value`), { target: { value } });
+};
+/** Picks an item from a compact menu (Stat display, Sort columns by). */
+const pick = (menu: RegExp, item: string) => {
+  fireEvent.click(screen.getByRole('button', { name: menu }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: new RegExp(`${item.replace(/[+]/g, '\\+')}$`) }));
 };
 const ready = async () => waitFor(() => expect(names().length).toBeGreaterThan(0));
 
@@ -120,18 +125,100 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(names()).toEqual(all);
     expect(chips()).toEqual([]);
   });
-  it('per-game rates and season totals are different statistics', async () => {
-    mount(page);
+  it('one Goals statistic, measured as Sort by measures it: totals under Regular, per game under Normalized (Per game benchmark)', async () => {
+    const box: { toast?: ReturnType<typeof vi.fn> } = {};
+    render(<Host initial={seeded()} box={box} teams={TEAMS}><EvaluatorView page={page} onGoRoster={() => {}} /></Host>);
     await ready();
+    // Visits start on Sort by Regular: totals.
     addCondition('goals', 'gte', '8');
     expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
-    addCondition('goals/gp', 'gt', '0.6');
-    expect(names()).toEqual(['Carl Cole']);
-    expect(chips()).toEqual(['G ≥ 8', 'G/GP > 0.6']);
+    expect(chips()).toEqual(['G ≥ 8']);
+    expect(document.querySelector('.cond-basis')!.textContent).toBe('Counting stats filter on regular totals (Sort by: Regular). Every condition must match.');
+    // Stat Display alone never changes what a condition means.
+    pick(/^Stat display/, 'Regular Stats Only');
+    pick(/^Stat display/, 'Regular + Normalized Stats');
+    expect(chips()).toEqual(['G ≥ 8']);
+    // Sort by Normalized: the threshold of 8 goals would now be read as 8 goals per game, so the condition is removed, and the user is told.
+    addCondition('gp', 'gte', '1');
+    pick(/^Sort columns by/, 'Normalized Stats');
+    await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
+    expect(box.toast).toHaveBeenCalledWith(expect.stringMatching(/^Filter removed: G ≥ 8\./));
+    expect(names()).toEqual(['Aaron Able', 'Bruno Baker', 'Carl Cole', ...(page === 'rankings' ? ['Dmitri Dale'] : [])]);
+    expect(document.querySelector('.cond-basis')!.textContent).toMatch(/^Counting stats filter on per-game values \(Sort by: Normalized\)/);
+    // The same Goals statistic now filters per game: 0.50, 0.25, 1.00, 0.10.
+    addCondition('goals', 'gt', '0.4');
+    expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
+    expect(chips()).toEqual(['GP ≥ 1', 'G/GP > 0.4']);
+    const unit = screen.getByLabelText('Condition 2: value').parentElement!.textContent;
+    expect(unit).toContain('/GP');
+    // Display, again, changes nothing.
+    pick(/^Stat display/, 'Regular Stats Only');
+    expect(chips()).toEqual(['GP ≥ 1', 'G/GP > 0.4']);
+    expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
     // A typed value that is not a number is shown but not applied.
     fireEvent.change(screen.getByLabelText('Condition 2: value'), { target: { value: '0.6.' } });
-    expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
+    expect(names().length).toBe(page === 'rankings' ? 4 : 3);
     expect(screen.getByLabelText('Condition 2: value').getAttribute('aria-invalid')).toBe('true');
+  });
+  it('a benchmark change under Sort by Normalized clears per-game conditions only; GP and team stay', async () => {
+    mount(page);
+    await ready();
+    pick(/^Sort columns by/, 'Normalized Stats');
+    open();
+    fireEvent.change(screen.getByLabelText('NHL team'), { target: { value: 'AAA' } });
+    addCondition('gp', 'gte', '1');
+    addCondition('goals', 'gte', '0.4');
+    expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1', 'G/GP ≥ 0.4']);
+    fireEvent.change(screen.getByLabelText('Benchmark'), { target: { value: 'league-max' } });
+    await waitFor(() => expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1']));
+    // League max is 30 GP here: the same statistic now reads normalized to 30 GP. Aaron 10 G in 20 GP = 15.
+    addCondition('goals', 'gte', '15');
+    expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1', 'G ≥ 15 (30 GP)']);
+    expect(names()).toEqual(['Aaron Able']);
+    // Back to Sort by Regular: normalized-to-30 conditions go; GP and the team stay.
+    pick(/^Sort columns by/, 'Regular Stats');
+    await waitFor(() => expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1']));
+  });
+  it('the statistic menu offers each statistic once, from League Settings, plus GP and TOI', async () => {
+    mount(page);
+    await ready();
+    addCondition('gp', 'gte', '');
+    const opts = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
+    expect(opts.slice(0, 2)).toEqual(['gp', 'toiPerGame']);
+    // The app's default categories: G, A, PPP, SHP, SOG, HIT, BLK; W, SV%, GAA, SO.
+    expect(opts.slice(2)).toEqual(['goals', 'assists', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'g:w', 'g:svpct', 'g:gaa', 'g:so']);
+    expect(opts.some((o) => o.includes('/'))).toBe(false);
+  });
+  it('League Settings decide the categories: a newly selected one is offered, a deselected one drops its condition (skaters and goalies), GP stays', async () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={seeded((st) => ({ ...st, scoring: { skater: ['g', 'hit', 'fol'], goalie: ['w', 'so'], confirmed: true } }))} box={box} teams={TEAMS}><EvaluatorView page={page} onGoRoster={() => {}} /></Host>);
+    await ready();
+    addCondition('gp', 'gte', '1');
+    addCondition('hits', 'gte', '1');
+    addCondition('g:so', 'gte', '0');
+    const opts = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
+    expect(opts).toEqual(['gp', 'toiPerGame', 'goals', 'hits', 'faceoffLosses', 'g:w', 'g:so']);
+    act(() => box.dispatch!({ type: 'setScoring', scoring: { skater: ['g'], goalie: ['w'], confirmed: true } }));
+    await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
+    expect(box.toast).toHaveBeenCalledWith(expect.stringMatching(/^Filter removed: HIT ≥ 1, SO ≥ 0\./));
+    const after = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
+    expect(after).toEqual(['gp', 'toiPerGame', 'goals', 'g:w']);
+  });
+  it('filters never change the benchmark, Sort by, Display or the table order', async () => {
+    mount(page);
+    await ready();
+    pick(/^Sort columns by/, 'Normalized Stats');
+    const order = () => [...document.querySelectorAll<HTMLElement>('.sh-scroll table > tbody:not(.pinned-rows) tr .ev-name')].map((e) => e.textContent!);
+    const before = order();
+    const settings = () => [(screen.getByLabelText('Benchmark') as HTMLSelectElement).value, screen.getByRole('button', { name: /^Sort columns by/ }).getAttribute('aria-label'), screen.getByRole('button', { name: /^Stat display/ }).getAttribute('aria-label')];
+    const was = settings();
+    addCondition('gp', 'gte', '0');
+    addCondition('goals', 'gte', '0');
+    expect(order()).toEqual(before);
+    expect(settings()).toEqual(was);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(order()).toEqual(before);
+    expect(settings()).toEqual(was);
   });
   it('team filter from the app’s team list, combined with a condition; Reset clears everything in the panel', async () => {
     mount(page);
