@@ -6,8 +6,8 @@
  */
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadGameLog, type GameLogResult } from '../data/load.ts';
-import { cardAvailabilityLines, cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
-import { buildPlayerTimeline, timelineAvailability, type TeamMove } from '../domain/playerTimeline.ts';
+import { cardGameRows, cardSeasonRow, NOT_AVAILABLE, NOT_PLAYED } from '../domain/playerCard.ts';
+import { buildPlayerTimeline, type TeamMove } from '../domain/playerTimeline.ts';
 import { cardLabels, ownershipOf, resolveCardContext, type CardContext, type CardTeam } from '../domain/cardOwnership.ts';
 import { entryForNhlId } from '../domain/teamOwnership.ts';
 import { useTradeTarget } from './tradeContext.ts';
@@ -189,7 +189,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     [timeline, result, scoring],
   );
   const moves = timeline?.moves ?? new Map<number, TeamMove[]>();
-  const availability = useMemo(() => (timeline ? cardAvailabilityLines(timelineAvailability(timeline.games)) : []), [timeline]);
   // The SEASON / TOTAL row: the player's complete season values from the Player Rater file's season row (a copy of the canonical season statistics), not the games listed.
   const seasonCells = useMemo(
     () => (table && result !== 'loading' && result.status === 'ok' ? cardSeasonRow(rater.file, card.nhlId, result.file.kind, table.categories.map((c) => c.id)) : undefined),
@@ -313,7 +312,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
         {table && table.categories.length === 0 && <div className="card-note">No categories are selected in League Settings.</div>}
         {table && table.categories.length > 0 && (
           <>
-            {availability.length > 0 && <p className="card-avail">{availability.join(' ')}</p>}
             <div className="card-scroll" tabIndex={0} aria-label="Game by game statistics">
               <table className="card-table">
                 <thead>

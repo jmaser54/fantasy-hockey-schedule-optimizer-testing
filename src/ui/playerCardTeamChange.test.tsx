@@ -65,16 +65,17 @@ describe('Player Card team-change marker', () => {
     const dialog = screen.getByRole('dialog');
     await within(dialog).findByText('11/28');
     expect(dialog.querySelector('.card-move')).toBeNull();
-    expect(dialog.querySelector('.card-avail')).toBeNull(); // played every listed game: no availability line
   });
 
-  it('shows the compact availability line from the listed games', async () => {
-    open(3, 'Carl Cole');
-    const dialog = screen.getByRole('dialog');
-    await within(dialog).findByText('11/28');
-    // His record before the run (1 of 1) is not low, so there is no second sentence.
-    expect(dialog.querySelector('.card-avail')?.textContent).toBe('Hasn’t played in his team’s last 2 games (reason unknown).');
-    // The missed games are rows with — in every cell, as before.
-    expect([...dialog.querySelectorAll('tbody tr.card-off')]).toHaveLength(2);
+  it('shows no generated availability commentary; missed games stay timeline rows (owner decision 2026-12-17)', async () => {
+    for (const [id, name] of [[2, 'Bruno Baker'], [3, 'Carl Cole'], [99, 'Nino Nash']] as const) {
+      open(id, name);
+      const dialog = screen.getByRole('dialog');
+      await within(dialog).findByText('11/28');
+      expect(dialog.querySelector('.card-avail')).toBeNull();
+      expect(dialog.textContent).not.toMatch(/reason unknown|hasn.t played|played in \d+ of|team.s last \d* ?games?|dressed for/i);
+      if (id === 3) expect([...dialog.querySelectorAll('tbody tr.card-off')]).toHaveLength(2); // his two missed games are still rows with — in every cell
+      cleanup();
+    }
   });
 });

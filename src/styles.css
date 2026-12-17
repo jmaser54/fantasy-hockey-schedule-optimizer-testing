@@ -1280,8 +1280,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .card-table .card-season-row th, .card-table .card-season-row td { height: 35px; }
 .card-season-row td > span { position: absolute; top: 0; bottom: 0; right: 10px; display: flex; align-items: center; white-space: nowrap; }
 .card-none { color: var(--muted); }
-/* Availability line (2026-12-16): one small muted line between the metrics and the games; facts only. */
-.card-avail { margin: 0; padding: 6px 14px; font-size: 12px; line-height: 16px; color: var(--muted); border-bottom: 1px solid var(--border); flex: none; }
 /* Team change (2026-12-16): a thin accent rule between the last game for the old NHL team and the first for the new one, with a small label held in the Date / Opp columns. */
 .card-table .card-move th, .card-table .card-move td { padding: 2px 10px; height: 20px; box-sizing: border-box; border-top: 2px solid var(--accent); border-bottom: 1px solid var(--border); background: var(--accent-soft); }
 .card-table .card-move .card-c-move { position: sticky; left: 0; z-index: 1; text-align: left; font-size: 11px; font-weight: 600; color: var(--accent); line-height: 14px; white-space: nowrap; }
@@ -1293,7 +1291,6 @@ html.card-open, html.card-open body { overflow: hidden; }
   .card-id { padding-top: 28.7px; }
   .card-metrics { padding: 0 10px 8px; }
   .card-status { padding: 0 10px 6px; }
-  .card-avail { padding: 5px 10px; }
   .card-table .card-move th, .card-table .card-move td { padding: 2px 8px; }
   .card-table th, .card-table td { padding: 7px 8px; }
   .card-season-row td > span { right: 8px; }
@@ -1437,12 +1434,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 .rrow.missing .icon-btn { margin-left: auto; }
 .r-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; font-weight: 600; }
 .r-name .star { flex: none; }
-.r-name-text { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
-.r-name-text .name-link { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.r-name-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+/* The full name is never cut off (owner 2026-12-17): a name too long for the space beside the controls wraps onto a second line (at word breaks; a single over-long word breaks too). */
+.r-name-text .name-link { display: block; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: left; }
+.r-name-line > span:first-child { overflow-wrap: break-word; }
 .r-name-text > * { min-width: 0; max-width: 100%; }
 .r-team { color: var(--muted); font-weight: 400; font-size: 13px; }
 .r-acts { display: inline-flex; gap: 6px; flex: none; }
 .r-acts .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; padding: 0 9px; font-size: 13px; }
+/* My Team / Opponent Team Drop (owner request 2026-12-17): a soft red tint with dark red text instead of the solid red box; the Player Card keeps its solid .btn.danger. */
+.r-acts .btn.r-act-drop { background: #fbe4dc; border-color: #f0b9a5; color: #9a3412; box-shadow: none; }
+.r-acts .btn.r-act-drop:hover { background: #f8d3c5; border-color: #e79d82; filter: none; }
+.r-acts .btn.r-act-drop:focus-visible { outline: 2px solid color-mix(in srgb, var(--bad) 55%, transparent); outline-offset: 2px; }
 .r-confirm { flex: 1 0 100%; }
 .r-confirm .card-review { margin: 0; max-height: none; }
 /* Full-IR swap (2026-12-16): the message sits directly above the IR players, with Cancel beside it. */
@@ -1456,7 +1459,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .pos-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 @media (max-width: 600px) {
   .rrow { padding: 6px 10px; gap: 4px 6px; }
-  .r-name-text { flex-direction: column; align-items: flex-start; gap: 0; }
   .r-acts { gap: 4px; }
   .r-acts .btn { padding: 0 8px; }
   .pos-menu { position: static; }
@@ -1464,6 +1466,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 }
 @media (max-width: 420px) {
   .r-ir-pre { display: none; }
+  /* A little more room for the full name on small phones (2026-12-17): tighter row padding, gaps and button padding; heights and tap targets unchanged. */
+  .rrow { padding: 6px 8px; gap: 4px; }
+  .r-acts .btn { padding: 0 6px; gap: 4px; }
 }
 
 /* Opponent Teams (compact layout 2026-12-16): a short panel (title + Add Team in the head, one control row in the body) above the selected team's roster; and the Stats Normalizer's pool selector. */
@@ -1517,7 +1522,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-avail-list label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .mp-avail-list input { margin-top: 3px; }
 
-/* My Team / Opponent Team rows (2026-12-16): the injury badge sits right of the name, on the name's own line (no extra row). */
-.r-name-line { flex: 0 1 auto; display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
-.r-name-line .inj-badge { flex: none; margin-left: 0; }
+/* My Team / Opponent Team rows (owner request 2026-12-17): the full name on the first line; the team, then the injury badge, on the second. */
+.r-name-line { flex: 0 1 auto; display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .r-name-line > span:first-child { min-width: 0; }
+.r-meta { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.r-meta .r-team { flex: none; }
+.r-meta .inj-badge { flex: none; margin-left: 0; }

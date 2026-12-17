@@ -147,11 +147,3 @@ export function buildPlayerTimeline({ log, player, teamGames, seasonGp, offRoste
   }
   return { games, moves };
 }
-
-/** Facts for the card's availability line: team games listed (unknown rows not counted), games played, and the current run of missed team games. */
-export function timelineAvailability(games: readonly GameLogRow[]): { teamGames: number; played: number; streak: number } {
-  const known = games.filter((g) => g[4] !== 'u');
-  let streak = 0;
-  for (let i = known.length - 1; i >= 0 && known[i]![4] === 'm'; i--) streak++;
-  return { teamGames: known.length, played: known.filter((g) => g[4] === 'p').length, streak };
-}

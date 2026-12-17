@@ -621,9 +621,11 @@ function RosterTable() {
                 <span className="r-name-text">
                   <span className="r-name-line">
                     <PlayerName nhlId={p.nhlId} name={p.name} />
+                  </span>
+                  <span className="r-meta">
+                    <span className="r-team" title={teams.get(p.team)?.name}>{p.team}</span>
                     <InjuryBadge nhlId={p.nhlId} />
                   </span>
-                  <span className="r-team" title={teams.get(p.team)?.name}>{p.team}</span>
                 </span>
               </span>
               <PosMenu
