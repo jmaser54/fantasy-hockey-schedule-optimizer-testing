@@ -95,7 +95,9 @@ describe('Filters panel state (2026-12-17)', () => {
     expect(screen.getByLabelText('Benchmark').closest('[hidden]')).toBeNull();
     expect(screen.getByRole('button', { name: /^Stat display/ }).closest('[hidden]')).toBeNull();
     expect(screen.getByRole('button', { name: /^Sort columns by/ }).closest('[hidden]')).toBeNull();
-    expect(screen.getByLabelText('Season').closest('#filters-rankings')).not.toBeNull();
+    // Season / Last X days / Custom range is a primary control beside Benchmark, never inside Filters (owner decision 2026-12-17).
+    expect(screen.getByLabelText('Season').closest('#filters-rankings')).toBeNull();
+    expect(screen.getByLabelText('Season').closest('[hidden]')).toBeNull();
     expect(screen.getByLabelText('Player pool').closest('#filters-rankings')).not.toBeNull();
   });
 });
@@ -150,7 +152,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     await waitFor(() => expect(names().length).toBeGreaterThan(1));
     expect(screen.getByRole('button', { name: 'Reset filters' }).hasAttribute('disabled')).toBe(true);
   });
-  it('conditions, team, position and stat group are kept when the season changes; Reset returns to the current season', async () => {
+  it('conditions, team, position and stat group are kept when the season changes; Reset leaves the season alone', async () => {
     mount(page);
     await ready();
     addCondition('gp', 'gte', '10');
@@ -164,8 +166,10 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(within(screen.getByRole('group', { name: 'Stat group' })).getByRole('button', { name: 'Peripherals' }).getAttribute('aria-pressed')).toBe('true');
     expect(chips()).toContain('GP ≥ 10');
     expect(names()).not.toContain('Carl Cole');
+    expect(chips()).not.toContain(past.slice(0, 4));
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-    await waitFor(() => expect((screen.getByLabelText('Season') as HTMLSelectElement).value).toBe(file.season));
+    expect(chips()).toEqual([]);
+    expect((screen.getByLabelText('Season') as HTMLSelectElement).value).toBe(past);
     expect(within(screen.getByRole('group', { name: 'Stat group' })).getByRole('button', { name: 'Peripherals' }).getAttribute('aria-pressed')).toBe('true'); // not a filter: Reset leaves it
   });
 });

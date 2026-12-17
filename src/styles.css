@@ -1546,11 +1546,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .filters-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
 .filters-body[hidden] { display: none; }
 .filters-field { display: grid; gap: 4px; min-width: 0; }
-.filters-field > .small.muted:first-child, .filters-season > label { font-size: 12px; }
+.filters-field > .small.muted:first-child { font-size: 12px; }
 .filters-field select { min-height: 34px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; max-width: 100%; }
 .filters-body .pool-pick select { font-weight: 600; }
-.filters-season-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.filters-season-row .bench-window, .filters-season-row .bench-range { display: inline-flex; align-items: center; gap: 6px; }
 .conds { flex: 1 1 100%; }
 .cond-row { display: grid; grid-template-columns: minmax(0, 260px) 64px auto 34px; justify-content: start; align-items: center; gap: 6px; }
 .cond-metric { width: 100%; min-width: 0; }
@@ -1567,8 +1565,7 @@ html.card-open, html.card-open body { overflow: hidden; }
   .filters-bar { padding: 6px 10px; }
   .filters-body { gap: 10px; padding: 8px 10px 10px; }
   .filters-body > .filters-field { flex: 1 1 100%; }
-  .filters-body .pool-pick select, .filters-season-row > select, .filters-body select[aria-label='NHL team'] { width: 100%; }
+  .filters-body .pool-pick select, .filters-body select[aria-label='NHL team'] { width: 100%; }
   .cond-row { grid-template-columns: minmax(0, 1fr) 56px auto 34px; justify-content: stretch; }
   .cond-value input { width: 64px; }
-  .bench-controls { grid-template-columns: minmax(0, 1fr); }
 }

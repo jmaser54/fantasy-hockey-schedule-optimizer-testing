@@ -374,19 +374,14 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   }, [filterKey, applied, historical, directoryByNhlId]); // eslint-disable-line react-hooks/exhaustive-deps
   const poolName = pool === 'all' ? 'All Players' : pool === 'me' ? displayTeamName(state) : (oppTeam?.name ?? 'Opponent team');
   const teamName = (id: string) => data.teams.find((t) => t.id === id)?.name ?? id;
-  const resetSeason = () => {
-    if (historical || windowKind) setSeason(file.season);
-  };
   const chips: FilterChip[] = [
     ...(page === 'rankings' && pool !== 'all' ? [{ key: 'pool', text: poolName, onClear: () => setPrefs((p) => ({ ...p, pool: 'all' })) }] : []),
-    ...(historical || windowKind ? [{ key: 'season', text: windowKind === 'days' ? `Last ${prefs.windowDays} ${prefs.windowDays === 1 ? 'day' : 'days'}` : windowKind === 'range' ? 'Custom range' : seasonLabel(season), onClear: resetSeason }] : []),
     ...(position !== 'all' ? [{ key: 'position', text: POSITION_FILTERS.find((p) => p.id === position)!.label, onClear: () => setPosition('all') }] : []),
     ...(rowFilters.team ? [{ key: 'team', text: teamName(rowFilters.team), onClear: () => setRowFilters((f) => ({ ...f, team: null })) }] : []),
     ...applied.conditions.map((c) => ({ key: c.id, text: conditionText(c), onClear: () => setRowFilters((f) => ({ ...f, conditions: f.conditions.filter((x) => x.id !== c.id) })) })),
   ];
   const resetFilters = () => {
     if (page === 'rankings') setPrefs((p) => ({ ...p, pool: 'all' }));
-    resetSeason();
     setPosition('all');
     setRowFilters(NO_ROW_FILTERS);
   };
@@ -478,6 +473,25 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         onChange={setBenchmark}
         historical={!!historical}
         per60={per60Supported}
+        season={
+          <SeasonField
+            season={season}
+            seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
+            historical={!!historical}
+            onSeason={setSeason}
+            window={{
+              kind: windowKind,
+              days: prefs.windowDays,
+              from: prefs.windowFrom,
+              to: prefs.windowTo,
+              anchor,
+              issue: windowIssue,
+              onKind: selectWindow,
+              onDays: (n) => setPrefs((p) => ({ ...p, windowDays: n })),
+              onRange: (from, to) => setPrefs((p) => ({ ...p, windowFrom: from, windowTo: to })),
+            }}
+          />
+        }
       />
       <FiltersPanel key={page} screen={page} chips={chips} onReset={resetFilters}>
         {page === 'rankings' && (
@@ -494,23 +508,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             </select>
           </label>
         )}
-        <SeasonField
-          season={season}
-          seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
-          historical={!!historical}
-          onSeason={setSeason}
-          window={{
-            kind: windowKind,
-            days: prefs.windowDays,
-            from: prefs.windowFrom,
-            to: prefs.windowTo,
-            anchor,
-            issue: windowIssue,
-            onKind: selectWindow,
-            onDays: (n) => setPrefs((p) => ({ ...p, windowDays: n })),
-            onRange: (from, to) => setPrefs((p) => ({ ...p, windowFrom: from, windowTo: to })),
-          }}
-        />
         <PositionField position={position} onPosition={setPosition} showGoalies={showGoalies} />
         <TeamField teams={data.teams} value={rowFilters.team} onChange={(team) => setRowFilters((f) => ({ ...f, team }))} />
         <ConditionsField conditions={rowFilters.conditions} onChange={(conditions) => setRowFilters((f) => ({ ...f, conditions }))} />
@@ -652,6 +649,8 @@ function BenchmarkBar(props: {
   historical: boolean;
   /** A completed season offers Per 60 only when its snapshot has ice time (`seasonSupportsPer60`). */
   per60?: boolean;
+  /** Season / Last X days / Custom range: a primary control, beside Benchmark and never inside Filters (owner decision 2026-12-17). */
+  season: React.ReactNode;
 }) {
   const { choice, onChange, historical } = props;
   const benchmark: Benchmark = props.benchmark ?? { available: false, choice, reason: 'no-stats' };
@@ -750,13 +749,14 @@ function BenchmarkBar(props: {
             {!draftValid && <span className="badge bad">1–{SEASON_GAMES}</span>}
           </span>
         )}
+        {props.season}
       </div>
     </div>
   );
 }
 
 /**
- * Season or statistical window (in the Filters panel since 2026-12-17; it was beside Benchmark): a season, or Last X days / Custom range of the current season (2026-12-10).
+ * Season or statistical window, beside Benchmark (owner decision 2026-12-17: a primary analysis control, kept outside Filters): a season, or Last X days / Custom range of the current season (2026-12-10).
  */
 function SeasonField(props: {
   season: string;
@@ -778,11 +778,12 @@ function SeasonField(props: {
 }) {
   const { historical } = props;
   return (
-    <div className="field filters-field filters-season">
-      <label className="small muted" htmlFor="season-select">
-        Season
-      </label>
-      <span className="filters-season-row">
+    <>
+      {/* Label and select wrap together on narrow screens. */}
+      <span className="bench-season">
+        <label className="small muted" htmlFor="season-select">
+          Season
+        </label>
         <select
           id="season-select"
           value={props.window.kind ? `window:${props.window.kind}` : props.season}
@@ -797,10 +798,10 @@ function SeasonField(props: {
           {!historical && <option value="window:days">Last X days</option>}
           {!historical && <option value="window:range">Custom range</option>}
         </select>
-        {!historical && props.window.kind === 'days' && <WindowDays days={props.window.days} onDays={props.window.onDays} />}
-        {!historical && props.window.kind === 'range' && <WindowRange from={props.window.from} to={props.window.to} max={props.window.anchor} invalid={!!props.window.issue} onRange={props.window.onRange} />}
       </span>
-    </div>
+      {!historical && props.window.kind === 'days' && <WindowDays days={props.window.days} onDays={props.window.onDays} />}
+      {!historical && props.window.kind === 'range' && <WindowRange from={props.window.from} to={props.window.to} max={props.window.anchor} invalid={!!props.window.issue} onRange={props.window.onRange} />}
+    </>
   );
 }
 
