@@ -829,8 +829,9 @@ try {
     await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
     return (await page.locator('.rank-table tbody tr', { hasText: 'Connor McDavid' }).first().locator('td').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   };
-  const regularR = await mcRaterCells('Regular Stats Only');
+  // Normalized Only first: Regular Only then returns Sort by to Regular, and Both keeps it (owner decision 2026-12-17), so the defaults below still hold.
   const normalizedR = await mcRaterCells('Normalized Stats Only');
+  const regularR = await mcRaterCells('Regular Stats Only');
   const bothR = await mcRaterCells('Regular + Normalized Stats');
   const ratingAt = ['PR7', 'PR15', 'PR30', 'PR'].map((h) => raterHeads.indexOf(h) - 1); // the Player cell is a th, so td index = header index - 1
   const num = /^-?\d+\.\d\d$/;
