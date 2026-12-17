@@ -1528,3 +1528,44 @@ html.card-open, html.card-open body { overflow: hidden; }
 .r-meta { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .r-meta .r-team { flex: none; }
 .r-meta .inj-badge { flex: none; margin-left: 0; }
+
+/* Stats Normalizer Filters panel (2026-12-17): a "Filters" button with chips for the active filters; open, the fields and Reset filters. Collapsed by default. */
+.filters { padding: 0; }
+.filters-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; }
+.filters-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.filters-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.filters-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filters-toggle[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
+.filters-chev { transition: transform 0.15s; }
+.filters-toggle[aria-expanded='true'] .filters-chev { transform: rotate(180deg); }
+.filters-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; line-height: 1; }
+.filters-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.filters-chips li { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.filters-chips button { border: 0; background: none; color: inherit; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 999px; cursor: pointer; }
+.filters-chips button:hover { background: rgba(11, 107, 203, 0.14); }
+.filters-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
+.filters-body[hidden] { display: none; }
+.filters-field { display: grid; gap: 4px; min-width: 0; }
+.filters-field > .small.muted:first-child { font-size: 12px; }
+.filters-field select { min-height: 34px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; max-width: 100%; }
+.filters-body .pool-pick select { font-weight: 600; }
+.conds { flex: 1 1 100%; }
+.cond-row { display: grid; grid-template-columns: minmax(0, 260px) 64px auto 34px; justify-content: start; align-items: center; gap: 6px; }
+.cond-metric { width: 100%; min-width: 0; }
+.cond-op { width: 100%; text-align: center; }
+.cond-value { display: inline-flex; align-items: center; gap: 4px; }
+.cond-value input { width: 72px; min-height: 34px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: inherit; font-size: 14px; }
+.cond-remove { min-width: 34px; min-height: 34px; }
+.cond-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cond-foot .btn { min-height: 32px; }
+.filters-actions { flex: 1 1 100%; display: flex; justify-content: flex-end; }
+.filters-actions .btn { min-height: 32px; }
+.pool-name { font-size: 14px; font-weight: 600; color: var(--muted); }
+@media (max-width: 600px) {
+  .filters-bar { padding: 6px 10px; }
+  .filters-body { gap: 10px; padding: 8px 10px 10px; }
+  .filters-body > .filters-field { flex: 1 1 100%; }
+  .filters-body .pool-pick select, .filters-body select[aria-label='NHL team'] { width: 100%; }
+  .cond-row { grid-template-columns: minmax(0, 1fr) 56px auto 34px; justify-content: stretch; }
+  .cond-value input { width: 64px; }
+}

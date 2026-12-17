@@ -7,6 +7,7 @@ import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.
 import { Host, seeded } from './simHarness.tsx';
 import { EvaluatorView, type EvaluatorPage } from './Evaluator.tsx';
 import { resetGameLogCache } from './gameLogs.ts';
+import { resetFilterSession } from './FiltersPanel.tsx';
 import { resetSeasonGamesCache } from './seasonGamesData.ts';
 import type { SeasonGamesFile } from '../build/seasonGamesFormat.ts';
 
@@ -48,6 +49,7 @@ vi.mock('./usePlayerRater.ts', async (orig) => ({
 }));
 
 beforeEach(() => {
+  resetFilterSession();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
   resetGameLogCache();
@@ -164,15 +166,24 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
   });
 });
 
-describe('Player Rankings Min GP in a window', () => {
-  it('starts at 0 whatever the season’s saved Min GP is', async () => {
+describe('statistical conditions follow the selected season or window (2026-12-17; they replace Min GP)', () => {
+  it('a saved Min GP no longer hides anyone; a GP condition tests the GP of the season or window shown', async () => {
     saveEvaluatorPrefs({ ...loadEvaluatorPrefs(), minGamesPlayed: 10 });
     mount('rankings');
     await screen.findByLabelText('Season');
+    await waitFor(() => expect(gpOf('Carl Cole')).toBe('8'));
+    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+    fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '10' } });
+    await waitFor(() => expect(screen.queryByText('Carl Cole')).toBeNull());
+    expect(gpOf('Bruno Baker')).toBe('12');
+    // In the 30-day window Aaron has 3 GP and Bruno 1: GP ≥ 10 leaves nobody; GP ≥ 2 keeps Aaron alone.
     pickSeason('window:days');
+    await waitFor(() => expect(screen.getByText('No players match these filters.')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '2' } });
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('3'));
-    expect((screen.getByLabelText('Min GP') as HTMLInputElement).value).toBe('0');
-    expect(loadEvaluatorPrefs().minGamesPlayed).toBe(10); // the season's setting is untouched
+    expect(screen.queryByText('Bruno Baker')).toBeNull();
+    expect(loadEvaluatorPrefs().minGamesPlayed).toBe(10); // the old saved setting is left alone, only no longer read
   });
 });
 

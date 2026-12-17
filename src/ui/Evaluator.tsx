@@ -10,7 +10,6 @@ import {
   seasonSupportsPer60,
   savedFromHistorical,
   evaluateSubject,
-  filterSubjects,
   isScaledStat,
   rankPlayers,
   SEASON_GAMES,
@@ -35,6 +34,8 @@ import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
+import { activeConditions, conditionText, matchesRowFilters, NO_ROW_FILTERS, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
+import { ConditionsField, FiltersPanel, TeamField, useSessionState, type FilterChip } from './FiltersPanel.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
 import { displayTeamName } from '../state/appState.ts';
@@ -151,14 +152,16 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
     }
     setStatDisplayState(d);
   };
-  // My Players' Min GP (not saved; 0, the default, shows every player including those with no games). Player Rankings keeps its own saved Min GP (default 10, 1–84).
-  const [rosterMinGp, setRosterMinGp] = useState(0);
-  // Player Rankings' Min GP inside a window (not saved; 0).
-  const [windowMinGp, setWindowMinGp] = useState(0);
   // Player Rankings' view settings (position, stat group, sort, rows shown), kept across season changes.
   const rankKept = useRef<Record<string, unknown>>({}).current;
-  // My Players' sort, kept across season changes the same way (2026-12-08): the table remounts per season, so its sort lives here.
+  // My Players' sort, position and stat group, kept across season changes the same way (sort 2026-12-08; position and stat group 2026-12-17): the table remounts per season, so they live here.
   const rosterKept = useRef<Record<string, unknown>>({}).current;
+  // Position (lifted here with the Filters panel, 2026-12-17), one per screen and kept across season and window changes.
+  const [rankPosition, setRankPosition] = useKept<PositionFilter>(rankKept, 'position', 'all');
+  const [rosterPosition, setRosterPosition] = useKept<PositionFilter>(rosterKept, 'position', 'all');
+  // NHL team and statistical conditions (2026-12-17; they replace Min GP), one set per screen, kept in memory for this app session only (never saved).
+  const [rankFilters, setRankFilters] = useSessionState<RowFilters>('rankings:filters', NO_ROW_FILTERS);
+  const [rosterFilters, setRosterFilters] = useSessionState<RowFilters>('roster:filters', NO_ROW_FILTERS);
   useEffect(() => {
     saveEvaluatorPrefs(prefs);
   }, [prefs]);
@@ -351,6 +354,38 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // None benchmark (2026-11-29): the same raw totals, with each stat as one bold number.
   const raw = totals && choice.kind === 'none';
 
+  // Filters (2026-12-17). Team and the statistical conditions test each row's ACTUAL statistics for the season or window shown (the same lines the table reads), never a
+  // normalized value; pinned rows always show. The NHL team is the one the table shows: the directory team in the current season, the season's teams in a completed one.
+  const rowFilters = page === 'rankings' ? rankFilters : rosterFilters;
+  const setRowFilters = page === 'rankings' ? setRankFilters : setRosterFilters;
+  const position = page === 'rankings' ? rankPosition : rosterPosition;
+  const setPosition = page === 'rankings' ? setRankPosition : setRosterPosition;
+  const applied = useMemo<RowFilters>(() => ({ team: rowFilters.team, conditions: activeConditions(rowFilters.conditions) }), [rowFilters]);
+  const filterKey = `${season}|${windowKind ?? ''}|${applied.team ?? ''}|${applied.conditions.map((c) => `${c.metric}${c.op}${c.value.trim()}`).join(',')}`;
+  const rowFilter = useMemo<RowFilter>(() => {
+    const teamsOf = (nhlId: number | undefined, line?: SkaterStatLine): readonly string[] => {
+      if (historical && line) return line.teams;
+      const dir = nhlId !== undefined ? directoryByNhlId.get(nhlId)?.team : undefined;
+      return dir ? [dir] : (line?.teams ?? []);
+    };
+    const skater = (nhlId: number | undefined, line?: SkaterStatLine) => matchesRowFilters({ gamesPlayed: line?.gamesPlayed ?? 0, skater: line, teams: teamsOf(nhlId, line) } satisfies FilterSubject, applied);
+    const goalie = (g: GoalieEntry) => matchesRowFilters({ gamesPlayed: g.gp, goalie: g.noGames ? undefined : g, teams: g.team.split('/') } satisfies FilterSubject, applied);
+    return { key: filterKey, skater, goalie };
+  }, [filterKey, applied, historical, directoryByNhlId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const poolName = pool === 'all' ? 'All Players' : pool === 'me' ? displayTeamName(state) : (oppTeam?.name ?? 'Opponent team');
+  const teamName = (id: string) => data.teams.find((t) => t.id === id)?.name ?? id;
+  const chips: FilterChip[] = [
+    ...(page === 'rankings' && pool !== 'all' ? [{ key: 'pool', text: poolName, onClear: () => setPrefs((p) => ({ ...p, pool: 'all' })) }] : []),
+    ...(position !== 'all' ? [{ key: 'position', text: POSITION_FILTERS.find((p) => p.id === position)!.label, onClear: () => setPosition('all') }] : []),
+    ...(rowFilters.team ? [{ key: 'team', text: teamName(rowFilters.team), onClear: () => setRowFilters((f) => ({ ...f, team: null })) }] : []),
+    ...applied.conditions.map((c) => ({ key: c.id, text: conditionText(c), onClear: () => setRowFilters((f) => ({ ...f, conditions: f.conditions.filter((x) => x.id !== c.id) })) })),
+  ];
+  const resetFilters = () => {
+    if (page === 'rankings') setPrefs((p) => ({ ...p, pool: 'all' }));
+    setPosition('all');
+    setRowFilters(NO_ROW_FILTERS);
+  };
+
   const fetched = Date.parse(file.fetchedAt);
   const stale = Number.isNaN(fetched) || Date.now() - fetched > STALE_AFTER_MS;
   const when = formatShort(file.fetchedAt.slice(0, 10));
@@ -384,6 +419,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       return { nhlId: g.nhlId, name: i?.name ?? 'Goalie not in player data', team: i?.team ?? '—', gp: g.gp, gs: g.gs, w: g.w, l: g.l, otl: g.otl, so: g.so, sv: g.sv, ga: g.ga, gaa: g.gaa, svpct: g.svpct };
     });
   }, [rater, windowKind, windowedGoalies, goalieInfo]);
+  // G is offered when there are goalie rows: the season Player Rater or a window's own games.
+  const showGoalies = !!rater || !!goalieRows;
   const goalieHits = useMemo<GoalieHit[]>(
     () => (goalieRows ? goalieRows.filter((g) => goalieInfo(g.nhlId) !== undefined).map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, team: g.team })) : []),
     [goalieRows, goalieInfo],
@@ -409,20 +446,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       <div className="eval-head">
         <div className="eval-title-row">
           <h2 className="eval-title">{page === 'roster' ? 'My Players' : 'Player Rankings'}</h2>
-          {page === 'rankings' && (
-            <label className="pool-pick">
-              <span className="sr-only">Player pool</span>
-              <select aria-label="Player pool" value={pool} onChange={(e) => setPrefs((p) => ({ ...p, pool: e.target.value }))}>
-                <option value="all">All Players</option>
-                <option value="me">{displayTeamName(state)}</option>
-                {state.opponents.map((t) => (
-                  <option key={t.id} value={opponentPool(t.id)}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {/* The player pool moved into Filters (2026-12-17); a pool other than All Players is named here so the page says whose players it ranks. */}
+          {page === 'rankings' && pool !== 'all' && <span className="pool-name">{poolName}</span>}
         </div>
         {/* The "NHL stats updated <date>" line was removed (2026-11-26): the footer shows the data date. The stale warning stays. */}
         {historical ? (
@@ -446,23 +471,47 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         rosterEmpty={rosterMaxNeedsRoster}
         comparisons={pinnedSubjects.filter((s) => s.source === 'comparison')}
         onChange={setBenchmark}
-        season={season}
-        seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
         historical={!!historical}
         per60={per60Supported}
-        onSeason={setSeason}
-        window={{
-          kind: windowKind,
-          days: prefs.windowDays,
-          from: prefs.windowFrom,
-          to: prefs.windowTo,
-          anchor,
-          issue: windowIssue,
-          onKind: selectWindow,
-          onDays: (n) => setPrefs((p) => ({ ...p, windowDays: n })),
-          onRange: (from, to) => setPrefs((p) => ({ ...p, windowFrom: from, windowTo: to })),
-        }}
+        season={
+          <SeasonField
+            season={season}
+            seasons={[file.season, ...HISTORICAL_SEASONS.map((h) => h.season)]}
+            historical={!!historical}
+            onSeason={setSeason}
+            window={{
+              kind: windowKind,
+              days: prefs.windowDays,
+              from: prefs.windowFrom,
+              to: prefs.windowTo,
+              anchor,
+              issue: windowIssue,
+              onKind: selectWindow,
+              onDays: (n) => setPrefs((p) => ({ ...p, windowDays: n })),
+              onRange: (from, to) => setPrefs((p) => ({ ...p, windowFrom: from, windowTo: to })),
+            }}
+          />
+        }
       />
+      <FiltersPanel key={page} screen={page} chips={chips} onReset={resetFilters}>
+        {page === 'rankings' && (
+          <label className="field filters-field pool-pick">
+            <span className="small muted">Player pool</span>
+            <select aria-label="Player pool" value={pool} onChange={(e) => setPrefs((p) => ({ ...p, pool: e.target.value }))}>
+              <option value="all">All Players</option>
+              <option value="me">{displayTeamName(state)}</option>
+              {state.opponents.map((t) => (
+                <option key={t.id} value={opponentPool(t.id)}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <PositionField position={position} onPosition={setPosition} showGoalies={showGoalies} />
+        <TeamField teams={data.teams} value={rowFilters.team} onChange={(team) => setRowFilters((f) => ({ ...f, team }))} />
+        <ConditionsField conditions={rowFilters.conditions} onChange={(conditions) => setRowFilters((f) => ({ ...f, conditions }))} />
+      </FiltersPanel>
       {windowKind && (
         <p className="small muted win-note">
           Player Rater columns aren’t shown for a window: they are season figures. Every number here, goalies included, is the sum of games actually played in the window; nothing is estimated.
@@ -535,8 +584,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             sortKept={rosterKept}
             statDisplay={statDisplay}
             onStatDisplay={setStatDisplay}
-            minGp={rosterMinGp}
-            onMinGp={setRosterMinGp}
+            position={rosterPosition}
+            onPosition={setRosterPosition}
+            filter={rowFilter}
             rosterGoalieIds={rosterGoalieIds}
             irNhlIds={irNhlIds}
             goalieInfo={goalieInfo}
@@ -565,9 +615,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           poolEmpty={refRoster.length === 0}
           ghostInfo={(id) => directoryByNhlId.get(id)}
           irNhlIds={irNhlIds}
-          // A window has its own Min GP, 0 by default and not saved: the season's saved Min GP would hide everyone from a 7-day window.
-          minGamesPlayed={windowKind ? windowMinGp : prefs.minGamesPlayed}
-          onMinGamesPlayed={windowKind ? setWindowMinGp : (minGamesPlayed) => setPrefs((p) => ({ ...p, minGamesPlayed }))}
+          position={rankPosition}
+          onPosition={setRankPosition}
+          filter={rowFilter}
           teamOf={teamOf}
           pinned={prefs.pinned}
           onTogglePin={onTogglePin}
@@ -596,25 +646,11 @@ function BenchmarkBar(props: {
   rosterEmpty?: boolean;
   comparisons: EvaluatedSubject[];
   onChange: (c: BenchmarkChoice) => void;
-  season: string;
-  /** The current season first, then completed seasons. */
-  seasons: string[];
   historical: boolean;
   /** A completed season offers Per 60 only when its snapshot has ice time (`seasonSupportsPer60`). */
   per60?: boolean;
-  onSeason: (season: string) => void;
-  /** Last X days / Custom range (current season only; 2026-12-10). */
-  window: {
-    kind: StatsWindowKind | null;
-    days: number;
-    from: string;
-    to: string;
-    anchor: string | null;
-    issue: WindowIssue | null;
-    onKind: (kind: StatsWindowKind) => void;
-    onDays: (days: number) => void;
-    onRange: (from: string, to: string) => void;
-  };
+  /** Season / Last X days / Custom range: a primary control, beside Benchmark and never inside Filters (owner decision 2026-12-17). */
+  season: React.ReactNode;
 }) {
   const { choice, onChange, historical } = props;
   const benchmark: Benchmark = props.benchmark ?? { available: false, choice, reason: 'no-stats' };
@@ -713,30 +749,59 @@ function BenchmarkBar(props: {
             {!draftValid && <span className="badge bad">1–{SEASON_GAMES}</span>}
           </span>
         )}
-        {/* Label and select wrap together on narrow screens. */}
-        <span className="bench-season">
-          <label className="small muted" htmlFor="season-select">
-            Season
-          </label>
-          <select
-            id="season-select"
-            value={props.window.kind ? `window:${props.window.kind}` : props.season}
-            onChange={(e) => (e.target.value === 'window:days' ? props.window.onKind('days') : e.target.value === 'window:range' ? props.window.onKind('range') : props.onSeason(e.target.value))}
-          >
-            {props.seasons.map((s) => (
-              <option key={s} value={s}>
-                {seasonLabel(s)}
-              </option>
-            ))}
-            {/* Windows are of the current season, so they are offered only while it is selected (a completed season hides them and is never switched away from). */}
-            {!historical && <option value="window:days">Last X days</option>}
-            {!historical && <option value="window:range">Custom range</option>}
-          </select>
-        </span>
-        {!historical && props.window.kind === 'days' && <WindowDays days={props.window.days} onDays={props.window.onDays} />}
-        {!historical && props.window.kind === 'range' && <WindowRange from={props.window.from} to={props.window.to} max={props.window.anchor} invalid={!!props.window.issue} onRange={props.window.onRange} />}
+        {props.season}
       </div>
     </div>
+  );
+}
+
+/**
+ * Season or statistical window, beside Benchmark (owner decision 2026-12-17: a primary analysis control, kept outside Filters): a season, or Last X days / Custom range of the current season (2026-12-10).
+ */
+function SeasonField(props: {
+  season: string;
+  /** The current season first, then completed seasons. */
+  seasons: string[];
+  historical: boolean;
+  onSeason: (season: string) => void;
+  window: {
+    kind: StatsWindowKind | null;
+    days: number;
+    from: string;
+    to: string;
+    anchor: string | null;
+    issue: WindowIssue | null;
+    onKind: (kind: StatsWindowKind) => void;
+    onDays: (days: number) => void;
+    onRange: (from: string, to: string) => void;
+  };
+}) {
+  const { historical } = props;
+  return (
+    <>
+      {/* Label and select wrap together on narrow screens. */}
+      <span className="bench-season">
+        <label className="small muted" htmlFor="season-select">
+          Season
+        </label>
+        <select
+          id="season-select"
+          value={props.window.kind ? `window:${props.window.kind}` : props.season}
+          onChange={(e) => (e.target.value === 'window:days' ? props.window.onKind('days') : e.target.value === 'window:range' ? props.window.onKind('range') : props.onSeason(e.target.value))}
+        >
+          {props.seasons.map((s) => (
+            <option key={s} value={s}>
+              {seasonLabel(s)}
+            </option>
+          ))}
+          {/* Windows are of the current season, so they are offered only while it is selected (a completed season hides them and is never switched away from). */}
+          {!historical && <option value="window:days">Last X days</option>}
+          {!historical && <option value="window:range">Custom range</option>}
+        </select>
+      </span>
+      {!historical && props.window.kind === 'days' && <WindowDays days={props.window.days} onDays={props.window.onDays} />}
+      {!historical && props.window.kind === 'range' && <WindowRange from={props.window.from} to={props.window.to} max={props.window.anchor} invalid={!!props.window.issue} onRange={props.window.onRange} />}
+    </>
   );
 }
 
@@ -1099,9 +1164,11 @@ function RosterPanel(props: {
   onStatDisplay: (v: StatDisplay) => void;
   /** The sort, kept while the season changes (see `useKept`). */
   sortKept: Record<string, unknown>;
-  /** Min GP filter (default 1: everyone) and your goalies / players on IR for the G view (2026-11-30). */
-  minGp: number;
-  onMinGp: (n: number) => void;
+  /** Position (owned by the Evaluator so it survives season changes, 2026-12-17) and the team / statistical conditions of the Filters panel. */
+  position: PositionFilter;
+  onPosition: (p: PositionFilter) => void;
+  filter: RowFilter;
+  /** Your goalies / players on IR for the G view (2026-11-30). */
   rosterGoalieIds: ReadonlySet<number>;
   irNhlIds: ReadonlySet<number>;
   goalieInfo: (nhlId: number) => { name: string; team: string } | undefined;
@@ -1122,17 +1189,18 @@ function RosterPanel(props: {
   goalieRows?: readonly GoalieEntry[];
 }) {
   const { state } = useApp();
-  const [groupPref, setGroup] = useState<StatGroupId>('all');
+  // The stat group is kept while the season or window changes (2026-12-17; it reset before, as the table remounts per season), as in Player Rankings.
+  const [groupPref, setGroup] = useKept<StatGroupId>(props.sortKept, 'group', 'all');
   const groups = availableGroups(state.scoring.skater, !!props.rater);
   const group = groups.some((g) => g.id === groupPref) ? groupPref : 'all';
   const decimals = adjustedDecimals(props.benchmark.available ? props.benchmark.basis : undefined);
   const [sortPref, setSortPref] = useKept<SortState>(props.sortKept, 'sort', null);
-  // Position (NHL position; G shows your rostered goalies) and Min GP, as in Player Rankings (2026-11-30).
-  const [position, setPosition] = useState<PositionFilter>('all');
+  // Position (fantasy positions; G shows your rostered goalies), as in Player Rankings; chosen in the Filters panel.
+  const { position, onPosition } = props;
   const hasGoalies = !!props.rater || !!props.goalieRows;
   useEffect(() => {
-    if (!hasGoalies && position === 'G') setPosition('all');
-  }, [hasGoalies, position]);
+    if (!hasGoalies && position === 'G') onPosition('all');
+  }, [hasGoalies, position]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only the scoring categories selected in League Settings (2026-11-29).
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   const research = !!props.rater && showsResearch(group);
@@ -1141,7 +1209,7 @@ function RosterPanel(props: {
   // Player Rater or goalie column is sorted. The goalie columns follow the goalie categories selected in League Settings whatever the roster holds (a roster without goalies still lists them).
   const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
   const allGoalies = useMemo(() => (props.rater || props.goalieRows ? [...(props.goalieRows ?? [])] : []), [props.rater, props.goalieRows]);
-  const rosterGoalies = position === 'all' && hasGoalies ? [...allGoalies.filter((g) => props.rosterGoalieIds.has(g.nhlId) && !pinnedSet.has(g.nhlId) && g.gp >= props.minGp), ...((props.rater ? props.rater.file : props.goalieRows) ? noGameGoalies(allGoalies, new Set([...props.rosterGoalieIds].filter((id) => !pinnedSet.has(id))), props.goalieInfo, props.minGp) : [])] : [];
+  const rosterGoalies = position === 'all' && hasGoalies ? [...allGoalies.filter((g) => props.rosterGoalieIds.has(g.nhlId) && !pinnedSet.has(g.nhlId) && props.filter.goalie(g)), ...((props.rater ? props.rater.file : props.goalieRows) ? noGameGoalies(allGoalies, new Set([...props.rosterGoalieIds].filter((id) => !pinnedSet.has(id))), props.goalieInfo, props.filter.goalie) : [])] : [];
   const pinnedItems = props.pinned.flatMap((id): ({ kind: 's'; subject: EvaluatedSubject } | { kind: 'g'; goalie: GoalieEntry })[] => {
     const subject = props.pinnedRows.find((x) => x.nhlId === id);
     if (subject) return [{ kind: 's', subject }];
@@ -1161,12 +1229,11 @@ function RosterPanel(props: {
   // Comparison players sit among rostered players by position, and join the same sort.
   const pinnedIds = new Set(props.pinnedRows.flatMap((s) => (s.nhlId !== undefined ? [s.nhlId] : [])));
   const isPinned = (s: EvaluatedSubject) => s.nhlId !== undefined && pinnedIds.has(s.nhlId);
-  // The position filter uses fantasy eligibility (the positions listed next to the name), not only the NHL position code (2026-12-02).
-  const merged = filterSubjects(
-    mergeComparisons(props.roster, props.comparisons).filter((s) => !isPinned(s)),
-    'all',
-    props.minGp,
-  ).filter((s) => position === 'all' || position === 'G' || (!!s.stats && eligibleAt(props.positionsOf(s.nhlId, s.stats.position), position)));
+  // The position filter uses fantasy eligibility (the positions listed next to the name), not only the NHL position code (2026-12-02); team and the statistical conditions
+  // come from the Filters panel (a row without stats counts as 0 GP).
+  const merged = mergeComparisons(props.roster, props.comparisons).filter(
+    (s) => !isPinned(s) && props.filter.skater(s.nhlId, s.stats) && (position === 'all' || position === 'G' || (!!s.stats && eligibleAt(props.positionsOf(s.nhlId, s.stats.position), position))),
+  );
   const rankBasis = posRankBasis(!!props.totals, props.sortBasis);
   const showTable = !props.emptyRoster || props.comparisons.length > 0 || pinnedItems.length > 0;
   const normalized = !props.totals && props.sortBasis === 'normalized';
@@ -1282,7 +1349,6 @@ function RosterPanel(props: {
           <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
         </div>
       )}
-      <RankFilters position={position} onPosition={setPosition} showGoalies={hasGoalies} minGp={props.minGp} onMinGp={props.onMinGp} minAllowed={0} />
       {props.compare}
       {props.emptyRoster ? (
         <div className="empty">
@@ -1295,7 +1361,7 @@ function RosterPanel(props: {
         </div>
       ) : null}
       {position === 'G' && hasGoalies ? (
-        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} minGamesPlayed={props.minGp} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} yoursIds={props.rosterGoalieIds} noGamesText={props.noGames || REASON['no-games']} pinned={props.pinned} onTogglePin={props.onTogglePin} />
+        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} yoursIds={props.rosterGoalieIds} noGamesText={props.noGames || REASON['no-games']} pinned={props.pinned} onTogglePin={props.onTogglePin} />
       ) : showTable && (
         <StickyHeadTable
           tableClass="eval-table"
@@ -1435,42 +1501,27 @@ const POSITION_FILTERS: { id: 'all' | SkaterPositionCode | 'G'; label: string }[
   { id: 'G', label: 'G' },
 ];
 
-/** Position (NHL position; G needs goalie rows: the season Player Rater or a window's own games) and Min GP: the same controls on Player Rankings and My Players (2026-11-30). */
-function RankFilters(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean; minGp: number; onMinGp: (n: number) => void; /** Lowest Min GP accepted: 0 (everyone), in both My Players and Player Rankings since 2026-12-01. */ minAllowed?: number }) {
-  const lowest = props.minAllowed ?? 0;
-  const [minDraft, setMinDraft] = useState(String(props.minGp));
-  const minValid = /^\d+$/.test(minDraft) && Number(minDraft) >= lowest && Number(minDraft) <= SEASON_GAMES;
+/** Position (the player's fantasy positions, 2026-12-02; G needs goalie rows: the season Player Rater or a window's own games), in the Filters panel of both screens (2026-12-17). */
+function PositionField(props: { position: PositionFilter; onPosition: (p: PositionFilter) => void; showGoalies: boolean }) {
   return (
-    <div className="panel-body rank-controls">
-      <div className="field">
-        <div className="segmented" role="group" aria-label="Position">
-          {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.showGoalies).map((p) => (
-            <button key={p.id} aria-pressed={props.position === p.id} onClick={() => props.onPosition(p.id)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
+    <div className="field filters-field">
+      <span className="small muted">Position</span>
+      <div className="segmented" role="group" aria-label="Position">
+        {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.showGoalies).map((p) => (
+          <button key={p.id} type="button" aria-pressed={props.position === p.id} onClick={() => props.onPosition(p.id)}>
+            {p.label}
+          </button>
+        ))}
       </div>
-      <label className="field min-gp">
-        <span className="small muted">Min GP</span>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={lowest}
-          max={SEASON_GAMES}
-          step={1}
-          aria-invalid={!minValid}
-          value={minDraft}
-          onChange={(e) => {
-            setMinDraft(e.target.value);
-            const n = Number(e.target.value);
-            if (/^\d+$/.test(e.target.value) && n >= lowest && n <= SEASON_GAMES) props.onMinGp(n);
-          }}
-        />
-      </label>
-      {!minValid && <span className="badge bad">Min GP {lowest}–{SEASON_GAMES}</span>}
     </div>
   );
+}
+
+/** Filters applied to table rows (NHL team and statistical conditions, 2026-12-17); pinned rows ignore them. `key` changes whenever the outcome could. */
+export interface RowFilter {
+  key: string;
+  skater: (nhlId: number | undefined, line?: SkaterStatLine) => boolean;
+  goalie: (g: GoalieEntry) => boolean;
 }
 
 type GoalieStatKey = Exclude<GoalieCol, 'gp'>;
@@ -1496,13 +1547,18 @@ interface GoalieEntry {
   noGames?: boolean;
 }
 
-/** Rostered goalies the Player Rater has no season row for (no games in the season), as placeholder rows. Min GP above 0 leaves them out, as it does for skaters without games. */
-export function noGameGoalies(have: readonly GoalieEntry[], ids: ReadonlySet<number>, info: (nhlId: number) => { name: string; team: string } | undefined, minGamesPlayed: number): GoalieEntry[] {
-  if (minGamesPlayed > 0) return [];
-  return [...ids].filter((id) => !have.some((g) => g.nhlId === id)).map((nhlId) => {
-    const i = info(nhlId);
-    return { nhlId, name: i?.name ?? 'Goalie not in player data', team: i?.team ?? '—', gp: 0, gs: null, w: null, l: null, otl: null, so: null, sv: null, ga: null, gaa: null, svpct: null, noGames: true };
-  });
+/**
+ * Rostered goalies the Player Rater has no season row for (no games in the season), as placeholder rows, kept only when they pass the filters (`keep`): they count as 0 GP with no
+ * statistics, so any condition other than a GP one that 0 meets leaves them out, as it does for skaters without games.
+ */
+export function noGameGoalies(have: readonly GoalieEntry[], ids: ReadonlySet<number>, info: (nhlId: number) => { name: string; team: string } | undefined, keep: (g: GoalieEntry) => boolean = () => true): GoalieEntry[] {
+  return [...ids]
+    .filter((id) => !have.some((g) => g.nhlId === id))
+    .map((nhlId): GoalieEntry => {
+      const i = info(nhlId);
+      return { nhlId, name: i?.name ?? 'Goalie not in player data', team: i?.team ?? '—', gp: 0, gs: null, w: null, l: null, otl: null, so: null, sv: null, ga: null, gaa: null, svpct: null, noGames: true };
+    })
+    .filter(keep);
 }
 
 /** Every goalie with season Player Rater totals and at least the Min GP, with their season stats. */
@@ -1527,12 +1583,12 @@ const fmtGoalie = (k: GoalieStatKey, g: GoalieEntry) => (k === 'gaa' ? fmtGaa(g.
  * Player Rankings, G (2026-11-29): every goalie with season Player Rater totals and at least the Min GP,
  * with the goalie categories selected in League Settings and the Player Rater columns (sorted by PR by default).
  */
-function GoalieRankings(props: { /** Stats group: GP always, goalie statistics under All only, then Research under Research/All (2026-12-06). */ group: StatGroupId; /** The season Player Rater (season views). Without it (Last X days / Custom range) the rows come from `goalieRows` and there are no Research columns. */ rater?: RaterView; goalieRows?: readonly GoalieEntry[]; info: (nhlId: number) => { name: string; team: string } | undefined; minGamesPlayed: number; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** My Players, G: the warning for a rostered goalie without games in the season. */ noGamesText?: string; /** My Players, G: your goalies; a goalie not in this set (pinned, not rostered) gets the comparison shading, as on My Players' All table. */ yoursIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
+function GoalieRankings(props: { /** Stats group: GP always, goalie statistics under All only, then Research under Research/All (2026-12-06). */ group: StatGroupId; /** The season Player Rater (season views). Without it (Last X days / Custom range) the rows come from `goalieRows` and there are no Research columns. */ rater?: RaterView; goalieRows?: readonly GoalieEntry[]; info: (nhlId: number) => { name: string; team: string } | undefined; /** Team and statistical conditions (2026-12-17). */ filter: RowFilter; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** My Players, G: the warning for a rostered goalie without games in the season. */ noGamesText?: string; /** My Players, G: your goalies; a goalie not in this set (pinned, not rostered) gets the comparison shading, as on My Players' All table. */ yoursIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
   const { state } = useApp();
   const research = !!props.rater && showsResearch(props.group);
   const statCols = goalieStatCols('G', props.group, state.scoring.goalie);
   // The default order: the season Player Rater. A window has no rating, so it starts on the first goalie category selected in League Settings (W when none is).
-  const entriesOf = (minGp: number): GoalieEntry[] => (props.rater ? goalieEntries(props.rater, props.info, minGp) : (props.goalieRows ?? []).filter((g) => g.gp >= minGp));
+  const entriesOf = (): GoalieEntry[] => (props.rater ? goalieEntries(props.rater, props.info, 0) : [...(props.goalieRows ?? [])]);
   const defaultSort = useMemo<{ key: GoalieCol | ResearchKey; dir: 'desc' | 'asc' }>(() => {
     if (props.rater) return { key: 'pr', dir: 'desc' };
     const key = windowGoalieSortKey(state.scoring.goalie);
@@ -1560,8 +1616,9 @@ function GoalieRankings(props: { /** Stats group: GP always, goalie statistics u
     return x !== y ? sign * (x - y) : b.gp - a.gp || a.name.localeCompare(b.name);
   };
   const rows = useMemo(() => {
-    const list = entriesOf(props.minGamesPlayed).filter((g) => !props.onlyIds || props.onlyIds.has(g.nhlId));
-    if (props.onlyIds && (props.rater ? props.rater.file : true)) list.push(...noGameGoalies(entriesOf(0), props.onlyIds, props.info, props.minGamesPlayed));
+    const all = entriesOf();
+    const list = all.filter((g) => (!props.onlyIds || props.onlyIds.has(g.nhlId)) && props.filter.goalie(g));
+    if (props.onlyIds && (props.rater ? props.rater.file : true)) list.push(...noGameGoalies(all, props.onlyIds, props.info, props.filter.goalie));
     const value = goalieValue;
     list.sort(goalieOrder);
     let prev: { v: number | null; rank: number } | null = null;
@@ -1571,12 +1628,12 @@ function GoalieRankings(props: { /** Stats group: GP always, goalie statistics u
       if (rank !== null) prev = { v, rank };
       return { ...r, rank };
     });
-  }, [props.rater, props.goalieRows, props.info, props.minGamesPlayed, props.onlyIds, sort]);
+  }, [props.rater, props.goalieRows, props.info, props.filter.key, props.onlyIds, sort]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pinned goalies sit above the ranked rows whatever the filters (kept in pin order), as pinned skaters do; a pinned goalie in the list keeps their rank.
   const pinnedSet = useMemo(() => new Set(props.pinned ?? []), [props.pinned]);
   const pinnedRows = useMemo(() => {
     if (!props.pinned?.length) return [];
-    const all = entriesOf(0);
+    const all = entriesOf();
     const pinnedGoalies = props.pinned.flatMap((id) => all.filter((x) => x.nhlId === id));
     if (clicked) pinnedGoalies.sort(goalieOrder);
     return pinnedGoalies.map((g) => rows.find((r) => r.nhlId === g.nhlId) ?? { ...g, rank: null as number | null });
@@ -1672,8 +1729,10 @@ function RankingsPanel(props: {
   compare: React.ReactNode;
   /** Your players on IR (by NHL id): "[IR]" after their team, as in My Players. */
   irNhlIds: ReadonlySet<number>;
-  minGamesPlayed: number;
-  onMinGamesPlayed: (n: number) => void;
+  /** Position (owned by the Evaluator, kept across season changes) and the team / statistical conditions of the Filters panel (2026-12-17; they replace Min GP). */
+  position: PositionFilter;
+  onPosition: (p: PositionFilter) => void;
+  filter: RowFilter;
   teamOf: (nhlId: number, line?: SkaterStatLine) => string;
   /** Pinned NHL ids in pin order: their rows sit above the ranked rows, whatever the filters. */
   pinned: number[];
@@ -1717,7 +1776,7 @@ function RankingsPanel(props: {
   const stat = sortKeyForSeason(statPref, !!props.rater?.historical);
   // True once a column header was clicked (the default order is also a column, PR, so `stat` alone cannot tell): pinned rows keep their pin order until then.
   const [userSorted, setUserSorted] = useKept(props.kept, 'userSorted', false);
-  const [position, setPosition] = useKept<PositionFilter>(props.kept, 'position', 'all');
+  const { position, onPosition: setPosition } = props;
   const research = !!props.rater && showsResearch(group);
   const hasGoalies = !!props.rater || !!props.goalieRows;
   const mixed = position === 'all' && hasGoalies;
@@ -1753,29 +1812,36 @@ function RankingsPanel(props: {
       setDirection(firstDir(k));
     }
   };
-  const selectPosition = (p: PositionFilter) => {
-    setPosition(p);
-    if (p === 'all') {
+  // Choosing All (in the Filters panel) goes back to the default order, as it always has.
+  const lastPosition = useRef(position);
+  useEffect(() => {
+    if (lastPosition.current === position) return;
+    lastPosition.current = position;
+    if (position === 'all') {
       setStat(null);
       setUserSorted(false);
       setDirection('desc');
     }
-  };
+  }, [position]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const goalies = useMemo(() => {
     if (!mixed) return [];
     const all = props.goalieRows ?? [];
-    if (!team) return all.filter((g) => g.gp >= props.minGamesPlayed);
+    if (!team) return all.filter(props.filter.goalie);
     // A team pool: the team's goalies, those with no season row (no NHL games) as placeholder rows, as My Players lists them.
     const ids = props.poolGoalieIds ?? NO_IDS;
-    return [...all.filter((g) => ids.has(g.nhlId) && g.gp >= props.minGamesPlayed), ...noGameGoalies(all, ids, props.goalieInfo, props.minGamesPlayed)];
-  }, [mixed, team, props.goalieRows, props.minGamesPlayed, props.poolGoalieIds, props.goalieInfo]);
+    return [...all.filter((g) => ids.has(g.nhlId) && props.filter.goalie(g)), ...noGameGoalies(all, ids, props.goalieInfo, props.filter.goalie)];
+  }, [mixed, team, props.goalieRows, props.filter.key, props.poolGoalieIds, props.goalieInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   // A team pool ranks only the team's skaters; the players the stats have no line for are listed after them (Min GP 0 only: they have no games).
-  const poolSkaters = useMemo(() => (team ? props.skaters.filter((s) => props.rosterNhlIds.has(s.nhlId)) : props.skaters), [team, props.skaters, props.rosterNhlIds]);
+  // The Filters panel's team and statistical conditions decide who is ranked (as Min GP did): ranks are among the players that pass them.
+  const poolSkaters = useMemo(
+    () => props.skaters.filter((s) => (!team || props.rosterNhlIds.has(s.nhlId)) && props.filter.skater(s.nhlId, s)),
+    [team, props.skaters, props.rosterNhlIds, props.filter.key], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // Order and ranks: one skater position from rankPlayers; All mixes skaters and goalies (season Player Rater by default).
   // One ranking of the given skaters (and, in All, goalies) by the selected column; the table body and the pinned rows (pinned players only, no filters) both use it.
   const rankBasis = posRankBasis(!!props.totals, props.sortBasis);
-  const rankPool = (skaterPool: readonly SkaterStatLine[], goaliePool: readonly GoalieEntry[], minGp: number, positions: readonly SkaterPositionCode[] | undefined, by?: { key: RankSortKey; direction: 'desc' | 'asc'; basis: SortBasis }): RankedRow[] => {
+  const rankPool = (skaterPool: readonly SkaterStatLine[], goaliePool: readonly GoalieEntry[], positions: readonly SkaterPositionCode[] | undefined, by?: { key: RankSortKey; direction: 'desc' | 'asc'; basis: SortBasis }): RankedRow[] => {
     // `by` ranks on another column and basis (the width probe for phones, below); the table itself ranks on the selected column.
     const k = by?.key ?? key;
     const dir = by?.direction ?? direction;
@@ -1787,7 +1853,7 @@ function RankingsPanel(props: {
     if (mixed) {
       const normalized = !props.totals && basis === 'normalized';
       const items: Omit<RankedRow, 'rank'>[] = [
-        ...skaterPool.filter((s) => s.gamesPlayed >= minGp).map((s) => ({ nhlId: s.nhlId, name: s.name, gamesPlayed: s.gamesPlayed, onRoster: props.rosterNhlIds.has(s.nhlId), line: s })),
+        ...skaterPool.map((s) => ({ nhlId: s.nhlId, name: s.name, gamesPlayed: s.gamesPlayed, onRoster: props.rosterNhlIds.has(s.nhlId), line: s })),
         ...goaliePool.map((g) => ({ nhlId: g.nhlId, name: g.name, gamesPlayed: g.gp, onRoster: props.rosterNhlIds.has(g.nhlId), goalie: g })),
       ];
       const value = (r: Omit<RankedRow, 'rank'>): number | null => {
@@ -1810,30 +1876,31 @@ function RankingsPanel(props: {
       benchmarkGp: props.totals ? 'own' : bm.available ? bm.gamesPlayed : undefined,
       per60: !props.totals && bm.available && bm.basis === 'per-60',
       rosterNhlIds: props.rosterNhlIds,
-      minGamesPlayed: minGp,
+      minGamesPlayed: 0,
       positions,
       direction: dir,
       sortBy: props.totals ? 'actual' : basis,
     }).map((r) => ({ rank: r.rank, nhlId: r.nhlId, name: r.name, gamesPlayed: r.gamesPlayed, onRoster: r.onRoster, line: byId.get(r.nhlId) }));
   };
   const ghosts = useMemo<RankedRow[]>(() => {
-    if (!team || props.minGamesPlayed > 0 || position === 'G') return [];
+    if (!team || position === 'G') return [];
     const goalieIds = props.poolGoalieIds ?? NO_IDS;
     return [...props.rosterNhlIds]
-      .filter((id) => !byId.has(id) && !goalieIds.has(id) && (position === 'all' || eligibleAt(props.positionsOf(id), position)))
+      // A team's player the stats have no line for (no games) counts as 0 GP with no statistics for the filters, and has the directory team.
+      .filter((id) => !byId.has(id) && !goalieIds.has(id) && props.filter.skater(id) && (position === 'all' || eligibleAt(props.positionsOf(id), position)))
       .flatMap((id): RankedRow[] => {
         const i = props.ghostInfo?.(id);
         return i ? [{ rank: null, nhlId: id, name: i.name, gamesPlayed: 0, onRoster: true }] : [];
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [team, props.minGamesPlayed, position, props.poolGoalieIds, props.rosterNhlIds, byId, props.positionsOf, props.ghostInfo]);
+  }, [team, props.filter.key, position, props.poolGoalieIds, props.rosterNhlIds, byId, props.positionsOf, props.ghostInfo]);
   const ranked = useMemo<RankedRow[]>(
-    () => rankPool(position === 'all' || position === 'G' ? poolSkaters : poolSkaters.filter((s) => eligibleAt(props.positionsOf(s.nhlId, s.position), position)), goalies, props.minGamesPlayed, undefined),
-    [canRank, mixed, goalies, poolSkaters, key, bm, props.rosterNhlIds, props.minGamesPlayed, position, direction, props.sortBasis, props.totals, props.statDisplay, props.positionsOf, researchSort, goalieSort, scaled, props.rater, byId], // eslint-disable-line react-hooks/exhaustive-deps
+    () => rankPool(position === 'all' || position === 'G' ? poolSkaters : poolSkaters.filter((s) => eligibleAt(props.positionsOf(s.nhlId, s.position), position)), goalies, undefined),
+    [canRank, mixed, goalies, poolSkaters, key, bm, props.rosterNhlIds, position, direction, props.sortBasis, props.totals, props.statDisplay, props.positionsOf, researchSort, goalieSort, scaled, props.rater, byId], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const rows = useMemo<RankedRow[]>(() => (ghosts.length ? [...ranked, ...ghosts] : ranked), [ranked, ghosts]);
-  // The rows shown ("Show more") survive sorting, including the Regular / Normalized Sort by menu; only a new Position or Min GP list starts over at one page (2026-12-04).
-  const listKey = `${position}|${props.minGamesPlayed}|${team ? 'team' : 'all'}`;
+  // The rows shown ("Show more") survive sorting, including the Regular / Normalized Sort by menu; only a new Position or filter list starts over at one page (2026-12-04).
+  const listKey = `${position}|${props.filter.key}|${team ? 'team' : 'all'}`;
   const lastListKey = useRef(listKey);
   useEffect(() => {
     if (lastListKey.current === listKey) return;
@@ -1854,7 +1921,7 @@ function RankingsPanel(props: {
     const picked = new Map<number, RankedRow>();
     for (const k of keys)
       for (const basis of props.totals ? (['actual'] as const) : (['actual', 'normalized'] as const))
-        for (const dir of ['desc', 'asc'] as const) for (const r of rankPool(pool, goalies, props.minGamesPlayed, undefined, { key: k, direction: dir, basis }).slice(0, 2)) picked.set(r.nhlId, r);
+        for (const dir of ['desc', 'asc'] as const) for (const r of rankPool(pool, goalies, undefined, { key: k, direction: dir, basis }).slice(0, 2)) picked.set(r.nhlId, r);
     // POS RK is the one column whose widest cell is not at either end of a sort: a player with two or three positions and long ranks (51 / 41, 134, 14594, 101). Add the widest few.
     if (research && props.rater) {
       const rater = props.rater;
@@ -1864,10 +1931,10 @@ function RankingsPanel(props: {
         const shown = rankPos && positions.includes(rankPos) ? [rankPos] : positions;
         return Math.max(0, ...[rater.posRank(r.nhlId), props.totals ? undefined : rater.posRank(r.nhlId, 'norm')].flatMap((x) => (x ? posRankLines(x, shown) : [])).map((t) => t.length));
       };
-      rankPool(pool, goalies, props.minGamesPlayed, undefined).map((r) => [r, widest(r)] as const).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([r]) => picked.set(r.nhlId, r));
+      rankPool(pool, goalies, undefined).map((r) => [r, widest(r)] as const).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([r]) => picked.set(r.nhlId, r));
     }
     return [...picked.values()];
-  }, [probe, canRank, mixed, goalies, poolSkaters, props.minGamesPlayed, position, props.totals, props.statDisplay, props.rater, bm, group, research, props.rosterNhlIds, props.positionsOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [probe, canRank, mixed, goalies, poolSkaters, position, props.totals, props.statDisplay, props.rater, bm, group, research, props.rosterNhlIds, props.positionsOf]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.
   const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
   const pinnedRows = useMemo<RankedRow[]>(() => {
@@ -1877,7 +1944,7 @@ function RankingsPanel(props: {
     // pinned players only), pinned goalies in a position view (which ranks no goalies) after them, and never mixed with the unpinned rows.
     let order: readonly number[] = props.pinned;
     if (userSorted && canRank && props.pinned.length > 1) {
-      const ranked = rankPool(props.skaters.filter((x) => props.pinned.includes(x.nhlId)), mixed ? extraGoalies.filter((g) => props.pinned.includes(g.nhlId)) : [], 0, undefined).map((r) => r.nhlId);
+      const ranked = rankPool(props.skaters.filter((x) => props.pinned.includes(x.nhlId)), mixed ? extraGoalies.filter((g) => props.pinned.includes(g.nhlId)) : [], undefined).map((r) => r.nhlId);
       order = [...ranked, ...props.pinned.filter((id) => !ranked.includes(id))];
     }
     return order.flatMap((id): RankedRow[] => {
@@ -1927,10 +1994,9 @@ function RankingsPanel(props: {
           <StatGroupToggle group={group} onChange={setGroup} groups={groups} />
         </div>
       )}
-      <RankFilters position={position} onPosition={selectPosition} showGoalies={hasGoalies} minGp={props.minGamesPlayed} onMinGp={props.onMinGamesPlayed} minAllowed={0} />
       {props.compare}
       {position === 'G' && hasGoalies ? (
-        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} minGamesPlayed={props.minGamesPlayed} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
+        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
       ) : !canRank ? (
         <div className="empty">Choose a benchmark above to rank on {LABEL.get(key as StatKey)?.toLowerCase()}.</div>
       ) : (
@@ -1938,7 +2004,7 @@ function RankingsPanel(props: {
           <StickyHeadTable
             tableClass="eval-table rank-table"
             scrollClass="table-wrap"
-            freezeKey={[group, position, props.minGamesPlayed, props.statDisplay, props.totals, bm.available ? bm.gamesPlayed : 0].join('|')}
+            freezeKey={[group, position, props.filter.key, props.statDisplay, props.totals, bm.available ? bm.gamesPlayed : 0].join('|')}
             capacity={capacityRows.length > 0 ? capacityRows.map(rankRow) : undefined}
             head={
               <tr>
