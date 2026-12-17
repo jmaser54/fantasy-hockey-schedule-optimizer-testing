@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { buildPlayerIndex, extractRosterNames, matchName, parseRosterText, searchPlayers } from './rosterImport.ts';
 import { normalizeName } from './names.ts';
 import type { Player } from './types.ts';
@@ -242,6 +243,31 @@ describe('extractRosterNames (whole roster pages, pasted or from screenshots)', 
     const r = extractRosterNames('Power Play Shorthanded\nOwen Power BUF\nO. Power BUF D\nZed Unknownson', pw, new Set([...teams, 'BUF']));
     expect(ids(r.matched)).toEqual(['15']);
     expect(r.unrecognized).toEqual(['Zed Unknownson']);
+  });
+
+  it('reads an initial O read as the digit 0 and an initial I read as a pipe (owner ESPN opponent screenshots, 2026-12-15)', () => {
+    const idx = buildPlayerIndex([...players, P('15', 'Owen Power', 'BUF', ['D']), P('18', 'Ivan Barbashev', 'VGK', ['LW'])]);
+    const t = new Set([...teams, 'BUF']);
+    // Before: "0. Power" left only the word "Power", which is no name, so Owen Power was dropped without a trace.
+    for (const [line, id] of [['0. Power [=', '15'], ['D 0. Power Cgy', '15'], ['|. Barbashev [=]', '18'], ['0: Power', '15']] as const) {
+      const r = extractRosterNames(line, idx, t);
+      expect([line, ids(r.matched), r.review]).toEqual([line, [id], []]);
+    }
+    // Only right before ". Name": stats, times and table borders are untouched.
+    for (const line of ['0.5 Power', '0 Power', '7:00 PM', '| Power Play', '10. Power']) expect([line, extractRosterNames(line, idx, t).matched]).toEqual([line, []]);
+  });
+
+  it('adds every visible player from the OCR text of the owner ESPN opponent screenshots, Owen Power included', () => {
+    // The app's own OCR output (both passes) for the owner's three screenshots (IMG_6138-6140), read in the browser on 2026-12-17.
+    const text = readFileSync(new URL('./fixtures/espn-opponent-ocr.txt', import.meta.url), 'utf8');
+    const names = ['Logan Cooley', "Ryan O'Reilly", 'Mark Stone', 'Dylan Larkin', 'Mika Zibanejad', 'Ivan Barbashev', 'Cole Caufield', 'Morgan Geekie', 'Gabriel Vilardi', 'Brock Faber',
+      'Owen Power', 'Dylan Samberg', 'Travis Sanheim', 'Zach Werenski', 'Jackson Blake', 'Alex DeBrincat', 'Luke Evangelista', 'Artemi Panarin', 'Jared McCann',
+      'Mattias Samuelsson', 'Joonas Korpisalo', 'Anthony Stolarz', 'Adin Hill', 'Logan Thompson'];
+    const idx = buildPlayerIndex(names.map((n, i) => P(`o${i}`, n, 'BUF')));
+    const r = extractRosterNames(text, idx, new Set(['BUF', 'CGY', 'NJ', 'STL']));
+    expect(r.matched.map((p) => p.name).sort()).toEqual([...names].sort());
+    expect(r.review).toEqual([]);
+    expect(r.unrecognized).toEqual([]);
   });
 
   it('matches names regardless of accents, including letters Unicode does not decompose (ø, æ, ł, ß)', () => {
