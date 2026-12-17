@@ -149,15 +149,16 @@ describe('the same effective status shows everywhere the player is listed', () =
   });
 });
 
-describe('roster rows keep the badge inline with the name', () => {
-  it('the badge sits in the same line as the name (right of it), not in a row of its own', () => {
+describe('roster rows: the full name on the first line, the team and then the badge on the second', () => {
+  it('the name line holds only the name; the badge follows the team on the line beneath (owner request 2026-12-17)', () => {
     mountRoster();
     const row = [...document.querySelectorAll('.rrow')].find((r) => r.textContent?.includes('Aaron Able'))!;
     const line = row.querySelector('.r-name-line')!;
-    expect([...line.children].map((c) => c.className || c.tagName)).toEqual(['SPAN', 'inj-badge']); // [name, badge]
-    expect(line.firstElementChild!.textContent).toBe('Aaron Able');
-    expect(line.parentElement!.classList.contains('r-name-text')).toBe(true);
-    expect(row.querySelectorAll('.r-name-text > *').length).toBe(2); // the name line and the team: no third child row for the badge
+    expect(line.children.length).toBe(1);
+    expect(line.textContent).toBe('Aaron Able');
+    const meta = row.querySelector('.r-meta')!;
+    expect([...meta.children].map((c) => c.className)).toEqual(['r-team', 'inj-badge']); // [team, badge]
+    expect([...row.querySelectorAll('.r-name-text > *')].map((c) => c.className)).toEqual(['r-name-line', 'r-meta']);
   });
   it('a healthy player’s row has no badge element at all', () => {
     mountRoster();
