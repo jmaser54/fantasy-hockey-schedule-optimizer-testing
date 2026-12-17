@@ -25,8 +25,13 @@ function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
   if (alpha.length) s = reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'addPlayers', source: 'import', ids: alpha } });
   return s;
 }
-/** Selects a team in the Opponent Teams picker (a select since the compact layout, 2026-12-16). */
-const pickTeam = (id: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Opponent team' }), { target: { value: id } });
+/** Opens a team from the Opponent Teams overview (owner 2026-12-17: the page starts on the list of all teams; "All Teams" returns to it). */
+const pickTeam = (id: string) => {
+  const name = id === 'alpha' ? 'Alpha' : 'Beta';
+  const back = screen.queryByRole('button', { name: 'All Teams' });
+  if (back) fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}, \\d+ players?$`) }));
+};
 function mount(initial: AppState) {
   const box: Partial<HarnessBox> = {};
   render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
