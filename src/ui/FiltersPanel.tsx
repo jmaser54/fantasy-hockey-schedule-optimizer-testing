@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CONDITION_OPERATORS, FILTER_METRICS, metricById, newCondition, parseThreshold, type ConditionOperator, type MetricGroup, type StatCondition } from '../domain/statFilters.ts';
+import { CONDITION_OPERATORS, filterMetrics, measureKey, measureSentence, newCondition, parseThreshold, unitLabel, type ConditionOperator, type FilterContext, type MetricGroup, type StatCondition } from '../domain/statFilters.ts';
 import type { Team } from '../domain/types.ts';
 
 /**
@@ -96,18 +96,21 @@ export function TeamField({ teams, value, onChange }: { teams: readonly Team[]; 
   );
 }
 
-const GROUPS: MetricGroup[] = ['General', 'Skater totals', 'Skater per game', 'Skater rates', 'Goalies'];
-const unitText = (metric: string) => {
-  const u = metricById(metric)?.unit;
-  return u === 'percent' ? '%' : u === 'minutes' ? 'min' : u === 'per-game' ? '/GP' : '';
-};
+const GROUPS: MetricGroup[] = ['General', 'Skater categories', 'Goalie categories'];
 
 /**
  * Statistical conditions: any number of "statistic, comparison, number" rows, all of which must match (AND). A row whose number is not
- * valid yet is shown but not applied.
+ * valid yet is shown but not applied. The statistics on offer and their units follow the table (`ctx`: benchmark, Sort by and League Settings);
+ * each edit records the measurement it was made under.
  */
-export function ConditionsField({ conditions, onChange }: { conditions: readonly StatCondition[]; onChange: (c: StatCondition[]) => void }) {
-  const update = (id: string, patch: Partial<StatCondition>) => onChange(conditions.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+export function ConditionsField({ conditions, ctx, onChange }: { conditions: readonly StatCondition[]; ctx: FilterContext; onChange: (c: StatCondition[]) => void }) {
+  const key = measureKey(ctx.measure);
+  const metrics = filterMetrics(ctx);
+  const update = (id: string, patch: Partial<StatCondition>) => onChange(conditions.map((c) => (c.id === id ? { ...c, ...patch, measure: key } : c)));
+  const unitText = (metric: string) => {
+    const m = metrics.find((x) => x.id === metric);
+    return m ? unitLabel(m, ctx.measure) : '';
+  };
   return (
     <div className="field filters-field conds" role="group" aria-label="Statistical conditions">
       <span className="small muted">Stat conditions</span>
@@ -117,9 +120,9 @@ export function ConditionsField({ conditions, onChange }: { conditions: readonly
         return (
           <div key={c.id} className="cond-row">
             <select className="cond-metric" aria-label={`Condition ${n}: statistic`} value={c.metric} onChange={(e) => update(c.id, { metric: e.target.value })}>
-              {GROUPS.map((g) => (
+              {GROUPS.filter((g) => metrics.some((m) => m.group === g)).map((g) => (
                 <optgroup key={g} label={g}>
-                  {FILTER_METRICS.filter((m) => m.group === g).map((m) => (
+                  {metrics.filter((m) => m.group === g).map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
                     </option>
@@ -145,10 +148,10 @@ export function ConditionsField({ conditions, onChange }: { conditions: readonly
         );
       })}
       <div className="cond-foot">
-        <button type="button" className="btn small" onClick={() => onChange([...conditions, newCondition()])}>
+        <button type="button" className="btn small" onClick={() => onChange([...conditions, newCondition('gp', 'gte', '', key)])}>
           + Add condition
         </button>
-        <span className="small muted">Uses actual stats for the selected season or window, not normalized values. Every condition must match.</span>
+        <span className="small muted cond-basis">{measureSentence(ctx.measure)} Every condition must match.</span>
       </div>
     </div>
   );
