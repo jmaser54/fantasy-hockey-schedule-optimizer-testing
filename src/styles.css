@@ -1438,7 +1438,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .r-name { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; font-weight: 600; }
 .r-name .star { flex: none; }
 .r-name-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
-.r-name-text .name-link { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* The full name is never cut off (owner 2026-12-17): a name too long for the space beside the controls wraps onto a second line (at word breaks; a single over-long word breaks too). */
+.r-name-text .name-link { display: block; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: left; }
+.r-name-line > span:first-child { overflow-wrap: break-word; }
 .r-name-text > * { min-width: 0; max-width: 100%; }
 .r-team { color: var(--muted); font-weight: 400; font-size: 13px; }
 .r-acts { display: inline-flex; gap: 6px; flex: none; }
