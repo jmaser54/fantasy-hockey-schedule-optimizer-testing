@@ -8,6 +8,7 @@ import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.
 import { Host, seeded } from './simHarness.tsx';
 import { EvaluatorView, type EvaluatorPage } from './Evaluator.tsx';
 import { resetGameLogCache } from './gameLogs.ts';
+import { resetFilterSession } from './FiltersPanel.tsx';
 import { resetSeasonGamesCache } from './seasonGamesData.ts';
 import type { SeasonGamesFile } from '../build/seasonGamesFormat.ts';
 
@@ -65,6 +66,7 @@ const withGoalieCategories = (goalie: GoalieCategory[]) => seeded((s) => ({ ...s
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
+  resetFilterSession();
   resetGameLogCache();
   resetSeasonGamesCache();
   loadGameLog.mockClear();
@@ -81,7 +83,15 @@ afterEach(() => {
 
 const mount = (page: EvaluatorPage, state = withGoalieCategories(ALL_GOALIE)) => render(<Host initial={state} box={{}}><EvaluatorView page={page} onGoRoster={() => {}} /></Host>);
 const pickSeason = (v: string) => fireEvent.change(screen.getByLabelText('Season'), { target: { value: v } });
-const goPosition = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }));
+/** Position is in the Filters panel (2026-12-17): open it if it is closed. */
+const openFilters = () => {
+  const t = screen.getByRole('button', { name: /^Filters/ });
+  if (t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t);
+};
+const goPosition = (label: string) => {
+  openFilters();
+  fireEvent.click(screen.getByRole('group', { name: 'Position' }).querySelector(`button:nth-child(${['All', 'C', 'LW', 'RW', 'D', 'G'].indexOf(label) + 1})`)!);
+};
 /** A player's row as { header: cell text }, found by the table's own header row (the first columns differ between tables). */
 const rowOf = (name: string): Record<string, string> => {
   const row = screen.getByText(name).closest('tr') as HTMLElement;
@@ -170,13 +180,14 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('goalies in Last X days and
   });
 });
 
-describe('goalies on Player Rankings in a window: Min GP, sorting, pinning, default order', () => {
-  it('Min GP leaves out goalies with fewer games', async () => {
+describe('goalies on Player Rankings in a window: GP condition, sorting, pinning, default order', () => {
+  it('a GP ≥ condition (Min GP before 2026-12-17) leaves out goalies with fewer games', async () => {
     mount('rankings');
     await waitWindow();
     goPosition('G');
     await waitFor(() => expect(rowOf('Gil Xeno')['GP']).toBe('1'));
-    fireEvent.change(screen.getByLabelText('Min GP'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+    fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '2' } });
     await waitFor(() => expect(screen.queryByText('Gil Xeno')).toBeNull());
     expect(rowOf('Gus Keeper')['GP']).toBe('3');
   });

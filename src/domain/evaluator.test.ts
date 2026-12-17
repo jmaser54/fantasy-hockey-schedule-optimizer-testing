@@ -8,7 +8,6 @@ import {
   DEFAULT_RANKING_MIN_GP,
   evaluatePlayers,
   evaluateSubject,
-  filterSubjects,
   rankPlayers,
   RANKING_STATS,
   SEASON_GAMES,
@@ -377,31 +376,3 @@ describe('rankPlayers', () => {
   });
 });
 
-describe('filterSubjects (My Players position and Min GP filters)', () => {
-  const rows = [
-    { name: 'C early', stats: line(1, 3, { position: 'C' }) },
-    { name: 'C regular', stats: line(2, 20, { position: 'C' }) },
-    { name: 'LW regular', stats: line(3, 20, { position: 'L' }) },
-    { name: 'D regular', stats: line(4, 12, { position: 'D' }) },
-    { name: 'No stats', stats: undefined },
-  ];
-  it('shows the whole roster by default (position All, Min GP 0), including a player with no games', () => {
-    expect(filterSubjects(rows, 'all', 0).map((r) => r.name)).toEqual(['C early', 'C regular', 'LW regular', 'D regular', 'No stats']);
-  });
-  it('filters by NHL position; a row without stats cannot match one', () => {
-    expect(filterSubjects(rows, 'C', 0).map((r) => r.name)).toEqual(['C early', 'C regular']);
-    expect(filterSubjects(rows, 'L', 0).map((r) => r.name)).toEqual(['LW regular']);
-    expect(filterSubjects(rows, 'R', 0)).toEqual([]);
-  });
-  it('filters by Min GP (inclusive); a row without stats counts as 0 games', () => {
-    expect(filterSubjects(rows, 'all', 1).map((r) => r.name)).toEqual(['C early', 'C regular', 'LW regular', 'D regular']);
-    expect(filterSubjects(rows, 'all', 12).map((r) => r.name)).toEqual(['C regular', 'LW regular', 'D regular']);
-    expect(filterSubjects(rows, 'all', 13).map((r) => r.name)).toEqual(['C regular', 'LW regular']);
-    expect(filterSubjects(rows, 'C', 10).map((r) => r.name)).toEqual(['C regular']);
-  });
-  it('does not change or reorder the rows it keeps', () => {
-    const kept = filterSubjects(rows, 'all', 0);
-    expect(kept[1]).toBe(rows[1]);
-    expect(rows).toHaveLength(5);
-  });
-});

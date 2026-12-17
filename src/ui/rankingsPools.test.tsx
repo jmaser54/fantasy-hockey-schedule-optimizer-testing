@@ -6,6 +6,7 @@ import { initialState, reducer, type AppState } from '../state/appState.ts';
 import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import type { Player } from '../domain/types.ts';
 import { EvaluatorView } from './Evaluator.tsx';
+import { resetFilterSession } from './FiltersPanel.tsx';
 import { Host, league, players, type HarnessBox } from './simHarness.tsx';
 
 // Games played: a 20, b 12, c 8, d 30 (league max), x 25, y 10, z 15, w 5. Goalies gk (nhl 21) and gx (nhl 22).
@@ -32,6 +33,7 @@ vi.mock('./usePlayerRater.ts', async (orig) => ({
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
+  resetFilterSession();
 });
 afterEach(() => {
   cleanup();
@@ -67,7 +69,26 @@ const names = () => rows().filter((r) => !r.pinned).map((r) => r.name).sort();
 const shaded = () => rows().filter((r) => /roster-row|cmp-row/.test(r.cls)).map((r) => `${r.name}:${r.cls.match(/roster-row|cmp-row/)![0]}`).sort();
 const bench = () => document.querySelector('.bench-value')!.textContent!;
 const pin = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Pin ${name}` }));
-const minGp = () => screen.getByLabelText('Min GP') as HTMLInputElement;
+/** Pool, position and the statistical conditions are in the Filters panel (2026-12-17): open it if it is closed. */
+const openFilters = () => {
+  const t = screen.getByRole('button', { name: /^Filters/ });
+  if (t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t);
+};
+const posButton = (label: string) => within(screen.getByRole('group', { name: 'Position' })).getByRole('button', { name: label, hidden: true });
+const pos = (label: string) => {
+  openFilters();
+  fireEvent.click(posButton(label));
+};
+/** Adds "GP ≥ n" (what Min GP n was before 2026-12-17). */
+const addGpAtLeast = (n: string) => {
+  openFilters();
+  fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+  const count = screen.getAllByLabelText(/^Condition \d+: value$/).length;
+  fireEvent.change(screen.getByLabelText(`Condition ${count}: statistic`), { target: { value: 'gp' } });
+  fireEvent.change(screen.getByLabelText(`Condition ${count}: comparison`), { target: { value: 'gte' } });
+  fireEvent.change(screen.getByLabelText(`Condition ${count}: value`), { target: { value: n } });
+};
+const conditionValues = () => screen.queryAllByLabelText(/^Condition \d+: value$/).map((i) => (i as HTMLInputElement).value);
 
 describe('Player Rankings pool selector (Batch C)', () => {
   it('offers All Players (the default), My Team and each Opponent Team, and follows teams created, renamed and deleted', async () => {
@@ -132,22 +153,22 @@ describe('player pools show the right players', () => {
     mount();
     await ready();
     choose('opp:t1');
-    fireEvent.click(screen.getByRole('button', { name: 'G' }));
+    pos('G');
     expect(names()).toEqual(['Gil Xeno']);
     choose('me');
     expect(names()).toEqual(['Gus Keeper']);
     choose('all');
     expect(names()).toEqual(expect.arrayContaining(['Gil Xeno', 'Gus Keeper']));
   });
-  it('a rostered player the season has no stats for still has a row (Min GP 0)', async () => {
+  it('a rostered player the season has no stats for still has a row (no GP condition)', async () => {
     const rookie: Player = { id: 'rk', name: 'Rookie Nogames', team: 'AAA', positions: ['C'], eligibilitySource: 'nhl', nhlId: 555 };
     const s = reducer(world(), { type: 'opponentRoster', id: 't2', action: { type: 'addPlayers', source: 'import', ids: ['rk'] } });
     mount(s, [rookie]);
     await ready();
     choose('opp:t2');
     expect(names()).toEqual(['Rookie Nogames', 'Walt West', 'Zane Zed']);
-    fireEvent.change(minGp(), { target: { value: '1' } });
-    expect(names()).toEqual(['Walt West', 'Zane Zed']); // Min GP leaves out a player without games, as it always has
+    addGpAtLeast('1');
+    expect(names()).toEqual(['Walt West', 'Zane Zed']); // GP ≥ 1 leaves out a player without games, as Min GP always did
   });
 });
 
@@ -210,44 +231,51 @@ describe('pool-specific shading of pinned players', () => {
     await ready();
     pin('Gus Keeper');
     choose('opp:t1');
-    fireEvent.click(screen.getByRole('button', { name: 'G' }));
+    pos('G');
     expect(shaded()).toEqual(['Gus Keeper:cmp-row']);
   });
 });
 
 describe('filters are the user’s, not the pool’s', () => {
-  it('Min GP is 0 in every pool by default', async () => {
+  it('there is no statistical condition in any pool by default', async () => {
     mount();
     await ready();
     for (const v of ['all', 'me', 'opp:t1', 'opp:t2', 'opp:t3']) {
       choose(v);
-      expect(minGp().value, v).toBe('0');
+      expect(conditionValues(), v).toEqual([]);
     }
   });
-  it('a chosen Min GP, position, stat group, benchmark and pins survive pool changes, and Min GP survives a new visit', async () => {
+  it('a chosen GP condition, position, stat group, benchmark and pins survive pool changes; the condition lasts the app session only', async () => {
     const { box, r } = mount();
     await ready();
-    fireEvent.change(minGp(), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'C' }));
+    addGpAtLeast('10');
+    pos('C');
     fireEvent.change(screen.getByLabelText('Benchmark'), { target: { value: 'per-game' } });
     pin('Aaron Able');
     fireEvent.click(within(screen.getByRole('group', { name: 'Stat group' })).getByRole('button', { name: 'Peripherals' }));
     for (const v of ['opp:t1', 'me', 'opp:t2', 'all']) {
       choose(v);
-      expect(minGp().value, v).toBe('10');
-      expect(screen.getByRole('button', { name: 'C' }).getAttribute('aria-pressed'), v).toBe('true');
+      expect(conditionValues(), v).toEqual(['10']);
+      expect(posButton('C').getAttribute('aria-pressed'), v).toBe('true');
       expect((screen.getByLabelText('Benchmark') as HTMLSelectElement).value, v).toBe('per-game');
       expect(screen.getAllByRole('button', { name: 'Unpin Aaron Able' }).length, v).toBeGreaterThan(0);
       expect(within(screen.getByRole('group', { name: 'Stat group' })).getByRole('button', { name: 'Peripherals' }).getAttribute('aria-pressed'), v).toBe('true');
     }
     choose('opp:t1');
-    expect(names()).toEqual(['Xavier Xu', 'Yuri Young']); // Min GP 10 keeps y (10 GP); the goalie is out of the C view
+    expect(names()).toEqual(['Xavier Xu', 'Yuri Young']); // GP ≥ 10 keeps y (10 GP); the goalie is out of the C view
     choose('opp:t2');
     expect(names()).toEqual(['Zane Zed']); // w has 5 GP
+    // Leaving and coming back in the same app session keeps the condition (in memory); a new session (page load) starts with none, while the saved pool stays.
     r.unmount();
+    const again = mount(box.state);
+    await ready();
+    expect(conditionValues()).toEqual(['10']);
+    expect(pool().value).toBe('opp:t2');
+    again.r.unmount();
+    resetFilterSession();
     mount(box.state);
     await ready();
-    expect(minGp().value).toBe('10');
+    expect(conditionValues()).toEqual([]);
     expect(pool().value).toBe('opp:t2');
   });
 });
