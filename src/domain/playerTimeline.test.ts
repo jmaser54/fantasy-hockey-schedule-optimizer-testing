@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayersFile, PlayerRaterFile, ScheduleFile } from '../data/format.ts';
 import { buildSequence } from '../data/pipeline/participation.ts';
-import { cardAvailabilityLines, cardGameRows, NOT_PLAYED } from './playerCard.ts';
+import { cardGameRows, NOT_PLAYED } from './playerCard.ts';
 import { buildPlayerTimeline, timelineAvailability, type TimelinePlayer, type TimelineTeamGame } from './playerTimeline.ts';
 import { teamOnDate } from './schedule.ts';
 import { GOALIE_CATEGORIES } from './scoring.ts';
@@ -210,18 +210,13 @@ describe('buildPlayerTimeline: synthetic cases', () => {
   });
 });
 
-describe('availability line', () => {
-  it('states the current missed run and a low played record, never a cause', () => {
+describe('timelineAvailability', () => {
+  // The card no longer shows an availability line (owner decision 2026-12-17); these counts are no longer rendered anywhere.
+  it('counts listed team games, games played and the current missed run', () => {
     const games = [P('02', 'AAA'), M('04', 'AAA'), M('06', 'AAA'), P('08', 'AAA'), M('10', 'AAA'), M('12', 'AAA')];
     expect(timelineAvailability(games)).toEqual({ teamGames: 6, played: 2, streak: 2 });
-    expect(cardAvailabilityLines(timelineAvailability(games))).toEqual(['Hasn’t played in his team’s last 2 games (reason unknown).', 'Played in 2 of his team’s last 6 games.']);
-    expect(cardAvailabilityLines({ teamGames: 10, played: 9, streak: 1 })).toEqual(['Hasn’t played in his team’s last game (reason unknown).']);
-    expect(cardAvailabilityLines({ teamGames: 10, played: 10, streak: 0 })).toEqual([]);
     // Unknown rows are not counted either way.
     expect(timelineAvailability([P('02', 'AAA'), M('04', 'AAA'), ['2026-11-06', 'ZZZ', 1, 'AAA', 'u']])).toEqual({ teamGames: 2, played: 1, streak: 1 });
-  });
-  it('Larkin: the restored DET games make the record line appear', () => {
-    expect(cardAvailabilityLines(timelineAvailability(real('Dylan Larkin').games))).toEqual(['Played in 21 of his team’s last 32 games.']);
   });
 });
 

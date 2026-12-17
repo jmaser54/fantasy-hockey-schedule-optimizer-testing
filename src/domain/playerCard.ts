@@ -9,7 +9,6 @@
  * DEF = a defenseman's points (forwards 0), ATOI = that game's ice time as m:ss. Goalies: W / L / OTL only from the official result, single-game SV% and GAA.
  */
 import type { GameLogFile, PlayerRaterFile } from '../data/format.ts';
-import { PARTICIPATION } from './insightsSettings.ts';
 import { goalieFromRow, skaterFromRow } from './playerRater.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory, type ScoringSkaterCategory } from './scoring.ts';
 
@@ -176,18 +175,4 @@ export function cardSeasonRow(file: PlayerRaterFile | undefined, nhlId: number, 
     gs: [nn(t.gs), 'int'], w: [t.w, 'int'], l: [nn(t.l), 'int'], otl: [nn(t.otl), 'int'], sv: [sv, 'int'], ga: [ga, 'int'],
     svpct: [sv === null || sa === null || sa === 0 ? null : sv / sa, 'svpct'], gaa: [ga === null || toi === null || toi === 0 ? null : (ga * 3600) / toi, 'gaa'], so: [t.so, 'int'],
   });
-}
-
-/**
- * The card's compact availability line (2026-12-16; restores the facts the Insights cards showed 2026-11-27..30, `availabilityLines` in insightsRules.ts), from the card's own
- * timeline rows: his current run of missed team games (reason unknown), and how many of his team's listed games he played when that record, leaving the current run aside, is below
- * `PARTICIPATION.dressedNoteBelow`, so the two sentences never say the same thing. Skaters and goalies alike ("played", never "dressed": a goalie's non-appearance is usually a
- * night as the dressed backup). Facts only: never a cause or a prediction. Empty when there is nothing notable.
- */
-export function cardAvailabilityLines(facts: { teamGames: number; played: number; streak: number }): string[] {
-  const { teamGames, played, streak } = facts;
-  const out: string[] = [];
-  if (streak > 0) out.push(`Hasn’t played in his team’s last ${streak === 1 ? 'game' : `${streak} games`} (reason unknown).`);
-  if (teamGames > streak && played / (teamGames - streak) < PARTICIPATION.dressedNoteBelow) out.push(`Played in ${played} of his team’s last ${teamGames} games.`);
-  return out;
 }
