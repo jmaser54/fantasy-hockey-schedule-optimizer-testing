@@ -140,6 +140,7 @@ describe('the same effective status shows everywhere the player is listed', () =
   it('an Opponent Team’s rows show the same effective status, and the card edited from there changes it for every view', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={world()} box={box} espn={ESPN}><OpponentTeamsView /><PlayerCardHost /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'Rivals, 2 players' })); // the page opens on the overview of all teams (2026-12-17)
     expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('DTD');
     expect(badges().find((r) => r[0] === 'Yuri Young')![1]).toBeNull();
     const card = openCard('Xavier Xu');

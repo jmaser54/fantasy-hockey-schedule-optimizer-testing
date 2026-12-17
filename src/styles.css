@@ -1477,13 +1477,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .opp-teams { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; padding-bottom: 10px; }
 .opp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .opp-field { flex: 1 1 auto; min-width: 0; max-width: 420px; height: 36px; box-sizing: border-box; padding: 4px 8px; font: inherit; font-size: 16px; font-weight: 600; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
-.opp-pick { position: relative; display: flex; align-items: center; padding: 0; }
-.opp-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-.opp-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.opp-pick-face { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 0 8px 0 10px; }
-.opp-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opp-pick-count { flex: none; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
-.opp-pick-chev { flex: none; margin-left: auto; color: var(--muted); }
 .opp-btn { flex: none; height: 36px; white-space: nowrap; }
 .opp-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); cursor: pointer; }
 .opp-icon:hover { border-color: var(--accent); color: var(--accent); }
@@ -1496,6 +1489,24 @@ html.card-open, html.card-open body { overflow: hidden; }
 .opp-confirm { flex-wrap: wrap; font-size: 14px; row-gap: 6px; }
 .opp-confirm-text { flex: 1 1 200px; min-width: 0; }
 .opp-confirm-btns { display: inline-flex; gap: 6px; flex: none; }
+/* Overview (owner 2026-12-17): every team as a compact row (name, player count, chevron); two or more columns where they fit. The open team's head: back button, name and count, icons. */
+.opp-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.opp-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 8px 6px 12px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.opp-item:hover { border-color: var(--accent); }
+.opp-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.opp-item-name, .opp-team-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opp-count { flex: none; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
+.opp-item-chev { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }
+.opp-team-head { gap: 6px; }
+.opp-back { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 10px 0 6px; font-size: 13px; font-weight: 600; }
+.opp-team-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; padding-left: 4px; font-size: 16px; }
+.opp-team-head:last-child { border-bottom: 0; }
+@media (max-width: 600px) {
+  /* Phones: the back button and the icons share the first line; the team's name gets the full second line, so it is not cut short. */
+  .opp-team-head { flex-wrap: wrap; row-gap: 8px; }
+  .opp-team-head .opp-back { margin-right: auto; }
+  .opp-team-title { order: 1; flex-basis: 100%; padding-left: 2px; }
+}
 .eval-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .pool-pick { display: inline-flex; min-width: 0; }
 .pool-pick select { max-width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px; font-size: 14px; font-weight: 600; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
