@@ -14,6 +14,8 @@ import { planTeamAdds } from '../domain/teamRoster.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
+import { PendingAdds } from './PendingAdds.tsx';
+import { players as nPlayers, type PendingImport } from '../domain/pendingAdds.ts';
 import { LOOK } from './CardActions.tsx';
 import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 
@@ -29,7 +31,7 @@ interface ReviewLine {
 /** What one Add Players action did, shown until dismissed. Only `review` needs the user. */
 interface ImportOutcome {
   added: number;
-  /** An Opponent Team's import that did not fit the league's roster limit: how many players were left out (they were never added). */
+  /** An import (My Team or an Opponent Team) that did not fit the league's roster limit: how many players are waiting for roster room (held in the pending list, 2026-12-18). */
   notAdded?: number;
   alreadyOnRoster: number;
   review: ReviewLine[];
@@ -62,6 +64,10 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     setEntryOpen(false);
     setOutcome(null);
   };
+  // Players an import could not add because the roster is full (2026-12-18): kept, with the user's IR / Drop selections, until they are added or the user cancels. Saved with the app
+  // state per team (My Team's `pendingImport`, each Opponent Team's own; the team scope routes the action), so leaving the page or reloading keeps it. Only teams with limits have one.
+  const pend: PendingImport | null = !team || team.persistent ? state.pendingImport ?? null : null;
+  const setPend = (value: PendingImport | null) => dispatch({ type: 'setPendingImport', value });
   const { data } = useApp();
   const index = usePlayerIndex();
   const teamIds = useMemo(() => new Set(data.teams.map((t) => t.id)), [data.teams]);
@@ -78,10 +84,22 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const issues = validateRoster(state.roster, playersMap, state.league);
 
   const persistent = !!team?.persistent;
-  /** An Opponent Team's several incoming players (paste, screenshot, review): as many as the planner accepts as one transaction, in order; the rest are never added. */
-  const addToTeam = (ids: string[]): { added: number; notAdded: number } => {
-    const r = planTeamAdds(state.roster, easternToday(), transact, ids);
-    if (r.plan) dispatch({ type: 'rosterTransaction', plan: r.plan });
+  /** My Team and persistent Opponent Teams obey the league's roster limit on imports (owner request 2026-12-18); the Matchup Planner's opponent scenario pool has no limits. */
+  const enforced = !team || persistent;
+  /**
+   * Several incoming players (paste, screenshot, review choices) on a team with limits: the players the planner accepts, in order, are added now; the rest wait in the pending list for
+   * roster room. An Opponent Team commits the accepted players as one planner transaction; My Team adds them as the import's baseline (`addPlayers`, no dated events, as imports always did),
+   * now limited to the players that fit. Elsewhere (the Matchup opponent's pool) every player is added, as before.
+   */
+  const addImported = (ids: string[]): { added: number; notAdded: number } => {
+    if (!ids.length) return { added: 0, notAdded: 0 };
+    const r = enforced ? planTeamAdds(state.roster, easternToday(), transact, ids) : { plan: null, added: [...new Set(ids)], refused: [] as string[] };
+    if (persistent) {
+      if (r.plan) dispatch({ type: 'rosterTransaction', plan: r.plan });
+    } else if (r.added.length) dispatch({ type: 'addPlayers', source: 'import', ids: r.added });
+    if (r.refused.length) setPend({ ids: [...new Set([...(pend?.ids ?? []), ...r.refused])], picks: pend?.picks ?? {} });
+    if (r.added.length) toast(`Added ${nPlayers(r.added.length)}`);
+    if (r.refused.length) toast(`Roster is full. ${nPlayers(r.refused.length)} not added yet: free roster spots to add ${r.refused.length === 1 ? 'this player' : 'them'}.`);
     return { added: r.added.length, notAdded: r.refused.length };
   };
   const add = (p: Player) => {
@@ -108,26 +126,23 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const importText = (text: string): ImportOutcome => {
     const r = extractRosterNames(text, index, teamIds);
     const fresh = r.matched.filter((p) => !onRoster.has(p.id) && !team?.persistent?.claimedElsewhere(p.id));
-    // An Opponent Team's import obeys the league's limits: what does not fit is left out (never silently over the limit) and reported.
-    const fit = persistent ? addToTeam(fresh.map((p) => p.id)) : null;
-    if (!persistent && fresh.length) dispatch({ type: 'addPlayers', source: 'import', ids: fresh.map((p) => p.id) });
-    const addedCount = fit ? fit.added : fresh.length;
+    // An import obeys the league's limits (My Team and Opponent Teams): what does not fit waits in the pending list (never silently over the limit, never forgotten).
+    const fit = addImported(fresh.map((p) => p.id));
+    const addedCount = fit.added;
     // A name whose candidate is already on the roster needs no decision: count it, don't ask.
     const settled = (x: (typeof r.review)[number]) =>
       x.preselect ? onRoster.has(x.preselect) : x.result.status === 'ambiguous' && x.result.candidates.some((c) => onRoster.has(c.id));
     const open = r.review.filter((x) => !settled(x));
     const result: ImportOutcome = {
       added: addedCount,
-      ...(fit && fit.notAdded ? { notAdded: fit.notAdded } : {}),
+      ...(fit.notAdded ? { notAdded: fit.notAdded } : {}),
       alreadyOnRoster: r.matched.length - fresh.length + (r.review.length - open.length),
       review: open.map((x) => ({ raw: x.raw, name: x.name, teamHint: x.teamHint, result: x.result, choice: x.preselect ?? null })),
       unrecognized: r.unrecognized,
       ignored: r.ignored,
     };
-    if (addedCount) toast(`Added ${addedCount} player${addedCount === 1 ? '' : 's'}`);
-    if (fit?.notAdded) toast(`Roster is full. Drop or move a player to IR. ${fit.notAdded} not added.`);
     // A fully successful import (players added, nothing to review, no unrecognized names, nothing left out) folds the tools away.
-    if (addedCount > 0 && result.review.length === 0 && result.unrecognized.length === 0 && !fit?.notAdded) {
+    if (addedCount > 0 && result.review.length === 0 && result.unrecognized.length === 0 && !fit.notAdded) {
       closeEntry();
       return result;
     }
@@ -141,7 +156,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
         {/* One header row (2026-12-01; the action row used to sit under the title, a row of its own): the title, then Add Players (while the tools are
             folded) and Clear Roster, which stays visible whether the tools are open or folded (it only shows when the roster has players), then View Lineup.
             On phones the actions wrap onto a second line of the same header. */}
-        <div className={`panel-head roster-head${showEntry || issues.length > 0 ? '' : ' solo'}`}>
+        <div className={`panel-head roster-head${showEntry || issues.length > 0 || pend ? '' : ' solo'}`}>
           <h2>Roster</h2>
           {/* No counts or league summary here (owner requests 2026-11-26); the Roster tab shows the player count. */}
           {(!showEntry || state.roster.length > 0) && (
@@ -160,7 +175,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
             </button>
           )}
         </div>
-        {(showEntry || issues.length > 0) && (
+        {(showEntry || issues.length > 0 || pend) && (
         <div className="panel-body stack roster-body">
           {showEntry && (
             <>
@@ -199,22 +214,31 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                 outcome={outcome}
                 onChange={(review) => setOutcome({ ...outcome, review })}
                 onDone={(ids) => {
-                  if (ids.length) {
-                    const fit = persistent ? addToTeam(ids) : null;
-                    if (!persistent) dispatch({ type: 'addPlayers', source: 'import', ids });
-                    const n = fit ? fit.added : ids.length;
-                    if (n) toast(`Added ${n} player${n === 1 ? '' : 's'}`);
-                    if (fit?.notAdded) toast(`Roster is full. Drop or move a player to IR. ${fit.notAdded} not added.`);
-                  }
+                  const fit = addImported(ids);
+                  // Players left waiting for roster room keep the pending list open (the import is not finished); its own Add / Skip end it.
+                  if (fit.notAdded) return setOutcome({ ...outcome, review: [], notAdded: fit.notAdded });
                   // The import is finished once its review is: with players on the roster, Done here folds the tools
                   // away like the collapse chevron (both mean "finished adding").
                   if (ids.length > 0 || state.roster.length > 0) closeEntry();
                   else setOutcome(null);
                 }}
                 onRoster={onRoster}
+                waiting={pend?.ids.length ?? 0}
               />
             )}
             </>
+          )}
+          {pend && (
+            <PendingAdds
+              value={pend}
+              onChange={setPend}
+              onFinish={() => {
+                setPend(null);
+                // The roster room is settled (players added, or skipped): an import with nothing else to review is finished.
+                if (!outcome || (outcome.review.length === 0 && outcome.unrecognized.length === 0)) closeEntry();
+                else setOutcome({ ...outcome, notAdded: undefined });
+              }}
+            />
           )}
           {issues.length > 0 && (
             <div className="notice" role="alert">
@@ -372,6 +396,8 @@ function ImportReview(props: {
   onChange: (l: ReviewLine[]) => void;
   onDone: (ids: string[]) => void;
   onRoster: ReadonlySet<string>;
+  /** Players from this import are waiting for roster room: the pending list below carries the next step, so there is no "Done" here. */
+  waiting?: number;
 }) {
   const { teams, dispatch, toast, transact, team } = useApp();
   const guided = useGuidedAdd();
@@ -384,7 +410,7 @@ function ImportReview(props: {
   const summary = [
     o.added ? `${o.added} added` : '',
     o.alreadyOnRoster ? `${o.alreadyOnRoster} already on ${owner} roster` : '',
-    o.notAdded ? `${o.notAdded} not added (roster full)` : '',
+    props.waiting ? `${props.waiting} waiting for roster room` : '',
     lines.length ? `${lines.length} need${lines.length === 1 ? 's' : ''} a look` : '',
   ].filter(Boolean);
   const createForm = (key: string, name: string, teamHint?: string, onCreated?: (p: Player) => void) =>
@@ -424,17 +450,12 @@ function ImportReview(props: {
               Add {chosen.length} Player{chosen.length === 1 ? '' : 's'}
             </button>
           </>
-        ) : (
+        ) : props.waiting ? null : (
           <button className="btn ghost" onClick={() => props.onDone([])}>
             Done
           </button>
         )}
       </div>
-      {o.notAdded ? (
-        <div className="panel-body small" role="status">
-          Roster is full. Drop or move a player to IR, then add the {o.notAdded === 1 ? 'player' : 'players'} left out.
-        </div>
-      ) : null}
       {lines.length > 0 && (
         <div className="panel-body review">
           {lines.map((l, i) => {

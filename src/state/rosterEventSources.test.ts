@@ -17,12 +17,13 @@ describe('roster event sources: UI dispatch sites', () => {
     const all = sources.flatMap((s) => s.text.match(/type: 'addPlayers'(?! \|)[^}]*/g) ?? []);
     expect(all.length).toBeGreaterThan(0);
     expect(all.every((m) => /source: 'import'/.test(m))).toBe(true);
-    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 2 }); // importText and the import review's Done on My Team (an Opponent Team's additions are planner transactions since 2026-12-16)
+    expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 1 }); // addImported: My Team's paste / screenshot / review import, limited to the players that fit since 2026-12-18 (an Opponent Team's additions are planner transactions since 2026-12-16)
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
     // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm. Roster.tsx's fourth (2026-12-16): the full-IR swap, one planner transaction (activate + Move to IR) committed when the user picks the player on IR.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 4, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
+    // PendingAdds.tsx (2026-12-18): the players an import could not add, with the user's IR moves / drops, as one planner transaction committed only from its Confirm.
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 4, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1, 'PendingAdds.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
     expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)
