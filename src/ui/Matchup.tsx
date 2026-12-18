@@ -22,6 +22,7 @@ import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
+import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, type TeamModel } from './matchupScope.ts';
 
@@ -81,7 +82,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm('Start a new matchup? This clears the opponent, their lineups and the saved results.')) return;
+    if (!confirm(`Start a new matchup? This clears the opponent, their lineups and the saved results.${state.matchupScenarios.length ? ' Saved scenarios are kept.' : ''}`)) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
@@ -89,8 +90,9 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     toast('New matchup started.');
   };
 
-  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart).
+  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart). Under them, the saved-scenario bar (2026-12-18).
   const nav = (
+    <>
     <div className="mp-nav">
       <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
         {STAGES.map((st) => (
@@ -101,6 +103,8 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
       </div>
       <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>
     </div>
+    <ScenarioBar rateChoice={rateChoice} onRateChoice={onRateChoice} onOpened={(hasSim) => setStage(hasSim ? 'results' : 'roster')} />
+    </>
   );
   if (stage === 'results' && sim) {
     return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;

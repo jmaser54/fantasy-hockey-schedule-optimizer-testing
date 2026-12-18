@@ -8,7 +8,7 @@ const samePick = (a: PeriodPick, b: PeriodPick) => a.mode === b.mode && a.round 
  * render that changed the destination; `apply` sets it. `chose()` records a deliberate period choice. `settled(pick)` is false while an applied period has not yet reached the screen, so
  * a period a feature saves is never the one that was shown for a moment before its default took effect. The step is idempotent, so a repeated effect run changes nothing.
  */
-export function useAutoPeriod(args: { dest: PeriodDestination; pick: PeriodPick; apply: (p: PeriodPick) => void; defaultFor: (feature: 'tradeLab' | 'matchup') => AutoDefault }): { chose: () => void; settled: (pick: PeriodPick) => boolean } {
+export function useAutoPeriod(args: { dest: PeriodDestination; pick: PeriodPick; apply: (p: PeriodPick) => void; defaultFor: (feature: 'tradeLab' | 'matchup') => AutoDefault }): { chose: () => void; settled: (pick: PeriodPick) => boolean; restore: (pick: PeriodPick) => void } {
   const deliberate = useRef(false);
   const auto = useRef<AutoPeriod>(NO_AUTO_PERIOD);
   const awaiting = useRef<PeriodPick | null>(null);
@@ -34,5 +34,12 @@ export function useAutoPeriod(args: { dest: PeriodDestination; pick: PeriodPick;
     awaiting.current = null;
     return true;
   }, []);
-  return { chose, settled };
+  /** Applies a period the user asked for by opening saved work (a saved Matchup scenario, 2026-12-18): a deliberate choice, applied like a default so `settled` holds back until it shows. */
+  const restore = useCallback((pick: PeriodPick) => {
+    deliberate.current = true;
+    auto.current = NO_AUTO_PERIOD;
+    awaiting.current = samePick(pick, latest.current.pick) ? null : pick;
+    latest.current.apply(pick);
+  }, []);
+  return { chose, settled, restore };
 }

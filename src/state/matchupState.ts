@@ -72,6 +72,8 @@ export interface MatchupState {
   period?: SavedPeriod;
   /** The last simulated matchup: a snapshot of both teams' lineups, shown on Results until the user simulates again or starts a new matchup. */
   sim?: MatchupSim;
+  /** The saved Matchup scenario (`AppState.matchupScenarios`) this working matchup was opened from or last saved as (2026-12-18). Absent: not saved. Cleared by New Matchup. */
+  scenarioId?: string;
 }
 
 export const emptyMatchup = (): MatchupState => ({
@@ -323,6 +325,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
   return {
     ...(period ? { period } : {}),
     ...(sim ? { sim } : {}),
+    ...(typeof v.scenarioId === 'string' && v.scenarioId ? { scenarioId: v.scenarioId } : {}),
     me: { intervals: loadIntervals(me.intervals), overrides: loaders.manual(me.overrides), vacated: pruneVacated(loadVacated(me.vacated), manual), ...loadAvailable(me.available) },
     opponent: {
       ...(name ? { name } : {}),

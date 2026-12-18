@@ -38,6 +38,7 @@ export interface HarnessBox {
   state: AppState;
   dispatch: (a: Action) => void;
   setPeriodMode: ReturnType<typeof vi.fn>;
+  restorePeriod: ReturnType<typeof vi.fn>;
   toast: ReturnType<typeof vi.fn>;
 }
 
@@ -47,6 +48,7 @@ export function Host({ initial, box, show = true, extra = [], espn = {}, teams =
   box.state = state;
   box.dispatch = dispatch;
   box.setPeriodMode ??= vi.fn();
+  box.restorePeriod ??= vi.fn();
   box.toast ??= vi.fn();
   const ctx = useMemo<AppCtx>(() => {
     const raw = [...players, ...extra].map((p) => (espn[p.id] ? { ...p, injuryStatus: espn[p.id] } : p));
@@ -60,7 +62,7 @@ export function Host({ initial, box, show = true, extra = [], espn = {}, teams =
       summarizeWindow: (w: Window, d = days, r = roster) => summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), r, w.start, w.end),
       transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       transactOpponent: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'opponent', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
-      openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, periodBar: <div data-testid="period-bar" />,
+      openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, restoreMatchupPeriod: box.restorePeriod as never, periodBar: <div data-testid="period-bar" />,
     } as unknown as AppCtx;
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   return (

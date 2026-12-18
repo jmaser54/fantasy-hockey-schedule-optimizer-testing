@@ -15,8 +15,8 @@ function host(initial: PeriodPick, saved: { tradeLab?: PeriodPick; matchup?: Per
   return renderHook(
     ({ dest }: { dest: PeriodDestination }) => {
       const [pick, setPick] = useState<PeriodPick>(initial);
-      const { chose, settled } = useAutoPeriod({ dest, pick, apply: setPick, defaultFor });
-      return { pick, settled: () => settled(pick), choose: (p: PeriodPick) => { chose(); setPick(p); } };
+      const { chose, settled, restore } = useAutoPeriod({ dest, pick, apply: setPick, defaultFor });
+      return { pick, restore, settled: () => settled(pick), choose: (p: PeriodPick) => { chose(); setPick(p); } };
     },
     { initialProps: { dest: 'other' as PeriodDestination } },
   );
@@ -137,5 +137,18 @@ describe('automatic period ownership (Trade Lab / Matchup Planner)', () => {
     go(h, 'matchup'); // effect applies This Week; the render that follows shows it
     expect(h.result.current.pick).toEqual(THIS_WEEK);
     expect(h.result.current.settled()).toBe(true);
+  });
+  it('restore() (opening a saved Matchup scenario) applies the saved pick as a deliberate choice, and settled() holds back until it shows', () => {
+    const h = host(nextWeek);
+    go(h, 'matchup');
+    expect(h.result.current.pick).toEqual(THIS_WEEK);
+    act(() => {
+      h.result.current.restore(FULL_PLAYOFFS);
+      expect(h.result.current.settled()).toBe(false); // the previous render's pick: the feature must not save it over the restored period
+    });
+    expect(h.result.current.pick).toEqual(FULL_PLAYOFFS);
+    expect(h.result.current.settled()).toBe(true);
+    go(h, 'other');
+    expect(h.result.current.pick).toEqual(FULL_PLAYOFFS);
   });
 });
