@@ -8,13 +8,14 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
+import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
 import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
@@ -79,6 +80,8 @@ export interface AppState {
   opponents: OpponentTeam[];
   /** My Team's pending import (2026-12-18): players an import could not fit, waiting for roster room, and the user's IR / Drop choices. Absent: none. */
   pendingImport?: PendingImport;
+  /** Saved Matchup Planner scenarios (2026-12-18): named copies of the working `matchup` (see matchupScenarios.ts). Independent of `matchup` and of `opponents`. */
+  matchupScenarios: MatchupScenario[];
 }
 
 /**
@@ -161,6 +164,7 @@ export function initialState(): AppState {
     tradeSim: null,
     matchup: emptyMatchup(),
     opponents: [],
+    matchupScenarios: [],
   };
 }
 
@@ -204,10 +208,25 @@ export type Action =
   | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
+  /** Start the scenario opponent from a saved Opponent Team (2026-12-18): its roster and name are copied into `matchup.opponent`, replacing the pool and its lineups. Touches only `matchup`; a missing or empty team changes nothing. */
+  | { type: 'matchupUseSavedTeam'; teamId: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
   | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
   | { type: 'matchupReplaceId'; from: string; to: string }
+  /**
+   * Saved Matchup scenarios (2026-12-18). Each touches only `matchupScenarios` and the working matchup's link (`matchup.scenarioId`), except Open, which replaces the working matchup with a copy.
+   * `id` and `savedAt` come from the caller so the reducer stays pure; an invalid or taken name, a full list or a missing scenario changes nothing.
+   *  - SaveNew: a new scenario from the working matchup, which becomes linked to it. Save: overwrite the linked scenario with the working matchup.
+   *  - Open: the working matchup becomes a copy of the scenario, linked to it. Delete: removes it; a working matchup linked to it stays, unlinked.
+   */
+  | { type: 'matchupScenarioSaveNew'; id: string; name: string; savedAt: string; rate?: SavedRate }
+  | { type: 'matchupScenarioSave'; savedAt: string; rate?: SavedRate }
+  | { type: 'matchupScenarioOpen'; id: string }
+  | { type: 'matchupScenarioRename'; id: string; name: string }
+  | { type: 'matchupScenarioDelete'; id: string }
+  /** A player id that now resolves under a different id, rewritten in one saved scenario. */
+  | { type: 'matchupScenarioReplaceId'; id: string; from: string; to: string }
   /** Persistent Opponent Teams (Batch C). Each touches only `opponents`. `id` is chosen by the caller so the reducer stays pure; invalid or duplicate names and a full list change nothing. */
   | { type: 'opponentCreate'; id: string; name: string }
   | { type: 'opponentRename'; id: string; name: string }
@@ -464,6 +483,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
     }
+    case 'matchupUseSavedTeam': {
+      const team = state.opponents.find((t) => t.id === action.teamId);
+      if (!team || team.roster.length === 0) return state;
+      return { ...state, matchup: { ...state.matchup, opponent: opponentFromSavedTeam(team) } };
+    }
     case 'matchupReplaceId':
       return { ...state, matchup: migrateMatchupId(state.matchup, action.from, action.to) };
     case 'opponentCreate': {
@@ -567,6 +591,39 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, matchup: { ...state.matchup, period: action.period } };
     case 'matchupNew':
       return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };
+    case 'matchupScenarioSaveNew': {
+      const list = state.matchupScenarios;
+      if (!action.id || list.some((s) => s.id === action.id) || list.length >= SCENARIOS_MAX || scenarioNameIssue(list, action.name)) return state;
+      const saved: MatchupScenario = { id: action.id, name: cleanScenarioName(action.name), savedAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
+      return { ...state, matchupScenarios: [...list, saved], matchup: { ...state.matchup, scenarioId: action.id } };
+    }
+    case 'matchupScenarioSave': {
+      const id = state.matchup.scenarioId;
+      const cur = id ? state.matchupScenarios.find((s) => s.id === id) : undefined;
+      if (!cur) return state;
+      const { rate: _old, ...rest } = cur;
+      const saved: MatchupScenario = { ...rest, savedAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
+      return { ...state, matchupScenarios: state.matchupScenarios.map((s) => (s.id === cur.id ? saved : s)) };
+    }
+    case 'matchupScenarioOpen': {
+      const sc = state.matchupScenarios.find((s) => s.id === action.id);
+      return sc ? { ...state, matchup: openScenario(sc, state.matchup) } : state;
+    }
+    case 'matchupScenarioRename': {
+      const sc = state.matchupScenarios.find((s) => s.id === action.id);
+      if (!sc || scenarioNameIssue(state.matchupScenarios, action.name, sc.id)) return state;
+      const name = cleanScenarioName(action.name);
+      return name === sc.name ? state : { ...state, matchupScenarios: state.matchupScenarios.map((s) => (s.id === sc.id ? { ...s, name } : s)) };
+    }
+    case 'matchupScenarioDelete': {
+      if (!state.matchupScenarios.some((s) => s.id === action.id)) return state;
+      const matchupScenarios = state.matchupScenarios.filter((s) => s.id !== action.id);
+      if (state.matchup.scenarioId !== action.id) return { ...state, matchupScenarios };
+      const { scenarioId: _link, ...matchup } = state.matchup;
+      return { ...state, matchupScenarios, matchup };
+    }
+    case 'matchupScenarioReplaceId':
+      return { ...state, matchupScenarios: state.matchupScenarios.map((s) => (s.id === action.id ? { ...s, matchup: migrateMatchupId(s.matchup, action.from, action.to) } : s)) };
   }
 }
 
@@ -586,7 +643,14 @@ export function reducer(state: AppState, input: Action | UntaggedAddPlayers): Ap
   const next = baseReducer(state, action);
   if (action.type === 'load') return { ...next, matchup: { ...next.matchup, me: { ...next.matchup.me, vacated: pruneVacated(next.matchup.me.vacated, next.manual) } } };
   let out = next;
-  if (action.type === 'replacePlayer') out = { ...out, matchup: migrateMatchupId(out.matchup, action.from, action.to) };
+  if (action.type === 'replacePlayer') {
+    out = { ...out, matchup: migrateMatchupId(out.matchup, action.from, action.to) };
+    const scenarios = out.matchupScenarios.map((s) => {
+      const m = migrateMatchupId(s.matchup, action.from, action.to);
+      return m === s.matchup ? s : { ...s, matchup: m };
+    });
+    if (scenarios.some((s, i) => s !== out.matchupScenarios[i])) out = { ...out, matchupScenarios: scenarios };
+  }
   const vacated = nextVacated(state, out, action.type);
   if (vacated !== out.matchup.me.vacated) out = { ...out, matchup: withVacated(out.matchup, vacated) };
   return out;
@@ -738,11 +802,18 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     tradeSim: null,
     matchup: emptyMatchup(),
     opponents: loadOpponents(data.opponents),
+    matchupScenarios: [],
   };
   const pendingImport = loadPendingImport(data.pendingImport);
   if (pendingImport) state.pendingImport = pendingImport;
   state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
+  state.matchupScenarios = loadScenarios(data.matchupScenarios, (v) => loadMatchup(v, { roster: loadRoster, manual: loadManual }, {}));
+  // A link to a scenario that is not there (deleted in another tab, or dropped as unreadable) is removed: the working matchup is then simply not saved.
+  if (state.matchup.scenarioId && !state.matchupScenarios.some((s) => s.id === state.matchup.scenarioId)) {
+    const { scenarioId: _link, ...matchup } = state.matchup;
+    state.matchup = matchup;
+  }
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
   state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';

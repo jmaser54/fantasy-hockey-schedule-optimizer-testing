@@ -1319,6 +1319,11 @@ html.card-open, html.card-open body { overflow: hidden; }
 /* Matchup Planner (2026-12-09; three stages and Trade Lab's results form 2026-12-10): it reuses Trade Lab's tl-, tcs- and pp- styles; only what is its own is here. */
 .mp, .mp-results { min-width: 0; overflow-x: clip; }
 .mp-opp-name input { width: 100%; max-width: 360px; box-sizing: border-box; }
+/* Saved Opponent Team picker (2026-12-18): above the name field, same width. */
+.mp-saved { display: grid; gap: 4px; }
+.mp-saved select { width: 100%; max-width: 360px; box-sizing: border-box; }
+.mp-saved-status, .mp-saved-hint { margin: 0; }
+.mp-saved-status .btn { margin-left: 2px; }
 .mp-stages { width: 100%; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
 .mp-cats { flex-wrap: wrap; }
@@ -1328,6 +1333,26 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-nav .mp-stages { flex: 1 1 320px; width: auto; }
 .mp-new { flex: none; min-height: 38px; border-color: var(--bad); color: var(--bad); background: transparent; font-weight: 600; }
 .mp-new:hover { background: var(--bad-soft); }
+/* Saved Matchup scenarios (2026-12-18): one quiet line under the stage navigation; the save form and the saved list open beneath it. */
+.mp-sc { display: grid; gap: 6px; min-width: 0; }
+.mp-sc-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; padding: 6px 8px 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); min-width: 0; }
+.mp-sc-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; flex: 1 1 180px; font-size: 14px; }
+.mp-sc-label { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.mp-sc-name { min-width: 0; overflow-wrap: anywhere; }
+.mp-sc-state { flex: none; font-size: 12px; font-weight: 600; color: var(--good); }
+.mp-sc-state.changed { color: var(--warn); }
+.mp-sc-actions { display: flex; gap: 6px; flex: none; }
+.mp-sc-actions .btn { min-height: 32px; }
+.mp-sc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mp-sc-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mp-sc-open { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mp-sc-open:hover { border-color: var(--accent); }
+.mp-sc-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mp-sc-item.current .mp-sc-open { border-color: var(--accent); }
+.mp-sc-item-name { font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-sc-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.mp-sc-meta { font-size: 12px; color: var(--muted); min-width: 0; }
+.mp-sc-item .mp-sc-form { flex: 1 1 auto; }
 .mp-mine { min-height: 44px; padding: 8px 16px; font-weight: 600; border-color: var(--accent); color: var(--accent); background: var(--surface); } /* edit-my-own-team links: easy to see and tap, quieter than the primary actions */
 .mp-return { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .mp-return .btn { min-height: 44px; }

@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { injuryBadge, isOutStatus } from '../domain/injury.ts';
-import type { TeamKey } from '../state/matchupState.ts';
+import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { teamDays, type TeamDay } from '../domain/matchupLineup.ts';
@@ -22,6 +22,7 @@ import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
+import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, type TeamModel } from './matchupScope.ts';
 
@@ -81,7 +82,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm('Start a new matchup? This clears the opponent, their lineups and the saved results.')) return;
+    if (!confirm(`Start a new matchup? This clears the opponent, their lineups and the saved results.${state.matchupScenarios.length ? ' Saved scenarios are kept.' : ''}`)) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
@@ -89,8 +90,9 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     toast('New matchup started.');
   };
 
-  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart).
+  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart). Under them, the saved-scenario bar (2026-12-18).
   const nav = (
+    <>
     <div className="mp-nav">
       <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
         {STAGES.map((st) => (
@@ -101,6 +103,8 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
       </div>
       <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>
     </div>
+    <ScenarioBar rateChoice={rateChoice} onRateChoice={onRateChoice} onOpened={(hasSim) => setStage(hasSim ? 'results' : 'roster')} />
+    </>
   );
   if (stage === 'results' && sim) {
     return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
@@ -144,6 +148,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
             <span className="small muted">Team name (optional)</span>
           </label>
           <input id="mp-opp-name" aria-label="Opponent name" placeholder="Opponent name" maxLength={60} value={opp.name ?? ''} onChange={(e) => dispatch({ type: 'matchupOpponentName', name: e.target.value })} />
+          <SavedTeamPicker />
         </section>
         <Ctx.Provider value={opponentRosterCtx(root)}>
           <RosterView />
@@ -170,6 +175,61 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
       )}
       {dates.length > 0 && poolSize > 0 && <ScenarioAvailability models={[{ key: 'me', label: 'Your team', model: meModel }, { key: 'opponent', label: oppName, model: oppModel }]} />}
       {cta(null, state.roster.length === 0 ? 'Add your roster in My Team to simulate.' : 'Set the lineups, then simulate.')}
+    </div>
+  );
+}
+
+/**
+ * Start the scenario from a saved Opponent Team (2026-12-18). Choosing one copies its roster and name into this matchup (replacing the pool and its lineups, after a confirmation when the pool
+ * has players); the saved team is never written, and edits here stay in the matchup. The line underneath says which saved team is in use, whether the pool was edited here, and whether the
+ * saved team changed since (Reload copies it again). Teams with no players cannot be chosen. A deleted team is named as no longer saved; the scenario keeps its players.
+ */
+function SavedTeamPicker() {
+  const { state, dispatch, toast } = useApp();
+  const opp = state.matchup.opponent;
+  const teams = state.opponents;
+  const src = opp.source;
+  const srcTeam = src ? teams.find((t) => t.id === src.teamId) : undefined;
+  if (teams.length === 0 && !src) return <p className="small muted mp-saved-hint">Save your league’s teams in Teams › Opponent Teams to start from one here.</p>;
+  const edited = !!src && (rosterStamp(opp.roster) !== src.stamp || (opp.events?.length ?? 0) > 0);
+  const savedChanged = !!src && !!srcTeam && rosterStamp(srcTeam.roster) !== src.stamp;
+  const use = (id: string) => {
+    const team = teams.find((t) => t.id === id);
+    if (!team || team.roster.length === 0) return;
+    if (opp.roster.length > 0 && !confirm(`Start from ${team.name}? This replaces the opponent’s players and lineups in this matchup. ${team.name} itself is not changed.`)) return;
+    dispatch({ type: 'matchupUseSavedTeam', teamId: team.id });
+    toast(`Using ${team.name}`);
+  };
+  return (
+    <div className="mp-saved">
+      {teams.length > 0 && (
+        <select aria-label="Saved Opponent Team" value={srcTeam ? srcTeam.id : ''} onChange={(e) => use(e.target.value)}>
+          <option value="" disabled>Start from a saved team…</option>
+          {teams.map((t) => (
+            <option key={t.id} value={t.id} disabled={t.roster.length === 0}>
+              {t.name} ({t.roster.length === 0 ? 'no players' : `${t.roster.length} ${t.roster.length === 1 ? 'player' : 'players'}`})
+            </option>
+          ))}
+        </select>
+      )}
+      {src && (
+        <p className="small mp-saved-status" role="status">
+          {srcTeam ? (
+            <>
+              Using saved team <b>{srcTeam.name}</b>{edited ? ', edited for this matchup' : ''}. Changes here never change the saved team.
+              {savedChanged && <> {srcTeam.name} has changed on Opponent Teams since it was loaded.</>}
+              {(edited || savedChanged) && srcTeam.roster.length > 0 && (
+                <>
+                  {' '}
+                  <button type="button" className="btn small ghost" onClick={() => use(srcTeam.id)}>Reload saved roster</button>
+                </>
+              )}
+            </>
+          ) : (
+            <>Started from <b>{src.name}</b>, which is no longer a saved team. Its players stay in this matchup.</>
+          )}
+        </p>
+      )}
     </div>
   );
 }
