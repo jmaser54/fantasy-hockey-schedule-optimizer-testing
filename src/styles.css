@@ -1325,6 +1325,10 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-saved { display: grid; gap: 4px; }
 .mp-saved select { width: 100%; max-width: 360px; box-sizing: border-box; }
 .mp-saved-status, .mp-saved-hint { margin: 0; }
+/* Visual audit D3 (2026-12-18): the opponent name field and the saved-team picker use the shared field look (`.search input`: 8px radius, --border, surface, focus ring). */
+.mp-opp-name input, .mp-saved select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.mp-saved select { padding-top: 0; padding-bottom: 0; height: calc(1lh + 18px); } /* a select sizes itself differently; this matches the input's line + padding + border */
+.mp-opp-name input:focus, .mp-saved select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .mp-saved-status .btn { margin-left: 2px; }
 .mp-stages { width: 100%; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
