@@ -670,7 +670,8 @@ function RosterTable() {
         })}
       </ul>
       <div className="panel-body small muted" style={{ borderTop: '1px solid var(--border)' }}>
-        ★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit.
+        {/* The star sentence only where the rows show stars (a persistent Opponent Team's rows have none). */}
+        {showStar && '★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. '}IR players don’t count toward the roster limit.
       </div>
     </section>
   );
