@@ -1,3 +1,4 @@
+import { loadPendingImport, type PendingImport } from '../domain/pendingAdds.ts';
 import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
@@ -76,6 +77,8 @@ export interface AppState {
   matchup: MatchupState;
   /** The user's persistent Opponent Teams (Batch C): the other fantasy teams of their league, each with its own roster. Independent of `roster` and of `matchup.opponent`. */
   opponents: OpponentTeam[];
+  /** My Team's pending import (2026-12-18): players an import could not fit, waiting for roster room, and the user's IR / Drop choices. Absent: none. */
+  pendingImport?: PendingImport;
 }
 
 /**
@@ -86,6 +89,8 @@ export interface OpponentTeam {
   id: string;
   name: string;
   roster: RosterEntry[];
+  /** This team's own pending import (2026-12-18); see `AppState.pendingImport`. */
+  pendingImport?: PendingImport;
 }
 export const OPPONENT_TEAMS_MAX = 30;
 
@@ -211,6 +216,8 @@ export type Action =
   | { type: 'opponentRoster'; id: string; action: OpponentRosterAction }
   /** A roster transaction for one Opponent Team (owner request 2026-12-16): a plan made by `planTeamRoster` (the shared planner, the league's roster and IR limits), committed atomically as the plain roster it leaves. Stale, invalid or cross-team plans, and any player another persistent team has, change nothing. */
   | { type: 'opponentTransaction'; id: string; plan: TransactionPlan; today?: ISODate }
+  /** Sets (or with null / no players, clears) a team's pending import: My Team's, or the Opponent Team `team`'s. Touches nothing else. */
+  | { type: 'setPendingImport'; value: PendingImport | null; team?: string }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
 
@@ -470,6 +477,24 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (!team || team.name === name || teamNameIssue(state, name, action.id)) return state;
       return { ...state, opponents: state.opponents.map((t) => (t.id === action.id ? { ...t, name } : t)) };
     }
+    case 'setPendingImport': {
+      const value = action.value && action.value.ids.length ? { ids: [...action.value.ids], picks: { ...action.value.picks } } : undefined;
+      if (action.team === undefined) {
+        if (!value && !state.pendingImport) return state;
+        const { pendingImport: _drop, ...rest } = state;
+        return value ? { ...rest, pendingImport: value } : rest;
+      }
+      const team = state.opponents.find((t) => t.id === action.team);
+      if (!team || (!value && !team.pendingImport)) return state;
+      return {
+        ...state,
+        opponents: state.opponents.map((t) => {
+          if (t.id !== team.id) return t;
+          const { pendingImport: _drop, ...rest } = t;
+          return value ? { ...rest, pendingImport: value } : rest;
+        }),
+      };
+    }
     case 'opponentDelete':
       return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;
     case 'opponentTransaction': {
@@ -631,7 +656,8 @@ function loadOpponents(v: unknown): OpponentTeam[] {
     names.add(name.toLowerCase());
     const roster = (loadRoster(t.roster) ?? []).filter((e) => !players.has(e.playerId));
     for (const e of roster) players.add(e.playerId);
-    out.push({ id: t.id, name, roster });
+    const pendingImport = loadPendingImport(t.pendingImport);
+    out.push({ id: t.id, name, roster, ...(pendingImport ? { pendingImport } : {}) });
   }
   return out;
 }
@@ -713,6 +739,8 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     matchup: emptyMatchup(),
     opponents: loadOpponents(data.opponents),
   };
+  const pendingImport = loadPendingImport(data.pendingImport);
+  if (pendingImport) state.pendingImport = pendingImport;
   state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { effectivePicks, livePending, pendingRequest, pendingSummary, roomFacts, stillNeeded } from './pendingAdds.ts';
+import { effectivePicks, livePending, loadPendingImport, pendingDone, pendingRequest, pendingSummary, roomFacts, stillNeeded } from './pendingAdds.ts';
+import { initialState, reducer } from '../state/appState.ts';
 import type { Player, RosterEntry } from './types.ts';
 
 const P = (id: string, injuryStatus?: string): Player => ({ id, name: id.toUpperCase(), team: 'AAA', positions: ['C'], eligibilitySource: 'nhl', injuryStatus });
@@ -42,5 +43,34 @@ describe('bulk-add roster room (2026-12-18)', () => {
       ],
     });
     expect(pendingSummary(['x'], { a: 'ir', g: 'drop' }, (id) => id.toUpperCase(), 'Alpha')).toEqual({ title: 'Make these changes to Alpha?', lines: ['Move A to IR', 'Drop G', 'Add X'] });
+  });
+
+  it('a saved choice to move a player to IR no longer counts once the player is not IR-eligible', () => {
+    expect(effectivePicks({ a: 'ir', f: 'ir' }, roster(['a', 'f']), false, resolve)).toEqual({ a: 'ir' });
+  });
+  it('the confirmation names the roster it leaves; the result names every change', () => {
+    const s = pendingSummary(['x', 'y'], { a: 'ir', g: 'drop' }, (id) => id.toUpperCase(), 'Alpha', { active: 22, irUsed: 1, rosterSize: 22, irSlots: 3 });
+    expect(s.after).toBe('After: 22 of 22 active · IR 2 of 3');
+    expect(pendingSummary(['x'], {}, (id) => id, 'T', { active: 3, irUsed: 0, rosterSize: null, irSlots: 0 }).after).toBe('After: 4 active');
+    expect(pendingDone(['x', 'y', 'z'], { a: 'ir', g: 'drop' }, (id) => id.toUpperCase())).toBe('Import complete: added X, Y and Z. Moved A to IR. Dropped G.');
+  });
+  it('loading a saved pending import keeps only valid ids (once each) and drop / ir choices; an empty list is none', () => {
+    expect(loadPendingImport({ ids: ['a', 'a', 3, '', 'b'], picks: { c: 'ir', d: 'drop', e: 'bench', f: 1 } })).toEqual({ ids: ['a', 'b'], picks: { c: 'ir', d: 'drop' } });
+    expect(loadPendingImport({ ids: [] })).toBeUndefined();
+    expect(loadPendingImport('x')).toBeUndefined();
+    expect(loadPendingImport(null)).toBeUndefined();
+  });
+  it('the reducer keeps My Team’s and each Opponent Team’s pending import apart', () => {
+    let s = reducer(initialState(), { type: 'opponentCreate', id: 't1', name: 'One' });
+    s = reducer(s, { type: 'opponentCreate', id: 't2', name: 'Two' });
+    s = reducer(s, { type: 'setPendingImport', value: { ids: ['m'], picks: {} } });
+    s = reducer(s, { type: 'setPendingImport', team: 't1', value: { ids: ['o'], picks: { a: 'ir' } } });
+    expect(s.pendingImport).toEqual({ ids: ['m'], picks: {} });
+    expect(s.opponents.map((t) => t.pendingImport)).toEqual([{ ids: ['o'], picks: { a: 'ir' } }, undefined]);
+    const cleared = reducer(s, { type: 'setPendingImport', team: 't1', value: null });
+    expect(cleared.opponents[0]!.pendingImport).toBeUndefined();
+    expect(cleared.pendingImport).toEqual({ ids: ['m'], picks: {} });
+    expect(reducer(cleared, { type: 'setPendingImport', value: { ids: [], picks: {} } }).pendingImport).toBeUndefined();
+    expect(reducer(cleared, { type: 'setPendingImport', team: 'nope', value: { ids: ['x'], picks: {} } })).toBe(cleared);
   });
 });

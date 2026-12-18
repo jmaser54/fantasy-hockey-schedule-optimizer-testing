@@ -2,33 +2,32 @@
  * Bulk-add roster room (owner request 2026-12-18), shared by My Team and persistent Opponent Teams: the players an import could not add because the roster is full stay PENDING here
  * until the user frees the exact number of spots. IR-eligible players are offered first; drops are offered only when IR moves cannot free enough. Nothing is chosen for the user and
  * nothing is written until the single Confirm, which commits the selected moves AND the pending additions as one planner transaction (`pendingRequest`). The pending list and the
- * selections are held by the roster page, so Back, collapsing the tools or editing the roster below keep them; stale entries fall away on every render.
+ * selections are saved with the app state per team (`AppState.pendingImport`, `OpponentTeam.pendingImport`), so Back, collapsing the tools, leaving the page, reloading or editing the
+ * roster below keep them; they are revalidated on every render (stale players and choices fall away) and cleared only when the additions complete or the user cancels.
  */
 import { useEffect, useRef, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { injuryLabel, IR_INELIGIBLE_HINT } from '../domain/injury.ts';
-import { otherErrors, togglePick, type GuidedPick, type GuidedPicks } from '../domain/guidedAdd.ts';
-import { effectivePicks, livePending, pendingRequest, pendingSummary, players, roomFacts, spots, stillNeeded } from '../domain/pendingAdds.ts';
+import { otherErrors, togglePick, type GuidedPick } from '../domain/guidedAdd.ts';
+import { effectivePicks, livePending, pendingDone, pendingRequest, pendingSummary, players, roomFacts, spots, stillNeeded, type PendingImport } from '../domain/pendingAdds.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import { LOOK } from './CardActions.tsx';
 import { useApp } from './context.ts';
 
-export interface PendingState {
-  ids: string[];
-  picks: GuidedPicks;
-}
-
-export function PendingAdds({ value, onChange, onFinish }: { value: PendingState; onChange: (v: PendingState | null) => void; /** The pending players were added, or none are left to add. */ onFinish: () => void }) {
+export function PendingAdds({ value, onChange, onFinish }: { value: PendingImport; onChange: (v: PendingImport | null) => void; /** The pending players were added, or none are left to add. */ onFinish: () => void }) {
   const { state, transact, dispatch, toast, resolve, team: scope } = useApp();
-  const [confirming, setConfirming] = useState<{ plan: TransactionPlan; updated: boolean } | null>(null);
+  const [confirming, setConfirming] = useState<{ plan: TransactionPlan; key: string; updated: boolean } | null>(null);
+  const [askCancel, setAskCancel] = useState(false);
   const busy = useRef(false);
+  /** The final result, said once the committed players are on the roster (a transaction the reducer refused leaves the list as it was, with no message of success). */
+  const done = useRef<string | null>(null);
   const box = useRef<HTMLElement>(null);
   const today = easternToday();
   const nameOf = (id: string) => resolve(id)?.name ?? id;
   const team = state.teamName || 'Your Team';
   const pending = livePending(value.ids, state.roster, scope?.persistent?.claimedElsewhere);
   const facts = roomFacts(state.roster, state.league, pending.length, resolve);
-  const picks = effectivePicks(value.picks, state.roster, facts.dropsNeeded);
+  const picks = effectivePicks(value.picks, state.roster, facts.dropsNeeded, resolve);
   const remaining = stillNeeded(facts.needed, picks);
   const plan = transact(pendingRequest(pending, picks, today));
   const others = otherErrors(plan);
@@ -37,7 +36,11 @@ export function PendingAdds({ value, onChange, onFinish }: { value: PendingState
 
   // Every pending player was added elsewhere in the meantime (or is now on another team): nothing is left to do here.
   useEffect(() => {
-    if (pending.length === 0) onFinish();
+    if (pending.length !== 0) return;
+    if (done.current) toast(done.current);
+    done.current = null;
+    onChange(null);
+    onFinish();
   }, [pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     box.current?.scrollIntoView?.({ block: 'nearest' });
@@ -50,20 +53,22 @@ export function PendingAdds({ value, onChange, onFinish }: { value: PendingState
     onChange(ids.length ? { ids, picks: value.picks } : null);
     if (!ids.length) onFinish();
   };
+  const requestKey = JSON.stringify(pendingRequest(pending, picks, today));
   const commit = () => {
     if (busy.current) return;
     const fresh = transact(pendingRequest(pending, picks, easternToday()));
-    if (confirming && fresh.basis !== confirming.plan.basis) return setConfirming({ plan: fresh, updated: true }); // the roster moved under the confirmation: ask again
+    // The roster, or what would be done (a pending player taken by another team, a choice no longer valid), moved under the confirmation: nothing is committed, ask again.
+    if (confirming && (fresh.basis !== confirming.plan.basis || requestKey !== confirming.key)) return setConfirming({ plan: fresh, key: requestKey, updated: true });
     if (!fresh.valid) return;
     busy.current = true;
+    done.current = pendingDone(pending, picks, nameOf);
     dispatch({ type: 'rosterTransaction', plan: fresh });
-    toast(`Added ${pending.length === 1 ? nameOf(pending[0]!) : players(pending.length)}`);
-    onChange(null);
-    onFinish();
+    setConfirming(null);
+    busy.current = false;
   };
 
   if (confirming) {
-    const s = pendingSummary(pending, picks, nameOf, team);
+    const s = pendingSummary(pending, picks, nameOf, team, facts);
     const ok = confirming.plan.valid;
     return (
       <section className="pending-adds" role="region" aria-label="Confirm roster changes" ref={box}>
@@ -72,6 +77,7 @@ export function PendingAdds({ value, onChange, onFinish }: { value: PendingState
             <>
               <div className="card-review-title">{s.title}</div>
               <ul className="card-review-list">{s.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+              {s.after && <p className="small card-review-note">{s.after}</p>}
             </>
           ) : (
             <div className="notice error small" role="alert">This combination is no longer allowed. Go back and choose again.</div>
@@ -117,14 +123,23 @@ export function PendingAdds({ value, onChange, onFinish }: { value: PendingState
       <div className="pending-head">
         <h3 className="pending-title">{players(pending.length)} not added yet</h3>
         <div className="pending-buttons">
-          <button type="button" className="btn small primary" disabled={!ready} onClick={() => setConfirming({ plan, updated: false })}>
+          <button type="button" className="btn small primary" disabled={!ready} onClick={() => setConfirming({ plan, key: requestKey, updated: false })}>
             Add {pending.length} Player{pending.length === 1 ? '' : 's'}
           </button>
-          <button type="button" className="btn small" onClick={() => { onChange(null); onFinish(); }}>
-            Skip
+          <button type="button" className="btn small" aria-expanded={askCancel} onClick={() => setAskCancel(true)}>
+            Cancel
           </button>
         </div>
       </div>
+      {askCancel && (
+        <div className="notice small pending-cancel" role="alertdialog" aria-label="Cancel the pending import">
+          <span>Don’t add {pending.length === 1 ? nameOf(pending[0]!) : `these ${players(pending.length)}`}? Players already added stay on the roster.</span>
+          <span className="pending-cancel-buttons">
+            <button type="button" className="btn small danger" onClick={() => { onChange(null); onFinish(); }}>Don’t Add</button>
+            <button type="button" className="btn small" onClick={() => setAskCancel(false)}>Keep</button>
+          </span>
+        </div>
+      )}
       <ul className="pending-list" aria-label="Waiting to be added">
         {pending.map((id) => (
           <li key={id} className="pending-chip">

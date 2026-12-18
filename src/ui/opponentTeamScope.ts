@@ -24,6 +24,7 @@ export function opponentTeamCtx(root: AppCtx, team: OpponentTeam): AppCtx {
       if (a.plan.side === 'team') root.dispatch({ type: 'opponentTransaction', id: team.id, plan: a.plan });
       return; // a plan for My Team or the Matchup Planner's opponent can never pass through here
     }
+    if (a.type === 'setPendingImport') return root.dispatch({ ...a, team: team.id }); // this team's pending import only (2026-12-18)
     if (refusesIr(a, root.resolve)) return; // fantasy IR needs an explicit injury designation, also for the unplanned `updateEntry`
     if (TEAM_ROSTER_ACTIONS.has(a.type)) root.dispatch({ type: 'opponentRoster', id: team.id, action: a as OpponentRosterAction });
     else if (a.type === 'addCustomPlayer') root.dispatch(a);
@@ -42,7 +43,8 @@ export function opponentTeamCtx(root: AppCtx, team: OpponentTeam): AppCtx {
   return {
     ...root,
     // A persistent Opponent Team obeys the league's roster size and IR slots like My Team (owner request 2026-12-16); `teamName` is this team's, for the confirmations.
-    state: { ...root.state, teamName: team.name, roster: [...team.roster], rosterEvents: [], manual: {}, scenario: EMPTY_SCENARIO },
+    // `pendingImport` is this team's own (never My Team's).
+    state: { ...root.state, teamName: team.name, roster: [...team.roster], rosterEvents: [], manual: {}, scenario: EMPTY_SCENARIO, pendingImport: team.pendingImport },
     dispatch,
     transact,
     lineupPlayers: [],

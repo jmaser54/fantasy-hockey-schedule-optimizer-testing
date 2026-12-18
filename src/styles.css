@@ -1440,6 +1440,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 .pending-group { display: flex; flex-direction: column; gap: 6px; }
 .pending-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .pending-empty { margin: 0; }
+.pending-cancel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.pending-cancel-buttons { display: flex; gap: 6px; }
 
 /* My Team and the Matchup opponent roster (Batch B): one compact row per player: star, name (team beneath on phones), positions, Drop and Move to IR / Activate. */
 .roster-list { list-style: none; margin: 0; padding: 0; }

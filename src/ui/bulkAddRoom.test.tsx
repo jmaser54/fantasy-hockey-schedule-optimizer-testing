@@ -5,7 +5,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initialState, reducer, type AppState } from '../state/appState.ts';
+import { deserialize, initialState, reducer, serialize, type AppState } from '../state/appState.ts';
 import { Host, league as harnessLeague, type HarnessBox } from './simHarness.tsx';
 import { OpponentTeamsView } from './Teams.tsx';
 import { RosterView } from './Roster.tsx';
@@ -105,11 +105,11 @@ describe.each([
     expect(after.filter((x) => x.endsWith('*')).sort()).toEqual(['s3*', 's9*']);
     expect(after.filter((x) => !x.endsWith('*'))).toHaveLength(22);
     expect(after).toEqual(expect.arrayContaining(['s23', 's24']));
-    expect(box.toast).toHaveBeenLastCalledWith('Added 2 players');
+    expect(box.toast).toHaveBeenLastCalledWith(`Import complete: added ${nameOf(23)} and ${nameOf(24)}. Moved ${nameOf(3)} and ${nameOf(9)} to IR.`);
     expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
   });
 
-  it('Back from the confirmation keeps the pending players and the selections; Skip writes nothing and ends the list', () => {
+  it('Back from the confirmation keeps the pending players and the selections; Cancel asks first, Keep keeps everything, Don’t Add clears only the list', () => {
     const box = mount();
     importPaste(paste(1, 24));
     fireEvent.click(ir(3));
@@ -119,9 +119,15 @@ describe.each([
     expect(ir(3).getAttribute('aria-pressed')).toBe('true');
     expect(ir(9).getAttribute('aria-pressed')).toBe('true');
     expect(addBtn(2).disabled).toBe(false);
-    const before = box.state;
-    fireEvent.click(within(panel()).getByRole('button', { name: 'Skip' }));
-    expect(box.state).toBe(before);
+    const rosterBefore = roster(box);
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Keep' }));
+    expect(ir(3).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Don’t Add' }));
+    expect(roster(box)).toEqual(rosterBefore);
+    expect(box.state.pendingImport).toBeUndefined();
+    expect(box.state.opponents.every((t) => !t.pendingImport)).toBe(true);
     expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
   });
 });
@@ -185,9 +191,10 @@ describe('Opponent Team: harder cases', () => {
     fireEvent.click(within(panel()).getByRole('button', { name: `Don’t add ${nameOf(24)}` }));
     expect(screen.getByRole('heading', { name: '1 player not added yet' })).toBeTruthy();
     expect(screen.getByText('Roster is full. Free 1 roster spot to add this player.')).toBeTruthy();
-    const before = box.state;
+    const before = alpha(box);
     fireEvent.click(within(panel()).getByRole('button', { name: `Don’t add ${nameOf(23)}` }));
-    expect(box.state).toBe(before);
+    expect(alpha(box)).toEqual(before);
+    expect(box.state.opponents[0]!.pendingImport).toBeUndefined();
     expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
   });
 
@@ -278,5 +285,108 @@ describe('My Team: imports within the limit are unchanged', () => {
     importPaste(paste(1, 26));
     expect(mine(box)).toHaveLength(26);
     expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
+  });
+});
+
+describe('the pending import is saved per team (2026-12-18): it survives leaving the page and reloading', () => {
+  it('My Team: leaving the page and coming back keeps the pending players and the choices, and the import then completes', () => {
+    const box: Partial<HarnessBox> = {};
+    const tree = (show: boolean) => <Host espn={STATUS} initial={{ ...initialState(), league: league(22, 3) }} box={box} extra={SQUAD} show={show}><RosterView /></Host>;
+    const { rerender } = render(tree(true));
+    importPaste(paste(1, 24));
+    fireEvent.click(ir(3));
+    rerender(tree(false)); // another page
+    expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
+    rerender(tree(true));
+    expect(screen.getByRole('heading', { name: '2 players not added yet' })).toBeTruthy();
+    expect(ir(3).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(ir(9));
+    fireEvent.click(addBtn(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(mine(box as HarnessBox)).toHaveLength(24);
+    expect(box.state!.pendingImport).toBeUndefined();
+  });
+
+  it('a reload restores each team’s own pending import (My Team’s and an Opponent Team’s are separate)', () => {
+    const first = mountTeam(teamWorld());
+    importPaste(paste(1, 24));
+    fireEvent.click(ir(9));
+    // My Team has its own, different pending import.
+    act(() => first.dispatch({ type: 'setPendingImport', value: { ids: ['d'], picks: {} } }));
+    const saved = serialize(first.state);
+    cleanup();
+    const loaded = deserialize(saved).state;
+    expect(loaded.pendingImport).toEqual({ ids: ['d'], picks: {} });
+    expect(loaded.opponents.find((t) => t.id === 'alpha')!.pendingImport).toEqual({ ids: ['s23', 's24'], picks: { s9: 'ir' } });
+    expect(loaded.opponents.find((t) => t.id === 'beta')!.pendingImport).toBeUndefined();
+    mountTeam(loaded);
+    expect(within(panel()).getByText(nameOf(23))).toBeTruthy();
+    expect(within(panel()).queryByText('Dmitri Dale')).toBeNull(); // never My Team's list
+    expect(ir(9).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'All Teams' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Beta, \d+ players?$/ }));
+    expect(screen.queryByRole('region', { name: 'Players waiting for roster room' })).toBeNull();
+  });
+
+  it('resuming revalidates eligibility: a player set Healthy since loses the saved IR choice, and the spots needed rise again', () => {
+    const box = mountTeam(teamWorld());
+    importPaste(paste(1, 24));
+    fireEvent.click(ir(3));
+    fireEvent.click(ir(9));
+    expect(screen.getByText('Ready: 2 roster spots will be freed.')).toBeTruthy();
+    act(() => box.dispatch({ type: 'setInjuryOverrides', overrides: { 'nhl-102': 'ACTIVE' } })); // s3 is now Healthy (manual)
+    expect(within(panel()).queryByRole('button', { name: `Move to IR ${nameOf(3)}` })).toBeNull();
+    expect(screen.getByText('Roster is full. Free 1 roster spot to add these players.')).toBeTruthy();
+    expect(addBtn(2).disabled).toBe(true);
+  });
+
+  it('partial failure: a pending player another team takes while the confirmation is open is not added; the user is asked again and only the other player is added', () => {
+    const box = mountTeam(teamWorld());
+    importPaste(paste(1, 24));
+    fireEvent.click(ir(3));
+    fireEvent.click(ir(9));
+    fireEvent.click(addBtn(2));
+    act(() => box.dispatch({ type: 'opponentRoster', id: 'beta', action: { type: 'addPlayers', source: 'import', ids: ['s24'] } }));
+    const before = alpha(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(alpha(box)).toEqual(before); // nothing committed on the changed request
+    expect(screen.getByText('Your roster changed. Please confirm again.')).toBeTruthy();
+    expect(screen.queryByText(`Add ${nameOf(24)}`)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(alpha(box)).toContain('s23');
+    expect(alpha(box)).not.toContain('s24');
+    expect(box.state.opponents.find((t) => t.id === 'beta')!.roster.map((e) => e.playerId)).toEqual(['s24']); // never on two teams
+  });
+
+  it('no duplicate additions: a pending player added another way meanwhile leaves the list and is not added again', () => {
+    const box = mountMine();
+    importPaste(paste(1, 24));
+    // Make room and add s24 directly (as a search addition would), outside the pending flow.
+    act(() => box.dispatch({ type: 'removePlayer', id: 's1' }));
+    act(() => box.dispatch({ type: 'addPlayers', source: 'import', ids: ['s24'] }));
+    expect(screen.getByRole('heading', { name: '1 player not added yet' })).toBeTruthy();
+    expect(box.state.pendingImport!.ids).toEqual(['s23', 's24']); // the saved list is not rewritten behind the user's back…
+    fireEvent.click(ir(3));
+    fireEvent.click(addBtn(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(mine(box).filter((x) => x === 's24')).toHaveLength(1); // …and s24 is never added twice
+    expect(mine(box)).toContain('s23');
+    expect(box.state.pendingImport).toBeUndefined();
+  });
+
+  it('the confirmation shows the roster and IR it leaves', () => {
+    mountTeam(teamWorld());
+    importPaste(paste(1, 24));
+    fireEvent.click(ir(3));
+    fireEvent.click(ir(9));
+    fireEvent.click(addBtn(2));
+    expect(screen.getByText('After: 22 of 22 active · IR 2 of 3')).toBeTruthy();
+  });
+
+  it('deleting a team deletes its pending import with it', () => {
+    let s = teamWorld();
+    s = reducer(s, { type: 'setPendingImport', team: 'alpha', value: { ids: ['s1'], picks: {} } });
+    s = reducer(s, { type: 'opponentDelete', id: 'alpha' });
+    expect(serialize(s)).not.toContain('pendingImport');
   });
 });

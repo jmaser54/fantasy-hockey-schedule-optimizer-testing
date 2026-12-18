@@ -53,13 +53,15 @@ describe('search additions versus imports', () => {
     expect(s.rosterEvents.some((e) => e.playerId === 'd' && e.id === 't1.0.e')).toBe(true);
     expect(box.toast).toHaveBeenCalledWith('Added Dmitri Dale');
   });
-  it('a pasted import of the same player over the limit waits for roster room (2026-12-18: imports obey the limit) and writes nothing', () => {
+  it('a pasted import of the same player over the limit waits for roster room (2026-12-18: imports obey the limit): the roster is unchanged and the pending import is saved', () => {
     const box = open(4);
     const before = box.state!;
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Dmitri Dale' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
-    expect(box.state).toBe(before);
+    expect(box.state!.roster).toBe(before.roster); // only the pending import is saved
+    expect(box.state!.txLog).toBe(before.txLog);
+    expect(box.state!.pendingImport).toEqual({ ids: ['d'], picks: {} });
     expect(screen.getByRole('region', { name: 'Players waiting for roster room' })).toBeTruthy();
     expect(screen.getByText('Roster is full. Free 1 roster spot to add this player.')).toBeTruthy();
   });

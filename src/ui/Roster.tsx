@@ -14,8 +14,8 @@ import { planTeamAdds } from '../domain/teamRoster.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
-import { PendingAdds, type PendingState } from './PendingAdds.tsx';
-import { players as nPlayers } from '../domain/pendingAdds.ts';
+import { PendingAdds } from './PendingAdds.tsx';
+import { players as nPlayers, type PendingImport } from '../domain/pendingAdds.ts';
 import { LOOK } from './CardActions.tsx';
 import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 
@@ -64,9 +64,10 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     setEntryOpen(false);
     setOutcome(null);
   };
-  // Players an import could not add because the roster is full (2026-12-18): kept, with the user's IR / Drop selections, until they are added or skipped. In memory only; an
-  // Opponent Team's page is keyed by team, so another team never sees this list.
-  const [pend, setPend] = useState<PendingState | null>(null);
+  // Players an import could not add because the roster is full (2026-12-18): kept, with the user's IR / Drop selections, until they are added or the user cancels. Saved with the app
+  // state per team (My Team's `pendingImport`, each Opponent Team's own; the team scope routes the action), so leaving the page or reloading keeps it. Only teams with limits have one.
+  const pend: PendingImport | null = !team || team.persistent ? state.pendingImport ?? null : null;
+  const setPend = (value: PendingImport | null) => dispatch({ type: 'setPendingImport', value });
   const { data } = useApp();
   const index = usePlayerIndex();
   const teamIds = useMemo(() => new Set(data.teams.map((t) => t.id)), [data.teams]);
@@ -96,7 +97,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     if (persistent) {
       if (r.plan) dispatch({ type: 'rosterTransaction', plan: r.plan });
     } else if (r.added.length) dispatch({ type: 'addPlayers', source: 'import', ids: r.added });
-    if (r.refused.length) setPend((cur) => ({ ids: [...new Set([...(cur?.ids ?? []), ...r.refused])], picks: cur?.picks ?? {} }));
+    if (r.refused.length) setPend({ ids: [...new Set([...(pend?.ids ?? []), ...r.refused])], picks: pend?.picks ?? {} });
     if (r.added.length) toast(`Added ${nPlayers(r.added.length)}`);
     if (r.refused.length) toast(`Roster is full. ${nPlayers(r.refused.length)} not added yet: free roster spots to add ${r.refused.length === 1 ? 'this player' : 'them'}.`);
     return { added: r.added.length, notAdded: r.refused.length };
