@@ -7,7 +7,7 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -199,6 +199,8 @@ export type Action =
   | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
+  /** Start the scenario opponent from a saved Opponent Team (2026-12-18): its roster and name are copied into `matchup.opponent`, replacing the pool and its lineups. Touches only `matchup`; a missing or empty team changes nothing. */
+  | { type: 'matchupUseSavedTeam'; teamId: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
   | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
@@ -456,6 +458,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const events = ran.rosterEvents !== (opp.events ?? []) && ran.rosterEvents.length ? { events: ran.rosterEvents } : {};
       const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
+    }
+    case 'matchupUseSavedTeam': {
+      const team = state.opponents.find((t) => t.id === action.teamId);
+      if (!team || team.roster.length === 0) return state;
+      return { ...state, matchup: { ...state.matchup, opponent: opponentFromSavedTeam(team) } };
     }
     case 'matchupReplaceId':
       return { ...state, matchup: migrateMatchupId(state.matchup, action.from, action.to) };

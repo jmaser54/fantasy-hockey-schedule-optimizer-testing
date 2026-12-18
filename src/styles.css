@@ -1319,6 +1319,11 @@ html.card-open, html.card-open body { overflow: hidden; }
 /* Matchup Planner (2026-12-09; three stages and Trade Lab's results form 2026-12-10): it reuses Trade Lab's tl-, tcs- and pp- styles; only what is its own is here. */
 .mp, .mp-results { min-width: 0; overflow-x: clip; }
 .mp-opp-name input { width: 100%; max-width: 360px; box-sizing: border-box; }
+/* Saved Opponent Team picker (2026-12-18): above the name field, same width. */
+.mp-saved { display: grid; gap: 4px; }
+.mp-saved select { width: 100%; max-width: 360px; box-sizing: border-box; }
+.mp-saved-status, .mp-saved-hint { margin: 0; }
+.mp-saved-status .btn { margin-left: 2px; }
 .mp-stages { width: 100%; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
 .mp-cats { flex-wrap: wrap; }
