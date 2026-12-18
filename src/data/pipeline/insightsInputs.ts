@@ -10,10 +10,9 @@ import { goalieStartFacts, posGroup, positionRates, skaterFeatures, type SeasonT
 import { buildSequence, fitParticipation, playerParticipation } from './participation.ts';
 import { teamOnDate } from '../../domain/schedule.ts';
 import type { InsightsConfig, WindowState } from './insightsWindow.ts';
-import { seasonFilter, STATS_BASE } from './stats.ts';
+import { fetchSeasonRows } from './stats.ts';
 
 type Json = Record<string, unknown>;
-const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
 
@@ -30,31 +29,12 @@ export interface SeasonData {
   goalieNames?: Record<string, [string, string]>;
 }
 
-const seasonUrl = (path: string, season: string, start: number, sort: string, upTo?: string) =>
-  `${STATS_BASE}/${path}?${new URLSearchParams({
-    isAggregate: 'false',
-    isGame: 'false',
-    start: String(start),
-    limit: '100',
-    sort: JSON.stringify([{ property: sort, direction: 'ASC' }]),
-    cayenneExp: seasonFilter(season, upTo),
-  })}`;
-
-/** `upTo`: only games dated on or before it (the completed-night cutoff; verified for every report used here, 2026-12-06). Omit for a completed season. */
+/**
+ * `upTo`: only games dated on or before it (the completed-night cutoff); omit for a completed season. Bounded, the rows come from the season-to-date aggregate
+ * joined with the season report (stats.ts fetchSeasonRows; the API refuses a gameDate clause on a season report since 2026-12-17).
+ */
 export async function fetchSeasonReport(getJson: GetJson, path: string, season: string, sort: string, upTo?: string): Promise<Json[]> {
-  const rows: Json[] = [];
-  let total: number | undefined;
-  for (let page = 0; page < 100; page++) {
-    const body = await getJson(seasonUrl(path, season, page * 100, sort, upTo));
-    if (!isObj(body) || !Array.isArray(body.data) || !Number.isInteger(body.total)) throw new Error(`${path}: response has no data array or integer total`);
-    if (total === undefined) total = body.total as number;
-    else if (body.total !== total) throw new Error(`${path}: total changed during paging`);
-    rows.push(...(body.data as Json[]));
-    if (body.data.length < 100 || rows.length >= total) break;
-  }
-  if (rows.length !== total) throw new Error(`${path}: ${rows.length} rows for total ${total}`);
-  const ids = new Set(rows.map((r) => String(r[sort])));
-  if (ids.size !== rows.length) throw new Error(`${path}: duplicate ${sort}s`);
+  const { rows } = await fetchSeasonRows(getJson, path, season, sort, upTo);
   for (const r of rows) if (r.seasonId !== Number(season)) throw new Error(`${path}: row for season ${String(r.seasonId)}`);
   return rows;
 }

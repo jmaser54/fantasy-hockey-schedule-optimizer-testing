@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import type { GoalieStatsFile, InsightsInputsFile, PlayerRaterFile, PlayersFile, ScheduleFile, SkaterStatsFile } from '../src/data/format.ts';
 import { buildPlayerRater, keepStoredFaceoffs, nightsNeedingUpgrade, playerRaterProblems, RATER_UPGRADE_DAYS, sameRaterContent, updateHatTricks } from '../src/data/pipeline/playerRater.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
+import { httpError, HttpError, isRetryableStatus } from '../src/data/pipeline/http.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameRecord, type GameReport } from '../src/data/pipeline/gamelog.ts';
 import { buildInsightsInputs, FEATURES_REVISION, fetchSeasonData, insightsUpdateProblems, type SeasonData } from '../src/data/pipeline/insightsInputs.ts';
 import { buildGameLogs } from '../src/data/pipeline/gamelogs.ts';
@@ -54,10 +55,12 @@ async function getJson(url: string): Promise<unknown> {
       requests++;
       const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'fantasy-playoff-optimizer insights refresh' } });
       await new Promise((r) => setTimeout(r, DELAY_MS));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await httpError(res, url);
       return await res.json();
     } catch (err) {
       lastErr = err;
+      // A refused request (4xx, not a timeout or rate limit) fails the same way every time: no retry.
+      if (err instanceof HttpError && !isRetryableStatus(err.status)) break;
     }
   }
   throw lastErr;

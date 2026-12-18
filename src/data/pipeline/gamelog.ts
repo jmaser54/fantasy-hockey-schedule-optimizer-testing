@@ -4,7 +4,7 @@
  * (playerId alone duplicated and skipped rows); pages hold at most 100 rows. Every field we use is
  * checked; a missing value stays null and never becomes 0.
  */
-import { STATS_BASE } from './stats.ts';
+import { dateRangeFilter, STATS_BASE, STATS_ROW_CAP } from './stats.ts';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -63,7 +63,7 @@ export function rangeUrl(report: GameReport, from: string, to: string, start: nu
     start: String(start),
     limit: String(PAGE),
     sort: JSON.stringify(r.sort.map((property) => ({ property, direction: 'ASC' }))),
-    cayenneExp: `gameTypeId=2 and gameDate<="${to} 23:59:59" and gameDate>="${from}"`,
+    cayenneExp: dateRangeFilter(from, to),
   });
   return `${STATS_BASE}/${r.path}?${p}`;
 }
@@ -83,6 +83,8 @@ export async function fetchRange(getJson: GetJson, report: GameReport, from: str
     }
     if (body.data.length < PAGE || rows.length >= total) break;
   }
+  // The API caps an isGame=true total at 10,000 (2026-12-18): a result at the cap may be cut short, so it is refused rather than taken as complete.
+  if (total !== undefined && total >= STATS_ROW_CAP) throw new Error(`${report}: ${from}..${to} reports ${total} rows, the API's cap: use a shorter range`);
   if (rows.length !== total) throw new Error(`${report}: ${rows.length} rows for total ${total}`);
   const second = GAME_REPORTS[report].sort[1];
   const keys = new Set(rows.map((r) => `${String(r.gameId)}|${String(r[second])}`));

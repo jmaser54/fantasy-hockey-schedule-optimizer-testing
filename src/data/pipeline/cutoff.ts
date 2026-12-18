@@ -58,8 +58,11 @@ export interface CutoffDecision {
   /** Every night examined, newest first, up to and including the selected one. */
   trail: NightVerdict[];
 }
-/** `kind: 'totals'` marks the one failure that is a disagreement between the season totals and the night's game rows (a correction in flight), as opposed to missing or unavailable data. */
-export type Readiness = { ok: true } | { ok: false; reason: string; kind?: 'totals' };
+/**
+ * `kind: 'totals'` marks the one failure that is a disagreement between the season totals and the night's game rows (a correction in flight), as opposed to missing
+ * or unavailable data. `kind: 'rejected'` (2026-12-18) marks a request the NHL refused outright (HTTP 4xx, not a rate limit): not a lag, so nothing waits for it.
+ */
+export type Readiness = { ok: true } | { ok: false; reason: string; kind?: 'totals' | 'rejected' };
 
 /** How many nights, newest first, may be skipped before the refresh fails instead of publishing something old. */
 export const MAX_SKIPPED_NIGHTS = 4;
@@ -97,6 +100,10 @@ export async function chooseCutoff(input: {
     if (r.kind === 'totals' && n.date === input.published) {
       trail.push({ date: n.date, status: 'retained', detail: `already published; ${r.reason}; kept as the cutoff, reconciliation decides` });
       return { dataThrough: n.date, trail };
+    }
+    if (r.kind === 'rejected') {
+      // Every older night would send the same refused request: stop with the API's reason instead of reporting five "incomplete" nights.
+      throw new Error(`NHL Stats API request rejected while checking ${n.date}: ${r.reason}. This is not feed lag; the pipeline's request must be fixed. Nothing is published.`);
     }
     trail.push({ date: n.date, status: 'feeds-incomplete', detail: r.reason });
   }

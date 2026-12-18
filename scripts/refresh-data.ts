@@ -29,6 +29,7 @@ import { reconcilePlayers } from '../src/data/pipeline/reconcile.ts';
 import { linkStatsToDirectory } from '../src/data/pipeline/linkStats.ts';
 import { fetchStatsReport, joinSkaterStats, STATS_BASE, STATS_REPORTS, type StatsReport } from '../src/data/pipeline/stats.ts';
 import { fetchGoalieStats } from '../src/data/pipeline/goalieStats.ts';
+import { httpError, isRetryableStatus } from '../src/data/pipeline/http.ts';
 import { validateGoalieStats, validatePlayers, validateSchedule, validateSkaterStats } from '../src/data/validate.ts';
 import type { Game } from '../src/domain/types.ts';
 
@@ -51,8 +52,12 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
     if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
     try {
       const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'fantasy-playoff-optimizer data refresh', ...headers } });
-      if (res.status === 404) throw Object.assign(new Error(`404 ${url}`), { fatal: true });
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+      if (res.status === 404) throw Object.assign(new Error(`404 ${url}`), { fatal: true, status: 404 });
+      // A refused request (4xx, not a timeout or rate limit) fails the same way every time: no retry, and the API's reason (body) goes into the message.
+      if (!res.ok) {
+        const e = await httpError(res, url);
+        throw isRetryableStatus(res.status) ? e : Object.assign(e, { fatal: true });
+      }
       return await res.json();
     } catch (err) {
       lastErr = err;

@@ -8,6 +8,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/domain/dates.ts';
 import { nightReadiness, pacedGetJson } from '../src/data/pipeline/cutoffFetch.ts';
 import { evaluateNights } from '../src/data/pipeline/cutoff.ts';
+import { httpError, HttpError, isRetryableStatus } from '../src/data/pipeline/http.ts';
 import { evaluateFreshness, parseScheduleWeek, pickLastRun, type FreshnessInput } from '../src/data/pipeline/freshness.ts';
 
 const SEASON = process.env.SEASON ?? '20262027';
@@ -20,10 +21,11 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
     if (i) await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
     try {
       const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'fantasy-playoff-optimizer freshness monitor', ...headers }, signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${url}`);
+      if (!res.ok) throw await httpError(res, url);
       return await res.json();
     } catch (e) {
       last = e;
+      if (e instanceof HttpError && !isRetryableStatus(e.status)) break;
     }
   }
   throw last;

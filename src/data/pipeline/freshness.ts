@@ -6,6 +6,8 @@
  *   fresh             the snapshot ends at the newest completed night.
  *   waiting           a newer night has games not final yet (nothing to publish for it; not an incident).
  *   feeds-behind      the night is final but the NHL's statistics are not all there and consistent yet (cutoff.ts readiness); not ours to fix, alerts if it lasts.
+ *   request-rejected  the night is final but the NHL Stats API refuses the pipeline's request (HTTP 4xx, readiness kind 'rejected'): ours to fix, alerts at once
+ *                     (2026-12-18 incident: this used to read as feeds-behind and alerted only after 24 hours).
  *   not-published     the night is final and its statistics are ready, but no snapshot has it: waiting for the next refresh, alerts if it lasts.
  *   refresh-failing   as above, and the latest refresh run failed: alerts at once.
  *   inconsistent      the snapshot ends AFTER the newest completed night: alerts at once (no cutoff in the snapshot: a warning, until the rollout; a stale deploy: a warning).
@@ -48,7 +50,7 @@ export function parseScheduleWeek(body: unknown): ScheduleGame[] {
   return out;
 }
 
-export type FreshnessState = 'fresh' | 'waiting' | 'feeds-behind' | 'not-published' | 'refresh-failing' | 'inconsistent';
+export type FreshnessState = 'fresh' | 'waiting' | 'feeds-behind' | 'request-rejected' | 'not-published' | 'refresh-failing' | 'inconsistent';
 export type Severity = 'ok' | 'warn' | 'alert';
 export interface FreshnessInput {
   nowMs: number;
@@ -57,7 +59,7 @@ export interface FreshnessInput {
   /** The published skater-stats.json `dataThrough` (undefined: a snapshot from before the cutoff). */
   publishedThrough: string | undefined;
   /** Readiness of the newest completed night's statistics, evaluated only when it is newer than the published cutoff. */
-  readiness?: { ok: true } | { ok: false; reason: string };
+  readiness?: { ok: true } | { ok: false; reason: string; kind?: 'totals' | 'rejected' };
   /** The newest refresh-data run. */
   lastRun?: { conclusion: string | null; status: string; createdAt: string; url: string };
   /** The deployed site's snapshot id and the committed one (when the site could be read). */
@@ -108,6 +110,9 @@ export function evaluateFreshness(input: FreshnessInput): FreshnessReport {
   const starts = input.games.filter((g) => g.date === latest.date && g.startUtc).map((g) => Date.parse(g.startUtc!));
   const lateMs = starts.length ? Math.max(0, input.nowMs - (Math.max(...starts) + rules.latestGameEndMs)) : 0;
   const head = `the night ${latest.date} is final (${latest.games} games) but the published snapshot ends at ${input.publishedThrough}`;
+  if (input.readiness && !input.readiness.ok && input.readiness.kind === 'rejected') {
+    return done('request-rejected', 'alert', [`${head}; the NHL Stats API refuses the pipeline's request, so no refresh can publish it until the request is fixed: ${input.readiness.reason}`, `${hm(lateMs)} after the night can last have ended`, ...siteLines], lateMs);
+  }
   if (input.readiness && !input.readiness.ok) {
     const sev: Severity = lateMs >= rules.feedsAlertMs ? 'alert' : lateMs >= rules.feedsWarnMs ? 'warn' : 'ok';
     return done('feeds-behind', worst(sev, siteSeverity), [`${head}; the NHL's statistics for it are not complete and consistent yet: ${input.readiness.reason}`, `${hm(lateMs)} after the night can last have ended`, ...siteLines], lateMs);

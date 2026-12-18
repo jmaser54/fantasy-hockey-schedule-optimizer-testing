@@ -5,10 +5,15 @@
  * (2) the skater and goalie season totals bounded at the night minus the totals bounded at the day before equal exactly that night's game rows. A failure of
  * either is a normal, temporary state (the NHL's reports trail the final horn by an unmeasured time; see §J), reported as a reason, never thrown.
  * Requests are paced: the NHL's CDN answers a burst with HTTP 429 (measured 2026-12-06).
+ *
+ * A request the API refuses outright (a 4xx other than a timeout or rate limit: isRequestRejected) is NOT a lagging feed: it is reported with `kind: 'rejected'`,
+ * which stops the cutoff at once and turns the freshness monitor red (2026-12-18 incident: a CANONICAL_ORDER 400 was reported as "feeds incomplete" for 32 hours).
+ * The season totals are the season-to-date aggregates (stats.ts fetchSeasonToDate), the same numbers the refresh publishes.
  */
 import { addDays } from '../../domain/dates.ts';
 import { assembleGames, fetchRange, GAME_REPORTS, type GameReport, type GetJson } from './gamelog.ts';
-import { fetchSeasonReport } from './insightsInputs.ts';
+import { isRequestRejected } from './http.ts';
+import { fetchSeasonToDate } from './stats.ts';
 import { totalsCaughtUp, type NightEvaluation, type Readiness } from './cutoff.ts';
 
 type Json = Record<string, unknown>;
@@ -33,6 +38,12 @@ export function pacedGetJson(getJson: GetJson, delayMs = 300, sleep: (ms: number
   };
 }
 
+const refused = (what: string, e: unknown): Readiness => ({
+  ok: false,
+  kind: 'rejected',
+  reason: `the NHL Stats API refused the ${what} request (${(e as Error).message}); waiting will not help, the request must change`.slice(0, 700),
+});
+
 export async function nightReadiness(getJson: GetJson, season: string, night: NightEvaluation): Promise<Readiness> {
   const date = night.date;
   const rows = {} as Record<GameReport, Json[]>;
@@ -41,8 +52,9 @@ export async function nightReadiness(getJson: GetJson, season: string, night: Ni
       rows[report] = await fetchRange(getJson, report, date, date);
     } catch (e) {
       // The faceoff report is optional everywhere else (games are stored without it); every other report is required.
+      if (isRequestRejected(e)) return refused(`per-game report ${report}`, e);
       if (report === 'faceoff') rows[report] = [];
-      else return { ok: false, reason: `per-game report ${report} unavailable: ${(e as Error).message}`.slice(0, 300) };
+      else return { ok: false, reason: `per-game report ${report} unavailable: ${(e as Error).message}`.slice(0, 600) };
     }
   }
   const { games, rejected } = assembleGames(rows);
@@ -62,11 +74,12 @@ export async function nightReadiness(getJson: GetJson, season: string, night: Ni
     ['goalie/summary', GOALIE_CHECK_FIELDS, 'goalie totals', rows.goalie, true],
   ] as const) {
     try {
-      const at = await fetchSeasonReport(getJson, path, season, 'playerId', date);
-      const prev = await fetchSeasonReport(getJson, path, season, 'playerId', before);
+      const at = await fetchSeasonToDate(getJson, path, season, date, 'playerId');
+      const prev = await fetchSeasonToDate(getJson, path, season, before, 'playerId');
       problems.push(...totalsCaughtUp({ at, before: prev, rows: gameRows, fields, label, gamesPlayed: gp }));
     } catch (e) {
-      return { ok: false, reason: `${label} unavailable: ${(e as Error).message}`.slice(0, 300) };
+      if (isRequestRejected(e)) return refused(label, e);
+      return { ok: false, reason: `${label} unavailable: ${(e as Error).message}`.slice(0, 600) };
     }
   }
   if (problems.length) return { ok: false, kind: 'totals', reason: `season totals have not caught up with the night's game rows (${problems.slice(0, 3).join('; ')})`.slice(0, 500) };

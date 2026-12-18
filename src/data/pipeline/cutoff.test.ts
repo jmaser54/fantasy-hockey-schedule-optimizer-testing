@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { Game } from '../../domain/types.ts';
-import { assembleGames, fetchRange, GAME_REPORTS, type GameReport } from './gamelog.ts';
+import { assembleGames, fetchRange, GAME_REPORTS, rangeUrl, type GameReport } from './gamelog.ts';
 import { buildGameLogs } from './gamelogs.ts';
 import { applyFetched, contiguousRanges, DEFAULT_CONFIG, emptyWindow, pastNights, planNights } from './insightsWindow.ts';
 import { chooseCutoff, combineStates, evaluateNights, FINAL_STATES, isFinalState, MAX_SKIPPED_NIGHTS, totalsCaughtUp } from './cutoff.ts';
 import { nightReadiness } from './cutoffFetch.ts';
 import { fetchSeasonReport } from './insightsInputs.ts';
-import { seasonFilter, statsPageUrl } from './stats.ts';
+import { dateRangeFilter, seasonFilter, seasonReportUrl, seasonToDateUrl, statsPageUrl } from './stats.ts';
 import { assess, findGoalieMismatches, findMismatches, updatePending } from './totalsReconcile.ts';
 import { addDays } from '../../domain/dates.ts';
+import { HttpError } from './http.ts';
 
 type Json = Record<string, unknown>;
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 // A scripted NHL: games with a state, a per-game feed that may lag the final horn, and a season-total feed that may lag too. Both feeds are served the way the
-// real endpoints behave (verified against the live API 2026-12-06): season totals can be bounded with gameDate<="D 23:59:59", per-game rows by a date range.
+// real endpoints behave since 2026-12-17 (verified against the live API 2026-12-18): cayenneExp clauses must be in canonical (sorted) order or the request is
+// refused with HTTP 400 CANONICAL_ORDER; a season report (isGame=false) refuses any gameDate clause (GAME_DATE); season totals bounded at a date come from the
+// season-to-date aggregate (isAggregate=true, isGame=true, a gameDate range), which carries no seasonId and no teamAbbrevs; per-game rows by a date range.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 interface FakeGame { id: string; date: string; away: string; home: string; state: string; rows: boolean; totals: boolean; /** season reports (paths) that do not carry this game yet */ lag?: string[]; /** the date the NHL stamps on the rows and totals, when it is not the start date */ stamped?: string }
 const effective = (g: FakeGame) => g.stamped ?? g.date;
@@ -53,10 +56,12 @@ function fakeNhl(games: FakeGame[]) {
     const u = new URL(url);
     const path = u.pathname.replace('/stats/rest/en/', '');
     const isGame = u.searchParams.get('isGame') === 'true';
+    const isAggregate = u.searchParams.get('isAggregate') === 'true';
     const cay = u.searchParams.get('cayenneExp') ?? '';
+    nhlContract(url);
     const upTo = /gameDate<="(\d{4}-\d{2}-\d{2}) 23:59:59"/.exec(cay)?.[1];
     const from = /gameDate>="(\d{4}-\d{2}-\d{2})"/.exec(cay)?.[1];
-    if (isGame) {
+    if (isGame && !isAggregate) {
       const rows: Json[] = [];
       for (const g of games.filter((x) => x.rows && (!upTo || effective(x) <= upTo) && (!from || effective(x) >= from)).sort((a, b) => (a.id < b.id ? -1 : 1))) {
         const l = lines(g);
@@ -75,8 +80,8 @@ function fakeNhl(games: FakeGame[]) {
       }
       return serve(rows, u);
     }
-    // Season totals: every game whose totals have been published, through the bound.
-    const counted = games.filter((g) => g.totals && !(g.lag ?? []).includes(path) && (!upTo || effective(g) <= upTo));
+    // Season totals (the season report, or the season-to-date aggregate through the bound): every game whose totals have been published.
+    const counted = games.filter((g) => g.totals && !(g.lag ?? []).includes(path) && (!upTo || effective(g) <= upTo) && (!from || effective(g) >= from));
     const acc = new Map<number, Json>();
     const add = (id: number, init: Json, inc: Json) => {
       const row = acc.get(id) ?? { seasonId: Number(SEASON), playerId: id, gamesPlayed: 0, ...init };
@@ -95,9 +100,36 @@ function fakeNhl(games: FakeGame[]) {
           else if (path === 'skater/faceoffwins') add(s.playerId as number, who, { totalFaceoffWins: s.fow, totalFaceoffLosses: s.fol });
         }
     }
-    return serve([...acc.values()].sort((a, b) => (a.playerId as number) - (b.playerId as number)), u);
+    const out = [...acc.values()].sort((a, b) => (a.playerId as number) - (b.playerId as number));
+    // The aggregate has no seasonId and no teamAbbrevs (only the season report does).
+    return serve(isAggregate ? out.map(({ seasonId: _s, teamAbbrevs: _t, ...r }) => r) : out, u);
   };
   return { getJson, requests };
+}
+
+/**
+ * The NHL Stats REST request contract since 2026-12-17, as measured 2026-12-18 (docs §J): throws the HttpError the real API's 400 becomes. Every scripted request in
+ * this file goes through it, so a pipeline change that sends a refused request fails these tests the way the refresh failed in production.
+ */
+/** A season-totals request: the season report, or the season-to-date aggregate that bounds it. */
+const isTotalsUrl = (u: URL) => u.searchParams.get('isGame') === 'false' || u.searchParams.get('isAggregate') === 'true';
+
+function nhlContract(url: string): void {
+  const u = new URL(url);
+  const refuse = (code: string) => {
+    throw new HttpError(400, `{"message":"Unsupported request (${code})"}`, url);
+  };
+  const cay = u.searchParams.get('cayenneExp') ?? '';
+  const clauses = cay.split(' and ');
+  const hasDate = clauses.some((c) => c.startsWith('gameDate'));
+  const hasSeason = clauses.some((c) => c.startsWith('seasonId'));
+  // A season report with a gameDate clause is refused in every clause order (GAME_DATE), so that rule comes first.
+  if (u.searchParams.get('isGame') === 'false' && hasDate) refuse('GAME_DATE');
+  if (clauses.join(' and ') !== [...clauses].sort().join(' and ')) refuse('CANONICAL_ORDER');
+  const sort = u.searchParams.get('sort') ?? '';
+  if (sort !== JSON.stringify(JSON.parse(sort || '[]'))) refuse('SORT');
+  if (u.searchParams.get('isGame') === 'true' && hasSeason && hasDate) refuse('SEASON_AND_DATE');
+  if (hasDate && !clauses.some((c) => /^gameDate<="\d{4}-\d{2}-\d{2} 23:59:59"$/.test(c))) refuse('GAME_DATE');
 }
 
 const fg = (id: number, date: string, away: string, home: string, state = 'OFF', o: Partial<FakeGame> = {}): FakeGame => ({ id: String(2026020000 + id), date, away, home, state, rows: state === 'OFF', totals: state === 'OFF', ...o });
@@ -115,11 +147,57 @@ describe('states', () => {
 });
 
 describe('the cutoff query', () => {
-  it('bounds the season totals by game date and leaves the old query alone when not asked', () => {
+  it('season reports carry the season clauses only, in canonical order; bounded totals are the season-to-date aggregate over a canonical date range', () => {
     expect(seasonFilter(SEASON)).toBe('gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027');
-    expect(seasonFilter(SEASON, '2026-12-05')).toBe('gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027 and gameDate<="2026-12-05 23:59:59"');
     expect(new URL(statsPageUrl('summary', SEASON, 0)).searchParams.get('cayenneExp')).toBe(seasonFilter(SEASON));
-    expect(new URL(statsPageUrl('summary', SEASON, 0, '2026-12-05')).searchParams.get('cayenneExp')).toBe(seasonFilter(SEASON, '2026-12-05'));
+    const agg = new URL(seasonToDateUrl('skater/summary', SEASON, '2026-12-05', 0, 'playerId'));
+    expect(agg.searchParams.get('isAggregate')).toBe('true');
+    expect(agg.searchParams.get('isGame')).toBe('true');
+    expect(agg.searchParams.get('cayenneExp')).toBe('gameDate<="2026-12-05 23:59:59" and gameDate>="2026-07-01" and gameTypeId=2');
+    expect(dateRangeFilter('2026-12-17', '2026-12-17')).toBe('gameDate<="2026-12-17 23:59:59" and gameDate>="2026-12-17" and gameTypeId=2');
+  });
+});
+
+// The 2026-12-18 incident: from 2026-12-17 the API refused the pipeline's per-game query (clauses not in canonical order, HTTP 400 CANONICAL_ORDER) and every
+// season report bounded with a gameDate clause (GAME_DATE). The refresh reported five "feeds-incomplete" nights for 32 hours and the monitor blamed NHL lag.
+describe('the NHL request contract (2026-12-18 incident)', () => {
+  const OLD_PER_GAME = 'https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=false&isGame=true&start=0&limit=100&sort=%5B%5D&cayenneExp=gameTypeId%3D2+and+gameDate%3C%3D%222026-12-17+23%3A59%3A59%22+and+gameDate%3E%3D%222026-12-17%22';
+  const OLD_BOUNDED = 'https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=false&isGame=false&start=0&limit=100&sort=%5B%5D&cayenneExp=gameTypeId%3D2+and+seasonId%3C%3D20262027+and+seasonId%3E%3D20262027+and+gameDate%3C%3D%222026-12-16+23%3A59%3A59%22';
+  it('the scripted NHL refuses the two requests the pipeline sent before the fix, as the real one does', () => {
+    expect(() => nhlContract(OLD_PER_GAME)).toThrow(/CANONICAL_ORDER/);
+    expect(() => nhlContract(OLD_BOUNDED)).toThrow(/GAME_DATE/);
+  });
+  it('every URL the pipeline builds passes the contract', () => {
+    for (const r of Object.keys(GAME_REPORTS) as GameReport[]) nhlContract(rangeUrl(r, '2026-12-13', '2026-12-17', 0));
+    for (const p of ['skater/summary', 'skater/realtime', 'skater/faceoffwins', 'goalie/summary', 'team/summary']) {
+      nhlContract(seasonReportUrl(p, SEASON, 0, p.startsWith('team') ? 'teamId' : 'playerId'));
+      nhlContract(seasonToDateUrl(p, SEASON, '2026-12-17', 0, p.startsWith('team') ? 'franchiseId' : 'playerId'));
+    }
+  });
+  it('a refused request stops the cutoff at once with the API reason, instead of five "feeds-incomplete" nights', async () => {
+    const g = season({ finalToday: 4, liveToday: 0 });
+    const { getJson } = fakeNhl(g);
+    const refusing = async (url: string) => {
+      if (new URL(url).searchParams.get('isGame') === 'true') throw new HttpError(400, '{"message":"Unsupported request (CANONICAL_ORDER)"}', url);
+      return getJson(url);
+    };
+    const r = await nightReadiness(refusing, SEASON, evaluateNights(asGames(g), statesOf(g), '2026-12-05')[0]!);
+    expect(r).toMatchObject({ ok: false, kind: 'rejected' });
+    expect((r as { reason: string }).reason).toContain('CANONICAL_ORDER');
+    await expect(chooseCutoff({ games: asGames(g), states: statesOf(g), todayEt: '2026-12-05', ready: (n) => nightReadiness(refusing, SEASON, n) })).rejects.toThrow(/request rejected while checking 2026-12-05.*CANONICAL_ORDER.*not feed lag/);
+  });
+  it('a 5xx or a rate limit is still an ordinary unavailable feed (the night waits)', async () => {
+    const g = season({ finalToday: 4, liveToday: 0 });
+    const { getJson } = fakeNhl(g);
+    for (const status of [429, 503]) {
+      const flaky = async (url: string) => {
+        if (url.includes('/team/summary')) throw new HttpError(status, '', url);
+        return getJson(url);
+      };
+      const r = await nightReadiness(flaky, SEASON, evaluateNights(asGames(g), statesOf(g), '2026-12-05')[0]!);
+      expect(r).toMatchObject({ ok: false });
+      expect((r as { kind?: string }).kind).toBeUndefined();
+    }
   });
 });
 
@@ -225,7 +303,7 @@ describe('nightReadiness against a scripted NHL', () => {
       const body = (await world.getJson(url)) as { data: Json[]; total: number };
       const u = new URL(url);
       // The season report already carries one extra shot for the first player of game 3; the per-game rows do not.
-      if (u.searchParams.get('isGame') === 'false' && u.pathname.endsWith('skater/summary') && !/gameDate<="2026-12-04/.test(u.searchParams.get('cayenneExp') ?? '')) {
+      if (isTotalsUrl(u) && u.pathname.endsWith('skater/summary') && !/gameDate<="2026-12-04/.test(u.searchParams.get('cayenneExp') ?? '')) {
         return { ...body, data: body.data.map((r) => (r.playerId === skaterId('AAA', 0) ? { ...r, shots: (r.shots as number) + 1 } : r)) };
       }
       return body;
@@ -399,7 +477,7 @@ describe('regression: the 16h and 22h ET reconciliation failures', () => {
       const body = (await getJson(url)) as { data: Json[]; total: number };
       const u = new URL(url);
       const upTo = /gameDate<="(\d{4}-\d{2}-\d{2})/.exec(u.searchParams.get('cayenneExp') ?? '')?.[1];
-      if (u.searchParams.get('isGame') === 'false' && u.pathname.endsWith('skater/summary') && (!upTo || upTo >= '2026-12-05')) {
+      if (isTotalsUrl(u) && u.pathname.endsWith('skater/summary') && (!upTo || upTo >= '2026-12-05')) {
         const ids = new Set(Array.from({ length: count }, (_, i) => skaterId('AAA', i)));
         return { ...body, data: body.data.map((r) => (ids.has(r.playerId as number) ? { ...r, shots: (r.shots as number) + delta } : r)) };
       }

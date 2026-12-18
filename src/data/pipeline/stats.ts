@@ -21,23 +21,126 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 const POSITION_CODES: readonly SkaterPositionCode[] = ['C', 'L', 'R', 'D'];
 
 /**
- * The season filter, optionally bounded to games dated on or before `upTo` (an ET game date): the completed-night cutoff (cutoff.ts). The NHL's aggregate
- * endpoints honor the bound exactly (verified 2026-12-06 against the live API: for every skater and goalie the change from `upTo` to the day after equals that
- * day's game rows). Without `upTo` the query is the season to date, as before.
+ * The NHL Stats REST API validates `cayenneExp` (since 2026-12-17, docs §J "NHL Stats API request contract"): the clauses must be in canonical order, which every
+ * accepted probe matches as clauses sorted as strings, or it answers HTTP 400 "Unsupported request (CANONICAL_ORDER)". A season report (isGame=false) accepts
+ * the season clauses only: any gameDate clause is refused (GAME_DATE). A per-game or date-aggregated report (isGame=true) takes a gameDate range and no season.
+ * Every filter is built here, and `canonicalFilter` sorts the clauses, so no caller can send another order.
  */
-export const seasonFilter = (season: string, upTo?: string): string =>
-  `gameTypeId=${STATS_GAME_TYPE} and seasonId<=${season} and seasonId>=${season}${upTo ? ` and gameDate<="${upTo} 23:59:59"` : ''}`;
+export const canonicalFilter = (clauses: readonly string[]): string => [...clauses].sort().join(' and ');
 
-export function statsPageUrl(report: StatsReport, season: string, start: number, upTo?: string): string {
-  const p = new URLSearchParams({
+/** The season filter of a season report (isGame=false): the season to date. */
+export const seasonFilter = (season: string): string =>
+  canonicalFilter([`gameTypeId=${STATS_GAME_TYPE}`, `seasonId<=${season}`, `seasonId>=${season}`]);
+
+/** The date filter of a per-game or date-aggregated report (isGame=true): regular-season games dated `from`..`to` (ET game dates, both included). */
+export const dateRangeFilter = (from: string, to: string): string =>
+  canonicalFilter([`gameDate<="${to} 23:59:59"`, `gameDate>="${from}"`, `gameTypeId=${STATS_GAME_TYPE}`]);
+
+/** A date before the first regular-season game of `season` (e.g. 20262027 → 2026-07-01): the lower bound of the season-to-date aggregate. */
+export const seasonStartBound = (season: string): string => `${season.slice(0, 4)}-07-01`;
+
+/**
+ * The NHL caps `total` of an isGame=true query at 10,000 rows (measured 2026-12-18: 2026-11-01..12-17 reports 10000 for 11,952 rows), so a result that
+ * reaches it may be cut short. Callers must use shorter ranges.
+ */
+export const STATS_ROW_CAP = 10_000;
+
+/** A season report's page (isGame=false, season to date), sorted on `sort`. */
+export const seasonReportUrl = (path: string, season: string, start: number, sort: string): string =>
+  `${STATS_BASE}/${path}?${new URLSearchParams({
     isAggregate: 'false',
     isGame: 'false',
     start: String(start),
     limit: String(STATS_PAGE_SIZE),
-    sort: JSON.stringify([{ property: 'playerId', direction: 'ASC' }]),
-    cayenneExp: seasonFilter(season, upTo),
+    sort: JSON.stringify([{ property: sort, direction: 'ASC' }]),
+    cayenneExp: seasonFilter(season),
+  })}`;
+
+/**
+ * A page of the season to date bounded at `upTo`: the per-game report aggregated over the dates seasonStartBound..upTo (isAggregate=true, isGame=true). Rows
+ * carry every statistic of the season report, rates included, but no seasonId and no teamAbbrevs; team rows are keyed by franchiseId / franchiseName, with no
+ * teamId (the API refuses a teamId sort here). Verified 2026-12-18 for the nine reports the pipeline uses: bounded after the newest game, every field equals the season report.
+ */
+export const seasonToDateUrl = (path: string, season: string, upTo: string, start: number, sort: string): string =>
+  `${STATS_BASE}/${path}?${new URLSearchParams({
+    isAggregate: 'true',
+    isGame: 'true',
+    start: String(start),
+    limit: String(STATS_PAGE_SIZE),
+    sort: JSON.stringify([{ property: sort, direction: 'ASC' }]),
+    cayenneExp: dateRangeFilter(seasonStartBound(season), upTo),
+  })}`;
+
+/** Fetch every page of a report sorted on the unique `key`. Throws unless exactly `total` distinct rows came back, the total held, and it is under the row cap. */
+export async function fetchPages(getJson: (url: string) => Promise<unknown>, label: string, key: string, url: (start: number) => string): Promise<{ rows: Json[]; firstPage: unknown }> {
+  const rows: Json[] = [];
+  let total: number | undefined;
+  let firstPage: unknown;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const body = await getJson(url(page * STATS_PAGE_SIZE));
+    if (page === 0) firstPage = body;
+    if (!isObj(body) || !Array.isArray(body.data) || !Number.isInteger(body.total)) throw new Error(`Stats API: ${label} response has no "data" array or integer "total"`);
+    if (total === undefined) total = body.total as number;
+    else if (body.total !== total) throw new Error(`Stats API: ${label} total changed during the fetch (${total} → ${String(body.total)})`);
+    for (const [i, r] of body.data.entries()) {
+      if (!isObj(r)) throw new Error(`Stats API: ${label} row ${page * STATS_PAGE_SIZE + i} is not an object`);
+      rows.push(r);
+    }
+    if (body.data.length < STATS_PAGE_SIZE || rows.length >= total) break;
+  }
+  if (total !== undefined && total >= STATS_ROW_CAP) throw new Error(`Stats API: ${label} reports ${total} rows, the API's cap: the result may be cut short`);
+  if (rows.length !== total) throw new Error(`Stats API: ${label} returned ${rows.length} rows; expected ${String(total)}`);
+  const ids = new Set(rows.map((r) => String(r[key])));
+  if (ids.size !== rows.length) throw new Error(`Stats API: ${label} returned ${rows.length - ids.size} duplicate ${key}s`);
+  return { rows, firstPage };
+}
+
+/** Identity fields that only the season report carries; the season-to-date aggregate takes them from it. */
+const IDENTITY_FIELDS = ['seasonId', 'teamAbbrevs', 'teamId', 'teamFullName'] as const;
+
+/**
+ * The season report bounded at `upTo`, in the season report's shape: the season-to-date aggregate's statistics, with the identity fields of the same player
+ * (playerId) or team (franchiseName = teamFullName, verified for all 32 teams 2026-12-18) from the unbounded season report. A player or team in the aggregate but
+ * not in the season report, or with more games in the bounded aggregate than in the whole season, means the two disagree: throws. One in the season report but
+ * not in the aggregate played only after `upTo` and is left out, as the bound requires.
+ */
+export function boundSeasonRows(path: string, season: readonly Json[], toDate: readonly Json[]): Json[] {
+  const team = path.startsWith('team/');
+  const keyOf = (r: Json, inSeason: boolean) => String(team ? (inSeason ? r.teamFullName : r.franchiseName) : r.playerId);
+  const bySeason = new Map(season.map((r) => [keyOf(r, true), r]));
+  return toDate.map((r) => {
+    const s = bySeason.get(keyOf(r, false));
+    if (!s) throw new Error(`Stats API: ${path} ${team ? 'team' : 'player'} ${keyOf(r, false)} is in the season-to-date aggregate but not in the season report`);
+    if (typeof r.gamesPlayed === 'number' && typeof s.gamesPlayed === 'number' && r.gamesPlayed > s.gamesPlayed) {
+      throw new Error(`Stats API: ${path} ${keyOf(r, false)} has ${r.gamesPlayed} games to date but ${s.gamesPlayed} in the season report`);
+    }
+    const identity: Json = {};
+    for (const f of IDENTITY_FIELDS) if (f in s && !(f in r)) identity[f] = s[f];
+    return { ...r, ...identity };
   });
-  return `${STATS_BASE}/skater/${report}?${p}`;
+}
+
+/** The sort key of a season-to-date aggregate: teams are keyed by franchise there. */
+export const seasonToDateSort = (path: string, sort: string): string => (path.startsWith('team/') ? 'franchiseId' : sort);
+
+/** The season-to-date aggregate's rows alone (no identity fields): what the cutoff's totals check compares. */
+export async function fetchSeasonToDate(getJson: (url: string) => Promise<unknown>, path: string, season: string, upTo: string, sort: string): Promise<Json[]> {
+  const key = seasonToDateSort(path, sort);
+  return (await fetchPages(getJson, `${path} to ${upTo}`, key, (start) => seasonToDateUrl(path, season, upTo, start, key))).rows;
+}
+
+/**
+ * A season report, the whole season to date or bounded at `upTo` (the completed-night cutoff), in the season report's shape. Bounded, it is the season report
+ * joined with the season-to-date aggregate (boundSeasonRows): the API refuses a season report with a gameDate clause since 2026-12-17.
+ */
+export async function fetchSeasonRows(getJson: (url: string) => Promise<unknown>, path: string, season: string, sort: string, upTo?: string): Promise<{ rows: Json[]; firstPage: unknown }> {
+  const whole = await fetchPages(getJson, path, sort, (start) => seasonReportUrl(path, season, start, sort));
+  if (!upTo) return whole;
+  return { rows: boundSeasonRows(path, whole.rows, await fetchSeasonToDate(getJson, path, season, upTo, sort)), firstPage: whole.firstPage };
+}
+
+export function statsPageUrl(report: StatsReport, season: string, start: number): string {
+  return seasonReportUrl(`skater/${report}`, season, start, 'playerId');
 }
 
 /** One page → its rows and the API's reported total. */
@@ -53,8 +156,8 @@ export function parseStatsPage(body: unknown, report: StatsReport): { rows: Json
 }
 
 /**
- * Fetch every page of a report. Throws unless exactly `total` distinct players
- * came back and the total didn't change mid-fetch.
+ * Fetch a skater season report, bounded at `upTo` when given (fetchSeasonRows). Throws unless exactly `total` distinct players came back and the total didn't
+ * change mid-fetch.
  */
 export async function fetchStatsReport(
   getJson: (url: string) => Promise<unknown>,
@@ -62,22 +165,7 @@ export async function fetchStatsReport(
   season: string,
   upTo?: string,
 ): Promise<{ rows: Json[]; firstPage: unknown }> {
-  const rows: Json[] = [];
-  let total: number | undefined;
-  let firstPage: unknown;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const body = await getJson(statsPageUrl(report, season, page * STATS_PAGE_SIZE, upTo));
-    if (page === 0) firstPage = body;
-    const parsed = parseStatsPage(body, report);
-    if (total === undefined) total = parsed.total;
-    else if (parsed.total !== total) throw new Error(`Stats API: ${report} total changed during the fetch (${total} → ${parsed.total})`);
-    rows.push(...parsed.rows);
-    if (parsed.rows.length < STATS_PAGE_SIZE || rows.length >= total) break;
-  }
-  if (rows.length !== total) throw new Error(`Stats API: ${report} returned ${rows.length} rows; expected ${String(total)}`);
-  const ids = new Set(rows.map((r) => r.playerId));
-  if (ids.size !== rows.length) throw new Error(`Stats API: ${report} returned ${rows.length - ids.size} duplicate players`);
-  return { rows, firstPage };
+  return fetchSeasonRows(getJson, `skater/${report}`, season, 'playerId', upTo);
 }
 
 function int(row: Json, key: string, report: StatsReport): number {

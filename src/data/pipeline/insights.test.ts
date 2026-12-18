@@ -42,7 +42,7 @@ describe('per-game reports: URLs and paging', () => {
     const u = new URL(rangeUrl('summary', '2026-11-22', '2026-11-25', 100));
     expect(JSON.parse(u.searchParams.get('sort')!)).toEqual([{ property: 'gameId', direction: 'ASC' }, { property: 'playerId', direction: 'ASC' }]);
     expect(u.searchParams.get('isGame')).toBe('true');
-    expect(u.searchParams.get('cayenneExp')).toBe('gameTypeId=2 and gameDate<="2026-11-25 23:59:59" and gameDate>="2026-11-22"');
+    expect(u.searchParams.get('cayenneExp')).toBe('gameDate<="2026-11-25 23:59:59" and gameDate>="2026-11-22" and gameTypeId=2');
     expect(JSON.parse(new URL(rangeUrl('teamPp', 'a', 'b', 0)).searchParams.get('sort')!)[1].property).toBe('teamId');
   });
 
