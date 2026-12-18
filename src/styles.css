@@ -1426,6 +1426,21 @@ html.card-open, html.card-open body { overflow: hidden; }
   .guided-row .btn { padding: 0 7px; gap: 4px; }
 }
 
+/* Bulk-add roster room (2026-12-18): the players an import could not add wait here while the user frees spots (IR first, drops only when IR cannot free enough). Reuses the guided rows. */
+.pending-adds { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.pending-adds .card-review { margin: 0; }
+.pending-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pending-title { font-size: 15px; margin: 0; }
+.pending-buttons { display: flex; gap: 6px; }
+.pending-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pending-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: 13px; }
+.pending-chip .icon-btn { min-width: 28px; min-height: 28px; }
+.pending-adds .notice { margin: 0; }
+.pending-adds .notice.ok-notice { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 30%, transparent); }
+.pending-group { display: flex; flex-direction: column; gap: 6px; }
+.pending-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pending-empty { margin: 0; }
+
 /* My Team and the Matchup opponent roster (Batch B): one compact row per player: star, name (team beneath on phones), positions, Drop and Move to IR / Activate. */
 .roster-list { list-style: none; margin: 0; padding: 0; }
 .rrow { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-top: 1px solid var(--border); }

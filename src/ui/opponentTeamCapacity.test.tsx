@@ -137,16 +137,18 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(alpha(box)).toEqual(['x*', 'y']);
   });
 
-  it('a paste import adds what fits and reports what did not; it never goes over the limit', () => {
+  it('a paste import adds what fits and keeps the rest waiting for roster room; it never goes over the limit', () => {
     const box = mount(world(1, ['x']));
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Yuri Young\nZane Zed\nWalt West\nDmitri Dale' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
     expect(alpha(box)).toEqual(['x', 'y', 'z']); // 1 + 4 asked, room for 2
-    expect(screen.getByText(/2 not added \(roster full\)/)).toBeTruthy();
-    expect(screen.getByText(/Roster is full\. Drop or move a player to IR/)).toBeTruthy();
-    expect(box.toast).toHaveBeenCalledWith('Roster is full. Drop or move a player to IR. 2 not added.');
+    expect(screen.getByText(/2 waiting for roster room/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '2 players not added yet' })).toBeTruthy();
+    expect(screen.getByText('Roster is full. Free 2 roster spots to add these players.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // a partial result is not a finished import
+    expect(box.toast).toHaveBeenCalledWith('Roster is full. 2 players not added yet: free roster spots to add them.');
   });
 
   it('a paste import into a team with room adds everything, as before', () => {
