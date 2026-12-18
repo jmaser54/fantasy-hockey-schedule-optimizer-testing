@@ -3508,7 +3508,8 @@ try {
       }, [siteKey]);
       if ((await pg.locator('.rrow').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
       await pg.reload({ waitUntil: 'domcontentloaded' });
-      await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
+      // 'attached': on phones an empty roster's header has no control to show and folds to zero height (visual audit 2026-12-18), so it is never "visible".
+      await pg.locator('.roster-head').waitFor({ state: 'attached', timeout: 30_000 });
       if ((await stored()) !== 0) fail(`${w}px the cleared roster came back after a reload`);
       if (native !== 0) fail(`${w}px Clear Roster opened a native browser dialog (${native})`);
       await ctx.close();
