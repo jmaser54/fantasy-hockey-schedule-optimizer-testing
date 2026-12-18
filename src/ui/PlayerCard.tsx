@@ -118,14 +118,13 @@ export function PlayerCardHost() {
 
 const compactDate = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 
-/** A team-change marker row (2026-12-16): a thin accent rule with `OLD → NEW · date` held in the sticky Date / Opp columns; the date is the new team's NHL roster date when the directory has it. */
+/** A team-change marker row: a thin accent rule with `OLD → NEW` held in the sticky Date / Opp columns. Team abbreviations only, never a date (owner requirement, 2026-12-18); the move's date only places the row. */
 function MoveRow({ move, span }: { move: TeamMove; span: number }) {
   return (
-    <tr className="card-move" title={move.date ? `${move.before} to ${move.after}: on the ${move.after} NHL roster from ${compactDate(move.date)}` : `${move.before} to ${move.after}`}>
+    <tr className="card-move" title={`${move.before} to ${move.after}`}>
       <th scope="row" colSpan={2} className="card-c-move">
         <span>
           {move.before} → {move.after}
-          {move.date && <> · {compactDate(move.date)}</>}
         </span>
       </th>
       <td colSpan={span} aria-hidden="true" />

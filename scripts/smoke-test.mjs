@@ -2020,12 +2020,14 @@ try {
         dates: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date')].map((c) => c.getAttribute('title')),
         played: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move):not(.card-off) .card-c-date')].map((c) => c.getAttribute('title')),
         moves: document.querySelectorAll('.card-table .card-move').length,
+        moveTexts: [...document.querySelectorAll('.card-table .card-move')].map((r) => r.textContent.trim()),
       }));
       const playedLog = moved.rows.filter((r) => r[4] === 'p').map((r) => r[0]).reverse();
       if (new Set(t.dates).size !== t.dates.length) fail(`${moved.name}'s card lists a date twice`);
       if (t.played.join() !== playedLog.join()) fail(`${moved.name}'s card played rows ${t.played.length} differ from the published log's ${playedLog.length}`);
       if (t.dates.length < moved.rows.length) fail(`${moved.name}'s card has ${t.dates.length} rows, fewer than the published log's ${moved.rows.length}`);
       if (t.moves < 1) fail(`${moved.name}'s card has no team-change marker`);
+      for (const m of t.moveTexts) if (!/^[A-Z]{2,3} → [A-Z]{2,3}$/.test(m)) fail(`${moved.name}'s team-change marker reads "${m}"; expected team abbreviations only, e.g. DET → MTL, with no date`);
       await pg.keyboard.press('Escape');
       console.log(`player card timeline OK: ${moved.name} (team move) lists ${t.dates.length} team games (${moved.rows.length} in the published log), every appearance once, ${t.moves} team-change marker(s)`);
     } else console.log('player card timeline: no skater with a dated team move today, check skipped');
