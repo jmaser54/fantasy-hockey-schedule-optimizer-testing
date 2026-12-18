@@ -429,3 +429,60 @@ describe('record accounts for every league category (2026-12-11)', () => {
     expect(sb.record).toMatchObject({ notProjected: 0, categories: 1 });
   });
 });
+
+describe('actual, projected and combined (2026-12-18)', () => {
+  // skater row with a given number of goals (hat tricks come from the night's goals)
+  const goals = (date: string, g: number | null): GameLogRow => sRow(date, 'p', [g, 1, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0, 0, 0, 1000]);
+  const hatRate = (games = 10) => ({ games, c: { g: 10, a: 5, hat: 1, toi: 10000 } as Record<string, number> });
+  const by = (sb: ReturnType<typeof buildScoreboard>, id: string) => sb.skaters.find((s) => s.id === id)!;
+
+  it('before the period starts every value is projected: HAT is rate x games, not n/a, and nobody is missing', () => {
+    const me = team(roster(a), { rates: new Map([['a', hatRate()]]) });
+    const sb = buildScoreboard({ gamesThrough: null, skaterCategories: ['g', 'hat'], goalieCategories: [], me, opponent: team(roster(x), { rates: new Map([['x', hatRate()]]) }) });
+    expect(by(sb, 'hat').me.toDate).toBe(0);
+    expect(by(sb, 'hat').me.remaining).toBeCloseTo(0.3, 12); // 0.1 per game x 3 games
+    expect(by(sb, 'hat').me.final).toBeCloseTo(0.3, 12);
+    expect(by(sb, 'hat').me.missing).toEqual([]);
+    expect(sb.record.undetermined).toBe(0);
+    const c = playerContributions(me, null, ['hat'])[0]!.categories.hat!;
+    expect(c.toDate).toBe(0);
+    expect(c.final).toBeCloseTo(0.3, 12);
+  });
+
+  it('mid-period: a skater who has not played yet is not missing in HAT; a 3-goal night is one actual hat trick', () => {
+    // a played D1 with 3 goals; x's team played D1 but x did not appear
+    const me = team(roster(a), { logs: new Map([['a', skaterLog(1, [goals(D1, 3)])]]), rates: new Map([['a', hatRate()]]) });
+    const opp = team(roster(x), { logs: new Map([['x', skaterLog(2, [sRow(D1, 'm')])]]), rates: new Map([['x', hatRate()]]) });
+    const sb = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g', 'hat'], goalieCategories: [], me, opponent: opp });
+    expect(by(sb, 'hat').me).toMatchObject({ toDate: 1, missing: [] });
+    expect(by(sb, 'hat').me.remaining).toBeCloseTo(0.2, 12);
+    expect(by(sb, 'hat').me.final).toBeCloseTo(1.2, 12);
+    expect(by(sb, 'hat').opponent).toMatchObject({ toDate: 0, missing: [] });
+    expect(by(sb, 'hat').opponent.final).toBeCloseTo(0.2, 12);
+    expect(by(sb, 'g').me).toEqual({ toDate: 3, remaining: 2, final: 5, missing: [] });
+  });
+
+  it('a night with no goals value leaves that skater\'s HAT unavailable (named, never a guess) while his other categories count', () => {
+    const me = team(roster(a), { logs: new Map([['a', skaterLog(1, [goals(D1, null)])]]), rates: new Map([['a', hatRate()]]) });
+    const sb = buildScoreboard({ gamesThrough: D1, skaterCategories: ['a', 'hat'], goalieCategories: [], me, opponent: team(roster(), {}) });
+    expect(by(sb, 'hat').me.missing).toEqual(['a']);
+    expect(by(sb, 'a').me).toMatchObject({ toDate: 1, missing: [] });
+  });
+
+  it('a fully played period is all actual: nothing remaining, final = actual', () => {
+    const log = skaterLog(1, [goals(D1, 1), goals(D2, 0), goals(D3, 2)]);
+    const me = team(roster(a), { logs: new Map([['a', log]]), rates: new Map([['a', hatRate()]]) });
+    const sb = buildScoreboard({ gamesThrough: D3, skaterCategories: ['g', 'hat', 'atoi'], goalieCategories: [], me, opponent: team(roster(), {}) });
+    expect(by(sb, 'g').me).toEqual({ toDate: 3, remaining: 0, final: 3, missing: [] });
+    expect(by(sb, 'hat').me).toEqual({ toDate: 0, remaining: 0, final: 0, missing: [] });
+    expect(by(sb, 'atoi').me).toMatchObject({ toDate: 1000, remaining: null, final: 1000 });
+    expect(playerContributions(me, D3, ['g'])[0]).toMatchObject({ actualGames: 3, remainingGames: 0 });
+  });
+
+  it('a night after gamesThrough is projected even when a row for it exists: data past the cutoff is never counted as actual', () => {
+    const log = skaterLog(1, [goals(D1, 1), goals(D2, 4)]); // D2 is past the cutoff
+    const me = team(roster(a), { logs: new Map([['a', log]]), rates: new Map([['a', hatRate()]]) });
+    const sb = buildScoreboard({ gamesThrough: D1, skaterCategories: ['g'], goalieCategories: [], me, opponent: team(roster(), {}) });
+    expect(by(sb, 'g').me).toEqual({ toDate: 1, remaining: 2, final: 3, missing: [] }); // 1 actual + 1.0 x 2 projected, never the 4 goals of D2
+  });
+});
