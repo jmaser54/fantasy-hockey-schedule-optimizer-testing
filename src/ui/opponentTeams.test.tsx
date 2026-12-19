@@ -112,6 +112,14 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(panel.querySelector('.panel-body')).toBeNull();
     expect(panel.nextElementSibling).toBe(screen.getByRole('region', { name: 'A Very Long Opponent Team Name Here, OK roster' }));
   });
+  it('an Opponent Team roster has no stars, so its footer leaves out the star sentence but keeps the IR note (visual audit 2026-12-18)', () => {
+    mount();
+    createTeam('Ryan');
+    searchAdd('Xavier');
+    expect(document.querySelector('.rrow .star')).toBeNull();
+    expect(screen.queryByText(/Starred players get priority/)).toBeNull();
+    expect(screen.getByText('IR players don’t count toward the roster limit.')).toBeTruthy();
+  });
   it('Add Team opens the form in place; Cancel and Escape close it without creating anything', () => {
     const { box } = mount();
     createTeam('Alpha');

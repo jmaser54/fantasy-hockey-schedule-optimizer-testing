@@ -48,6 +48,11 @@ const external = (box: HarnessBox, ops: { kind: 'add' | 'drop' | 'toIr' | 'activ
   act(() => box.dispatch({ type: 'rosterTransaction', plan: planFor(box.state, 'me', env, { type: 'apply', ops, enforceLimits: false }) }));
 
 describe('My Team rows (Batch B)', () => {
+  it('My Team rows have stars, and the footer keeps the full star and IR hint (visual audit 2026-12-18)', () => {
+    mount(team());
+    expect(rows()[0]!.querySelector('.star')).toBeTruthy();
+    expect(screen.getByText('★ Starred players get priority in automatically optimized lineups. Manual lineup changes take precedence. IR players don’t count toward the roster limit.')).toBeTruthy();
+  });
   it('one row per player: name, NHL team, positions, Drop and Move to IR (Activate for IR); no analytics', () => {
     mount(team());
     expect(rows()).toHaveLength(4);

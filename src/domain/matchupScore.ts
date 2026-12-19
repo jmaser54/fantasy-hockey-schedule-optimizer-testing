@@ -66,7 +66,8 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
   const acc = new Map<string, PlayerAcc>();
   const get = (id: string) => {
     let a = acc.get(id);
-    if (!a) acc.set(id, (a = { comps: Object.fromEntries(GAMELOG_SKATER_VALUES.map((k) => [k, 0])), actualGames: 0, remainingGames: 0 }));
+    // Every component starts at a real 0, hat tricks included (2026-12-18): a skater with no played game yet has scored no hat trick, so his actual part is 0, never "unavailable".
+    if (!a) acc.set(id, (a = { comps: { ...Object.fromEntries(GAMELOG_SKATER_VALUES.map((k) => [k, 0])), hat: 0 }, actualGames: 0, remainingGames: 0 }));
     return a;
   };
   for (const day of team.days) {
@@ -95,8 +96,9 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
         const v = row[5 + i] as N | undefined;
         a.comps![k] = a.comps![k] === null || a.comps![k] === undefined || v === null || v === undefined ? null : a.comps![k]! + v;
       });
-      const g = (row[5 + GAMELOG_SKATER_VALUES.indexOf('g')] as N | undefined) ?? 0;
-      a.comps.hat = (a.comps.hat ?? 0) + (g >= 3 ? 1 : 0);
+      // A hat trick is read from the night's goals; a night without a goals value leaves the hat-trick count unavailable too, never a guess.
+      const g = row[5 + GAMELOG_SKATER_VALUES.indexOf('g')] as N | undefined;
+      a.comps.hat = g === null || g === undefined || a.comps.hat === null || a.comps.hat === undefined ? null : a.comps.hat + (g >= 3 ? 1 : 0);
     }
   }
   return acc;

@@ -53,11 +53,20 @@ describe('Player Card team-change marker', () => {
     expect(marker.textContent).toBe('WPG → NSH');
   });
 
-  it('adds the NHL roster date when the directory\'s team history agrees with the games', async () => {
+  it('shows team abbreviations only, with no date, even when the directory has the NHL roster date (owner requirement 2026-12-18)', async () => {
     open(99, 'Nino Nash');
-    const marker = await within(screen.getByRole('dialog')).findByText(/WPG → NSH/);
-    expect(marker.textContent).toBe('WPG → NSH · 12/5');
-    expect(marker.closest('tr')!.getAttribute('title')).toBe('WPG to NSH: on the NSH NHL roster from 12/5');
+    const dialog = screen.getByRole('dialog');
+    const marker = await within(dialog).findByText(/WPG → NSH/);
+    expect(marker.textContent).toBe('WPG → NSH');
+    const tr = marker.closest('tr')!;
+    expect(tr.textContent).toBe('WPG → NSH');
+    expect(tr.getAttribute('title')).toBe('WPG to NSH');
+    expect(tr.textContent).not.toMatch(/\d+\/\d+|·/);
+    // The dated move still places the marker between the WPG and NSH games.
+    const rows = [...dialog.querySelectorAll('tbody tr')];
+    const at = rows.indexOf(tr);
+    expect(rows.slice(0, at).map((r) => r.querySelector('.card-c-date')?.textContent)).toEqual(['12/15', '12/13']);
+    expect(rows.slice(at + 1).map((r) => r.querySelector('.card-c-date')?.textContent)).toEqual(['11/28', '11/26']);
   });
 
   it('shows no marker for a player with one team', async () => {

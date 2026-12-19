@@ -53,6 +53,17 @@ export interface MatchupOpponent extends MatchupTeamState {
   /** The opponent's own dated roster changes (Matchup Planner 2.0, Batch 2) and transaction log: absent until the opponent has used a transaction. Never shared with the user's, and reset by a new matchup. */
   events?: RosterEvent[];
   txLog?: TxLog;
+  /** The saved Opponent Team this scenario was started from (2026-12-18), if any. The pool is a copy: nothing here ever writes the saved team. Cleared by a new matchup. */
+  source?: OpponentSource;
+}
+/**
+ * Where a scenario's opponent came from: a saved Opponent Team (`AppState.opponents`). `teamId` finds the team again (a rename keeps it), `name` is its name when copied (shown if the team is
+ * later deleted) and `stamp` is `rosterStamp` of the roster as copied, so the page can tell the saved team or the scenario's pool has changed since.
+ */
+export interface OpponentSource {
+  teamId: string;
+  name: string;
+  stamp: string;
 }
 export interface MatchupState {
   me: MatchupMe;
@@ -321,8 +332,34 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       ...loadAvailable(opp.available),
       ...(loadEvents(opp.events).length ? { events: loadEvents(opp.events) } : {}),
       ...(isObj(opp.txLog) && JSON.stringify(loadTxLog(opp.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(opp.txLog) } : {}),
+      ...loadSource(opp.source),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Starting a scenario from a saved Opponent Team (2026-12-18)
+
+/** A short fingerprint of a roster's entries (ids, IR, stars, position overrides, in order): equal stamps mean the same roster. Not security, only change detection. */
+export function rosterStamp(roster: readonly RosterEntry[]): string {
+  const text = JSON.stringify(roster);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${roster.length}:${h.toString(36)}`;
+}
+
+/**
+ * The scenario opponent started from a saved team: a deep copy of its roster, its name, and no lineups, dated changes, transaction log or availability assumptions (those belonged to the
+ * previous pool). Membership intervals are unused (no UI) and start empty. The saved team itself is not touched; later edits on either side never reach the other.
+ */
+export function opponentFromSavedTeam(team: { id: string; name: string; roster: readonly RosterEntry[] }): MatchupOpponent {
+  const roster = JSON.parse(JSON.stringify(team.roster)) as RosterEntry[];
+  return { name: team.name, roster, intervals: [], overrides: {}, source: { teamId: team.id, name: team.name, stamp: rosterStamp(roster) } };
+}
+
+function loadSource(v: unknown): { source?: OpponentSource } {
+  if (!isObj(v) || typeof v.teamId !== 'string' || !v.teamId || typeof v.name !== 'string' || typeof v.stamp !== 'string') return {};
+  return { source: { teamId: v.teamId, name: v.name.slice(0, 60), stamp: v.stamp } };
 }
 
 // ---------------------------------------------------------------------------

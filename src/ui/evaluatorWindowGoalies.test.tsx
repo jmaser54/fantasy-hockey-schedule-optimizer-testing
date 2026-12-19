@@ -245,6 +245,24 @@ describe('goalies on Player Rankings in a window: GP condition, sorting, pinning
     fireEvent.mouseDown(hit!.closest('li') as HTMLElement);
     await waitFor(() => expect(loadEvaluatorPrefs().pinned).toContain(22));
   });
+
+  // 2026-12-19: the close-on-blur timer (150 ms) of an earlier blur closed the list of a search that was focused and typed into again inside those 150 ms (the smoke test's team-move step: card closed and compare search refilled within ~100 ms).
+  it('a blur followed at once by focus and typing keeps the suggestions open', async () => {
+    mount('rankings');
+    await waitWindow();
+    const box = screen.getByLabelText('Add a comparison player');
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'Xeno' } });
+    expect(await screen.findAllByText('Gil Xeno')).toBeTruthy();
+    fireEvent.blur(box); // starts the 150 ms close
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'Gil X' } });
+    await new Promise((r) => setTimeout(r, 300)); // well past the first blur's timer
+    expect((await screen.findAllByText('Gil Xeno')).find((e) => e.closest('li'))).toBeTruthy();
+    // A real blur still closes the list.
+    fireEvent.blur(box);
+    await waitFor(() => expect(document.querySelector('.suggest')).toBeNull());
+  });
 });
 
 describe('goalies without the combined file (per-player fallback)', () => {

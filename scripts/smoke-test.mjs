@@ -9,7 +9,7 @@
  * the Player Evaluator (current and completed seasons) works, and nothing logs an error.
  * Exits non-zero on any failure.
  */
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { sharedStatProblems } from '../src/data/pipeline/sharedStats.ts';
 import { pairProblems, SNAPSHOT_IDS_REQUIRED } from '../src/data/snapshot.ts';
@@ -94,17 +94,36 @@ console.log(`live data OK: ${live.games.length} games, ${live.teams.length} team
 }
 
 // Player Cards game logs (2026-12-02): the live manifest and the player files are the same snapshot as the stats (retried like the pair above).
+// 2026-12-19 (after Refresh run 50497870493, a Player Card whose game log did not load): the manifest must also be this checkout's snapshot or a newer one (the same rule as the schedule
+// above, from the checkout's own public/data/gamelogs/manifest.json, which is the file this deploy was built from), and EVERY published player file must carry the stats' snapshot
+// (the rule `loadGameLog` enforces when a card opens), not a sample: a CDN serving some files of the previous deploy would otherwise only show up when a card happens to open one.
 {
+  const localManifest = JSON.parse(await readFile('public/data/gamelogs/manifest.json', 'utf8'));
+  // Only skaters this checkout has a game log for are expected live: the pipeline tolerates a few skaters without a log (§ game logs coverage, 1%), so a missing file is not by itself a defect.
+  const localLogs = new Set((await readdir('public/data/gamelogs')).filter((f) => /^\d+\.json$/.test(f)).map((f) => Number(f.replace('.json', ''))));
   let problem = 'not fetched';
   let stats;
   let manifest;
+  let checked = 0;
   for (let attempt = 1; attempt <= 10; attempt++) {
     try {
-      const get = async (u) => (await fetch(`${base}${u}?check=${Date.now()}`, { cache: 'no-store' })).json();
+      const get = async (u) => {
+        const res = await fetch(`${base}${u}?check=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`${u} → HTTP ${res.status}`);
+        return res.json();
+      };
       stats = await get('data/skater-stats.json');
       manifest = await get('data/gamelogs/manifest.json');
-      const sample = await Promise.all(stats.skaters.slice(0, 5).map((x) => get(`data/gamelogs/${x.nhlId}.json`)));
-      problem = manifest.snapshotId !== stats.snapshotId || manifest.statsFetchedAt !== stats.fetchedAt ? `manifest ${manifest.snapshotId} vs stats ${stats.snapshotId}` : sample.find((f) => f.snapshotId !== stats.snapshotId) ? 'a game log file is another snapshot' : '';
+      if (manifest.snapshotId !== stats.snapshotId || manifest.statsFetchedAt !== stats.fetchedAt) problem = `manifest ${manifest.snapshotId} vs stats ${stats.snapshotId}`;
+      else if (Date.parse(manifest.statsFetchedAt) < Date.parse(localManifest.statsFetchedAt)) problem = `the live game logs (${manifest.snapshotId}) are older than this checkout's (${localManifest.snapshotId})`;
+      else {
+        // Every skater's file that this checkout has: 32 at a time.
+        const ids = stats.skaters.map((x) => x.nhlId).filter((id) => localLogs.has(id));
+        const other = [];
+        for (let i = 0; i < ids.length; i += 32) other.push(...(await Promise.all(ids.slice(i, i + 32).map(async (id) => ({ id, f: await get(`data/gamelogs/${id}.json`).catch((e) => ({ error: e.message })) })))).filter(({ f }) => f.error || f.snapshotId !== stats.snapshotId));
+        checked = ids.length;
+        problem = other.length ? `${other.length} of ${ids.length} game log files are not the stats' snapshot or could not be read (first: ${other[0].id} ${other[0].f.error ?? `snapshot ${other[0].f.snapshotId}`})` : '';
+      }
     } catch (err) {
       problem = `could not fetch the game logs: ${err.message}`;
     }
@@ -113,7 +132,7 @@ console.log(`live data OK: ${live.games.length} games, ${live.teams.length} team
     await sleep(15_000);
   }
   if (problem) fail(`the live game logs are not one snapshot with the stats: ${problem}`);
-  console.log(`game logs OK: ${manifest.players} players, through ${manifest.gamesThrough}, snapshot ${manifest.snapshotId} (the stats' snapshot)`);
+  console.log(`game logs OK: ${manifest.players} players, through ${manifest.gamesThrough}, snapshot ${manifest.snapshotId} (the stats' snapshot; this checkout's ${localManifest.snapshotId}); all ${checked} skater files this checkout has were read and are on that snapshot`);
 }
 
 // Insights inputs (testing) live in the repository (data/derived/) and are validated by check-data.ts; since 2026-11-30
@@ -132,6 +151,65 @@ console.log(`live data OK: ${live.games.length} games, ${live.teams.length} team
 
 // 2. Drive the app.
 const browser = await chromium.launch();
+
+// Page errors of every page, kept so a failing Player Card wait can report them (2026-12-19).
+const pageDiag = new WeakMap();
+const trackPage = (p) => {
+  const d = { errors: [] };
+  pageDiag.set(p, d);
+  // The init scripts above read localStorage on about:blank documents, where Chromium denies it: known noise, not an app error, left out so it cannot be mistaken for the cause.
+  p.on('pageerror', (e) => { if (!/Failed to read the 'localStorage' property from 'Window': Access is denied/.test(e.message)) d.errors.push(`pageerror: ${e.message}`); });
+  p.on('console', (m) => { if (m.type() === 'error') d.errors.push(`console: ${m.text()}`); });
+};
+const newContextOf = browser.newContext.bind(browser);
+browser.newContext = async (...args) => { const c = await newContextOf(...args); c.on('page', trackPage); return c; };
+
+/**
+ * Waits for an open Player Card's game table, and says WHAT is wrong when it does not come (2026-12-19; Refresh run 50497870493 only said "waiting for .card-table" after 15 s).
+ * `.card-table` needs the player's game log (two requests, manifest and player file, whose snapshot ids must agree: `loadGameLog`), a built timeline and at least one selected category.
+ * The wait ends as soon as the card has left "Loading…": with the table, or with its own note (no data, could not be loaded, no categories), which is then reported as it is.
+ * The timeout is unchanged (15 s): it only ever decides "still loading", and that is reported with the requests the card made.
+ */
+async function cardTable(pg, label, timeout = 15_000) {
+  const verdict = await pg
+    .waitForFunction(() => {
+      if (document.querySelector('.card-table')) return 'table';
+      if (!document.querySelector('[role="dialog"].player-card')) return 'closed';
+      const note = document.querySelector('[role="dialog"].player-card .card-note')?.textContent?.trim();
+      return note && !/^Loading/.test(note) ? `note: ${note}` : false;
+    }, null, { timeout })
+    .then((h) => h.jsonValue(), () => 'still loading');
+  if (verdict === 'table') return;
+  const note = await pg.evaluate(() => [...document.querySelectorAll('[role="dialog"].player-card .card-note')].map((n) => n.textContent.trim()).join(' | ')).catch(() => '');
+  const requests = await pg
+    .evaluate(() => performance.getEntriesByType('resource').filter((e) => /\/data\/(gamelogs|player-rater)/.test(e.name)).map((e) => `${e.name.split('/data/')[1].replace(/\?.*$/, '')} HTTP ${e.responseStatus || '?'} ${Math.round(e.duration)} ms`).slice(-8))
+    .catch(() => []);
+  // The same two files the card reads, once more from the page, with their snapshot ids.
+  const reread = await pg
+    .evaluate(async () => {
+      const id = [...performance.getEntriesByType('resource')].map((e) => /\/gamelogs\/(\d+)\.json/.exec(e.name)?.[1]).filter(Boolean).at(-1);
+      const root = new URL('data/', document.baseURI).href;
+      const read = async (u) => {
+        try {
+          const r = await fetch(u, { cache: 'no-cache' });
+          const j = r.ok ? await r.json() : null;
+          return `HTTP ${r.status}${j ? ` snapshot ${j.snapshotId}` : ''}`;
+        } catch (e) {
+          return `failed: ${e.message}`;
+        }
+      };
+      return { id, manifest: await read(`${root}gamelogs/manifest.json`), file: id ? await read(`${root}gamelogs/${id}.json`) : 'no game log file was requested' };
+    })
+    .catch((e) => ({ error: e.message }));
+  const errors = pageDiag.get(pg)?.errors ?? [];
+  fail(
+    `${label}: no game table in the Player Card (${verdict}).\n` +
+      `  card note: ${note || '(none)'}\n` +
+      `  game log requests: ${requests.length ? requests.join('; ') : '(none seen)'}\n` +
+      `  read again now: manifest ${reread.manifest ?? reread.error}; player file ${reread.id ?? '?'} ${reread.file ?? ''}\n` +
+      `  browser errors: ${errors.length ? errors.slice(0, 3).join(' / ') : '(none)'}`,
+  );
+}
 // A context (not browser.newPage) so a second tab can share this tab's saved data.
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
@@ -1816,7 +1894,7 @@ try {
       await press(pg, link, touch);
       await dialog(pg).waitFor({ timeout: 10_000 });
       if ((await dialog(pg).getAttribute('aria-label')) !== skaterName || !(await dialog(pg).locator('h2', { hasText: skaterName }).count())) fail(`${label}: the card is not titled with the player's name ${skaterName}`);
-      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      await cardTable(pg, `${label}: skater card (${skaterName})`);
       const info = await pg.evaluate(() => {
         const sc = document.querySelector('.card-scroll');
         const heads = [...document.querySelectorAll('.card-table thead th')].map((t) => t.textContent);
@@ -1934,7 +2012,7 @@ try {
       const gLink = pg.locator('.eval-table tbody tr', { hasText: goalieName }).locator('.name-link').first();
       await gLink.waitFor({ timeout: 15_000 });
       await press(pg, gLink, touch);
-      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      await cardTable(pg, `${label}: goalie card`);
       const g = await pg.evaluate(() => { const labels = [...document.querySelectorAll('.card-table thead th')].slice(2).map((t) => t.textContent); const rows = [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move)')].map((r) => [...r.children].slice(2).map((c) => c.textContent)); return { labels, season: [...document.querySelector('.card-season-row').children].map((c) => c.textContent), cells: labels.map((_, i) => rows.map((r) => r[i])), bubble: Math.round(document.querySelector('.card-rk').getBoundingClientRect().width * 10) / 10, bubbleH: Math.round(document.querySelector('.card-rk').getBoundingClientRect().height * 10) / 10, head: document.querySelector('.card-head').innerText.replace(/\n/g, ' '), metrics: document.querySelector('.card-metrics').innerText.replace(/\s+/g, ' ') }; });
       if (g.labels.join(',') !== 'GS,W,L,OTL,SV,GA,SV%,GAA,SO') fail(`${label}: the goalie card columns are ${g.labels}`);
       {
@@ -1994,11 +2072,30 @@ try {
       await pg.locator('[role="dialog"].player-card').waitFor({ state: 'detached', timeout: 5_000 });
       await pg.waitForFunction(() => document.activeElement?.classList.contains('name-link'), null, { timeout: 5_000 }).catch(() => fail('closing the Player Card did not return focus to the name that opened it'));
     };
+    // Picks a player from the compare search's suggestions and, when no suggestion ever appears, says what the page showed (2026-12-19: one local run timed out here, 30 s on "waiting for .suggest li" for the team-move skater, with no way to tell why).
+    // The wait and its 30 s timeout are the same as before; only the failure message is new.
+    const pickSuggestion = async (name, label) => {
+      try {
+        await pg.locator('.suggest li', { hasText: name }).first().click();
+      } catch (err) {
+        const d = await pg
+          .evaluate(() => ({
+            value: document.querySelector('input[aria-label="Add a comparison player"]')?.value,
+            focus: document.activeElement?.outerHTML.slice(0, 120),
+            suggestions: [...document.querySelectorAll('.suggest li')].map((l) => l.textContent.trim()).slice(0, 6),
+            pinned: [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].map((r) => r.querySelector('.name-link')?.textContent.trim() ?? r.innerText.slice(0, 20)),
+            dialogOpen: !!document.querySelector('[role="dialog"]'),
+            rows: document.querySelectorAll('.rank-table tbody tr').length,
+          }))
+          .catch((e) => ({ error: e.message }));
+        fail(`${label}: no suggestion for ${name} (${err.message.split('\n')[0]})\n  search box: ${JSON.stringify(d.value)}; focus: ${d.focus}\n  suggestions shown: ${JSON.stringify(d.suggestions)}; already pinned: ${JSON.stringify(d.pinned)}; a dialog is open: ${d.dialogOpen}; table rows: ${d.rows}${d.error ? `; ${d.error}` : ''}`);
+      }
+    };
     await search.fill(missed.name);
-    await pg.locator('.suggest li', { hasText: missed.name }).first().click();
+    await pickSuggestion(missed.name, 'the compare search (missed games)');
     const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
     await link.click();
-    await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+    await cardTable(pg, `the card of ${missed.name} (missed games)`);
     const cols = await pg.evaluate(() => [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move)')].map((r) => ({ missed: r.classList.contains('card-off'), cells: [...r.children].slice(2).map((c) => c.textContent) })));
     const expectedMissed = missed.rows.filter((r) => r[4] === 'm').length;
     const shown = cols.filter((c) => c.missed);
@@ -2019,19 +2116,21 @@ try {
     }
     if (moved) {
       await search.fill(moved.name);
-      await pg.locator('.suggest li', { hasText: moved.name }).first().click();
+      await pickSuggestion(moved.name, 'the compare search (team move)');
       await pg.locator('.rank-table tbody.pinned-rows tr', { hasText: moved.name }).locator('.name-link').first().click();
-      await pg.locator('.card-table').waitFor({ timeout: 15_000 });
+      await cardTable(pg, `the card of ${moved.name} (team move)`);
       const t = await pg.evaluate(() => ({
         dates: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move) .card-c-date')].map((c) => c.getAttribute('title')),
         played: [...document.querySelectorAll('.card-table tbody tr:not(.card-season-row):not(.card-move):not(.card-off) .card-c-date')].map((c) => c.getAttribute('title')),
         moves: document.querySelectorAll('.card-table .card-move').length,
+        moveTexts: [...document.querySelectorAll('.card-table .card-move')].map((r) => r.textContent.trim()),
       }));
       const playedLog = moved.rows.filter((r) => r[4] === 'p').map((r) => r[0]).reverse();
       if (new Set(t.dates).size !== t.dates.length) fail(`${moved.name}'s card lists a date twice`);
       if (t.played.join() !== playedLog.join()) fail(`${moved.name}'s card played rows ${t.played.length} differ from the published log's ${playedLog.length}`);
       if (t.dates.length < moved.rows.length) fail(`${moved.name}'s card has ${t.dates.length} rows, fewer than the published log's ${moved.rows.length}`);
       if (t.moves < 1) fail(`${moved.name}'s card has no team-change marker`);
+      for (const m of t.moveTexts) if (!/^[A-Z]{2,3} → [A-Z]{2,3}$/.test(m)) fail(`${moved.name}'s team-change marker reads "${m}"; expected team abbreviations only, e.g. DET → MTL, with no date`);
       await closeCard();
       console.log(`player card timeline OK: ${moved.name} (team move) lists ${t.dates.length} team games (${moved.rows.length} in the published log), every appearance once, ${t.moves} team-change marker(s)`);
     } else console.log('player card timeline: no skater with a dated team move today, check skipped');
@@ -3514,7 +3613,8 @@ try {
       }, [siteKey]);
       if ((await pg.locator('.rrow').count()) !== 0 || (await clearBtn.count()) !== 0) fail(`${w}px Remove all left roster rows or the Clear Roster button`);
       await pg.reload({ waitUntil: 'domcontentloaded' });
-      await pg.locator('.roster-head').waitFor({ timeout: 30_000 });
+      // 'attached': on phones an empty roster's header has no control to show and folds to zero height (visual audit 2026-12-18), so it is never "visible".
+      await pg.locator('.roster-head').waitFor({ state: 'attached', timeout: 30_000 });
       if ((await stored()) !== 0) fail(`${w}px the cleared roster came back after a reload`);
       if (native !== 0) fail(`${w}px Clear Roster opened a native browser dialog (${native})`);
       await ctx.close();
