@@ -1464,6 +1464,13 @@ function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; goalies?:
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // The list closes 150 ms after a blur (so a click on a suggestion lands first); focusing or typing again inside that time cancels the pending close (2026-12-19).
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keepOpen = () => {
+    clearTimeout(closeTimer.current);
+    setOpen(true);
+  };
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   const pool = useMemo<SearchHit[]>(() => [...props.skaters, ...(props.goalies ?? [])], [props.skaters, props.goalies]);
   const results = useMemo(() => searchPlayers(q, pool, props.exclude), [q, pool, props.exclude]);
   const pick = (s: SearchHit | undefined) => {
@@ -1481,10 +1488,13 @@ function ComparisonSearch(props: { skaters: readonly SkaterStatLine[]; goalies?:
         onChange={(e) => {
           setQ(e.target.value);
           setActive(0);
-          setOpen(true);
+          keepOpen();
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onFocus={keepOpen}
+        onBlur={() => {
+          clearTimeout(closeTimer.current);
+          closeTimer.current = setTimeout(() => setOpen(false), 150);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') setActive((a) => Math.min(a + 1, results.length - 1));
           else if (e.key === 'ArrowUp') setActive((a) => Math.max(a - 1, 0));
