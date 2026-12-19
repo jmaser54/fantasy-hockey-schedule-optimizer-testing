@@ -1988,6 +1988,12 @@ try {
     await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await setMinGp(pg, '0');
     const search = pg.getByLabel('Add a comparison player');
+    // Closing a card removes the dialog and then, in a 0 ms timer, returns focus to the name that opened it (PlayerCard.tsx). Wait for both before touching the search box: a focus move that lands after search.fill() blurs the box and closes its suggestions (Refresh run 50430660278).
+    const closeCard = async () => {
+      await pg.keyboard.press('Escape');
+      await pg.locator('[role="dialog"].player-card').waitFor({ state: 'detached', timeout: 5_000 });
+      await pg.waitForFunction(() => document.activeElement?.classList.contains('name-link'), null, { timeout: 5_000 }).catch(() => fail('closing the Player Card did not return focus to the name that opened it'));
+    };
     await search.fill(missed.name);
     await pg.locator('.suggest li', { hasText: missed.name }).first().click();
     const link = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: missed.name }).locator('.name-link').first();
@@ -2000,7 +2006,7 @@ try {
     if (cols.length !== missed.rows.length) fail(`the card has ${cols.length} columns for ${missed.rows.length} team games in the log`);
     const playedCols = cols.filter((c) => !c.missed);
     if (!playedCols.every((c) => c.cells.every((x) => x !== '—'))) fail('a game the player appeared in shows — instead of numbers');
-    await pg.keyboard.press('Escape');
+    await closeCard();
     // A skater with a dated team move (2026-12-16): the card lists his teams' games across the move, one row per date, every appearance as published, and a team-change marker.
     let moved;
     for (const s of stats.skaters.filter((x) => x.gamesPlayed >= 3)) {
@@ -2026,7 +2032,7 @@ try {
       if (t.played.join() !== playedLog.join()) fail(`${moved.name}'s card played rows ${t.played.length} differ from the published log's ${playedLog.length}`);
       if (t.dates.length < moved.rows.length) fail(`${moved.name}'s card has ${t.dates.length} rows, fewer than the published log's ${moved.rows.length}`);
       if (t.moves < 1) fail(`${moved.name}'s card has no team-change marker`);
-      await pg.keyboard.press('Escape');
+      await closeCard();
       console.log(`player card timeline OK: ${moved.name} (team move) lists ${t.dates.length} team games (${moved.rows.length} in the published log), every appearance once, ${t.moves} team-change marker(s)`);
     } else console.log('player card timeline: no skater with a dated team move today, check skipped');
     // A player without an NHL id has no card link (My Roster).
