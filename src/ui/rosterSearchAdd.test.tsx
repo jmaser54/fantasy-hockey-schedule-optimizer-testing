@@ -10,7 +10,7 @@ import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 
 afterEach(cleanup);
 
-/** Search additions are roster transactions (limits enforced, a dated event); paste and screenshot imports stay warning-only `addPlayers`. */
+/** Search additions are roster transactions (limits enforced, a dated event); paste and screenshot imports are `addPlayers` (no dated events) limited to the players that fit (2026-12-18). */
 const start = vi.fn();
 function Scoped({ scope, children }: { scope: (root: AppCtx) => AppCtx; children: React.ReactNode }) {
   const root = useApp();
@@ -53,14 +53,25 @@ describe('search additions versus imports', () => {
     expect(s.rosterEvents.some((e) => e.playerId === 'd' && e.id === 't1.0.e')).toBe(true);
     expect(box.toast).toHaveBeenCalledWith('Added Dmitri Dale');
   });
-  it('a pasted import of the same player over the limit is accepted (warning-only) and creates no transaction', () => {
+  it('a pasted import of the same player over the limit waits for roster room (2026-12-18: imports obey the limit): the roster is unchanged and the pending import is saved', () => {
     const box = open(4);
+    const before = box.state!;
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
+    fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Dmitri Dale' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
+    expect(box.state!.roster).toBe(before.roster); // only the pending import is saved
+    expect(box.state!.txLog).toBe(before.txLog);
+    expect(box.state!.pendingImport).toEqual({ ids: ['d'], picks: {} });
+    expect(screen.getByRole('region', { name: 'Players waiting for roster room' })).toBeTruthy();
+    expect(screen.getByText('Roster is full. Free 1 roster spot to add this player.')).toBeTruthy();
+  });
+  it('a pasted import within the limit is still the import baseline: no transaction, no dated events', () => {
+    const box = open(5);
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Dmitri Dale' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
     const s = box.state!;
     expect(s.roster.map((e) => e.playerId)).toContain('d');
-    expect(s.roster).toHaveLength(5); // over the limit of 4: shown as a warning elsewhere
     expect(s.txLog.txs).toHaveLength(0);
     expect(s.rosterEvents).toEqual([]);
   });

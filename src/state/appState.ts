@@ -1,3 +1,4 @@
+import { loadPendingImport, type PendingImport } from '../domain/pendingAdds.ts';
 import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, NEW_USER_LEAGUE, isLeagueComplete, validateLeague } from '../domain/league.ts';
 import { loadEligibility, type EligibilityOverrides } from '../domain/eligibility.ts';
@@ -7,7 +8,7 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
   type MatchupState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -76,6 +77,8 @@ export interface AppState {
   matchup: MatchupState;
   /** The user's persistent Opponent Teams (Batch C): the other fantasy teams of their league, each with its own roster. Independent of `roster` and of `matchup.opponent`. */
   opponents: OpponentTeam[];
+  /** My Team's pending import (2026-12-18): players an import could not fit, waiting for roster room, and the user's IR / Drop choices. Absent: none. */
+  pendingImport?: PendingImport;
 }
 
 /**
@@ -86,6 +89,8 @@ export interface OpponentTeam {
   id: string;
   name: string;
   roster: RosterEntry[];
+  /** This team's own pending import (2026-12-18); see `AppState.pendingImport`. */
+  pendingImport?: PendingImport;
 }
 export const OPPONENT_TEAMS_MAX = 30;
 
@@ -199,6 +204,8 @@ export type Action =
   | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
+  /** Start the scenario opponent from a saved Opponent Team (2026-12-18): its roster and name are copied into `matchup.opponent`, replacing the pool and its lineups. Touches only `matchup`; a missing or empty team changes nothing. */
+  | { type: 'matchupUseSavedTeam'; teamId: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
   | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
@@ -211,6 +218,8 @@ export type Action =
   | { type: 'opponentRoster'; id: string; action: OpponentRosterAction }
   /** A roster transaction for one Opponent Team (owner request 2026-12-16): a plan made by `planTeamRoster` (the shared planner, the league's roster and IR limits), committed atomically as the plain roster it leaves. Stale, invalid or cross-team plans, and any player another persistent team has, change nothing. */
   | { type: 'opponentTransaction'; id: string; plan: TransactionPlan; today?: ISODate }
+  /** Sets (or with null / no players, clears) a team's pending import: My Team's, or the Opponent Team `team`'s. Touches nothing else. */
+  | { type: 'setPendingImport'; value: PendingImport | null; team?: string }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
 
@@ -457,6 +466,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
     }
+    case 'matchupUseSavedTeam': {
+      const team = state.opponents.find((t) => t.id === action.teamId);
+      if (!team || team.roster.length === 0) return state;
+      return { ...state, matchup: { ...state.matchup, opponent: opponentFromSavedTeam(team) } };
+    }
     case 'matchupReplaceId':
       return { ...state, matchup: migrateMatchupId(state.matchup, action.from, action.to) };
     case 'opponentCreate': {
@@ -469,6 +483,24 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const team = state.opponents.find((t) => t.id === action.id);
       if (!team || team.name === name || teamNameIssue(state, name, action.id)) return state;
       return { ...state, opponents: state.opponents.map((t) => (t.id === action.id ? { ...t, name } : t)) };
+    }
+    case 'setPendingImport': {
+      const value = action.value && action.value.ids.length ? { ids: [...action.value.ids], picks: { ...action.value.picks } } : undefined;
+      if (action.team === undefined) {
+        if (!value && !state.pendingImport) return state;
+        const { pendingImport: _drop, ...rest } = state;
+        return value ? { ...rest, pendingImport: value } : rest;
+      }
+      const team = state.opponents.find((t) => t.id === action.team);
+      if (!team || (!value && !team.pendingImport)) return state;
+      return {
+        ...state,
+        opponents: state.opponents.map((t) => {
+          if (t.id !== team.id) return t;
+          const { pendingImport: _drop, ...rest } = t;
+          return value ? { ...rest, pendingImport: value } : rest;
+        }),
+      };
     }
     case 'opponentDelete':
       return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;
@@ -631,7 +663,8 @@ function loadOpponents(v: unknown): OpponentTeam[] {
     names.add(name.toLowerCase());
     const roster = (loadRoster(t.roster) ?? []).filter((e) => !players.has(e.playerId));
     for (const e of roster) players.add(e.playerId);
-    out.push({ id: t.id, name, roster });
+    const pendingImport = loadPendingImport(t.pendingImport);
+    out.push({ id: t.id, name, roster, ...(pendingImport ? { pendingImport } : {}) });
   }
   return out;
 }
@@ -713,6 +746,8 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
     matchup: emptyMatchup(),
     opponents: loadOpponents(data.opponents),
   };
+  const pendingImport = loadPendingImport(data.pendingImport);
+  if (pendingImport) state.pendingImport = pendingImport;
   state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
