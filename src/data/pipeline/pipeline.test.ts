@@ -43,10 +43,20 @@ describe('NHL parsers', () => {
       '20262027',
     );
     expect(r.games).toEqual([
-      { id: '2', date: '2026-10-01', home: 'TOR', away: 'MTL' },
-      { id: '4', date: '2026-10-05', home: 'BOS', away: 'TOR' }, // derived from UTC + Eastern offset
+      { id: '2', date: '2026-10-01', home: 'TOR', away: 'MTL', start: '2026-10-01T23:00:00Z' },
+      { id: '4', date: '2026-10-05', home: 'BOS', away: 'TOR', start: '2026-10-06T02:30:00Z' }, // date derived from UTC + Eastern offset
     ]);
     expect(r.skipped).toEqual([{ id: '3', reason: 'schedule state PPD' }]);
+  });
+  it('keeps the start time only when the feed gives a valid UTC instant (never guessed)', () => {
+    const r = parseClubSchedule({ games: [
+      game(1, '2026-10-01', 'TOR', 'MTL', { startTimeUTC: '2026-10-01T23:00:00.000Z' }),
+      game(2, '2026-10-02', 'TOR', 'MTL', { startTimeUTC: undefined }),
+      game(3, '2026-10-03', 'TOR', 'MTL', { startTimeUTC: '2026-10-03 19:00' }),
+      game(4, '2026-10-04', 'TOR', 'MTL', { startTimeUTC: '2026-13-45T25:00:00Z' }),
+    ] }, '20262027');
+    expect(r.games.map((g) => g.start)).toEqual(['2026-10-01T23:00:00Z', undefined, undefined, undefined]);
+    expect('start' in r.games[1]!).toBe(false);
   });
   it('reports each kept game\'s NHL gameState ("" when absent) for the completed-night cutoff', () => {
     const r = parseClubSchedule({ games: [game(2, '2026-10-01', 'TOR', 'MTL', { gameState: 'OFF' }), game(4, '2026-10-05', 'BOS', 'TOR', { gameState: 'LIVE' }), game(5, '2026-10-06', 'BOS', 'TOR')] }, '20262027');
@@ -66,6 +76,12 @@ describe('NHL parsers', () => {
     expect(ok.errors).toEqual([]);
     const conflict = mergeClubSchedules(new Map([['TOR', [a]], ['MTL', [{ ...a, date: '2027-03-02' }]]]));
     expect(conflict.errors[0]).toMatch(/differs/);
+    // The start time survives the merge; when the two clubs' feeds disagree it is dropped rather than guessed.
+    const t = { ...a, start: '2027-03-01T23:00:00Z' };
+    expect(mergeClubSchedules(new Map([['TOR', [{ ...t }]], ['MTL', [{ ...t }]]])).games).toEqual([t]);
+    const moved = mergeClubSchedules(new Map([['TOR', [{ ...t }]], ['MTL', [{ ...t, start: '2027-03-01T22:00:00Z' }]]]));
+    expect(moved.errors).toEqual([]);
+    expect(moved.games[0]!.start).toBeUndefined();
     const missing = mergeClubSchedules(new Map([['TOR', [a]], ['MTL', []]]));
     expect(missing.errors[0]).toMatch(/missing from MTL/);
   });
@@ -88,6 +104,17 @@ describe('dataset validation', () => {
   it('flags duplicate games, double-booked teams and wrong game counts', () => {
     const base = { version: 1, season: 's', fetchedAt: '', source: '', teams };
     expect(validateSchedule({ ...base, games: [{ id: '1', date: '2027-03-01', home: 'A', away: 'B' }] }).errors).toEqual([]);
+    // Start time is optional; when present it is a whole-second UTC instant on the game's Eastern date.
+    const withStart = (start: unknown) => validateSchedule({ ...base, games: [{ id: '1', date: '2027-03-01', home: 'A', away: 'B', start } as never] }).errors;
+    expect(withStart('2027-03-01T23:30:00Z')).toEqual([]);
+    expect(withStart('2027-03-02T02:30:00Z')).toEqual([]); // 9:30pm Eastern is still March 1
+    expect(withStart('2027-03-02T05:30:00Z')[0]).toMatch(/not on its date 2027-03-01 in Eastern time/);
+    expect(withStart('soon')[0]).toMatch(/malformed start/);
+    expect(withStart(1700000000)[0]).toMatch(/malformed start/);
+    // Partial coverage is a warning, none or all is silent.
+    const two = [{ id: '1', date: '2027-03-01', home: 'A', away: 'B', start: '2027-03-01T23:30:00Z' }, { id: '2', date: '2027-03-02', home: 'A', away: 'B' }];
+    expect(validateSchedule({ ...base, games: two }).warnings.join()).toMatch(/1 of 2 games have no start time/);
+    expect(validateSchedule({ ...base, games: two.slice(1) }).warnings.join()).not.toMatch(/start time/);
     const dup = validateSchedule({
       ...base,
       games: [

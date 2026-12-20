@@ -1626,3 +1626,23 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-choice-actions .btn { flex: 1 1 0; min-width: 0; min-height: 40px; background: var(--surface); border-color: color-mix(in srgb, var(--text) 35%, var(--border)); color: var(--text); font-weight: 600; } /* equal, neutral outlined choices side by side; the blue fill is for primary actions */
 .mp-choice-actions .btn:hover, .mp-choice-actions .btn[aria-pressed='true'] { background: var(--surface-2); }
 .mp-choice .mp-saved { margin-top: 12px; }
+
+/* First-game reminder (2026-12-22): on the brand's header row, right-aligned, subtle. On phones the label and the time stack in two short lines so the row stays one line beside the brand. */
+.topbar > .topbar-inner { display: flex; align-items: center; column-gap: 12px; }
+.first-game { margin-left: auto; flex: 0 1 auto; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.first-game .fg-time { font-weight: 600; color: var(--text); }
+@media (max-width: 600px) {
+  .topbar > .topbar-inner { flex-wrap: nowrap; padding-bottom: 6px; }
+  .first-game { display: flex; flex-direction: column; align-items: flex-end; font-size: 11px; line-height: 1.2; }
+  .first-game .fg-sep { display: none; }
+  .first-game .fg-time { font-size: 13px; }
+}
+/* Phones (2026-12-22): the six product areas share the full row width and fit without scrolling, so Settings is never clipped; the labels keep their two-line wrap, a little smaller as the screen narrows (12px up to 430px, 11px up to 380px). */
+@media (max-width: 430px) {
+  .tabbar .area-row { gap: 0; }
+  .areas { flex: 1 1 auto; justify-content: space-between; }
+  .area { padding: 6px 2px; font-size: 12px; }
+}
+@media (max-width: 380px) {
+  .area { font-size: 11px; }
+}

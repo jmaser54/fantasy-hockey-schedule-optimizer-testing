@@ -45,6 +45,13 @@ export interface ParsedClubSchedule {
   states: Record<string, string>;
 }
 
+/** The feed's `startTimeUTC` as a whole-second UTC instant ("2026-10-08T23:00:00Z"); undefined when it is missing or not a valid UTC instant (the time is then left out, never guessed). */
+export function startOf(v: unknown): string | undefined {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v)) return undefined;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString().replace('.000Z', 'Z');
+}
+
 /** /club-schedule-season/{TEAM}/{season} → that team's regular-season games. */
 export function parseClubSchedule(body: unknown, season: string): ParsedClubSchedule {
   if (!isObj(body) || !Array.isArray(body.games)) throw new Error('NHL API: club schedule response has no "games" array');
@@ -71,7 +78,8 @@ export function parseClubSchedule(body: unknown, season: string): ParsedClubSche
     if (!isValidISODate(date)) throw new Error(`NHL API: game ${id} has no valid date`);
     const home = isObj(g.homeTeam) ? localized(g.homeTeam.abbrev) : undefined;
     const away = isObj(g.awayTeam) ? localized(g.awayTeam.abbrev) : undefined;
-    games.push({ id, date, home: req(home, `game ${id} homeTeam.abbrev`), away: req(away, `game ${id} awayTeam.abbrev`) });
+    const start = startOf(g.startTimeUTC);
+    games.push({ id, date, home: req(home, `game ${id} homeTeam.abbrev`), away: req(away, `game ${id} awayTeam.abbrev`), ...(start ? { start } : {}) });
     states[id] = typeof g.gameState === 'string' ? g.gameState : '';
   }
   return { games, skipped, states };
@@ -96,6 +104,8 @@ export function mergeClubSchedules(byTeam: ReadonlyMap<string, Game[]>): { games
       if (e.date !== g.date || e.home !== g.home || e.away !== g.away) {
         errors.push(`Game ${g.id} differs between team schedules (${e.date} ${e.away}@${e.home} vs ${g.date} ${g.away}@${g.home})`);
       }
+      // Both clubs' feeds should give the same start; when they disagree (a reschedule between the two fetches) the time is left out rather than guessed.
+      if (e.start !== g.start && e.start !== undefined) delete e.start;
       existing.seenBy.add(team);
     }
   }

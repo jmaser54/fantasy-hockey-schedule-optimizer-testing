@@ -14,6 +14,10 @@ const players = JSON.parse(await readFile('public/data/players.json', 'utf8'));
 const data = buildDataset(schedule, players);
 console.log(`OK: ${data.schedule.games.length} games, ${data.teams.length} teams, ${data.players.length} players (fetched ${data.scheduleFetchedAt})`);
 for (const w of data.warnings.slice(0, 10)) console.log(`warning: ${w}`);
+{
+  const timed = data.schedule.games.filter((g) => g.start !== undefined).length;
+  console.log(timed === 0 ? 'note: no game carries a start time yet (the first-game reminder stays hidden until a refresh publishes them)' : `OK: ${timed} of ${data.schedule.games.length} games carry a start time (validated: UTC instant on the game's Eastern date)`);
+}
 
 // Player Evaluator stats: validated when present. The file is created by the
 // first successful refresh after the stats step was added.

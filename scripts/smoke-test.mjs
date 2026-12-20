@@ -537,6 +537,62 @@ async function checkHistoricalSeasons(rosterSaved) {
 }
 
 /** Brand (testing, 2026-11-30): the header lockup's symbol renders beside the name, and every icon link is served. */
+/** First-game reminder (2026-12-22): the header shows the first game's start in the viewer's own time zone, moves to tomorrow once it has started, and the header row fits at phone widths. Needs `start` times in the live schedule; before the first refresh that carries them the reminder must simply be absent. */
+async function checkFirstGameReminder() {
+  const games = live.games.filter((g) => typeof g.start === 'string');
+  if (games.length === 0) {
+    if (await page.getByTestId('first-game').count()) fail('the first-game reminder is shown although the live schedule has no start times');
+    console.log('first-game reminder: the live schedule has no start times yet, so it is hidden (as designed)');
+    return;
+  }
+  const bad = games.filter((g) => !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(g.start) || Number.isNaN(Date.parse(g.start)));
+  if (bad.length) fail(`${bad.length} live games have a malformed start time, e.g. ${bad[0].id} ${bad[0].start}`);
+  const tz = 'America/Los_Angeles';
+  const day = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  const fmt = (ms) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(ms));
+  const starts = games.map((g) => Date.parse(g.start)).sort((a, b) => a - b);
+  const mid = starts[Math.floor(starts.length / 2)];
+  const first = (d) => starts.find((ms) => day(ms) === d);
+  const d0 = day(mid);
+  const d1 = day(mid + 86_400_000 * (day(mid + 86_400_000) === d0 ? 2 : 1));
+  const f1 = first(d0), f2 = first(d1);
+  const expectToday = `First game today · ${fmt(f1)}`;
+  const expectAfter = f2 === undefined ? null : `First game tomorrow · ${fmt(f2)}`;
+  for (const [width, height] of [[1280, 900], [390, 800], [360, 740]]) {
+    const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: tz, locale: 'en-US' });
+    const pg = await ctx.newPage();
+    await pg.clock.install({ time: f1 - 5 * 60_000 });
+    await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
+    const el = pg.getByTestId('first-game');
+    await el.waitFor({ timeout: 30_000 });
+    // On phones the label and time stack and the "·" is hidden (CSS), so compare without it.
+    const t = (await el.innerText()).replace(/\s+/g, ' ').trim();
+    const same = (a, b) => a.replace(' · ', ' ') === b.replace(' · ', ' ');
+    if (!same(t, expectToday)) fail(`first-game reminder at ${width}px reads "${t}", expected "${expectToday}"`);
+    const geo = await pg.evaluate(() => {
+      const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+      const brand = r(document.querySelector('.topbar .brand')), rem = r(document.querySelector('[data-testid="first-game"]')), top = r(document.querySelector('.topbar'));
+      const areas = [...document.querySelectorAll('.areas .area')].map((a) => ({ name: a.textContent.trim(), ...r(a) }));
+      const nav = document.querySelector('.areas');
+      return { brand, rem, top, areas, vw: window.innerWidth, docW: document.documentElement.scrollWidth, navScroll: nav.scrollWidth - nav.clientWidth };
+    });
+    if (geo.docW > geo.vw) fail(`first-game reminder at ${width}px: the page scrolls sideways (${geo.docW} > ${geo.vw})`);
+    if (geo.rem.t < geo.top.t - 1 || geo.rem.b > geo.brand.b + 12 || Math.abs((geo.rem.t + geo.rem.b) / 2 - (geo.brand.t + geo.brand.b) / 2) > 14) fail(`first-game reminder at ${width}px is not on the brand's header row: ${JSON.stringify({ brand: geo.brand, rem: geo.rem })}`);
+    if (geo.rem.l < geo.brand.r - 1 || geo.rem.r > geo.vw) fail(`first-game reminder at ${width}px overlaps the brand or leaves the screen: ${JSON.stringify({ brand: geo.brand, rem: geo.rem })}`);
+    // (the small amber needs-mark on Settings may overhang by 3px, so the scroll tolerance is 6px)
+    const clipped = geo.areas.filter((a) => a.l < 0 || a.r > geo.vw + 0.5);
+    if (clipped.length || geo.navScroll > 6) fail(`the product areas are clipped or scroll at ${width}px: ${JSON.stringify({ clipped, navScroll: geo.navScroll })}`);
+    if (geo.areas.length !== 6 || geo.areas[5].name.replace(/\s*[!]$/, '') !== 'Settings') fail(`unexpected product areas: ${geo.areas.map((a) => a.name)}`);
+    if (width === 1280) {
+      // Time passes without a reload: past the first start the reminder moves to tomorrow's first game (or disappears when tomorrow has none).
+      await pg.clock.runFor(10 * 60_000);
+      await pg.waitForFunction((exp) => { const e = document.querySelector('[data-testid="first-game"]'); return exp === null ? !e : !!e && e.textContent.replace(/\s+/g, ' ').trim().replace(' · ', ' ') === exp.replace(' · ', ' '); }, expectAfter, { timeout: 10_000 }).catch(() => fail(`first-game reminder did not update to ${expectAfter === null ? 'nothing' : `"${expectAfter}"`} after the first game started`));
+    }
+    await ctx.close();
+  }
+  console.log(`first-game reminder OK: "${expectToday}" in ${tz} on ${d0}, ${expectAfter === null ? 'hidden' : `"${expectAfter}"`} once it started (no reload); on the brand's row and all six product areas visible without scrolling at 1280, 390 and 360px; ${games.length} of ${live.games.length} games carry a start time`);
+}
+
 async function checkBrand() {
   const img = page.locator('.topbar .brand img');
   await until(async () => img.evaluate((e) => e.complete && e.naturalWidth > 0), 'header logo did not load');
@@ -545,7 +601,8 @@ async function checkBrand() {
   for (const [width, height] of [[390, 800], [1024, 800], [1280, 900]]) {
     await page.setViewportSize({ width, height });
     if (/Plan your next week|best moves for your team/.test(await page.locator('body').innerText())) fail(`the homepage tagline is visible at ${width}px`);
-    const header = (await page.locator('.topbar').innerText()).replace(/\s+/g, ' ').trim();
+    // The brand plus, when the schedule has start times, the first-game reminder (2026-12-22; checked in checkFirstGameReminder).
+    const header = (await page.locator('.topbar').innerText()).replace(/\s+/g, ' ').trim().replace(/ First game (today|tomorrow) (· )?\d{1,2}:\d{2} [AP]M$/, '');
     if (header !== 'Playoff Planner') fail(`header shows extra text at ${width}px: "${header}"`);
   }
   const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((els) => els.map((e) => e.href));
@@ -638,6 +695,7 @@ try {
   if (!/NHL data/.test(chip)) fail(`unexpected data status: ${chip}`);
   console.log(`rankings OK: ${rows} teams; status "${chip.trim()}"`);
   await checkBrand();
+  await checkFirstGameReminder();
   // Grid tab (2026-11-24: the Schedule Grid has its own tab after Schedules).
   const order = (await page.locator('.planner-tabs .tab').allInnerTexts()).map((t) => t.replace(/\s*(\d+|!)$/, '').trim());
   if (order.join('|') !== 'Schedules|Grid|Lineup') fail(`Games Optimizer tab order: ${order.join(', ')}`);
@@ -2219,10 +2277,10 @@ try {
     console.log('player card links OK: names open the same card on Player Rankings (skaters and goalies), My Players, My Roster, Lineup (and its sheet), Team Schedule, Trade Lab and the Team Schedules and Grid blue-dot lists (which stay open); a Lineup row still opens its sheet from elsewhere; search suggestions are not links');
   }
 
-  // Navigation presentation and the My Team name (2026-12-14): six areas on one row at their original sizes (16px desktop, 12.5px two-line labels on phones), never widening the page; the team name saves without touching the roster.
+  // Navigation presentation and the My Team name (2026-12-14): six areas on one row at their original sizes (16px desktop, two-line labels on phones: 12px up to 430px and 11px up to 380px since 2026-12-22), never widening the page; the team name saves without touching the roster.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
-    for (const [w, font] of [[1280, '16px'], [800, '14px'], [390, '12.5px'], [360, '12.5px']]) {
+    for (const [w, font] of [[1280, '16px'], [800, '14px'], [390, '12px'], [360, '11px']]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
       await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, saved]);
       const pg = await ctx.newPage();
@@ -2249,7 +2307,7 @@ try {
       }
       await ctx.close();
     }
-    console.log('navigation OK: six areas on one row at 16px (desktop), 14px (800px) and 12.5px (390 and 360px), no page overflow; the My Team name saves, shows "My Team" by default and leaves the roster alone');
+    console.log('navigation OK: six areas on one row at 16px (desktop), 14px (800px) and 12px (390px) and 11px (360px), no page overflow; the My Team name saves, shows "My Team" by default and leaves the roster alone');
   }
 
   // Player Card roster actions (2026-12-14, Batch 2): the card of a normal page changes My Team only, through a review (Cancel changes nothing, Confirm commits once); Matchup Planner and Trade Lab cards never do.

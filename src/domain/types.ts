@@ -31,6 +31,8 @@ export interface Game {
   date: ISODate;
   home: TeamId;
   away: TeamId;
+  /** The scheduled start as the NHL publishes it: a UTC instant like "2026-10-08T23:00:00Z". Optional (2026-12-22): older snapshots and games the feed gave no time for have none, and then NO start time is shown or inferred. */
+  start?: string;
 }
 
 /** A period of time a player belongs to a given NHL team (inclusive bounds). */

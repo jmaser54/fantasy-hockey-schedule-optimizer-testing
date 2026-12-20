@@ -5,7 +5,7 @@
  */
 import { SNAPSHOT_ID_PATTERN } from './snapshot.ts';
 import { PP_RULE } from '../domain/insightsSettings.ts';
-import { isValidISODate } from '../domain/dates.ts';
+import { easternToday, isValidISODate } from '../domain/dates.ts';
 import { POSITIONS } from '../domain/types.ts';
 import { DATA_VERSION, GAMELOG_GOALIE_VALUES, GAMELOG_SKATER_VALUES, GAMELOG_VERSION, INSIGHTS_VERSION, OWNERSHIP_VERSION, PLAYER_RATER_VERSION, type GoalieStatsFile, type PlayersFile, type ScheduleFile, type SkaterStatsFile } from './format.ts';
 
@@ -46,6 +46,11 @@ export function validateSchedule(data: unknown, opts: { expectedGamesPerTeam?: n
     if (ids.has(g.id)) errors.push(`Duplicate game ${g.id}.`);
     ids.add(g.id);
     if (g.home === g.away) errors.push(`Game ${g.id} has the same home and away team.`);
+    if (g.start !== undefined) {
+      // The start is a whole-second UTC instant whose Eastern calendar date is the game's date (the NHL dates its games that way); anything else would show a wrong time.
+      if (typeof g.start !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(g.start) || Number.isNaN(Date.parse(g.start))) errors.push(`Game ${g.id} has a malformed start time.`);
+      else if (easternToday(new Date(g.start)) !== g.date) errors.push(`Game ${g.id} starts ${g.start}, which is not on its date ${g.date} in Eastern time.`);
+    }
     for (const t of [g.home, g.away]) {
       if (!teamIds.has(t)) errors.push(`Game ${g.id} references unknown team ${t}.`);
       const key = `${t}|${g.date}`;
@@ -62,6 +67,8 @@ export function validateSchedule(data: unknown, opts: { expectedGamesPerTeam?: n
     const counts = new Set(perTeam.values());
     if (counts.size > 1) warnings.push(`Teams have unequal game counts (${[...counts].sort().join(', ')}).`);
   }
+  const timed = file.games.filter((g) => isObj(g) && g.start !== undefined).length;
+  if (timed > 0 && timed < file.games.length) warnings.push(`${file.games.length - timed} of ${file.games.length} games have no start time (the first-game reminder is withheld near them).`);
   if (file.games.length === 0) errors.push('Schedule has no games.');
   return { errors, warnings };
 }

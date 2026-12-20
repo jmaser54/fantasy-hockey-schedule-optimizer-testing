@@ -16,6 +16,7 @@ import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
 import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
+import { FirstGameReminder } from './FirstGameReminder.tsx';
 import brandMark from '../assets/calendarstick-mark.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
@@ -226,6 +227,7 @@ export function App() {
             <img src={brandMark} alt="" width={41} height={36} />
             <span>Playoff Planner</span>
           </div>
+          {status.state === 'ready' && <FirstGameReminder games={status.data.schedule.games} />}
         </div>
       </header>
       <div className="tabbar">
