@@ -2888,10 +2888,11 @@ try {
       if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
       {
+        await pg.locator('.tcs-section .tcs-table').first().waitFor({ timeout: 30_000 });
         const hs = await pg.locator('.tcs-section .tl-card-head h3').allInnerTexts();
         if (hs.join('|') !== 'Projected Production Rate|Projected Production') fail(`matchup ${w}px: results section headings ${hs}`);
         if (await pg.locator('.mp-results .tl-lead').count()) fail('the results still show the period / opponent summary line');
-        const order = await pg.evaluate(() => { const t = [...document.querySelectorAll('.tcs-section .tl-card-head')]; const rate = t[0].querySelector('.impact-window'), tbl = document.querySelector('.tcs-section .tcs'); return { rateFirst: !!rate && t[0].getBoundingClientRect().top < t[1].getBoundingClientRect().top, tableBelow: !!tbl && t[1].getBoundingClientRect().bottom <= tbl.getBoundingClientRect().top + 1 }; });
+        const order = await pg.evaluate(() => { const t = [...document.querySelectorAll('.tcs-section .tl-card-head')]; const rate = t[0].querySelector('.impact-window'), tbl = document.querySelector('.tcs-section .tcs-table'); return { rateFirst: !!rate && t[0].getBoundingClientRect().top < t[1].getBoundingClientRect().top, tableBelow: !!tbl && t[1].getBoundingClientRect().bottom <= tbl.getBoundingClientRect().top + 1 }; });
         if (!order.rateFirst || !order.tableBelow) fail(`matchup ${w}px: the production sections are out of order ${JSON.stringify(order)}`);
       }
       await overflow('results');
