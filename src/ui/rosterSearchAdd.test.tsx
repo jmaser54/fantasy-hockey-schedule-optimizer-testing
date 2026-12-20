@@ -62,8 +62,10 @@ describe('search additions versus imports', () => {
     expect(box.state!.roster).toBe(before.roster); // only the pending import is saved
     expect(box.state!.txLog).toBe(before.txLog);
     expect(box.state!.pendingImport).toEqual({ ids: ['d'], picks: {} });
-    expect(screen.getByRole('region', { name: 'Players waiting for roster room' })).toBeTruthy();
-    expect(screen.getByText('Roster is full. Free 1 roster spot to add this player.')).toBeTruthy();
+    // Nobody can move to IR, so the established full-roster Add takes the held player (2026-12-20).
+    expect(screen.getByRole('region', { name: /^Make room on / })).toBeTruthy();
+    expect(screen.getByText('Adding Dmitri Dale')).toBeTruthy();
+    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
   });
   it('a pasted import within the limit is still the import baseline: no transaction, no dated events', () => {
     const box = open(5);

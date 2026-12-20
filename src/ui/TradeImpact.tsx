@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import {
-  availableBases, effectiveBasis, parseCustomDays, rateSampleFor, rateSelectionOf, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
-  type RateBasis,
+  availableBases, effectiveBasis, goalieSampleFor, parseCustomDays, rateSampleFor, rateSelectionOf, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
+  type GoalieSample, type RateBasis,
 } from '../domain/productionRate.ts';
+import { goalieColumnsFor, type GoalieLine } from '../domain/matchupScore.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import { resolveStatWindow, windowIssueText, type ResolvedWindow } from '../domain/statWindow.ts';
 import {
@@ -13,6 +14,7 @@ import {
 import type { Player } from '../domain/types.ts';
 import { PosBadges } from './common.tsx';
 import { useApp } from './context.ts';
+import { goalieReferenceColumns, GOALIE_MISSING_NOTE, GOALIE_NOTE_TRADE } from './goalieReference.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { usePlayerRater } from './usePlayerRater.ts';
 import { useRateSources } from './useRateSources.ts';
@@ -20,13 +22,17 @@ import { useRateSources } from './useRateSources.ts';
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const toneClass = (t: 'good' | 'bad' | 'even') => (t === 'good' ? 'delta-pos' : t === 'bad' ? 'delta-neg' : 'impact-even');
 
-/** A player in the tested trade. Goalies stay in the trade but have no `impact`: Trade Lab calculates nothing for them (owner decision 2026-12-03). */
+/**
+ * A player in the tested trade. Goalies have no `impact` (Trade Lab projects nothing for them, owner decision 2026-12-03); since 2026-12-20 they carry `goalie`: their ACTUAL totals under the
+ * selected production basis (`sample`, undefined: no games in it), shown as reference-only goalie categories next to the projected skater categories.
+ */
 export interface TradeEntry {
   id: string;
   name: string;
   positions: Player['positions'];
   onIr: boolean;
   impact?: ImpactPlayer;
+  goalie?: { sample: GoalieSample | undefined };
 }
 
 /** The user's production-basis choice: `basis` null until they pick one (the default then depends on the season), and the Custom day count, kept while they switch bases. */
@@ -76,16 +82,16 @@ export function useTradeEntries(incoming: string[], outgoing: string[], gameDate
   const basis = effectiveBasis(choice.basis, seasonData);
   const nhlIds = [...incoming, ...outgoing].flatMap((id) => {
     const p = resolve(id);
-    return p && !p.positions.includes('G') && p.nhlId !== undefined ? [p.nhlId] : [];
+    return p && p.nhlId !== undefined ? [p.nhlId] : []; // goalies too: their actual totals under the basis are shown (reference only)
   });
   const sel = rateSelectionOf(choice, basis, rater.file?.gamesThrough);
   const { ready, sources, lastSeason } = useRateSources(sel, rater.file, nhlIds);
   const entries = (ids: string[], side: 'in' | 'out'): TradeEntry[] =>
-    ids.flatMap((id) => {
+    ids.flatMap((id): TradeEntry[] => {
       const p = resolve(id);
       if (!p) return [];
       const onIr = side === 'out' && state.roster.find((e) => e.playerId === id)?.onIr === true;
-      if (p.positions.includes('G')) return [{ id, name: p.name, positions: p.positions, onIr }];
+      if (p.positions.includes('G')) return [{ id, name: p.name, positions: p.positions, onIr, goalie: { sample: goalieSampleFor(sel, sources, p.nhlId) } }];
       const all = gameDates(id, side);
       const defenseman = p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D';
       return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSampleFor(sel, sources, p.nhlId) } }];
@@ -427,10 +433,17 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   const outP = useMemo(() => outs.flatMap((e) => (e.impact ? [e.impact] : [])), [outs]);
   const projected = useMemo(() => projectedImpact(inP, outP, scoring.skater), [inP, outP, scoring]);
   const summary = useMemo(() => categorySummary(projected.rows), [projected]);
+  // Goalie categories (2026-12-20): the goalies' actual totals for reference, built by the Matchup Planner's own `goalieColumnsFor` (the incoming goalies are `me`, the outgoing `opponent`). Not projected.
+  const goalieCols = useMemo(() => {
+    const lines = (list: TradeEntry[]): GoalieLine[] => list.flatMap((e) => (e.goalie ? [{ id: e.id, sample: e.goalie.sample, dates: [] }] : []));
+    const inG = lines(ins), outG = lines(outs);
+    return inG.length + outG.length > 0 ? goalieColumnsFor(scoring.goalie, inG, outG, false) : [];
+  }, [ins, outs, scoring.goalie]);
+  const reference = useMemo(() => goalieReferenceColumns(goalieCols, true), [goalieCols]);
   const shown = useRef<{ key: string; node: ReactNode }>();
-  const key = `${[...inP, ...outP].map((x) => x.id).join('|')}#${scoring.skater.join(',')}`;
+  const key = `${[...inP, ...outP].map((x) => x.id).join('|')}#${ins.concat(outs).filter((e) => e.goalie).map((e) => e.id).join('|')}#${scoring.skater.join(',')}#${scoring.goalie.join(',')}`;
   const loading = !rater.ready || !rate.ready;
-  const canShow = (inP.length > 0 || outP.length > 0) && isScoringComplete(scoring) && !!rater.file && !periodOver && summary.columns.length > 0;
+  const canShow = (inP.length > 0 || outP.length > 0 || reference.length > 0) && isScoringComplete(scoring) && !!rater.file && !periodOver && (summary.columns.length > 0 || reference.length > 0);
   // The heading and the production controls are always shown (they govern this section and Projection Breakdown); only the table depends on the results being ready.
   const frame = (table: ReactNode) => (
     <section className="tcs-section">
@@ -444,7 +457,22 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   if (loading) return frame(shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null);
   if (!canShow) return frame(null);
   const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name"><Named id={p.id} name={p.name} /></span>));
-  const node = <CategoryTable summary={summary} out={names(outP)} incoming={names(inP)} />;
+  const flagged = reference.some((c) => c.outFlag || c.inFlag);
+  const node = (
+    <>
+      <CategoryTable summary={summary} out={names(outP)} incoming={names(inP)} reference={reference} />
+      {reference.length > 0 && (
+        <div className="small muted pp-note" role="note" data-goalie-note>
+          <span aria-hidden="true">* </span>{GOALIE_NOTE_TRADE}
+        </div>
+      )}
+      {flagged && (
+        <div className="small muted pp-note" role="note" data-goalie-missing-note>
+          <span aria-hidden="true">** </span>{GOALIE_MISSING_NOTE}
+        </div>
+      )}
+    </>
+  );
   shown.current = { key, node };
   return frame(node);
 }

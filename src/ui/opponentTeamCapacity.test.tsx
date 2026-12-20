@@ -145,8 +145,9 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
     expect(alpha(box)).toEqual(['x', 'y', 'z']); // 1 + 4 asked, room for 2
     expect(screen.getByText(/2 waiting for roster room/)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '2 players not added yet' })).toBeTruthy();
-    expect(screen.getByText('Roster is full. Free 2 roster spots to add these players.')).toBeTruthy();
+    // No one can move to IR here, so the established full-roster Add takes the first held player (2026-12-20).
+    expect(screen.getByRole('region', { name: /^Make room on / })).toBeTruthy();
+    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // a partial result is not a finished import
     expect(box.toast).toHaveBeenCalledWith('Roster is full. 2 players not added yet: free roster spots to add them.');
   });

@@ -289,6 +289,22 @@ function goalieValue(id: GoalieCategory, lines: readonly GoalieLine[], total: bo
   return { value: summed ? (used > 0 ? num : null) : used > 0 && den > 0 ? num / den : null, missing };
 }
 
+/**
+ * The goalie categories of a league as columns, from two sides' goalie lines (Trade Lab: the goalies coming in are `me` and the ones going out `opponent`; the Matchup Planner: you and the opponent).
+ * `total` is true only for the Matchup Planner's matchup basis (actual accumulated counts over elapsed days); everywhere else a count is a per-goalie-game rate and SV% / GAA are ratios of the
+ * combined components. Never a projection, never a winner (`outcome` is always "Not projected"). The one place goalie category values are built.
+ */
+export function goalieColumnsFor(categories: readonly GoalieCategory[], me: readonly GoalieLine[], opponent: readonly GoalieLine[], total: boolean): GoalieColumn[] {
+  return categories.map((id) => {
+    const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
+    return {
+      id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true,
+      unit: id === 'svpct' || id === 'gaa' ? 'ratio' : total ? 'total' : 'perGame',
+      me: goalieValue(id, me, total), opponent: goalieValue(id, opponent, total), outcome: 'Not projected',
+    };
+  });
+}
+
 export interface Scoreboard {
   /** Every skater category in the user's League Settings order, with both teams' To date / Remaining / Projected final. */
   skaters: { id: string; label: string; title: string; lower: boolean; kind: 'count' | 'average'; me: TeamCategory; opponent: TeamCategory }[];
@@ -346,14 +362,7 @@ export function buildScoreboard(input: ScoreInput): Scoreboard {
       sample: elapsed ? matchupGoalieSample(team.logs.get(id), dates) : team.goalieRates.get(id),
     }));
   const goalieLines = { me: linesOf(me), opponent: linesOf(opponent) };
-  const goalies: GoalieColumn[] = input.goalieCategories.map((id) => {
-    const meta = GOALIE_CATEGORIES.find((c) => c.id === id)!;
-    return {
-      id, label: CATEGORY_SHORT[id], title: meta.label, lower: 'lower' in meta && meta.lower === true,
-      unit: id === 'svpct' || id === 'gaa' ? 'ratio' : elapsed ? 'total' : 'perGame',
-      me: goalieValue(id, goalieLines.me, elapsed), opponent: goalieValue(id, goalieLines.opponent, elapsed), outcome: 'Not projected',
-    };
-  });
+  const goalies = goalieColumnsFor(input.goalieCategories, goalieLines.me, goalieLines.opponent, elapsed);
   record.notProjected = record.undetermined + goalies.length;
   record.categories = skaters.length + goalies.length;
   return { skaters, summary, record, goalies, goalieBasis, goalieLines, gamesThrough };

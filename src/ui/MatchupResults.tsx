@@ -14,6 +14,7 @@ import { formatValue } from '../domain/tradeImpact.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
+import { goalieLabel, goalieText, goalieReferenceColumns, GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE } from './goalieReference.tsx';
 import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
 import { useRateInfo } from './useRateInfo.ts';
@@ -135,8 +136,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
   );
 }
 
-export const GOALIE_NOTE_REFERENCE = 'Goalie statistics are actual stats shown for reference and are not projected; they are not included in the matchup record.';
-export const GOALIE_NOTE_MATCHUP = 'Goalie statistics are actual accumulated matchup statistics, not projections, and are excluded from the matchup record.';
+export { GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE };
 export const INCOMPLETE_NOTE = 'Projection is incomplete because one or more rostered players have no statistics for the selected production-rate period. Available player statistics are included; missing statistics are not counted as zero.';
 
 /** The selected production basis in words ("last season", "the last 30 days"). */
@@ -175,20 +175,8 @@ function coverageNotes(
  */
 function goalieColumns(board: Scoreboard): ReferenceColumn[] {
   // `**` explains a gap in the selected production-rate period, so only the reference basis carries it; a goalie whose matchup game data is unavailable is named in the note instead.
-  const marked = (v: { value: number | null; missing: string[] }) => board.goalieBasis === 'reference' && v.missing.length > 0 && v.value !== null;
-  const val = (g: Scoreboard['goalies'][number], v: { value: number | null; missing: string[] }) => (v.value === null ? <span className="muted">n/a</span> : <span>{goalieText(g, v.value)}</span>);
-  return board.goalies.map((g) => ({ id: g.id, label: goalieLabel(g), title: g.title, out: val(g, g.opponent), incoming: val(g, g.me), outFlag: marked(g.opponent), inFlag: marked(g.me) }));
+  return goalieReferenceColumns(board.goalies, board.goalieBasis === 'reference');
 }
-
-/** A goalie category's label: a per-game rate carries its unit in the label (W/GP), never in the cells; totals and ratios keep the plain label. */
-const goalieLabel = (g: Scoreboard['goalies'][number]) => (g.unit === 'perGame' ? `${g.label}/GP` : g.label);
-
-/**
- * A goalie category value as the scoreboard shows it: SV% to three places, GAA to two; an actual accumulated count as an integer; a per-game rate to two places (saves to one, 22.4), with no unit
- * in the cell (the header says /GP).
- */
-const goalieText = (g: Pick<Scoreboard['goalies'][number], 'id' | 'unit'>, v: number) =>
-  g.id === 'svpct' ? v.toFixed(3) : g.id === 'gaa' ? v.toFixed(2) : g.unit === 'total' ? String(Math.round(v)) : v.toFixed(g.id === 'sv' ? 1 : 2);
 
 /** One skater's calculation in a category: what he did in the lineup so far, plus his rate times the lineup games still to play. */
 function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | undefined, p: PlayerContribution): string {

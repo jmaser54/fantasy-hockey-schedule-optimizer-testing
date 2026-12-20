@@ -97,24 +97,6 @@ export function pendingRequest(pending: readonly string[], picks: GuidedPicks, t
   return { type: 'apply', ops, enforceLimits: true };
 }
 
-/**
- * The confirmation: a title naming the team, one line per change (IR moves, drops, then the additions) and the roster it leaves (active and IR counts against the league's limits).
- * `facts` are the counts before the change.
- */
-export function pendingSummary(pending: readonly string[], picks: GuidedPicks, nameOf: (id: string) => string, team: string, facts?: { active: number; irUsed: number; rosterSize: number | null; irSlots: number | null }): { title: string; lines: string[]; after?: string } {
-  const ids = Object.keys(picks);
-  const ir = ids.filter((id) => picks[id] === 'ir');
-  const out = {
-    title: `Make these changes to ${team}?`,
-    lines: [...ir.map((id) => `Move ${nameOf(id)} to IR`), ...ids.filter((id) => picks[id] === 'drop').map((id) => `Drop ${nameOf(id)}`), ...pending.map((id) => `Add ${nameOf(id)}`)],
-  };
-  if (!facts) return out;
-  const active = facts.active - ids.length + pending.length;
-  const irAfter = facts.irUsed + ir.length;
-  const of = (n: number, max: number | null) => (max === null ? `${n}` : `${n} of ${max}`);
-  return { ...out, after: `After: ${of(active, facts.rosterSize)} active${facts.irSlots === 0 ? '' : ` · IR ${of(irAfter, facts.irSlots)}`}` };
-}
-
 /** The final result, said once the transaction is committed. */
 export function pendingDone(pending: readonly string[], picks: GuidedPicks, nameOf: (id: string) => string): string {
   const list = (xs: string[]) => (xs.length <= 2 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);

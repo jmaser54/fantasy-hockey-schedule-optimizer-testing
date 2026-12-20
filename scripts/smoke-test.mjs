@@ -2638,7 +2638,9 @@ try {
       }
       const goalieRows = await pg.locator('.ts-player', { hasText: nameOf(gk[0]) }).first().innerText();
       if (/game|est\./.test(goalieRows) || /—/.test(goalieRows)) fail(`trade lab: a goalie row shows more than his name: ${JSON.stringify(goalieRows)}`);
-      if (await pg.locator('.tl-results').getByText(/SV%|GAA|est\./).count()) fail('trade lab: goalie production is shown');
+      // Goalie categories (2026-12-20) appear only as reference columns (actual totals, marked not projected); nothing is projected for a goalie.
+      if (await pg.locator('.tl-results').getByText(/est\./).count()) fail('trade lab: goalie production is projected');
+      if (!(await pg.locator('.tl-results [data-goalie-note]').count()) || !(await pg.locator('.tl-results [data-not-projected]').count())) fail('trade lab: goalie categories are not shown as not-projected reference columns');
       // A goalie-only trade has nothing to project.
       await pg.getByRole('button', { name: 'Edit Trade' }).click();
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });
