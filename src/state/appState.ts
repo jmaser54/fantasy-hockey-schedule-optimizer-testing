@@ -283,14 +283,14 @@ function dropWithTimeline(state: AppState, ids: readonly string[], date: ISODate
 /** What a plan reads from the state for one team (the same function builds a plan's inputs and checks them again at commit, so the two can never disagree). */
 export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanInputs {
   if (side === 'me') return { side, book: state.roster, events: state.rosterEvents, lineups: state.manual, log: state.txLog, limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
-  // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a scenario pool like the opponent's, with no roster or IR limit.
+  // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a scenario pool like the opponent's: no roster-size limit, the league's IR slots apply.
   if (side === 'mine') {
     const me = state.matchup.me;
-    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: Infinity }, today };
+    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: state.league.irSlots }, today };
   }
   const opp = state.matchup.opponent;
-  // The opponent's pool has no roster or IR limit (it is everyone who could be on the team during the matchup).
-  return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: Infinity }, today };
+  // The opponent's pool has no roster-size limit (it is everyone who could be on the team during the matchup), but the league's IR slots apply to it as to every team.
+  return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: state.league.irSlots }, today };
 }
 
 /** The user-set seats of a date after a lineup is saved by hand: seats that changed, seats named explicitly and seats already marked stay protected; a reset day forgets its markers. The same log when nothing changes. */
@@ -472,6 +472,10 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const opp = state.matchup[key] as MatchupTeamState & { roster: RosterEntry[]; events?: RosterEvent[] };
       // The user's roster events never reach this edit; the team's own events (when it has any) do, so its drops stay dated like the user's.
       const ran = baseReducer({ ...state, roster: opp.roster!, rosterEvents: opp.events ?? [], manual: {}, scenario: EMPTY_SCENARIO }, action.action);
+      // The league's IR slots hold for a working roster whichever way a player is moved to IR (the roster row, the planner, a stale or direct action): an edit that leaves more players on IR than there are slots, and more than before, changes nothing.
+      const irNow = (roster: readonly RosterEntry[], ev: readonly RosterEvent[]) => (hasEvents(ev) ? entriesOn(roster, ev, easternToday()) : roster).filter((e) => e.onIr).length;
+      const irAfter = irNow(ran.roster, ran.rosterEvents);
+      if (irAfter > state.league.irSlots && irAfter > irNow(opp.roster, opp.events ?? [])) return state;
       const events = ran.rosterEvents !== (opp.events ?? []) && ran.rosterEvents.length ? { events: ran.rosterEvents } : {};
       const next = { ...state, matchup: { ...state.matchup, [key]: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;

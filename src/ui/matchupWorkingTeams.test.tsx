@@ -72,24 +72,27 @@ describe('My Team working copy', () => {
     expect(saved(box.state!)).toBe(before);
   });
 
-  it('Reload My Team copies the saved roster again (after a confirmation when edited), replacing the working copy and its lineups', () => {
+  it('Reload My Team appears only when the saved My Team changed after the copy; no standing message or banner', () => {
     const { box } = mount();
-    addMine(box, 'x');
     click('My Team');
-    expect(screen.getByRole('region', { name: 'Your hypothetical roster' }).textContent).toMatch(/edited for this matchup/);
+    addMine(box, 'x'); // editing the copy alone does not show it
+    expect(screen.queryByRole('button', { name: 'Reload My Team' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Changes here never change|copy of My Team|hypothetical roster/);
+    act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // the saved My Team changes
     vi.spyOn(window, 'confirm').mockReturnValue(false);
     click('Reload My Team');
     expect(ids(box.state!.matchup.me.roster)).toContain('x'); // declined: unchanged
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('Reload My Team');
-    expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk']);
+    expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk', 'z']);
+    expect(screen.queryByRole('button', { name: 'Reload My Team' })).toBeNull(); // in step again
   });
 
-  it('says when My Team changed after the copy was made, and does not change the copy by itself', () => {
+  it('the copy is not changed by itself when My Team changes later', () => {
     const { box } = mount();
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] }));
     click('My Team');
-    expect(screen.getByRole('region', { name: 'Your hypothetical roster' }).textContent).toMatch(/My Team has changed since this copy was made/);
+    expect(screen.getByRole('button', { name: 'Reload My Team' })).toBeTruthy();
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk']);
   });
 

@@ -34,16 +34,18 @@ describe('Matchup Planner: three stages', () => {
     const { box } = mount();
     expect(heading()[0]).toBe('Matchup Planner');
     expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy(); // no opponent yet: two clear choices, not the empty roster editor
+    expect(screen.getByRole('button', { name: 'Select an Existing Opponent' })).toBeTruthy();
+    expect(screen.queryByPlaceholderText(/Find a player/)).toBeNull();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull(); // no lineup editor on the roster stage
     expect(screen.queryByRole('heading', { name: 'Matchup Projections' })).toBeNull();
     addToOpponent(box, 'x', 'y');
     click('Lineups');
     expect(heading()[0]).toBe('Matchup Planner');
-    expect(screen.queryByLabelText('Opponent name')).toBeNull(); // no roster entry on the lineup stage
+    expect(screen.queryByRole('button', { name: 'Add Players' })).toBeNull(); // no roster entry on the lineup stage
     expect(screen.getByLabelText(/^Lineup for/)).toBeTruthy();
     click('Rosters');
-    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add Players' })).toBeTruthy(); // the opponent has players: the editor, tools folded
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
   });
   it('shows only the opponent by default; My Team is its own working copy, switched to in place, with no detour out of the planner', () => {
@@ -66,14 +68,11 @@ describe('Matchup Planner: three stages', () => {
     expect(screen.queryByText(/doesn’t fit your league settings/)).toBeNull();
     expect(box.state!.matchup.opponent.roster).toHaveLength(4);
   });
-  it('the team name accepts spaces and ordinary punctuation as typed', () => {
+  it('there is no opponent-name input in the planner; the name is the saved team’s own (or "Opponent")', () => {
     const { box } = mount();
-    const input = screen.getByLabelText('Opponent name') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: 'Team ' } });
-    expect(input.value).toBe('Team ');
-    fireEvent.change(input, { target: { value: 'Team Rocket & Co. #1' } });
-    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Team Rocket & Co. #1');
-    expect(box.state!.matchup.opponent.name).toBe('Team Rocket & Co. #1');
+    addToOpponent(box, 'x');
+    expect(screen.queryByLabelText('Opponent name')).toBeNull();
+    expect(screen.queryByPlaceholderText('Opponent name')).toBeNull();
   });
 });
 
@@ -81,15 +80,15 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
   it('the opponent roster and lineups are still there after leaving and returning, and after a refresh', () => {
     const { box, again, unmount } = mount();
     addToOpponent(box, 'x', 'y');
-    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Rivals FC' } });
+    act(() => box.dispatch!({ type: 'matchupOpponentName', name: 'Rivals FC' }));
     again(false);
     again(true);
-    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Rivals FC');
+    expect(box.state!.matchup.opponent.name).toBe('Rivals FC');
     expect(screen.getByText('Xavier Xu')).toBeTruthy();
     unmount();
     const saved = deserialize(serialize(box.state!)).state;
     mount(saved);
-    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Rivals FC');
+    expect(saved.matchup.opponent.name).toBe('Rivals FC');
     expect(screen.getByText('Yuri Young')).toBeTruthy();
   });
   it('quick add: a player found in the lineup stage joins the pool and is placed by the automatic lineup on the days he plays', () => {
@@ -131,7 +130,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   const simulated = () => {
     const m = mount();
     addToOpponent(m.box, 'x', 'y');
-    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Rivals FC' } });
+    act(() => m.box.dispatch!({ type: 'matchupOpponentName', name: 'Rivals FC' }));
     click('Lineups');
     click('Simulate Matchup');
     return m;
@@ -168,7 +167,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     expect(document.querySelector('.tl-pending')).toBeNull(); // nothing changed yet
     click('Rosters');
     addToOpponent(box, 'z');
-    fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Other Team' } });
+    act(() => box.dispatch!({ type: 'matchupOpponentName', name: 'Other Team' }));
     expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim); // editing never rewrites the saved simulation
     again(false);
     again(true);
@@ -206,7 +205,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     expect(box.state!.matchup.opponent.roster).toEqual([]);
     expect(box.setPeriodMode).toHaveBeenCalledWith('thisWeek');
     expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
-    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy(); // back to the two choices
   });
   it('declining the New Matchup confirmation changes nothing', () => {
     const { box } = simulated();

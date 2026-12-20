@@ -1618,3 +1618,10 @@ html.card-open, html.card-open body { overflow: hidden; }
   .cond-value { grid-area: value; }
   .cond-remove { grid-area: remove; }
 }
+
+/* Matchup Planner header and team switch (2026-12-21): New Matchup sits at the far right of the title row; the My Team / Opponent shading wraps its own buttons. */
+.mp-side { align-self: flex-start; justify-self: start; width: fit-content; max-width: 100%; }
+.tl-top-head .mp-new { margin-left: auto; }
+.mp-reload { display: flex; justify-content: flex-end; }
+.mp-choice-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.mp-choice .mp-saved { margin-top: 12px; }

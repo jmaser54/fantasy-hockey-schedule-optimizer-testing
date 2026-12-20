@@ -26,8 +26,7 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
 }
 
 /**
- * The same for either side (2026-12-21): `'opponent'` is the opponent's pool, `'me'` the user's HYPOTHETICAL working roster (`matchup.me.roster`, copied from My Team). Both are scenario pools: no roster or IR
- * limit, no paste/import queue, and every edit is routed to that side's own working copy, never to the saved My Team.
+ * The same for either side (2026-12-21): `'opponent'` is the opponent's pool, `'me'` the user's HYPOTHETICAL working roster (`matchup.me.roster`, copied from My Team). Both are scenario pools: no roster-size limit (the IR slots apply), no paste/import queue, and every edit is routed to that side's own working copy, never to the saved My Team.
  */
 export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   const mineSide = key === 'me';
@@ -59,8 +58,8 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   }
   return {
     ...root,
-    // The opponent's pool is everyone who could be on the team during the matchup, so the league's roster and IR limits do not apply to it.
-    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER, irSlots: Number.MAX_SAFE_INTEGER }, roster: [...oppToday], manual: {}, scenario: EMPTY_SCENARIO },
+    // The pool is everyone who could be on the team during the matchup, so the league's roster size does not apply; its IR slots do.
+    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER }, roster: [...oppToday], manual: {}, scenario: EMPTY_SCENARIO },
     dispatch,
     transact: mineSide ? root.transactMine : root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),

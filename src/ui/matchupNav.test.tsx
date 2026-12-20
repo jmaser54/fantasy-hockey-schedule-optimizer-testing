@@ -27,20 +27,26 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('butto
 const pressed = () => [...document.querySelectorAll('.mp-stages button[aria-pressed="true"]')].map((b) => b.textContent);
 const side = () => [...document.querySelectorAll('.mp-side button[aria-pressed="true"]')].map((b) => b.textContent);
 const addOpp = (box: Partial<HarnessBox>) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
-const ORDER = ['Rosters', 'Lineups', 'Matchup Projections', 'New Matchup'];
+const STAGE_NAMES = ['Rosters', 'Lineups', 'Matchup Projections'];
+const ORDER = [...STAGE_NAMES, 'New Matchup'];
 
 describe('Matchup Planner navigation', () => {
-  it('shows the same four options, in the same order, on all three stages; New Matchup is an action apart from the stage switch', () => {
+  it('shows the same three stages on all three pages; New Matchup is in the title row at the far right on Rosters and Lineups, and beside the stages on Matchup Projections', () => {
     const { box } = mount();
     addOpp(box);
-    expect(nav()).toEqual(ORDER);
+    const stagesOnly = () => [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent);
+    const titleRow = () => [...(document.querySelector('.tl-top-head')?.children ?? [])].map((c) => c.textContent);
+    expect(stagesOnly()).toEqual(STAGE_NAMES);
     expect(pressed()).toEqual(['Rosters']);
+    expect(titleRow()).toEqual(['Matchup Planner', 'New Matchup']); // one row: the label, then the button last (right-aligned by CSS)
+    expect(document.querySelector('.mp-nav .mp-new')).toBeNull(); // no separate row for it
     click('Lineups');
-    expect(nav()).toEqual(ORDER);
+    expect(stagesOnly()).toEqual(STAGE_NAMES);
+    expect(titleRow()).toEqual(['Matchup Planner', 'New Matchup']);
     expect(pressed()).toEqual(['Lineups']);
     click('Simulate Matchup');
     expect(screen.getByRole('heading', { name: 'Matchup Projections' })).toBeTruthy();
-    expect(nav()).toEqual(ORDER);
+    expect(nav()).toEqual(ORDER); // Results keeps its own header
     expect(pressed()).toEqual(['Matchup Projections']);
     const newBtn = screen.getByRole('button', { name: 'New Matchup' });
     expect(newBtn.closest('.mp-stages')).toBeNull(); // not one of the stages
@@ -56,7 +62,7 @@ describe('Matchup Planner navigation', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
     expect(box.state!.matchup.opponent.roster).toHaveLength(0);
-    expect(nav()).toEqual(ORDER);
+    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy();
   });
 
   it('the My Team / Opponent switch is the same control in the same place on Rosters and on Lineups, and switching replaces the content in place', () => {
@@ -69,11 +75,11 @@ describe('Matchup Planner navigation', () => {
     const rosters = place();
     expect(rosters.labels).toEqual(['My Team', 'Opponent']);
     expect(side()).toEqual(['Opponent']);
-    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    expect(screen.getByText('Xavier Xu')).toBeTruthy();
     click('My Team');
     expect(side()).toEqual(['My Team']);
-    expect(screen.queryByLabelText('Opponent name')).toBeNull(); // the opponent's panel is replaced, not hidden behind another page
-    expect(screen.getByRole('region', { name: 'Your hypothetical roster' })).toBeTruthy();
+    expect(screen.queryByText('Xavier Xu')).toBeNull(); // the opponent's panel is replaced, not hidden behind another page
+    expect(screen.getByText('Aaron Able')).toBeTruthy();
     expect(pressed()).toEqual(['Rosters']); // still on Rosters, still in the Matchup Planner
     click('Lineups');
     expect(side()).toEqual(['My Team']); // the choice carries across the two pages
@@ -115,6 +121,8 @@ describe('roster input order (site-wide)', () => {
 
   it('the opponent roster in the Matchup Planner uses the same order', () => {
     mount();
+    click('Add a New Opponent');
+    click('Add Players');
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\s+/g, ' ').trim());
     expect(tabs.filter((t) => /Search Players|Upload Image|Paste Roster/.test(t ?? ''))).toEqual(['Search Players', 'Upload Image', 'Paste Roster']);
   });
@@ -125,5 +133,40 @@ describe('roster input order (site-wide)', () => {
     const dir = resolve(process.cwd(), 'src/ui');
     const hits = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f) && /label: 'Paste Roster'/.test(readFileSync(resolve(dir, f), 'utf8')));
     expect(hits).toEqual(['Roster.tsx']);
+  });
+});
+
+describe('Add Players on the Matchup Planner rosters (2026-12-21)', () => {
+  const closed = () => {
+    expect(screen.queryByPlaceholderText(/Find a player|Search/)).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Add Players' }).getAttribute('aria-expanded')).toBe('false');
+  };
+  it('always opens folded, for My Team and the opponent, empty or not; the search and add tools appear only after Add Players is pressed', () => {
+    const { box } = mount();
+    // a new opponent with no players yet: the editor, tools folded
+    click('Add a New Opponent');
+    closed();
+    click('Add Players');
+    expect(screen.getAllByRole('tab').length).toBeGreaterThan(0);
+    // My Team (players on it): folded
+    click('My Team');
+    closed();
+    click('Add Players');
+    expect(screen.getAllByRole('tab').length).toBeGreaterThan(0);
+    // switching away and back folds it again (it opens closed every time)
+    click('Opponent');
+    closed();
+    addOpp(box);
+    click('My Team');
+    closed();
+    click('Opponent');
+    closed();
+  });
+  it('an emptied My Team working roster is folded too', () => {
+    const { box } = mount();
+    click('My Team');
+    for (const id of ['a', 'b', 'c', 'gk']) act(() => box.dispatch!({ type: 'matchupOpponentRoster', team: 'me', action: { type: 'removePlayer', id } }));
+    closed();
   });
 });

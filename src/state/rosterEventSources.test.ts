@@ -23,7 +23,7 @@ describe('roster event sources: UI dispatch sites', () => {
     expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 });
     // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm. Roster.tsx's fourth (2026-12-16): the full-IR swap, one planner transaction (activate + Move to IR) committed when the user picks the player on IR.
     // PendingAdds.tsx (2026-12-18): the players an import could not add, with the user's IR moves / drops, as one planner transaction committed only from its Confirm.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 4, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1, 'PendingAdds.tsx': 1 });
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 5, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1, 'PendingAdds.tsx': 1 });
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
     expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)
@@ -32,9 +32,9 @@ describe('roster event sources: UI dispatch sites', () => {
     expect(count(/type: 'clearRoster'/g)).toEqual({ 'Roster.tsx': 1 }); // a deliberate full reset; keeps history on a save with a timeline
     expect(count(/type: 'replacePlayer'/g)).toEqual({ 'App.tsx': 2 }); // an id change, not membership (the user's roster, and each Opponent Team's)
     expect(count(/type: 'matchupReplaceId'/g)).toEqual({ 'App.tsx': 1 });
-    // updateEntry: stars (common.tsx), position overrides and reset (Roster.tsx), and the opponent's scenario IR / Activate (routed).
-    expect(count(/type: 'updateEntry'/g)).toEqual({ 'common.tsx': 1, 'Roster.tsx': 4 });
-    expect(sources.find((s) => s.name === 'Roster.tsx')!.text.match(/type: 'updateEntry'[^)]*onIr/g)).toHaveLength(2);
+    // updateEntry: stars (common.tsx), position overrides and reset (Roster.tsx), and a working roster's scenario Activate (routed). Move to IR on a working roster is a planner transaction (2026-12-21), so no bare onIr: true.
+    expect(count(/type: 'updateEntry'/g)).toEqual({ 'common.tsx': 1, 'Roster.tsx': 3 });
+    expect(sources.find((s) => s.name === 'Roster.tsx')!.text.match(/type: 'updateEntry'[^)]*onIr/g)).toHaveLength(1);
   });
   it('the app’s dispatch routes the legacy membership actions through the planner, and the opponent’s scope does the same', () => {
     expect(sources.find((s) => s.name === 'App.tsx')!.text).toMatch(/routeRosterAction\(storedRef\.current, a/);

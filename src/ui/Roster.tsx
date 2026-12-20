@@ -55,11 +55,13 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   // Entry tools (2026-11-26): always shown while the roster is empty; once it has players they fold into one
   // "Add Players" button, and reopen until Done or a paste/screenshot import that fully succeeds.
-  const [entryOpen, setEntryOpen] = useState(() => state.roster.length === 0);
+  // The Matchup Planner's working rosters (2026-12-21) always open with the tools folded, empty or not: the search and add controls appear only after Add Players is pressed.
+  const folded = !!team && !team.persistent;
+  const [entryOpen, setEntryOpen] = useState(() => !folded && state.roster.length === 0);
   useEffect(() => {
-    if (state.roster.length === 0) setEntryOpen(true);
-  }, [state.roster.length]);
-  const showEntry = entryOpen || state.roster.length === 0;
+    if (!folded && state.roster.length === 0) setEntryOpen(true);
+  }, [state.roster.length, folded]);
+  const showEntry = entryOpen || (!folded && state.roster.length === 0);
   const closeEntry = () => {
     setEntryOpen(false);
     setOutcome(null);
@@ -577,10 +579,10 @@ function RosterTable() {
   };
   // The full-IR swap in progress on My Team: the player waiting to go to IR, the message above the IR players (scrolled into view) and their Activate completing the swap.
   // My Team uses the app's swap (it can be started from other pages and returns there); a persistent Opponent Team's swap starts and ends on its own roster page, so it is held here
-  // (in memory only; the page is keyed by team, so selecting another team ends it). The Matchup Planner's scenario pool has no limits and no swap.
+  // (in memory only; the page is keyed by team, so selecting another team ends it). The Matchup Planner's working rosters have no roster-size limit but the league's IR slots apply, with the same swap (2026-12-21).
   const appSwap = useIrSwap();
   const [teamSwapOut, setTeamSwapOut] = useState<string | null>(null);
-  const swapApi = !team ? appSwap : team.persistent ? { outgoingId: teamSwapOut, start: setTeamSwapOut, end: () => setTeamSwapOut(null) } : null;
+  const swapApi = !team ? appSwap : { outgoingId: teamSwapOut, start: setTeamSwapOut, end: () => setTeamSwapOut(null) };
   const swapOut = swapApi?.outgoingId ?? null;
   const swapRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -604,12 +606,19 @@ function RosterTable() {
       <span className={action === 'ir' ? 'r-act-text r-ir-text' : 'r-act-text'}>{action === 'ir' ? <><span className="r-ir-pre">Move to </span>IR</> : CARD_ACTION_LABEL[action]}</span>
     </button>
   );
+  // A Matchup Planner working roster (no confirmation step): Move to IR is a planner transaction, so the league's IR slots hold; when IR is full the user picks a player to activate first (the same swap).
+  const scenarioIr = (id: string) => {
+    const plan = transact(requestFor('ir', id, easternToday()));
+    if (refusedOnlyForFullIr(plan) && swapApi) return swapApi.start(id);
+    if (!plan.valid) return toast(plan.errors[0]?.message ?? 'That change is not allowed');
+    dispatch({ type: 'rosterTransaction', plan });
+  };
   const actions = (e: RosterEntry, p?: Player) => {
     const id = e.playerId;
     const run = (action: CardAction, scenario: () => void) => () => (mine ? ask(id, action) : scenario());
     const out: React.ReactNode[] = [act('drop', run('drop', () => dispatch({ type: 'removePlayer', id })))];
     if (e.onIr) out.push(act('activate', swapOut ? () => swapIn(id) : run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
-    else if (state.league.irSlots !== 0 && irEligible(p)) out.push(act('ir', run('ir', () => dispatch({ type: 'updateEntry', id, patch: { onIr: true } }))));
+    else if (state.league.irSlots !== 0 && irEligible(p)) out.push(act('ir', run('ir', () => scenarioIr(id))));
     return out;
   };
   return (

@@ -38,9 +38,13 @@ function mount(initial: AppState = withTeams()) {
   const r = render(<Host initial={initial} box={box}>{view}</Host>);
   return { box, ...r };
 }
-const picker = () => screen.getByLabelText('Saved Opponent Team') as HTMLSelectElement;
+// Before an opponent is selected the picker is behind "Select an Existing Opponent"; afterwards it is on the roster page.
+const picker = () => {
+  if (!screen.queryByLabelText('Saved Opponent Team')) fireEvent.click(screen.getByRole('button', { name: 'Select an Existing Opponent' }));
+  return screen.getByLabelText('Saved Opponent Team') as HTMLSelectElement;
+};
 const choose = (id: string) => fireEvent.change(picker(), { target: { value: id } });
-const status = () => screen.getByRole('status').textContent ?? '';
+const status = () => screen.queryByRole('status')?.textContent ?? '';
 const ids = (s: AppState) => s.matchup.opponent.roster.map((e) => e.playerId);
 const team = (s: AppState, id: string) => s.opponents.find((t) => t.id === id)!;
 
@@ -115,15 +119,16 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     const opts = [...picker().options].map((o) => [o.textContent, o.disabled]);
     expect(opts).toEqual([['Start from a saved team…', true], ['Rivals (3 players)', false], ['Sharks (1 player)', false], ['Empty (no players)', true]]);
   });
-  it('choosing a team fills the pool from it, names it, and says which saved team is in use', () => {
+  it('choosing a team fills the pool from it and names it, with no notification and no standing explanation', () => {
     const { box } = mount();
     choose('r');
     expect(ids(box.state!)).toEqual(['x', 'y', 'z']);
-    expect((screen.getByLabelText('Opponent name') as HTMLInputElement).value).toBe('Rivals');
+    expect(box.state!.matchup.opponent.name).toBe('Rivals');
     expect(picker().value).toBe('r');
-    expect(status()).toContain('Using saved team Rivals. Changes here never change the saved team.');
+    expect(status()).toBe(''); // nothing to say until it is edited or the saved team changes
+    expect(document.body.textContent).not.toMatch(/Using saved team|Changes here never change/);
     expect(screen.queryByRole('button', { name: 'Reload saved roster' })).toBeNull();
-    expect(box.toast).toHaveBeenCalledWith('Using Rivals');
+    expect(box.toast).not.toHaveBeenCalledWith('Using Rivals');
     expect(screen.getByText('Xavier Xu')).toBeTruthy();
   });
   it('an edit in the matchup is marked and leaves the saved team alone; Reload copies the saved roster again', () => {
@@ -131,12 +136,12 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     choose('r');
     const saved = team(box.state!, 'r');
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
-    expect(status()).toContain('Using saved team Rivals, edited for this matchup.');
+    expect(screen.getByRole('button', { name: 'Reload saved roster' })).toBeTruthy(); // edited: Reload is offered
     expect(team(box.state!, 'r')).toBe(saved);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Reload saved roster' }));
     expect(ids(box.state!)).toEqual(['x', 'y', 'z']);
-    expect(status()).not.toContain('edited');
+    expect(screen.queryByRole('button', { name: 'Reload saved roster' })).toBeNull();
   });
   it('a change to the saved team after loading is reported, and the scenario keeps its copy until Reload', () => {
     const { box } = mount();
@@ -160,13 +165,13 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     ask.mockReturnValue(true);
     choose('s');
     expect(ids(box.state!)).toEqual(['w']);
-    expect(status()).toContain('Using saved team Sharks.');
+    expect(picker().value).toBe('s');
   });
   it('a renamed saved team is shown by its new name; a deleted one is named as no longer saved and the scenario keeps its players', () => {
     const { box } = mount();
     choose('r');
     act(() => box.dispatch!({ type: 'opponentRename', id: 'r', name: 'Rivals II' }));
-    expect(status()).toContain('Using saved team Rivals II.');
+    expect([...picker().options].map((o) => o.textContent)).toContain('Rivals II (3 players)');
     act(() => box.dispatch!({ type: 'opponentDelete', id: 'r' }));
     expect(status()).toContain('Started from Rivals, which is no longer a saved team.');
     expect(picker().value).toBe('');
@@ -174,6 +179,7 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
   });
   it('with no saved teams there is no picker, only a pointer to Opponent Teams; the hand-entered pool works as before', () => {
     mount(seeded());
+    fireEvent.click(screen.getByRole('button', { name: 'Select an Existing Opponent' }));
     expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
     expect(screen.getByText(/Save your league’s teams in Teams › Opponent Teams/)).toBeTruthy();
   });

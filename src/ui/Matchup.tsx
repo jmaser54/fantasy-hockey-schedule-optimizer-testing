@@ -45,6 +45,8 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const [stage, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
   // The team shown on Rosters and Lineups (one switch for both pages, so the choice carries across them); each side's edits live in `state.matchup`, so switching loses nothing.
   const [side, setSide] = useState<TeamKey>('opponent');
+  // The opponent screen opens on two choices until an opponent is selected or a new one is started (a pool with players or a saved-team source counts as selected).
+  const [chosen, setChosen] = useState(false);
   // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
   useEffect(() => {
     if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
@@ -94,20 +96,25 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
     setStage('roster');
     setSide('opponent');
+    setChosen(false);
     toast('New matchup started.');
   };
 
-  // The same four options on every stage, in the same order: the three stages, then New Matchup (an action, styled apart).
+  // The stage switch; Results keeps it with New Matchup beside it, Rosters and Lineups put New Matchup in the title row (far right).
+  const stages = (
+    <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
+      {STAGES.map((st) => (
+        <button key={st.id} type="button" aria-pressed={stage === st.id} disabled={st.id === 'results' && !sim} onClick={() => setStage(st.id)}>
+          {st.label}
+        </button>
+      ))}
+    </div>
+  );
+  const newButton = <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>;
   const nav = (
     <div className="mp-nav">
-      <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
-        {STAGES.map((st) => (
-          <button key={st.id} type="button" aria-pressed={stage === st.id} disabled={st.id === 'results' && !sim} onClick={() => setStage(st.id)}>
-            {st.label}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>
+      {stages}
+      {newButton}
     </div>
   );
   if (stage === 'results' && sim) {
@@ -115,6 +122,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   }
 
   const oppName = opp.name?.trim() || 'Opponent';
+  const opponentChosen = chosen || poolSize > 0 || !!opp.source;
   // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
   const switcher = (
     <div className="segmented mp-side" role="group" aria-label="Team">
@@ -122,14 +130,15 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
       <button type="button" aria-pressed={side === 'opponent'} onClick={() => setSide('opponent')}>Opponent</button>
     </div>
   );
-  const header = (lead: string) => (
+  const header = (lead?: string) => (
     <section className="tl-top">
       <div className="tl-top-head">
         <h2>Matchup Planner</h2>
+        {newButton}
       </div>
-      {nav}
+      <div className="mp-nav">{stages}</div>
       {switcher}
-      <p className="tl-lead">{lead}</p>
+      {lead && <p className="tl-lead">{lead}</p>}
     </section>
   );
   const cta = (next: { label: string; go: () => void; disabled?: boolean } | null, hint: string) => (
@@ -150,26 +159,21 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     return (
       <div className="stack mp trade-lab tl-build">
         {periodBar}
-        {header(side === 'me' ? 'Your hypothetical roster for this matchup. Changes here never change My Team.' : 'Add every player your opponent could use this matchup.')}
+        {header()}
         {side === 'me' ? (
           <>
-            <MyTeamCopy />
+            <MyTeamReload />
             <Ctx.Provider value={teamRosterCtx(root, 'me')}>
-              <RosterView />
+              <RosterView key="me" />
             </Ctx.Provider>
           </>
+        ) : !opponentChosen ? (
+          <OpponentChoice onNew={() => setChosen(true)} />
         ) : (
           <>
-            <section className="tl-card mp-opp-name">
-              <label className="tl-card-head" htmlFor="mp-opp-name">
-                <h3>Opponent</h3>
-                <span className="small muted">Team name (optional)</span>
-              </label>
-              <input id="mp-opp-name" aria-label="Opponent name" placeholder="Opponent name" maxLength={60} value={opp.name ?? ''} onChange={(e) => dispatch({ type: 'matchupOpponentName', name: e.target.value })} />
-              <SavedTeamPicker />
-            </section>
+            <SavedTeamPicker />
             <Ctx.Provider value={opponentRosterCtx(root)}>
-              <RosterView />
+              <RosterView key="opponent" />
             </Ctx.Provider>
           </>
         )}
@@ -201,32 +205,36 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
 }
 
 /**
- * The user's hypothetical roster's status line (2026-12-21): it is a copy of My Team made when the planner opened, edited here only. When My Team changed since, a note says so and Reload copies it again
- * (replacing this matchup's version of the roster and the user's lineups here, after a confirmation when it was edited). Nothing here writes My Team.
+ * Reload My Team (2026-12-21): shown only when the saved My Team has changed since the working copy was made, as one compact action (no standing message). It copies the saved roster again,
+ * replacing this matchup's version of the roster and the user's lineups here (after a confirmation when they were edited). Nothing here writes My Team.
  */
-function MyTeamCopy() {
+function MyTeamReload() {
   const { state, dispatch, toast } = useApp();
   const me = state.matchup.me;
-  if (!me.roster) return null;
+  if (!me.roster || me.stamp === undefined || rosterStamp(state.roster) === me.stamp) return null;
   const edited = rosterStamp(me.roster) !== me.stamp || (me.events?.length ?? 0) !== state.rosterEvents.length || Object.keys(me.overrides).length > 0;
-  const changed = me.stamp !== undefined && rosterStamp(state.roster) !== me.stamp;
   const reload = () => {
     if (edited && !confirm('Reload My Team? This replaces your hypothetical roster and lineups in this matchup. My Team itself is not changed.')) return;
     dispatch({ type: 'matchupCopyMyTeam', reload: true });
     toast('Reloaded My Team');
   };
   return (
-    <section className="tl-card mp-me-copy" aria-label="Your hypothetical roster">
-      <p className="small mp-saved-status" role="status">
-        A copy of <b>My Team</b>{edited ? ', edited for this matchup' : ''}. Changes here never change My Team.
-        {changed && <> My Team has changed since this copy was made.</>}
-        {(edited || changed) && (
-          <>
-            {' '}
-            <button type="button" className="btn small ghost" onClick={reload}>Reload My Team</button>
-          </>
-        )}
-      </p>
+    <div className="mp-reload">
+      <button type="button" className="btn small" onClick={reload} title="My Team has changed since this matchup copied it">Reload My Team</button>
+    </div>
+  );
+}
+
+/** The opponent screen before an opponent is selected (2026-12-21): two clear paths, then the usual roster editor. */
+function OpponentChoice({ onNew }: { onNew: () => void }) {
+  const [picking, setPicking] = useState(false);
+  return (
+    <section className="panel mp-choice" aria-label="Choose an opponent">
+      <div className="mp-choice-actions">
+        <button type="button" className="btn primary" onClick={onNew}>Add a New Opponent</button>
+        <button type="button" className="btn" aria-expanded={picking} onClick={() => setPicking(true)}>Select an Existing Opponent</button>
+      </div>
+      {picking && <SavedTeamPicker />}
     </section>
   );
 }
@@ -237,7 +245,7 @@ function MyTeamCopy() {
  * saved team changed since (Reload copies it again). Teams with no players cannot be chosen. A deleted team is named as no longer saved; the scenario keeps its players.
  */
 function SavedTeamPicker() {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch } = useApp();
   const opp = state.matchup.opponent;
   const teams = state.opponents;
   const src = opp.source;
@@ -250,7 +258,6 @@ function SavedTeamPicker() {
     if (!team || team.roster.length === 0) return;
     if (opp.roster.length > 0 && !confirm(`Start from ${team.name}? This replaces the opponent’s players and lineups in this matchup. ${team.name} itself is not changed.`)) return;
     dispatch({ type: 'matchupUseSavedTeam', teamId: team.id });
-    toast(`Using ${team.name}`);
   };
   return (
     <div className="mp-saved">
@@ -264,12 +271,11 @@ function SavedTeamPicker() {
           ))}
         </select>
       )}
-      {src && (
+      {src && (!srcTeam || edited || savedChanged) && (
         <p className="small mp-saved-status" role="status">
           {srcTeam ? (
             <>
-              Using saved team <b>{srcTeam.name}</b>{edited ? ', edited for this matchup' : ''}. Changes here never change the saved team.
-              {savedChanged && <> {srcTeam.name} has changed on Opponent Teams since it was loaded.</>}
+              {savedChanged && <>{srcTeam.name} has changed on Opponent Teams since it was loaded.</>}
               {(edited || savedChanged) && srcTeam.roster.length > 0 && (
                 <>
                   {' '}
