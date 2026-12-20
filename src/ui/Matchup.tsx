@@ -46,7 +46,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   // The team shown on Rosters and Lineups (one switch for both pages, so the choice carries across them); each side's edits live in `state.matchup`, so switching loses nothing.
   const [side, setSide] = useState<TeamKey>('opponent');
   // The opponent screen opens on two choices until an opponent is selected or a new one is started (a pool with players or a saved-team source counts as selected).
-  const [chosen, setChosen] = useState(false);
+  const [pick, setPick] = useState<'new' | 'existing' | null>(null);
   // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
   useEffect(() => {
     if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
@@ -96,7 +96,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
     setStage('roster');
     setSide('opponent');
-    setChosen(false);
+    setPick(null);
     toast('New matchup started.');
   };
 
@@ -122,7 +122,8 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   }
 
   const oppName = opp.name?.trim() || 'Opponent';
-  const opponentChosen = chosen || poolSize > 0 || !!opp.source;
+  // Both opponent-entry buttons stay visible; the chosen one decides what the area below shows (2026-12-22). Before any choice, a saved-team source means Select Existing and a non-empty hand-entered pool means Add New.
+  const mode: 'new' | 'existing' | null = pick ?? (opp.source ? 'existing' : poolSize > 0 ? 'new' : null);
   // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
   const switcher = (
     <div className="segmented mp-side" role="group" aria-label="Team">
@@ -166,15 +167,15 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
               <RosterView key="me" />
             </Ctx.Provider>
           </>
-        ) : !opponentChosen ? (
-          <OpponentChoice onNew={() => setChosen(true)} />
         ) : (
           <>
-            {/* A hand-entered new opponent has no saved-team picker; it stays for an opponent taken from a saved team (to reload or switch) and for older pools. */}
-            {(!chosen || !!opp.source) && <SavedTeamPicker />}
-            <Ctx.Provider value={opponentRosterCtx(root)}>
-              <RosterView key="opponent" />
-            </Ctx.Provider>
+            <OpponentChoice mode={mode} onPick={setPick} />
+            {mode === 'existing' && <SavedTeamPicker />}
+            {mode !== null && !(mode === 'existing' && !opp.source && poolSize === 0) && (
+              <Ctx.Provider value={opponentRosterCtx(root)}>
+                <RosterView key="opponent" />
+              </Ctx.Provider>
+            )}
           </>
         )}
         {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 }, poolSize === 0 ? 'Add the opponent’s players to continue.' : `Your team ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
@@ -185,7 +186,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   return (
     <div className="stack mp trade-lab tl-build">
       {periodBar}
-      {header(side === 'me' ? 'Your lineup for each date in this matchup. Your saved Games Optimizer lineups are the starting point; changes here apply to this matchup only.' : `${oppName}’s lineup for each date.`)}
+      {header()}
       {dates.length === 0 ? (
         <div className="empty">Enter a start and end date for your period above.</div>
       ) : shown.size === 0 ? (
@@ -204,16 +205,14 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   );
 }
 
-/** The opponent screen before an opponent is selected (2026-12-21): two equal, neutral choices side by side, then the usual roster editor (the saved-team picker only on the Select Existing path). */
-function OpponentChoice({ onNew }: { onNew: () => void }) {
-  const [picking, setPicking] = useState(false);
+/** The opponent-entry buttons (2026-12-22): two equal, neutral choices side by side that stay visible in both modes; the chosen one only changes the content below them. */
+function OpponentChoice({ mode, onPick }: { mode: 'new' | 'existing' | null; onPick: (m: 'new' | 'existing') => void }) {
   return (
     <section className="panel mp-choice" aria-label="Choose an opponent">
       <div className="mp-choice-actions">
-        <button type="button" className="btn" onClick={onNew}>Add New Opponent</button>
-        <button type="button" className="btn" aria-expanded={picking} onClick={() => setPicking(true)}>Select Existing Opponent</button>
+        <button type="button" className="btn" aria-pressed={mode === 'new'} onClick={() => onPick('new')}>Add New Opponent</button>
+        <button type="button" className="btn" aria-pressed={mode === 'existing'} onClick={() => onPick('existing')}>Select Existing Opponent</button>
       </div>
-      {picking && <SavedTeamPicker />}
     </section>
   );
 }

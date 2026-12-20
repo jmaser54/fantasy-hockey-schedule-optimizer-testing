@@ -92,6 +92,22 @@ describe('My Team working copy', () => {
     expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull(); // in step again
   });
 
+  it('Sync from My Team says so when the working roster already matches the saved one, and keeps "Synced" for a real sync', () => {
+    const { box } = mount();
+    click('My Team');
+    act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // saved My Team changes; the working copy is untouched
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' })); // a real sync
+    expect(box.toast).toHaveBeenLastCalledWith('Synced from My Team');
+    expect(ask).not.toHaveBeenCalled(); // nothing hypothetical to lose
+    // Same roster in the copy as the saved one, but the saved timeline moved on: the button is shown, and a click changes nothing.
+    act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['y'] }));
+    addMine(box, 'y');
+    fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' }));
+    expect(box.toast).toHaveBeenLastCalledWith('Roster is already synced with My Team');
+    expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk', 'y', 'z']);
+  });
+
   it('is not offered on the opponent’s roster, and the copy is not changed by itself when My Team changes later', () => {
     const { box } = mount();
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] }));

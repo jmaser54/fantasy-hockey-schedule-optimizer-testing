@@ -37,7 +37,15 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   const me = root.state.matchup.me;
   const stale = mineSide && !!me.roster && me.stamp !== undefined && rosterStamp(root.state.roster) !== me.stamp;
   const syncRun = !stale ? undefined : () => {
-    const edited = rosterStamp(me.roster!) !== me.stamp || (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0 || !!me.available?.length;
+    const rosterMatches = rosterStamp(me.roster!) === rosterStamp(root.state.roster);
+    const hypothetical = (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0 || !!me.available?.length;
+    // Already the same as the saved My Team (same roster, nothing hypothetical on top): nothing to replace, so no confirmation and an honest message. The copy is re-stamped so the button goes away.
+    if (rosterMatches && !hypothetical) {
+      root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
+      root.toast('Roster is already synced with My Team');
+      return;
+    }
+    const edited = rosterStamp(me.roster!) !== me.stamp || hypothetical;
     if (edited && !confirm('Sync from My Team? This replaces this matchup’s working roster and the hypothetical changes you made here (roster edits and lineups) with your current saved My Team. Your saved My Team is not changed.')) return;
     root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
     root.toast('Synced from My Team');

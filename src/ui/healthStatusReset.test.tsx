@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+/** Settings → Optional → Reset Custom Player Health Statuses (2026-12-22): clears only the manual health statuses. */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { reducer } from '../state/appState.ts';
+import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { LeagueSettingsPage } from './Settings.tsx';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const guard = { current: null };
+function mount(box: Partial<HarnessBox> = {}) {
+  const initial = seeded((s) => {
+    let t = reducer(s, { type: 'setInjuryOverrides', overrides: { a: 'OUT', b: 'ACTIVE', c: 'DAY_TO_DAY' } });
+    t = reducer(t, { type: 'updateEntry', id: 'c', patch: { positionsOverride: ['D'] } });
+    return t;
+  });
+  render(<Host initial={initial} box={box}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+  return box;
+}
+const open = () => fireEvent.click(screen.getByRole('button', { name: /Reset Custom Player Health Statuses/ }));
+
+describe('Reset Custom Player Health Statuses', () => {
+  it('sits directly below Adjust Player Position Eligibility, collapsed, with the count', () => {
+    mount();
+    const heads = [...document.querySelectorAll('.settings-page h3')].map((h) => h.textContent?.trim());
+    const i = heads.findIndex((t) => t?.startsWith('Adjust Player Position Eligibility'));
+    expect(heads[i + 1]).toMatch(/^Reset Custom Player Health Statuses/);
+    expect(screen.queryByRole('button', { name: 'Reset All Custom Health Statuses' })).toBeNull();
+    open();
+    expect(document.body.textContent).toContain('3 players have a custom health status.');
+    expect(document.body.textContent).toMatch(/does not change rosters, IR assignments, lineups or league settings/);
+  });
+
+  it('asks once; declining changes nothing; confirming clears only the manual statuses', () => {
+    const box = mount();
+    const before = { roster: box.state!.roster, league: box.state!.league, eligibility: box.state!.eligibility, manual: box.state!.manual, events: box.state!.rosterEvents };
+    open();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(Object.keys(box.state!.injuryOverrides)).toHaveLength(3);
+    ask.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
+    expect(box.state!.injuryOverrides).toEqual({});
+    expect(box.state!.roster).toBe(before.roster); // membership, IR assignments and position overrides live here
+    expect(box.state!.roster.find((e) => e.playerId === 'c')?.positionsOverride).toEqual(['D']);
+    expect(box.state!.league).toBe(before.league);
+    expect(box.state!.eligibility).toBe(before.eligibility);
+    expect(box.state!.manual).toBe(before.manual);
+    expect(box.state!.rosterEvents).toBe(before.events);
+    expect(box.toast).toHaveBeenCalledWith('Custom health statuses reset');
+  });
+
+  it('with no overrides it says nothing needs resetting and the action is disabled', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={seeded()} box={box}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+    open();
+    expect(document.body.textContent).toContain('nothing to reset');
+    expect((screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => box.dispatch!({ type: 'setInjuryOverrides', overrides: { a: 'OUT' } }));
+    expect((screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.body.textContent).toContain('1 player has a custom health status.');
+  });
+});

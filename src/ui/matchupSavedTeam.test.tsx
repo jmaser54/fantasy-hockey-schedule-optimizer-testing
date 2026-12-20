@@ -221,4 +221,25 @@ describe('Matchup Planner: the two opponent paths (2026-12-21)', () => {
     expect(screen.getByLabelText('Saved Opponent Team')).toBeTruthy(); // kept on the editor to reload or switch
     expect(screen.getByRole('button', { name: 'Add Players' })).toBeTruthy();
   });
+  it('both buttons stay visible and switch the same area in either direction', () => {
+    mount();
+    const both = () => { expect(screen.getByRole('button', { name: 'Add New Opponent' })).toBeTruthy(); expect(screen.getByRole('button', { name: 'Select Existing Opponent' })).toBeTruthy(); };
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Opponent' }));
+    both();
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Existing Opponent' }));
+    both();
+    expect(screen.getByLabelText('Saved Opponent Team')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Select Existing Opponent' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Opponent' }));
+    both();
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Players' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Existing Opponent' }));
+    choose('r');
+    both(); // still both once a saved team is chosen
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Opponent' }));
+    both();
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
+  });
 });

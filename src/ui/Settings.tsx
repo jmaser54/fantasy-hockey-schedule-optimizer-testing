@@ -217,6 +217,8 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
 
           <EligibilityEditor draft={eligibility} onChange={setEligibility} />
 
+          <HealthStatusReset />
+
           <h3>
             Fantasy Playoff Rounds{' '}
             {needsReview && <span className="review-badge">Review dates</span>}
@@ -360,6 +362,50 @@ function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; o
               ))}
             </ul>
           )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * "Reset Custom Player Health Statuses" (2026-12-22): clears every manual health status chosen on a Player Card (the existing `injuryOverrides`, Healthy included), so each player shows the status
+ * the NHL / ESPN data reports again. Nothing else is touched: rosters, IR assignments, lineups, league settings and position eligibility stay as they are. It acts at once (after one confirmation),
+ * not through League Settings' Save, because manual statuses are saved the moment they are chosen. Closed by default.
+ */
+function HealthStatusReset() {
+  const { state, dispatch, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const count = Object.keys(state.injuryOverrides).length;
+  const reset = () => {
+    if (count === 0) return;
+    if (!confirm(`Reset ${count} custom health ${count === 1 ? 'status' : 'statuses'}? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed.`)) return;
+    dispatch({ type: 'setInjuryOverrides', overrides: {} });
+    toast('Custom health statuses reset');
+  };
+  return (
+    <>
+      <h3 className="elig-head">
+        <button type="button" aria-expanded={open} aria-controls="health-reset-body" onClick={() => setOpen(!open)}>
+          Reset Custom Player Health Statuses
+          <span className={`team-chev elig-chev${open ? ' open' : ''}`} aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="16" height="16">
+              <path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </button>
+      </h3>
+      {open && (
+        <div id="health-reset-body" className="elig-body">
+          <p className="small muted">
+            {count === 0 ? 'No players have a custom health status, so there is nothing to reset.' : `${count} ${count === 1 ? 'player has' : 'players have'} a custom health status.`}{' '}
+            Resetting restores the statuses reported by NHL / ESPN data. It does not change rosters, IR assignments, lineups or league settings.
+          </p>
+          <div>
+            <button type="button" className="btn small" disabled={count === 0} onClick={reset}>
+              Reset All Custom Health Statuses
+            </button>
+          </div>
         </div>
       )}
     </>

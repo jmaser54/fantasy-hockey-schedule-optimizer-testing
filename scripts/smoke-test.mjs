@@ -2824,6 +2824,12 @@ try {
       await pg.getByRole('button', { name: 'Add New Opponent' }).click();
       if (await pg.getByLabel('Saved Opponent Team').count()) fail('Add New Opponent shows the saved-team picker');
       if (await pg.getByPlaceholder(/(Add|Find) a player/).count()) fail('the opponent roster opened with the add tools already open');
+      // 2026-12-22: both choices stay visible and switch the same area, in either direction.
+      for (const [click, other] of [['Select Existing Opponent', 'Add New Opponent'], ['Add New Opponent', 'Select Existing Opponent']]) {
+        await pg.getByRole('button', { name: click, exact: true }).click();
+        if (!(await pg.getByRole('button', { name: other, exact: true }).count()) || !(await pg.getByRole('button', { name: click, exact: true }).count())) fail(`matchup ${w}px: an opponent choice disappeared after ${click}`);
+      }
+      if (!(await pg.getByRole('button', { name: 'Add Players' }).count())) fail('switching back to Add New Opponent did not show the roster editor');
       await pg.getByRole('button', { name: 'Add Players' }).click();
       const mineName = (players.find((p) => `nhl-${p.nhlId}` === saved.roster[0].playerId) ?? {}).name;
       for (const n of oppNames) {
@@ -3277,7 +3283,8 @@ try {
     const heads = await pg.evaluate(() => [...document.querySelectorAll('.settings-page h3:not(.settings-group)')].map((h) => { const c = getComputedStyle(h); return { text: h.textContent.replace(/\s+/g, ' ').trim().replace(/ [▸▾]$/, ''), size: c.fontSize, weight: c.fontWeight, color: c.color }; }));
     const names = heads.map((h) => h.text.replace(/\s*\(.*$/, ''));
     // 2026-12-14: no page title above the form (the navigation names the page); Required (Roster Settings, Daily Lineup Slots, Scoring Categories) then Optional (eligibility, playoff rounds); the two group headings are checked separately.
-    const order = ['Roster Settings', 'Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Fantasy Playoff Rounds'];
+    const order = ['Roster Settings', 'Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Reset Custom Player Health Statuses', 'Fantasy Playoff Rounds'];
+    if (await pg.getByRole('button', { name: 'Reset All Custom Health Statuses' }).count()) fail('Reset Custom Player Health Statuses is not closed by default');
     if (order.some((n, i) => names[i] !== n)) fail(`League Settings sections are ${JSON.stringify(names)}, expected ${JSON.stringify(order)}`);
     if (new Set(heads.map((h) => `${h.size}|${h.weight}|${h.color}`)).size !== 1 || parseFloat(heads[0].size) < 16) fail(`League Settings headings differ or are small: ${JSON.stringify(heads)}`);
     const inputSize = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.settings-page input')).fontSize));
