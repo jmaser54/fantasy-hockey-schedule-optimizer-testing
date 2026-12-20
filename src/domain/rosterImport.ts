@@ -241,10 +241,13 @@ function lineTokens(line: string): string[] {
     .replace(/(^|\s)[§$](?=[.:]\s*[A-ZÀ-Þ])/g, '$1S')
     // The same for the other initials OCR reads as a look-alike symbol (the owner's ESPN opponent screenshots, 2026-12-15): "O." as
     // the digit "0." ("0. Power": Owen Power was dropped silently, since "Power" alone is no name) and "I." as a pipe ("|. Barbashev").
-    // Only right before ". Name" / ": Name", so a stat ("0.5") or a table border ("| Name") is untouched; a list is never numbered 0. A look-alike
-    // is weaker evidence than a real letter, so not before a page phrase either: "0. Power Play" is a stat beside ESPN's legend, not Owen Power.
-    .replace(/(^|\s)([0|])(?=[.:]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, pre: string, ch: string, next?: string) =>
-      next && PAGE_WORDS.has(next.toLowerCase()) ? m : `${pre}${ch === '0' ? 'O' : 'I'}`)
+    // The O comes out as other look-alikes too (©, °, a lower-case o; a Q is handled where the directory is known, since Quinn Hughes is a real Q.) and may be run into the slot pill before it ("D0. Power",
+    // "BN0. Power"); the dot may be read as a comma. Only right before ". Name" / ": Name" / ", Name", so a stat ("0.5") or a table border
+    // ("| Name") is untouched; a list is never numbered 0. A look-alike is weaker evidence than a real letter, so not before a page
+    // phrase either: "0. Power Play" is a stat beside ESPN's legend, not Owen Power. (A lower-case o only counts as a separate word.)
+    .replace(/(^|\s)([0|©°o])(?=[.:,]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, pre: string, ch: string, next?: string) =>
+      next && PAGE_WORDS.has(next.toLowerCase()) ? m : `${pre}${ch === '|' ? 'I' : 'O'}`)
+    .replace(/(?<=[A-Z])([0©°])(?=[.:,]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, _ch: string, next?: string) => (next && PAGE_WORDS.has(next.toLowerCase()) ? m : 'O'))
     // …and its dot as a colon ("S: Gostisbehere"): a lone capital + colon before a name word is an initial.
     .replace(/(^|\s)([A-Z]):(?=\s*[A-ZÀ-Þ][a-zà-ÿ])/g, '$1$2.')
     // …or as a hyphen ("Co S-Gostisbehere", "T-Stutzle", seen on an ESPN screenshot 2026-11-27): a single
@@ -351,6 +354,8 @@ export function extractRosterNames(text: string, index: PlayerIndex, teamIds: Re
         if (!rest || /\d/.test(rest)) continue;
         const key = `${letter.toLowerCase()} ${rest}`;
         let same = index.byInitial.get(key) ?? [];
+        // A dotted Q for an O ("Q. Power"): only when no real Q player has that name, since "Q. Hughes" is Quinn Hughes.
+        if (same.length === 0 && letter === 'Q' && init[1] && !PAGE_WORDS.has((tokens[i + 1 + k] ?? '').toLowerCase())) same = index.byInitial.get(`o ${rest}`) ?? [];
         if (same.length === 0) {
           const u = index.umlauts.filter((x) => x.initial.test(key));
           if (u.length === 1) same = [u[0]!.player];

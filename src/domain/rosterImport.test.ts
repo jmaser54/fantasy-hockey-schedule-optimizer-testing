@@ -258,6 +258,33 @@ describe('extractRosterNames (whole roster pages, pasted or from screenshots)', 
     for (const line of ['0.5 Power', '0 Power', '7:00 PM', '| Power Play', '10. Power', '0. Power Play', 'TOTALS 0: Power Play', '|. Power Play']) expect([line, extractRosterNames(line, idx, t).matched]).toEqual([line, []]);
   });
 
+  it('Owen Power is found when OCR reads his initial O as Q, ©, a lower-case o or 0 run into the slot pill, or its dot as a comma', () => {
+    // The same silent drop as the "0." case: the look-alike left only the word "Power", which is no name. Found by trying the OCR forms of "O. Power" (no original screenshot of this report is available).
+    const idx = buildPlayerIndex([...players, P('15', 'Owen Power', 'BUF', ['D']), P('16', 'Owen Tippett', 'PHI', ['RW'])]);
+    const t = new Set([...teams, 'BUF', 'PHI']);
+    for (const line of ['Q. Power BUF D', '©. Power BUF', 'o. Power BUF D', 'D0. Power BUF', 'BN0. Power', '0, Power BUF', 'D Q. Power', 'Owen Power BUF D']) {
+      const r = extractRosterNames(line, idx, t);
+      expect([line, ids(r.matched), r.review, r.unrecognized]).toEqual([line, ['15'], [], []]);
+    }
+    // The same player on several screenshots, spelled differently, is one roster entry.
+    const many = extractRosterNames(['Owen Power BUF D', 'D Q. Power BUF', '0. Power [=', 'O. Power BUF'].join('\n'), idx, t);
+    expect(ids(many.matched)).toEqual(['15']);
+  });
+
+  it('look-alike initials still make no false matches: no dot, a page phrase, another surname, stats or lists', () => {
+    const idx = buildPlayerIndex([...players, P('15', 'Owen Power', 'BUF', ['D']), P('16', 'Owen Tippett', 'PHI', ['RW'])]);
+    const t = new Set([...teams, 'BUF', 'PHI']);
+    for (const line of ['Q Power BUF', 'o Power', 'Q. Power Play', '© Power Play Shorthanded', 'Sq. Power', 'Mo. Power', '0.5 Power', '10. Power', 'Power', '| Power BUF']) {
+      expect([line, ids(extractRosterNames(line, idx, t).matched)]).toEqual([line, []]);
+    }
+    // A look-alike before a different first initial's player is only a look-alike for O: "Q. Tippett" is Owen Tippett's O, and "Q. Smith" matches nobody.
+    expect(ids(extractRosterNames('Q. Tippett PHI', idx, t).matched)).toEqual(['16']);
+    expect(extractRosterNames('Q. Smith', idx, t).matched).toEqual([]);
+    // A real Q player is never taken for an O: Quinn Hughes stays Quinn Hughes even beside an Owen Hughes.
+    const hu = buildPlayerIndex([P('q', 'Quinn Hughes', 'VAN', ['D']), P('o', 'Owen Hughes', 'NJD', ['C'])]);
+    expect(ids(extractRosterNames('D Q. Hughes VAN', hu, new Set(['VAN', 'NJD'])).matched)).toEqual(['q']);
+  });
+
   it('adds every visible player from the OCR text of the owner ESPN opponent screenshots, Owen Power included', () => {
     // The app's own OCR output (both passes) for the owner's three screenshots (IMG_6138-6140), read in the browser on 2026-12-17.
     const text = readFileSync(new URL('./fixtures/espn-opponent-ocr.txt', import.meta.url), 'utf8');
