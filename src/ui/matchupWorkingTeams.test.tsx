@@ -83,7 +83,7 @@ describe('My Team working copy', () => {
     expect(sync.closest('.roster-actions')).toBeTruthy(); // beside Add Players / Clear Roster, not a page-level control
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(sync);
-    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/replaces this matchup’s working roster and the hypothetical changes.*saved My Team is not changed/));
+    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/replaces this matchup’s roster, edits and lineups with your current saved My Team\. Your saved My Team is not changed/));
     expect(ids(box.state!.matchup.me.roster)).toContain('x'); // declined: unchanged
     ask.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' }));

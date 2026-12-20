@@ -563,7 +563,7 @@ type IrStep = { kind: 'confirm' | 'done'; plan: IrPlan; toIr: boolean };
  * grid row; IR belongs to the Lineup view), plus a way to open that day in the Lineup view.
  */
 export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void }) {
-  const { state, days, dispatch, selected, data, teams, toast, team, resolve } = useApp();
+  const { state, days, dispatch, selected, data, teams, team, resolve } = useApp();
   const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
@@ -645,7 +645,6 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
             onClick={() => {
               dispatch({ type: 'applyIrChange', id: playerId, onIr: toIr, manual: plan.manual });
               setIrStep({ kind: 'done', plan, toIr });
-              toast(toIr ? `${p.name} moved to IR.` : `${p.name} moved off IR.`);
             }}
           >
             {toIr ? 'Move to IR' : 'Move off IR'}

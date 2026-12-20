@@ -26,6 +26,10 @@ import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, t
 export function storageKeyFor(baseUrl: string): string {
   return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-optimizer-testing:v1' : 'playoff-optimizer:v1';
 }
+/** Start-up and storage notices (2026-12-23). One wording for "the browser will not keep data" whether it showed at start-up or when a save failed. */
+export const UNREADABLE_SAVE_NOTICE = 'Your saved data couldn’t be read, so the app started fresh.';
+export const STORAGE_UNAVAILABLE_NOTICE = 'Your browser’s storage is blocked or full, so changes won’t be saved.';
+
 export const STORAGE_KEY = storageKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
 export const STATE_VERSION = 1;
 
@@ -729,9 +733,9 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
   try {
     data = JSON.parse(raw);
   } catch {
-    return { state: base, notice: 'Saved data was unreadable and has been reset.' };
+    return { state: base, notice: UNREADABLE_SAVE_NOTICE };
   }
-  if (!isObj(data)) return { state: base, notice: 'Saved data was unreadable and has been reset.' };
+  if (!isObj(data)) return { state: base, notice: UNREADABLE_SAVE_NOTICE };
   const problems: string[] = [];
   const league = loadLeague(data.league);
   if (data.league !== undefined && !league) problems.push('league settings');
@@ -785,7 +789,7 @@ export function loadFromStorage(): { state: AppState; notice?: string } {
   try {
     return deserialize(globalThis.localStorage?.getItem(STORAGE_KEY) ?? null);
   } catch {
-    return { state: initialState(), notice: 'Browser storage is unavailable; changes won’t be saved.' };
+    return { state: initialState(), notice: STORAGE_UNAVAILABLE_NOTICE };
   }
 }
 

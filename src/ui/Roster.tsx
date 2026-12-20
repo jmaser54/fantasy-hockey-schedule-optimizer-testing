@@ -259,8 +259,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
 
       {state.roster.length === 0 ? (
         <div className="panel empty">
-          <strong>No Players Yet</strong>
-          Search above, or paste {owner} whole roster from {team ? 'the league site' : 'your league site'}.
+          <strong>No players yet</strong>
+          Search above, paste {owner} roster, or upload a screenshot from {team ? 'the league site' : 'your league site'}.
         </div>
       ) : (
         <RosterTable />
@@ -367,7 +367,7 @@ function ImageBox({ onImport }: { onImport: (text: string) => ImportOutcome }) {
         </ul>
       )}
       <div className="row-actions shot-actions">
-        <button className="btn" onClick={() => input.current?.click()} title="Screenshots are read on your device and never uploaded">
+        <button className="btn" onClick={() => input.current?.click()}>
           {shots.length ? 'Add More Screenshots' : 'Choose Screenshots'}
         </button>
         <button
@@ -414,7 +414,7 @@ function ImportReview(props: {
     o.added ? `${o.added} added` : '',
     o.alreadyOnRoster ? `${o.alreadyOnRoster} already on ${owner} roster` : '',
     props.waiting ? `${props.waiting} waiting for roster room` : '',
-    lines.length ? `${lines.length} need${lines.length === 1 ? 's' : ''} a look` : '',
+    lines.length ? `${lines.length} to review` : '',
   ].filter(Boolean);
   const createForm = (key: string, name: string, teamHint?: string, onCreated?: (p: Player) => void) =>
     creating === key && (
@@ -629,7 +629,7 @@ function RosterTable() {
           if (!p) {
             return (
               <li key={e.playerId} className="rrow missing">
-                <span className="badge bad">Missing from Player Data</span> <span className="muted small r-missing-id">{e.playerId}</span>
+                <span className="badge bad">Missing from Player Data</span>
                 <button className="icon-btn" onClick={() => dispatch({ type: 'removePlayer', id: e.playerId })} aria-label="Remove">
                   ✕
                 </button>

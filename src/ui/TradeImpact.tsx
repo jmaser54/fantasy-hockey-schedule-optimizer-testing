@@ -314,7 +314,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
             {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in {noRateWhere}, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable.
           </div>
         )}
-        <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players. Goalies aren’t projected.</div>
+        <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players.</div>
       </>
     );
     body = <div className="pp-body">{results}</div>;
@@ -379,7 +379,7 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
             {reference.map((c, j) => {
               const i = summary.columns.length + j;
               return (
-                <th key={c.id} scope="col" style={at(i)} className={`tcs-num tcs-ref${i === last ? ' tcs-last' : ''}`} title={`${c.title}: not projected`}>
+                <th key={c.id} scope="col" style={at(i)} className={`tcs-num tcs-ref${i === last ? ' tcs-last' : ''}`}>
                   {onPick ? <button type="button" className="tcs-cat" aria-pressed={pickedId === `goalie:${c.id}`} aria-label={`Show how ${c.title} is calculated`} onClick={() => onPick(`goalie:${c.id}`)}>{c.label}<span className="tcs-mark" aria-hidden="true">*</span></button> : <>{c.label}<span className="tcs-mark" aria-hidden="true">*</span></>}
                   <span className="sr-only"> (actual statistics, not projected)</span>
                 </th>
@@ -411,7 +411,7 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
               </td>
             ))}
             {reference.map((c, j) => (
-              <td key={c.id} style={at(summary.columns.length + j)} className="tcs-num tcs-ref" data-cat={c.label} data-not-projected><span className="muted" title="Not projected">—</span></td>
+              <td key={c.id} style={at(summary.columns.length + j)} className="tcs-num tcs-ref" data-cat={c.label} data-not-projected><span className="muted">—</span></td>
             ))}
             <td className="tcs-recc" />
           </tr>

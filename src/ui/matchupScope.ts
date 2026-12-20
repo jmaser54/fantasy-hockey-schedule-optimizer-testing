@@ -46,7 +46,7 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
       return;
     }
     const edited = rosterStamp(me.roster!) !== me.stamp || hypothetical;
-    if (edited && !confirm('Sync from My Team? This replaces this matchup’s working roster and the hypothetical changes you made here (roster edits and lineups) with your current saved My Team. Your saved My Team is not changed.')) return;
+    if (edited && !confirm('Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed.')) return;
     root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
     root.toast('Synced from My Team');
   };

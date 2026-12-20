@@ -116,7 +116,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
     return (
       <th
         className={`sortable ${key === 'team' ? '' : 'n'} ${extra} ${isActive ? 'active' : ''}`}
-        title={`${title}. Click to sort${isActive ? '; click again to reverse' : ''}.`}
+        title={`${title ? `${title}. ` : ''}Click to sort${isActive ? '; click again to reverse' : ''}.`}
         aria-sort={isActive ? (activeSort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}
         onClick={() => setSort(nextSort(activeSort, key))} {...sortHeadKeys}
       >
@@ -147,7 +147,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
           head={
               <tr>
                 <th className="n rk">#</th>
-                {sortTh('team', 'Team', 'Team name', 'sticky')}
+                {sortTh('team', 'Team', '', 'sticky')}
                 {gameCols.map((c) => (
                   <Fragment key={c.key}>{sortTh(c.key, c.label, c.title, '', c.key.startsWith('round:'))}</Fragment>
                 ))}
@@ -346,7 +346,7 @@ function TeamGames({ team }: { team: string }) {
 function MinePill({ team, count, open, onToggle }: { team: TeamId; count: number; open: boolean; onToggle: () => void }) {
   if (count === 0)
     return (
-      <span className="muted" title="None of your players">
+      <span className="muted">
         –
       </span>
     );
@@ -437,7 +437,7 @@ function ScheduleGrid() {
                 NHL Games
               </th>
               {selected.dates.map((d, i) => (
-                <th key={d} className={weekday(d) === 'Mon' && i > 0 ? 'wk' : ''} title={`${weekday(d)} ${formatShort(d)} · ${data.schedule.gamesOn(d).length} NHL games`}>
+                <th key={d} className={weekday(d) === 'Mon' && i > 0 ? 'wk' : ''}>
                   {data.schedule.gamesOn(d).length}
                 </th>
               ))}

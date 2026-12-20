@@ -4,6 +4,12 @@ import { describeIssue, type RosterIssue } from '../domain/roster.ts';
 import { POSITIONS, POSITION_LABELS, type Player, type Position } from '../domain/types.ts';
 import { useApp } from './context.ts';
 
+/** Keeps the technical reason for a failed load (URL, HTTP status, validation text) out of the page and in the developer console, where support can still find it. Renders nothing. */
+export function LoadDiagnostic({ what, message }: { what: string; message: string }) {
+  useEffect(() => { console.warn(`[Playoff Planner] ${what} could not be loaded: ${message}`); }, [what, message]);
+  return null;
+}
+
 export function PosBadges({ positions }: { positions: readonly Position[] }) {
   return (
     <>

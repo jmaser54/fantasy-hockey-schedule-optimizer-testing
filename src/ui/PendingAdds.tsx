@@ -76,7 +76,7 @@ export function PendingAdds({ value, onChange, onFinish }: { value: PendingImpor
   return (
     <section className="pending-adds" role="region" aria-label="Make room for your roster upload" ref={box}>
       <div className="pending-head">
-        <h3 className="pending-title">Your upload has {players(pending.length)} more than fit</h3>
+        <h3 className="pending-title">Your roster is full. {players(pending.length)} from your upload couldn’t be added.</h3>
         <div className="pending-buttons">
           <button type="button" className="btn small primary" disabled={!ready} onClick={commit}>
             Confirm Roster

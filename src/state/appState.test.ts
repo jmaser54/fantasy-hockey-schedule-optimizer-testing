@@ -93,7 +93,7 @@ describe('persistence (spec case 12)', () => {
   });
 
   it('recovers from malformed or partial data without losing valid parts', () => {
-    expect(deserialize('{not json').notice).toMatch(/unreadable/);
+    expect(deserialize('{not json').notice).toBe('Your saved data couldn’t be read, so the app started fresh.');
     const bad = JSON.stringify({ roster: [{ playerId: 'x', onIr: true }, { nope: 1 }, { playerId: 'x' }], league: { slots: 'broken' }, periods: [{ id: 'r1', name: 'R1', start: '2027-02-30', end: '2027-03-01' }] });
     const { state, notice } = deserialize(bad);
     expect(state.roster).toEqual([{ playerId: 'x', onIr: true }]);

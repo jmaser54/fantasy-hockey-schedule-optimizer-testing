@@ -15,8 +15,9 @@ import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
-import { STORAGE_KEY, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
+import { STORAGE_KEY, STORAGE_UNAVAILABLE_NOTICE, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import { FirstGameReminder } from './FirstGameReminder.tsx';
+import { LoadDiagnostic } from './common.tsx';
 import brandMark from '../assets/calendarstick-mark.svg';
 import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
@@ -280,7 +281,7 @@ export function App() {
       </div>
       <main>
         {!about && <h1 className="sr-only">{AREAS.find((a) => a.id === area)!.label}</h1>}
-        {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>Changes can’t be saved in this browser (storage is blocked or full).</div>}
+        {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>{STORAGE_UNAVAILABLE_NOTICE}</div>}
         {/* The panel for the selected tab (only where a tab row exists). display:contents keeps layout unchanged. */}
         <div
           className="tabpanel"
@@ -290,7 +291,7 @@ export function App() {
         {!about && status.state === 'loading' && <div className="empty">Loading NHL schedule…</div>}
         {!about && status.state === 'error' && (
           <div className="notice error">
-            <b>Schedule data couldn’t be loaded.</b> {status.message}
+            <b>Schedule data couldn’t be loaded.</b> Check your connection and reload the page.<LoadDiagnostic what="Schedule data" message={status.message} />
           </div>
         )}
         {status.state === 'ready' && (

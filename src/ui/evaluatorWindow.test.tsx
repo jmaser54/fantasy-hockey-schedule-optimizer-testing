@@ -130,7 +130,7 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     expect(await screen.findByText(/From is after To/)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     fireEvent.change(to, { target: { value: '2026-12-02' } });
-    expect(await screen.findByText(/Stats run through 2026-11-30/)).toBeTruthy();
+    expect(await screen.findByText(/Stats run through Nov 30/)).toBeTruthy();
     fireEvent.change(to, { target: { value: '2026-11-25' } });
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('1'));
   });

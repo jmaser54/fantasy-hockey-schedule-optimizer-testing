@@ -46,7 +46,7 @@ export function describeIssue(issue: RosterIssue): string {
     case 'over-ir':
       return `${issue.count} players on IR; the league allows ${issue.limit}.`;
     case 'unknown-player':
-      return `A rostered player (${issue.playerId}) is missing from the current player data.`;
+      return 'A player on your roster couldn’t be found in the current player data.';
     case 'no-positions':
       return `${issue.name} has no eligible positions.`;
   }

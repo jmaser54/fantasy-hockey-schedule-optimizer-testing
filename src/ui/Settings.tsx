@@ -207,11 +207,6 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
               ))}
             </fieldset>
           </div>
-          {scoringError && (
-            <div className="notice error" style={{ marginTop: 8 }}>
-              {scoringError}
-            </div>
-          )}
 
           <h3 className="settings-group">Optional</h3>
 

@@ -50,7 +50,7 @@ describe('Trade Lab goalie categories', () => {
     const refHeads = [...container.querySelectorAll('th.tcs-ref')];
     expect(refHeads).toHaveLength(3);
     for (const h of refHeads) {
-      expect(h.getAttribute('title')).toMatch(/: not projected$/);
+      expect(h.getAttribute('title')).toBeNull(); // the visible note and screen-reader text say it; no extra tooltip (copy cleanup 2026-12-23)
       expect(h.textContent).toContain('(actual statistics, not projected)');
     }
     expect(container.querySelector('[data-goalie-note]')!.textContent).toMatch(/Goalies are not projected and are not included in the category record/);

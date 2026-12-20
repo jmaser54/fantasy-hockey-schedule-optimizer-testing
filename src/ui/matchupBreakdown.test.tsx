@@ -315,7 +315,7 @@ describe('record, projected saves, breakdown layout and the default period (2026
     const configured = document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num').length; // every league category is a column
     expect(w! + l! + t! + 4).toBe(configured); // the sum equals the configured category count
     expect(document.querySelector('[data-record]')!.getAttribute('aria-label')).toMatch(/4 not projected/);
-    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category to see how it is calculated. Non projected categories are marked as NP.');
+    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category to see how it is calculated. NP = not projected.');
     expect(css()).toMatch(/\.tcs-rec \+ \.tcs-np \{[^}]*font-size: 13px/); // desktop NP count, up from 11px
     expect(css()).toMatch(/max-width: 600px\) \{ \.tcs-rec \+ \.tcs-np \{ margin-top: 1px; font-size: 12px/); // phone, up from 10px
   });

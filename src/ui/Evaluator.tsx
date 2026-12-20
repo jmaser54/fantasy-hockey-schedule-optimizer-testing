@@ -31,7 +31,7 @@ import { useApp } from './context.ts';
 import { useGameLogBatch } from './gameLogs.ts';
 import { useSeasonGames } from './seasonGamesData.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
-import { sortHeadKeys } from './common.tsx';
+import { LoadDiagnostic, sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, removalReason, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
@@ -99,7 +99,7 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
   if (status.state === 'error')
     return (
       <div className="notice error">
-        <b>Player stats couldn’t be loaded.</b> The rest of Playoff Planner still works. <span className="muted small">{status.message}</span>{' '}
+        <b>Player stats couldn’t be loaded.</b> The rest of Playoff Planner still works. Check your connection and try again.<LoadDiagnostic what="NHL player stats" message={status.message} />{' '}
         <button className="btn small" onClick={() => setAttempt((a) => a + 1)}>
           Try again
         </button>
@@ -583,7 +583,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
       ) : !result ? (
         histStatus.state === 'error' ? (
           <div className="notice error">
-            <b>{label} stats couldn’t be loaded.</b> <span className="muted small">{histStatus.message}</span>{' '}
+            <b>{label} stats couldn’t be loaded.</b> Check your connection and try again.<LoadDiagnostic what={`${label} stats`} message={histStatus.message} />{' '}
             <button className="btn small" onClick={() => setHistAttempt((a) => a + 1)}>
               Try again
             </button>
@@ -923,18 +923,18 @@ const rankPositionOf = (f: PositionFilter): Position | undefined => (f === 'all'
  * One Player Rater rating cell (PR, PR7, PR15, PR30), following Stat Display like the stat cells: the normalized rating bold over
  * the regular rating, either alone, or just the regular rating where there is no normalized one (goalies, past seasons).
  */
-function RatingCell({ regular, norm, display, title, className = '', wait }: { regular: number | null | undefined; norm: number | null | undefined; display: StatDisplay; title: string; className?: string; wait?: string }) {
+function RatingCell({ regular, norm, display, className = '', wait }: { regular: number | null | undefined; norm: number | null | undefined; display: StatDisplay; className?: string; wait?: string }) {
   if (wait || norm === null || norm === undefined) return <td className={`n${className}`}>{wait ?? formatRating(regular)}</td>;
   if (display === 'actual') {
     // Regular Stats Only: the regular rating alone, as the actual stats are (like the None benchmark's single bold number).
     return (
-      <td className={`n ev-raw${className}`} title={title}>
+      <td className={`n ev-raw${className}`}>
         <b>{formatRating(regular)}</b>
       </td>
     );
   }
   return (
-    <td className={`n ev-cell${className}`} title={title}>
+    <td className={`n ev-cell${className}`}>
       <b>{formatRating(norm)}</b>
       {display === 'both' && <span className="ev-actual">{formatRating(regular)}</span>}
     </td>
@@ -946,22 +946,21 @@ function ResearchCells({ rater, nhlId, totals, divider, display = 'both', positi
   const v = rater.of(nhlId);
   const rost = rater.rostered(nhlId);
   const wait = !rater.ready ? '…' : undefined;
-  const cell = (regular: number | null | undefined, norm: number | null | undefined, what: string, period: 's' | 'd30' | 'd15' | 'd7', className = '') => (
+  const cell = (regular: number | null | undefined, norm: number | null | undefined, className = '') => (
     <RatingCell
       regular={regular}
       norm={totals ? null : norm}
       display={display}
       className={className}
       wait={wait}
-      title={norm === null || norm === undefined ? '' : `Normalized to ${rater.ratings?.periods[period].maxGp ?? '?'} games ${norm.toFixed(2)} · ${what} ${formatRating(regular)}`}
     />
   );
   return (
     <>
-      {!rater.historical && cell(v?.pr7, v?.norm7, 'last 7 days', 'd7', divider ? ' grp-start' : '')}
-      {!rater.historical && cell(v?.pr15, v?.norm15, 'last 15 days', 'd15')}
-      {!rater.historical && cell(v?.pr30, v?.norm30, 'last 30 days', 'd30')}
-      {cell(v?.pr, v?.norm, 'season', 's', rater.historical && divider ? ' grp-start' : '')}
+      {!rater.historical && cell(v?.pr7, v?.norm7, divider ? ' grp-start' : '')}
+      {!rater.historical && cell(v?.pr15, v?.norm15)}
+      {!rater.historical && cell(v?.pr30, v?.norm30)}
+      {cell(v?.pr, v?.norm, rater.historical && divider ? ' grp-start' : '')}
       {(() => {
         // POS RK (2026-12-02), right after PR: one rank per position listed next to the name, in that order, separated by commas (10, 11), among every rated player at that
         // position (never among the rows shown). The normalized position ranks, ranked on the normalized rating the same way, are the bold first line (skaters only; a goalie has

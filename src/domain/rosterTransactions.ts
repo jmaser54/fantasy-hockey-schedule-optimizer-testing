@@ -16,7 +16,7 @@
  *  - limits (active ≤ rosterSize, IR ≤ irSlots) are checked on the date and on every later event date, and block only a change that makes an over-limit date worse (a roster an import left
  *    over the limit may still swap or drop). `enforceLimits: false` (the legacy single-player actions) reports the same findings as warnings.
  */
-import { eachDate, addDays } from './dates.ts';
+import { eachDate, addDays, formatShort } from './dates.ts';
 import { HEALTHY, isIrEligibleStatus } from './injury.ts';
 import { maxBipartiteMatching } from './matching.ts';
 import { canPlaySeat, expandSeats, freezeOverride, isEmptyOverride, optimizeDay, priorityOrder, type DayOverride, type LineupPlayer, type Seat } from './optimizer.ts';
@@ -364,8 +364,8 @@ export function capacityRows(bookBefore: readonly RosterEntry[], before: readonl
 export function limitIssues(rows: readonly CapacityRow[]): PlanIssue[] {
   const out: PlanIssue[] = [];
   for (const r of rows) {
-    if (r.blockedRoster) out.push(issue('over-roster', `The active roster would have ${r.after.active} players on ${r.date}; the limit is ${r.limits.roster}.`, { date: r.date }));
-    if (r.blockedIr) out.push(issue('over-ir', `IR would have ${r.after.ir} players on ${r.date}; the limit is ${r.limits.ir}.`, { date: r.date }));
+    if (r.blockedRoster) out.push(issue('over-roster', `The active roster would have ${r.after.active} players on ${formatShort(r.date)}; the limit is ${r.limits.roster}.`, { date: r.date }));
+    if (r.blockedIr) out.push(issue('over-ir', `IR would have ${r.after.ir} players on ${formatShort(r.date)}; the limit is ${r.limits.ir}.`, { date: r.date }));
   }
   return out;
 }

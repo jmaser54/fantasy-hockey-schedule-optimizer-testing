@@ -784,6 +784,8 @@ try {
   if (!(await page.getByRole('button', { name: 'Choose Screenshots' }).isVisible())) fail('Upload Image panel did not open');
   // The privacy reassurance is visible text, not a hover tooltip (owner request 2026-11-30), so touch users see it too.
   if (!(await page.getByText('Screenshots are read on your device and never uploaded.', { exact: true }).isVisible())) fail('the screenshot privacy line is not visible');
+  if ((await page.getByRole('button', { name: 'Choose Screenshots' }).getAttribute('title')) !== null) fail('the Choose Screenshots button still repeats the privacy line as a tooltip');
+  { const empty = page.locator('.panel.empty'); if (await empty.count() && /Search above/.test(await empty.first().innerText()) && !/No players yet\s*Search above, paste your roster, or upload a screenshot from your league site\./.test((await empty.first().innerText()).replace(/\s+/g, ' '))) fail('the empty roster message is not the approved wording'); }
   // Retried: one dropped connection (ECONNRESET right after a Pages deploy, 2026-11-22) shouldn't fail the run.
   for (const f of ['worker.min.js', 'eng.traineddata.gz', 'tesseract-core-simd-lstm.wasm.js']) {
     let status = 'no response';
@@ -1173,6 +1175,7 @@ try {
     await to.fill('2999-01-01');
     await page.waitForTimeout(300);
     if (!(await page.getByText(/Stats run through/).count())) fail('Normalizer Custom range: a future end date was accepted');
+    if (await page.getByText(/Stats run through \d{4}-\d{2}-\d{2}/).count()) fail('Normalizer Custom range: the message shows a raw ISO date instead of the short date');
     await to.fill(maxTo);
     await from.fill(maxTo);
     await page.waitForFunction(() => document.querySelector('.evaluator tbody tr'), null, { timeout: 10_000 }).catch(() => {});

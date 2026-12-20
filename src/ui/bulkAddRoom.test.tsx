@@ -77,7 +77,7 @@ describe.each([
     const box = mount();
     importPaste(paste(1, 24));
     expect(roster(box)).toEqual(ids(1, 22));
-    expect(screen.getByRole('heading', { name: 'Your upload has 2 players more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 2 players from your upload couldn’t be added.' })).toBeTruthy();
     expect(screen.getByText('Roster is full. Move 2 players to IR to fit your upload.')).toBeTruthy();
     expect(screen.getByText('IR: 0 of 3 used, 3 open')).toBeTruthy();
     // The held players are not listed, and there is no second "Add N Players" action.
@@ -136,7 +136,7 @@ describe('selections: sufficient, excessive, insufficient', () => {
   it('excessive: once enough players are selected no further player can be chosen (only as many as the spots needed); a choice can be undone', () => {
     const box = mountTeam(teamWorld());
     importPaste(paste(1, 23)); // one held: one spot needed, two eligible
-    expect(screen.getByRole('heading', { name: 'Your upload has 1 player more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 1 player from your upload couldn’t be added.' })).toBeTruthy();
     fireEvent.click(ir(3));
     expect(ir(9).disabled).toBe(true);
     fireEvent.click(ir(3)); // undo
@@ -231,9 +231,9 @@ describe('Opponent Team: other behavior', () => {
   it('duplicates: a name pasted twice counts once, and a second upload that also does not fit joins the same held list without repeats', () => {
     mountTeam(teamWorld());
     importPaste(`${paste(1, 23)}\n${nameOf(23)}`);
-    expect(screen.getByRole('heading', { name: 'Your upload has 1 player more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 1 player from your upload couldn’t be added.' })).toBeTruthy();
     importPaste(`${nameOf(23)}\n${nameOf(24)}`);
-    expect(screen.getByRole('heading', { name: 'Your upload has 2 players more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 2 players from your upload couldn’t be added.' })).toBeTruthy();
   });
 
   it('team isolation: completing the upload changes only this team (My Team and the other team are the same objects)', () => {
@@ -263,7 +263,7 @@ describe('Opponent Team: other behavior', () => {
     const box = mountTeam(teamWorld());
     importPaste(paste(1, 24));
     act(() => box.dispatch({ type: 'opponentRoster', id: 'beta', action: { type: 'addPlayers', source: 'import', ids: ['s24'] } }));
-    expect(screen.getByRole('heading', { name: 'Your upload has 1 player more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 1 player from your upload couldn’t be added.' })).toBeTruthy();
     fireEvent.click(ir(3));
     fireEvent.click(confirm());
     expect(alpha(box)).toContain('s23');
@@ -299,7 +299,7 @@ describe('the held upload is saved per team: it survives leaving the page and re
     rerender(tree(false)); // another page
     expect(noPanel()).toBeNull();
     rerender(tree(true));
-    expect(screen.getByRole('heading', { name: 'Your upload has 2 players more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 2 players from your upload couldn’t be added.' })).toBeTruthy();
     expect(ir(3).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(ir(9));
     fireEvent.click(confirm());
@@ -319,7 +319,7 @@ describe('the held upload is saved per team: it survives leaving the page and re
     expect(loaded.opponents.find((t) => t.id === 'alpha')!.pendingImport).toEqual({ ids: ['s23', 's24'], picks: { s9: 'ir' } });
     expect(loaded.opponents.find((t) => t.id === 'beta')!.pendingImport).toBeUndefined();
     mountTeam(loaded);
-    expect(screen.getByRole('heading', { name: 'Your upload has 2 players more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 2 players from your upload couldn’t be added.' })).toBeTruthy();
     expect(ir(9).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'All Teams' }));
     fireEvent.click(screen.getByRole('button', { name: /^Beta, \d+ players?$/ }));
@@ -342,7 +342,7 @@ describe('the held upload is saved per team: it survives leaving the page and re
     importPaste(paste(1, 24));
     act(() => box.dispatch({ type: 'removePlayer', id: 's1' }));
     act(() => box.dispatch({ type: 'addPlayers', source: 'import', ids: ['s24'] }));
-    expect(screen.getByRole('heading', { name: 'Your upload has 1 player more than fit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your roster is full. 1 player from your upload couldn’t be added.' })).toBeTruthy();
     expect(box.state.pendingImport!.ids).toEqual(['s23', 's24']); // the saved list is not rewritten behind the user's back…
     fireEvent.click(ir(3));
     fireEvent.click(confirm());

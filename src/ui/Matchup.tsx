@@ -90,7 +90,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm('Start a new matchup? This clears both teams’ hypothetical changes and lineups and the saved results. My Team and your saved teams are not changed.')) return;
+    if (!confirm('Start a new matchup? This clears both teams’ edits and lineups and the saved results. My Team and your saved teams are not changed.')) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });

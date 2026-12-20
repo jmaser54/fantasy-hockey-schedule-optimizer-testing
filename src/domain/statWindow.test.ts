@@ -41,6 +41,7 @@ describe('Custom range', () => {
   });
   it('every issue has a plain-language note', () => {
     for (const i of ['no-data', 'bad-days', 'bad-date', 'order', 'future', 'before-season'] as const) expect(windowIssueText(i, ANCHOR).length).toBeGreaterThan(5);
-    expect(windowIssueText('future', ANCHOR)).toContain(ANCHOR);
+    expect(windowIssueText('future', ANCHOR)).toContain('Dec 5'); // the app's short date, not the raw ISO date
+    expect(windowIssueText('future', ANCHOR)).not.toContain(ANCHOR);
   });
 });

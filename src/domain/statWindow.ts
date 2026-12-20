@@ -8,7 +8,7 @@
  * Nothing here knows about a screen or a statistic: `sampleFromGameLog` (productionRate.ts) and the Stats Normalizer's line builder read the dates this returns. The schedule period
  * selector (This Week, Next Week, Playoffs, Custom) is a planning period, not a statistical window, and does not use this.
  */
-import { addDays, isValidISODate } from './dates.ts';
+import { addDays, formatShort, isValidISODate } from './dates.ts';
 import type { ISODate } from './types.ts';
 
 export const WINDOW_DAYS_DEFAULT = 30;
@@ -52,7 +52,7 @@ export function windowIssueText(issue: WindowIssue, anchor: ISODate | null | und
     case 'bad-days': return `Enter a whole number of days, ${WINDOW_DAYS_MIN} to ${WINDOW_DAYS_MAX}.`;
     case 'bad-date': return 'Enter both dates.';
     case 'order': return 'From is after To.';
-    case 'future': return anchor ? `Stats run through ${anchor}; choose an end date on or before it.` : 'That date has no completed games.';
+    case 'future': return anchor ? `Stats run through ${formatShort(anchor)}; choose an end date on or before it.` : 'That date has no completed games.';
     case 'before-season': return 'That range ends before the season’s first game.';
   }
 }
