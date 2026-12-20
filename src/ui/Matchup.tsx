@@ -162,7 +162,6 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
         {header()}
         {side === 'me' ? (
           <>
-            <MyTeamReload />
             <Ctx.Provider value={teamRosterCtx(root, 'me')}>
               <RosterView key="me" />
             </Ctx.Provider>
@@ -171,7 +170,8 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
           <OpponentChoice onNew={() => setChosen(true)} />
         ) : (
           <>
-            <SavedTeamPicker />
+            {/* A hand-entered new opponent has no saved-team picker; it stays for an opponent taken from a saved team (to reload or switch) and for older pools. */}
+            {(!chosen || !!opp.source) && <SavedTeamPicker />}
             <Ctx.Provider value={opponentRosterCtx(root)}>
               <RosterView key="opponent" />
             </Ctx.Provider>
@@ -204,35 +204,14 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   );
 }
 
-/**
- * Reload My Team (2026-12-21): shown only when the saved My Team has changed since the working copy was made, as one compact action (no standing message). It copies the saved roster again,
- * replacing this matchup's version of the roster and the user's lineups here (after a confirmation when they were edited). Nothing here writes My Team.
- */
-function MyTeamReload() {
-  const { state, dispatch, toast } = useApp();
-  const me = state.matchup.me;
-  if (!me.roster || me.stamp === undefined || rosterStamp(state.roster) === me.stamp) return null;
-  const edited = rosterStamp(me.roster) !== me.stamp || (me.events?.length ?? 0) !== state.rosterEvents.length || Object.keys(me.overrides).length > 0;
-  const reload = () => {
-    if (edited && !confirm('Reload My Team? This replaces your hypothetical roster and lineups in this matchup. My Team itself is not changed.')) return;
-    dispatch({ type: 'matchupCopyMyTeam', reload: true });
-    toast('Reloaded My Team');
-  };
-  return (
-    <div className="mp-reload">
-      <button type="button" className="btn small" onClick={reload} title="My Team has changed since this matchup copied it">Reload My Team</button>
-    </div>
-  );
-}
-
-/** The opponent screen before an opponent is selected (2026-12-21): two clear paths, then the usual roster editor. */
+/** The opponent screen before an opponent is selected (2026-12-21): two equal, neutral choices side by side, then the usual roster editor (the saved-team picker only on the Select Existing path). */
 function OpponentChoice({ onNew }: { onNew: () => void }) {
   const [picking, setPicking] = useState(false);
   return (
     <section className="panel mp-choice" aria-label="Choose an opponent">
       <div className="mp-choice-actions">
-        <button type="button" className="btn primary" onClick={onNew}>Add a New Opponent</button>
-        <button type="button" className="btn" aria-expanded={picking} onClick={() => setPicking(true)}>Select an Existing Opponent</button>
+        <button type="button" className="btn" onClick={onNew}>Add New Opponent</button>
+        <button type="button" className="btn" aria-expanded={picking} onClick={() => setPicking(true)}>Select Existing Opponent</button>
       </div>
       {picking && <SavedTeamPicker />}
     </section>

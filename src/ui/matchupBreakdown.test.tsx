@@ -384,3 +384,23 @@ describe('record, projected saves, breakdown layout and the default period (2026
     expect(app).toMatch(/if \(saved\) return \{ pick: restoreSavedPeriod\(saved,/); // an existing matchup's own period comes first
   });
 });
+
+describe('Matchup Projections sections (2026-12-21)', () => {
+  it('Projected Production Rate sits above the production-rate controls and Projected Production above the category table; no period / opponent summary line', () => {
+    simulate(D1);
+    const heads = [...document.querySelectorAll('.tcs-section .tl-card-head h3')].map((h) => h.textContent);
+    expect(heads).toEqual(['Projected Production Rate', 'Projected Production']);
+    const [rateHead, prodHead] = [...document.querySelectorAll('.tcs-section .tl-card-head')];
+    expect(rateHead!.querySelector('.impact-window')).toBeTruthy(); // the four-way production-rate choice is in the first section
+    expect(prodHead!.querySelector('.impact-window')).toBeNull();
+    expect(prodHead!.nextElementSibling?.querySelector('.tcs-table') ?? prodHead!.nextElementSibling?.classList.contains('tcs')).toBeTruthy(); // the category table follows its heading
+    expect(document.querySelector('.tl-lead')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/You vs |This Week · /);
+  });
+
+  it('the breakdown says each skater is counted for the games in the selected lineup, with the period name', () => {
+    simulate(D1);
+    click('G');
+    expect(breakdown().textContent).toMatch(/Counts only the games each skater is in the selected lineup for \(This Week\)\./);
+  });
+});

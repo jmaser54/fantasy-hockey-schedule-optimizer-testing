@@ -4,7 +4,7 @@
  * (`state.matchup.sim`: the exact lineups of both teams), never from the inputs being edited, so the page stays the simulated result until the user simulates again.
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { formatRange, formatShort } from '../domain/dates.ts';
+import { formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
 import { buildScoreboard, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
@@ -90,9 +90,6 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
           <h2>Matchup Projections</h2>
         </div>
         {nav}
-        <p className="tl-lead">
-          {sim.period.name} · {formatRange(sim.period.start, sim.period.end)} · You vs {oppName}
-        </p>
         {pending && (
           <div className="tl-pending" role="status">
             <span>Your inputs have changed since this simulation. These are the previous results.</span>
@@ -101,8 +98,11 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
         )}
         <section className="tcs-section">
           <div className="tl-card-head">
-            <h3>Projected Production</h3>
+            <h3>Projected Production Rate</h3>
             <ProductionControls rate={rate} onBasis={(basis) => setChoice({ ...choice, basis })} onCustomDays={(customDays) => setChoice({ ...choice, customDays })} onRange={(from, to) => setChoice({ ...choice, from, to })} />
+          </div>
+          <div className="tl-card-head">
+            <h3>Projected Production</h3>
           </div>
           {!calc ? (
             <div className="small muted pp-note" role="status">Loading player statistics…</div>
@@ -320,7 +320,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
         </>
       ) : (
         <>
-          <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the lineup for ({periodName}).</div>
+          <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the selected lineup for ({periodName}).</div>
           <div className="pp-row" data-cat={row!.label}>
             <div className="pp-head">
               <span className="pp-cat">{row!.title}</span>

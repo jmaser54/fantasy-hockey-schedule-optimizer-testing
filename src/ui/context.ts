@@ -37,6 +37,8 @@ export interface TeamCaps {
    * team or another Opponent Team cannot be added: `claimedElsewhere` names the team that has them (null: free to add).
    */
   persistent?: { claimedElsewhere: (playerId: string) => string | null };
+  /** Present only on the user's matchup working roster when the saved My Team changed since the copy was made: a compact action in the roster controls that replaces the working copy (the caller confirms). */
+  sync?: { run: () => void };
   /** Copy for the day editor's header and reset note. Defaults are Games Optimizer's. */
   labels?: { changed?: string; optimized?: string; note?: string; reset?: string; /** Roster entry copy: "your" by default, "the opponent's" for the opponent's roster. */ owner?: string };
 }

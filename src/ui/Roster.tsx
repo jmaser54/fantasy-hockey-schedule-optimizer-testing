@@ -161,13 +161,14 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
         <div className={`panel-head roster-head${showEntry || issues.length > 0 || pend ? '' : ' solo'}`}>
           <h2>Roster</h2>
           {/* No counts or league summary here (owner requests 2026-11-26); the Roster tab shows the player count. */}
-          {(!showEntry || state.roster.length > 0) && (
+          {(!showEntry || state.roster.length > 0 || !!team?.sync) && (
             <div className="roster-actions">
               {!showEntry && (
                 <button className="btn primary" aria-expanded={false} aria-controls="roster-entry" onClick={() => setEntryOpen(true)}>
                   Add Players
                 </button>
               )}
+              {team?.sync && <button type="button" className="btn small ghost roster-sync" onClick={team.sync.run}>Sync from My Team</button>}
               <ClearRosterButton />
             </div>
           )}

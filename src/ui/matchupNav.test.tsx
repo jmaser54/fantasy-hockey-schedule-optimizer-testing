@@ -62,7 +62,7 @@ describe('Matchup Planner navigation', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
     expect(box.state!.matchup.opponent.roster).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add New Opponent' })).toBeTruthy();
   });
 
   it('the My Team / Opponent switch is the same control in the same place on Rosters and on Lineups, and switching replaces the content in place', () => {
@@ -121,7 +121,7 @@ describe('roster input order (site-wide)', () => {
 
   it('the opponent roster in the Matchup Planner uses the same order', () => {
     mount();
-    click('Add a New Opponent');
+    click('Add New Opponent');
     click('Add Players');
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\s+/g, ' ').trim());
     expect(tabs.filter((t) => /Search Players|Upload Image|Paste Roster/.test(t ?? ''))).toEqual(['Search Players', 'Upload Image', 'Paste Roster']);
@@ -145,7 +145,7 @@ describe('Add Players on the Matchup Planner rosters (2026-12-21)', () => {
   it('always opens folded, for My Team and the opponent, empty or not; the search and add tools appear only after Add Players is pressed', () => {
     const { box } = mount();
     // a new opponent with no players yet: the editor, tools folded
-    click('Add a New Opponent');
+    click('Add New Opponent');
     closed();
     click('Add Players');
     expect(screen.getAllByRole('tab').length).toBeGreaterThan(0);

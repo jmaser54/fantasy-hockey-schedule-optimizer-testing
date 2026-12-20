@@ -34,8 +34,8 @@ describe('Matchup Planner: three stages', () => {
     const { box } = mount();
     expect(heading()[0]).toBe('Matchup Planner');
     expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy(); // no opponent yet: two clear choices, not the empty roster editor
-    expect(screen.getByRole('button', { name: 'Select an Existing Opponent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add New Opponent' })).toBeTruthy(); // no opponent yet: two clear choices, not the empty roster editor
+    expect(screen.getByRole('button', { name: 'Select Existing Opponent' })).toBeTruthy();
     expect(screen.queryByPlaceholderText(/Find a player/)).toBeNull();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull(); // no lineup editor on the roster stage
     expect(screen.queryByRole('heading', { name: 'Matchup Projections' })).toBeNull();
@@ -140,7 +140,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     expect(heading()[0]).toBe('Matchup Projections');
     expect(screen.queryByLabelText('Opponent name')).toBeNull();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
-    expect(screen.getByText(/This Week · .* You vs Rivals FC/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/You vs |This Week · /); // no period / opponent summary line (both are shown elsewhere)
     const sim = box.state!.matchup.sim!;
     expect(sim.opponentName).toBe('Rivals FC');
     expect(sim.period).toMatchObject({ mode: 'thisWeek', start: '2027-03-01', end: '2027-03-02' });
@@ -153,7 +153,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     again(false);
     again(true);
     expect(heading()[0]).toBe('Matchup Projections');
-    expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy();
+    expect(box.state!.matchup.sim!.opponentName).toBe('Rivals FC');
     unmount();
     const saved = deserialize(serialize(box.state!)).state;
     mount(saved);
@@ -172,11 +172,10 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     again(false);
     again(true);
     expect(heading()[0]).toBe('Matchup Projections'); // still lands on the last results
-    expect(screen.getByText(/You vs Rivals FC/)).toBeTruthy(); // the previous opponent, not the edited name
+    expect(box.state!.matchup.sim!.opponentName).toBe('Rivals FC'); // the previous opponent, not the edited name
     expect(document.querySelector('.tl-pending')?.textContent).toBe('Your inputs have changed since this simulation. These are the previous results.Simulate Again');
     click('Simulate Again');
     expect(document.querySelector('.tl-pending')).toBeNull();
-    expect(screen.getByText(/You vs Other Team/)).toBeTruthy();
     expect(JSON.stringify(box.state!.matchup.sim)).not.toBe(sim);
     expect(Object.keys(box.state!.matchup.sim!.opponent.days).length).toBe(2);
     expect(box.state!.matchup.sim!.opponentName).toBe('Other Team');
@@ -205,7 +204,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     expect(box.state!.matchup.opponent.roster).toEqual([]);
     expect(box.setPeriodMode).toHaveBeenCalledWith('thisWeek');
     expect(screen.getByRole('button', { name: 'Matchup Projections' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Add a New Opponent' })).toBeTruthy(); // back to the two choices
+    expect(screen.getByRole('button', { name: 'Add New Opponent' })).toBeTruthy(); // back to the two choices
   });
   it('declining the New Matchup confirmation changes nothing', () => {
     const { box } = simulated();

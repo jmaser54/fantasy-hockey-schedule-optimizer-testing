@@ -72,27 +72,33 @@ describe('My Team working copy', () => {
     expect(saved(box.state!)).toBe(before);
   });
 
-  it('Reload My Team appears only when the saved My Team changed after the copy; no standing message or banner', () => {
+  it('Sync from My Team appears only when the saved My Team changed after the copy, in the My Team roster controls, with no banner', () => {
     const { box } = mount();
     click('My Team');
-    addMine(box, 'x'); // editing the copy alone does not show it
-    expect(screen.queryByRole('button', { name: 'Reload My Team' })).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Changes here never change|copy of My Team|hypothetical roster/);
+    addMine(box, 'x'); // editing the copy alone does not offer it
+    expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Changes here never change|copy of My Team|hypothetical roster|Reload My Team/);
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // the saved My Team changes
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
-    click('Reload My Team');
+    const sync = screen.getByRole('button', { name: 'Sync from My Team' });
+    expect(sync.closest('.roster-actions')).toBeTruthy(); // beside Add Players / Clear Roster, not a page-level control
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(sync);
+    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/replaces this matchup’s working roster and the hypothetical changes.*saved My Team is not changed/));
     expect(ids(box.state!.matchup.me.roster)).toContain('x'); // declined: unchanged
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    click('Reload My Team');
+    ask.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' }));
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk', 'z']);
-    expect(screen.queryByRole('button', { name: 'Reload My Team' })).toBeNull(); // in step again
+    expect(ids(box.state!.roster as never)).toEqual(['a', 'b', 'c', 'gk', 'z']); // the saved roster was only read
+    expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull(); // in step again
   });
 
-  it('the copy is not changed by itself when My Team changes later', () => {
+  it('is not offered on the opponent’s roster, and the copy is not changed by itself when My Team changes later', () => {
     const { box } = mount();
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] }));
+    addOpp(box, 'x');
+    expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull();
     click('My Team');
-    expect(screen.getByRole('button', { name: 'Reload My Team' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sync from My Team' })).toBeTruthy();
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk']);
   });
 

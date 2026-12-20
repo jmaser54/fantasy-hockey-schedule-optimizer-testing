@@ -38,9 +38,9 @@ function mount(initial: AppState = withTeams()) {
   const r = render(<Host initial={initial} box={box}>{view}</Host>);
   return { box, ...r };
 }
-// Before an opponent is selected the picker is behind "Select an Existing Opponent"; afterwards it is on the roster page.
+// Before an opponent is selected the picker is behind "Select Existing Opponent"; afterwards it is on the roster page.
 const picker = () => {
-  if (!screen.queryByLabelText('Saved Opponent Team')) fireEvent.click(screen.getByRole('button', { name: 'Select an Existing Opponent' }));
+  if (!screen.queryByLabelText('Saved Opponent Team')) fireEvent.click(screen.getByRole('button', { name: 'Select Existing Opponent' }));
   return screen.getByLabelText('Saved Opponent Team') as HTMLSelectElement;
 };
 const choose = (id: string) => fireEvent.change(picker(), { target: { value: id } });
@@ -179,7 +179,7 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
   });
   it('with no saved teams there is no picker, only a pointer to Opponent Teams; the hand-entered pool works as before', () => {
     mount(seeded());
-    fireEvent.click(screen.getByRole('button', { name: 'Select an Existing Opponent' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select Existing Opponent' }));
     expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
     expect(screen.getByText(/Save your league’s teams in Teams › Opponent Teams/)).toBeTruthy();
   });
@@ -189,5 +189,36 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     expect(picker().value).toBe('');
     expect(screen.queryByRole('status')).toBeNull();
     expect(box.state!.matchup.opponent.source).toBeUndefined();
+  });
+});
+
+describe('Matchup Planner: the two opponent paths (2026-12-21)', () => {
+  it('Add New Opponent and Select Existing Opponent are two equal, neutral buttons on one row', () => {
+    mount();
+    const a = screen.getByRole('button', { name: 'Add New Opponent' });
+    const b = screen.getByRole('button', { name: 'Select Existing Opponent' });
+    expect(a.parentElement).toBe(b.parentElement);
+    expect(a.className).toBe(b.className);
+    expect(a.className).not.toMatch(/primary/);
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull(); // neither path is open yet
+  });
+  it('Add New Opponent opens the hand-entered roster editor without the saved-team picker', () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Opponent' }));
+    expect(screen.getByRole('button', { name: 'Add Players' })).toBeTruthy();
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull();
+    expect(screen.queryByText(/Start from a saved team/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
+    expect(screen.queryByLabelText('Saved Opponent Team')).toBeNull(); // still none once players are added by hand
+  });
+  it('Select Existing Opponent shows the saved-team picker and keeps its behaviour', () => {
+    const { box } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Existing Opponent' }));
+    expect(screen.getByLabelText('Saved Opponent Team')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Players' })).toBeNull(); // not the editor yet
+    choose('r');
+    expect(ids(box.state!)).toEqual(['x', 'y', 'z']);
+    expect(screen.getByLabelText('Saved Opponent Team')).toBeTruthy(); // kept on the editor to reload or switch
+    expect(screen.getByRole('button', { name: 'Add Players' })).toBeTruthy();
   });
 });

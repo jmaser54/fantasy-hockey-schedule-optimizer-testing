@@ -1622,6 +1622,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 /* Matchup Planner header and team switch (2026-12-21): New Matchup sits at the far right of the title row; the My Team / Opponent shading wraps its own buttons. */
 .mp-side { align-self: flex-start; justify-self: start; width: fit-content; max-width: 100%; }
 .tl-top-head .mp-new { margin-left: auto; }
-.mp-reload { display: flex; justify-content: flex-end; }
-.mp-choice-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.mp-choice-actions { display: flex; flex-wrap: nowrap; gap: 10px; }
+.mp-choice-actions .btn { flex: 1 1 0; min-width: 0; min-height: 40px; background: var(--surface); border-color: color-mix(in srgb, var(--text) 35%, var(--border)); color: var(--text); font-weight: 600; } /* equal, neutral outlined choices side by side; the blue fill is for primary actions */
+.mp-choice-actions .btn:hover { background: var(--surface-2); }
 .mp-choice .mp-saved { margin-top: 12px; }

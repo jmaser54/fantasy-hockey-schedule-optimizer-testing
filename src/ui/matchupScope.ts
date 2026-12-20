@@ -14,7 +14,7 @@ import type { RosterEvent } from '../domain/rosterTimeline.ts';
 import { easternToday } from '../domain/dates.ts';
 import { refusesIr, routeRosterAction } from '../state/rosterRouting.ts';
 import { EMPTY_SCENARIO, type Action } from '../state/appState.ts';
-import type { MembershipInterval, TeamKey } from '../state/matchupState.ts';
+import { rosterStamp, type MembershipInterval, type TeamKey } from '../state/matchupState.ts';
 import type { AppCtx } from './context.ts';
 
 /** The only actions the opponent's roster entry may dispatch (all routed to the opponent's own roster). `addCustomPlayer` writes the shared player directory, which is harmless and documented. */
@@ -32,6 +32,16 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   const mineSide = key === 'me';
   const opp = mineSide ? { roster: root.state.matchup.me.roster ?? [], events: root.state.matchup.me.events } : root.state.matchup.opponent;
   const planSide = mineSide ? 'mine' : 'opponent';
+  // Sync from My Team (2026-12-21): offered only once the saved My Team differs from what this matchup copied. It replaces the working roster and the hypothetical changes made on it (roster edits, lineups,
+  // availability); the saved My Team is only read. The confirmation is asked when there are such changes to lose.
+  const me = root.state.matchup.me;
+  const stale = mineSide && !!me.roster && me.stamp !== undefined && rosterStamp(root.state.roster) !== me.stamp;
+  const syncRun = !stale ? undefined : () => {
+    const edited = rosterStamp(me.roster!) !== me.stamp || (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0 || !!me.available?.length;
+    if (edited && !confirm('Sync from My Team? This replaces this matchup’s working roster and the hypothetical changes you made here (roster edits and lineups) with your current saved My Team. Your saved My Team is not changed.')) return;
+    root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
+    root.toast('Synced from My Team');
+  };
   // The opponent's roster today: with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
   const oppToday = entriesOn(opp.roster, opp.events ?? [], easternToday());
   const dispatch = (a: Action) => {
@@ -64,7 +74,7 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
     transact: mineSide ? root.transactMine : root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),
     days: new Map(),
-    team: { side: key, rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' } },
+    team: { side: key, rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' }, ...(mineSide && syncRun ? { sync: { run: syncRun } } : {}) },
   };
 }
 

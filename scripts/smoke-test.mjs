@@ -2798,7 +2798,7 @@ try {
       pg.on('pageerror', (e) => errors.push(String(e)));
       const overflow = async (what) => { const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (o > 0) fail(`matchup ${what} at ${w}px scrolls sideways by ${o}px`); };
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
-      await pg.getByRole('button', { name: 'Add a New Opponent' }).waitFor({ timeout: 30_000 });
+      await pg.getByRole('button', { name: 'Add New Opponent' }).waitFor({ timeout: 30_000 });
       const areas = (await pg.locator('.areas .area').allInnerTexts()).map((t) => t.replace(/\s*!$/, '').replace(/\s+/g, ' ').trim());
       if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Teams|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
       const d = await pg.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((x) => x.textContent), title: document.title, period: document.querySelector('.periodbar')?.innerText ?? '', stages: [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent.trim()) }));
@@ -2808,14 +2808,21 @@ try {
       if (!(await pg.locator('.periodbar .segmented button[aria-pressed=true], .periodbar .segmented .on, .periodbar .segmented .active').filter({ hasText: 'This Week' }).count())) fail('the Matchup Planner does not open on This Week');
       if (await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).isEnabled()) fail('Matchup Projections is available before anything is simulated');
       // Stage 1 (2026-12-21): with no opponent selected there are two clear choices instead of the empty roster editor; no opponent-name input; the roster tools open folded.
-      if (!(await pg.getByRole('button', { name: 'Select an Existing Opponent' }).count())) fail('the opponent screen has no Select an Existing Opponent choice');
+      if (!(await pg.getByRole('button', { name: 'Select Existing Opponent' }).count())) fail('the opponent screen has no Select Existing Opponent choice');
       if (await pg.getByPlaceholder(/(Add|Find) a player/).count() || (await pg.getByLabel('Opponent name').count())) fail('the opponent screen shows the roster editor or a name input before an opponent is chosen');
       if ((await pg.locator('.tl-top-head .mp-new').count()) !== 1 || (await pg.locator('.mp-nav .mp-new').count())) fail('New Matchup is not in the title row on the roster stage');
       {
         const sw = await pg.evaluate(() => { const e = document.querySelector('.mp-side'), p = e?.parentElement; return e && p ? { shaded: e.getBoundingClientRect().width, page: p.getBoundingClientRect().width } : null; });
         if (!sw || sw.shaded > sw.page - 40) fail(`the My Team / Opponent shading stretches across the page: ${JSON.stringify(sw)}`);
       }
-      await pg.getByRole('button', { name: 'Add a New Opponent' }).click();
+      {
+        const bt = await pg.evaluate(() => { const r = [...document.querySelectorAll('.mp-choice-actions button')].map((b) => { const x = b.getBoundingClientRect(); const c = getComputedStyle(b); return { text: b.textContent, top: Math.round(x.top), w: Math.round(x.width), bg: c.backgroundColor, border: c.borderTopWidth }; }); return r; });
+        if (bt.length !== 2 || bt[0].text !== 'Add New Opponent' || bt[1].text !== 'Select Existing Opponent') fail(`matchup ${w}px: the opponent choices are ${JSON.stringify(bt)}`);
+        if (bt[0].top !== bt[1].top || Math.abs(bt[0].w - bt[1].w) > 1 || bt[0].bg !== bt[1].bg || bt[0].border === '0px') fail(`matchup ${w}px: the opponent choices are not equal outlined buttons on one row: ${JSON.stringify(bt)}`);
+        if (bt[0].bg === 'rgb(11, 107, 203)') fail(`matchup ${w}px: the opponent choices are filled with the primary colour: ${bt[0].bg}`);
+      }
+      await pg.getByRole('button', { name: 'Add New Opponent' }).click();
+      if (await pg.getByLabel('Saved Opponent Team').count()) fail('Add New Opponent shows the saved-team picker');
       if (await pg.getByPlaceholder(/(Add|Find) a player/).count()) fail('the opponent roster opened with the add tools already open');
       await pg.getByRole('button', { name: 'Add Players' }).click();
       const mineName = (players.find((p) => `nhl-${p.nhlId}` === saved.roster[0].playerId) ?? {}).name;
@@ -2880,6 +2887,13 @@ try {
       await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
+      {
+        const hs = await pg.locator('.tcs-section .tl-card-head h3').allInnerTexts();
+        if (hs.join('|') !== 'Projected Production Rate|Projected Production') fail(`matchup ${w}px: results section headings ${hs}`);
+        if (await pg.locator('.mp-results .tl-lead').count()) fail('the results still show the period / opponent summary line');
+        const order = await pg.evaluate(() => { const t = [...document.querySelectorAll('.tcs-section .tl-card-head')]; const rate = t[0].querySelector('.impact-window'), tbl = document.querySelector('.tcs-section .tcs'); return { rateFirst: !!rate && t[0].getBoundingClientRect().top < t[1].getBoundingClientRect().top, tableBelow: !!tbl && t[1].getBoundingClientRect().bottom <= tbl.getBoundingClientRect().top + 1 }; });
+        if (!order.rateFirst || !order.tableBelow) fail(`matchup ${w}px: the production sections are out of order ${JSON.stringify(order)}`);
+      }
       await overflow('results');
       // 2026-12-10: the global period bar is at the top of the results too; every scoreboard category opens its calculation; the production choice survives leaving the planner and coming back.
       {
@@ -2921,9 +2935,9 @@ try {
         await pg.getByRole('button', { name: 'Rosters', exact: true }).click();
         await pg.getByRole('button', { name: 'Drop', exact: true }).first().click();
         await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).click();
-        if (!(await pg.getByText(/You vs Opponent/).count()) || !(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
+        if (!(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
         await pg.getByRole('button', { name: 'Simulate Again' }).click();
-        await pg.getByText(/You vs Opponent/).waitFor({ timeout: 30_000 });
+        await pg.locator('.tl-pending').waitFor({ state: 'detached', timeout: 30_000 });
         if (await pg.locator('.tl-pending').count()) fail('Simulate Again left the results flagged as changed');
         const own = await pg.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); return JSON.stringify({ roster: v.roster, manual: v.manual }); }, siteKey);
         if (own !== JSON.stringify({ roster: saved.roster, manual: saved.manual })) fail('the Matchup Planner changed the saved roster or Games Optimizer lineups');
