@@ -60,6 +60,7 @@ export function Host({ initial, box, show = true, extra = [], espn = {}, teams =
       summarizeWindow: (w: Window, d = days, r = roster) => summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), r, w.start, w.end),
       transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       transactOpponent: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'opponent', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
+      transactMine: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'mine', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, periodBar: <div data-testid="period-bar" />,
     } as unknown as AppCtx;
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps

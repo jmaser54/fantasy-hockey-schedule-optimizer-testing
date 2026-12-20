@@ -8,8 +8,8 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
-  type MatchupState, type MembershipInterval, type TeamKey,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
+  type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
@@ -207,7 +207,9 @@ export type Action =
   /** Start the scenario opponent from a saved Opponent Team (2026-12-18): its roster and name are copied into `matchup.opponent`, replacing the pool and its lineups. Touches only `matchup`; a missing or empty team changes nothing. */
   | { type: 'matchupUseSavedTeam'; teamId: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
-  | { type: 'matchupOpponentRoster'; action: OpponentRosterAction }
+  | { type: 'matchupOpponentRoster'; action: OpponentRosterAction; /** 'me': the same edit on the user's hypothetical working roster (2026-12-21) instead of the opponent's. */ team?: TeamKey }
+  /** Copies the saved My Team roster (with its dated events and log) into `matchup.me` as the hypothetical working roster (2026-12-21). Without `reload` it copies only when there is no copy yet; `reload` replaces the copy, its lineups, availability assumptions and intervals. Never writes My Team. */
+  | { type: 'matchupCopyMyTeam'; reload?: boolean }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
   | { type: 'matchupReplaceId'; from: string; to: string }
   /** Persistent Opponent Teams (Batch C). Each touches only `opponents`. `id` is chosen by the caller so the reducer stays pure; invalid or duplicate names and a full list change nothing. */
@@ -281,6 +283,11 @@ function dropWithTimeline(state: AppState, ids: readonly string[], date: ISODate
 /** What a plan reads from the state for one team (the same function builds a plan's inputs and checks them again at commit, so the two can never disagree). */
 export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanInputs {
   if (side === 'me') return { side, book: state.roster, events: state.rosterEvents, lineups: state.manual, log: state.txLog, limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
+  // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a scenario pool like the opponent's, with no roster or IR limit.
+  if (side === 'mine') {
+    const me = state.matchup.me;
+    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: Infinity }, today };
+  }
   const opp = state.matchup.opponent;
   // The opponent's pool has no roster or IR limit (it is everyone who could be on the team during the matchup).
   return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: Infinity }, today };
@@ -440,16 +447,17 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'matchupSetOverride': {
       const team = state.matchup[action.team];
       const next = { ...state.matchup, [action.team]: { ...team, overrides: setOverride(team, action.date, action.override) } };
-      if (action.team !== 'opponent') return { ...state, matchup: next };
-      const log = state.matchup.opponent.txLog ?? emptyTxLog();
-      const marked = markUserSeats(log, action.date, state.matchup.opponent.overrides[action.date], action.override, action.seats);
-      return { ...state, matchup: marked === log ? next : { ...next, opponent: { ...next.opponent, txLog: marked } } };
+      // The opponent's and the hypothetical My Team's lineups keep a transaction log of the seats the user set by hand (the planner never overrides those); the saved My Team's log lives in `txLog`.
+      if (action.team === 'me' && !state.matchup.me.roster) return { ...state, matchup: next };
+      const log = (state.matchup[action.team] as { txLog?: TxLog }).txLog ?? emptyTxLog();
+      const marked = markUserSeats(log, action.date, state.matchup[action.team].overrides[action.date], action.override, action.seats);
+      return { ...state, matchup: marked === log ? next : { ...next, [action.team]: { ...next[action.team], txLog: marked } } };
     }
     case 'matchupClearOverrides': {
       const team = state.matchup[action.team];
       const next = { ...state.matchup, [action.team]: { ...team, overrides: clearOverrides(team, action.dates) } };
-      const log = state.matchup.opponent.txLog;
-      return action.team === 'opponent' && log ? { ...state, matchup: { ...next, opponent: { ...next.opponent, txLog: clearUserSet(log, action.dates) } } } : { ...state, matchup: next };
+      const log = (state.matchup[action.team] as { txLog?: TxLog }).txLog;
+      return log && (action.team === 'opponent' || state.matchup.me.roster) ? { ...state, matchup: { ...next, [action.team]: { ...next[action.team], txLog: clearUserSet(log, action.dates) } } } : { ...state, matchup: next };
     }
     case 'matchupOpponentName': {
       // Kept as typed (spaces included); a blank name is no name. Display and comparison trim it.
@@ -458,13 +466,21 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, matchup: { ...state.matchup, opponent: name.trim() ? { ...rest, name } : rest } };
     }
     case 'matchupOpponentRoster': {
-      // The user's own roster edits, run on the opponent's entries. Only the resulting roster is taken: the opponent's lineups keep every id (removing a player erases nothing there).
-      const opp = state.matchup.opponent;
-      // The user's roster events never reach the opponent's edit; the opponent's own events (when it has any) do, so its drops stay dated like the user's.
-      const ran = baseReducer({ ...state, roster: opp.roster, rosterEvents: opp.events ?? [], manual: {}, scenario: EMPTY_SCENARIO }, action.action);
+      // The user's own roster edits, run on the opponent's entries (or, with `team: 'me'`, on the hypothetical My Team's). Only the resulting roster is taken: the lineups keep every id (removing a player erases nothing there).
+      const key = action.team === 'me' ? 'me' : 'opponent';
+      if (key === 'me' && !state.matchup.me.roster) return state;
+      const opp = state.matchup[key] as MatchupTeamState & { roster: RosterEntry[]; events?: RosterEvent[] };
+      // The user's roster events never reach this edit; the team's own events (when it has any) do, so its drops stay dated like the user's.
+      const ran = baseReducer({ ...state, roster: opp.roster!, rosterEvents: opp.events ?? [], manual: {}, scenario: EMPTY_SCENARIO }, action.action);
       const events = ran.rosterEvents !== (opp.events ?? []) && ran.rosterEvents.length ? { events: ran.rosterEvents } : {};
-      const next = { ...state, matchup: { ...state.matchup, opponent: { ...opp, roster: ran.roster, ...events } } };
+      const next = { ...state, matchup: { ...state.matchup, [key]: { ...opp, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
+    }
+    case 'matchupCopyMyTeam': {
+      const me = state.matchup.me;
+      if (me.roster && !action.reload) return state;
+      const saved = { roster: state.roster, events: state.rosterEvents, txLog: state.txLog };
+      return { ...state, matchup: { ...state.matchup, me: { intervals: [], overrides: {}, vacated: me.vacated, ...myWorkingCopy(saved) } } };
     }
     case 'matchupUseSavedTeam': {
       const team = state.opponents.find((t) => t.id === action.teamId);
@@ -558,6 +574,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
         const scenario = dropped.size ? { ...state.scenario, drops: state.scenario.drops.filter((d) => !dropped.has(d)) } : state.scenario;
         return { ...state, roster: book, rosterEvents: fx.events, manual: lineups, txLog: fx.log, scenario: action.trade ? EMPTY_SCENARIO : scenario, ...(action.trade ? { tradeSim: null } : {}) };
       }
+      if (action.plan.side === 'mine') return { ...state, matchup: { ...state.matchup, me: { ...state.matchup.me, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
       return { ...state, matchup: { ...state.matchup, opponent: { ...state.matchup.opponent, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
     }
     case 'setTeamName': {

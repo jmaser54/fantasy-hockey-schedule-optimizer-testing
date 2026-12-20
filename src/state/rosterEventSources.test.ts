@@ -38,7 +38,7 @@ describe('roster event sources: UI dispatch sites', () => {
   });
   it('the app’s dispatch routes the legacy membership actions through the planner, and the opponent’s scope does the same', () => {
     expect(sources.find((s) => s.name === 'App.tsx')!.text).toMatch(/routeRosterAction\(storedRef\.current, a/);
-    expect(sources.find((s) => s.name === 'matchupScope.ts')!.text).toMatch(/routeRosterAction\(root\.state, a, .*'opponent'\)/);
+    expect(sources.find((s) => s.name === 'matchupScope.ts')!.text).toMatch(/routeRosterAction\(root\.state, a, .*planSide\)/);
   });
 });
 

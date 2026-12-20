@@ -216,8 +216,8 @@ describe('Player Card: read-only surfaces', () => {
   it('Matchup Results lines open read-only cards for the team each line belongs to', () => {
     const box: Partial<HarnessBox> = {};
     const s0 = reducer(seeded(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } });
-    render(<Host initial={s0} box={box}><MatchupView onGoSettings={() => {}} onGoRoster={() => {}} onGoLineup={() => {}} /><PlayerCardHost /></Host>);
-    fireEvent.click(screen.getByRole('button', { name: 'Daily Lineup' }));
+    render(<Host initial={s0} box={box}><MatchupView onGoSettings={() => {}} /><PlayerCardHost /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
     fireEvent.click(screen.getByRole('button', { name: 'Simulate Matchup' }));
     const mine = document.querySelector('.pp-side.pp-in .pp-line .name-link') as HTMLElement | null;
     const theirs = document.querySelector('.pp-side.pp-out .pp-line .name-link') as HTMLElement | null;

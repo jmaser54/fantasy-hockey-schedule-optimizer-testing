@@ -363,8 +363,8 @@ describe('context isolation: only a normal card can change My Team', () => {
   it('Matchup Planner Results lines offer no actions', () => {
     const box: Partial<HarnessBox> = {};
     const s0 = reducer(team(), { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
-    render(<Host initial={s0} box={box}><MatchupView onGoSettings={() => {}} onGoRoster={() => {}} onGoLineup={() => {}} /><PlayerCardHost /></Host>);
-    fireEvent.click(screen.getByRole('button', { name: 'Daily Lineup' }));
+    render(<Host initial={s0} box={box}><MatchupView onGoSettings={() => {}} /><PlayerCardHost /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
     fireEvent.click(screen.getByRole('button', { name: 'Simulate Matchup' }));
     for (const sel of ['.pp-side.pp-in .pp-line .name-link', '.pp-side.pp-out .pp-line .name-link']) {
       const el = document.querySelector(sel) as HTMLElement | null;

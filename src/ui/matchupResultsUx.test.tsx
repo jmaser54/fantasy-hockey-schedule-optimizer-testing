@@ -33,14 +33,14 @@ afterEach(() => {
 });
 
 const season = { 1: row(10, 10), 2: row(10, 20), 11: row(10, 10), 12: row(10, 20) };
-const view = <MatchupView onGoSettings={() => {}} onGoRoster={() => {}} onGoLineup={() => {}} />;
+const view = <MatchupView onGoSettings={() => {}} />;
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 function simulate(): Partial<HarnessBox> {
   const box: Partial<HarnessBox> = {};
   const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
   render(<Host initial={initial} box={box}>{view}</Host>);
   act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-  click('Daily Lineup');
+  click('Lineups');
   return box;
 }
 const run = () => click('Simulate Matchup');

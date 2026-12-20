@@ -2508,7 +2508,7 @@ try {
         if (pres.h !== 'Projected Production' || !pres.hs.includes('Projection Breakdown') || pres.hs.filter((h) => h === 'Projected Production').length !== 1) fail(`trade lab at ${width}px: section headings ${JSON.stringify(pres.hs)}`);
         if (!sm.aligned) fail(`trade lab at ${width}px: the summary's headings, totals and impact figures are not aligned`);
         if (sm.tables !== 1 || sm.overflowPage) fail(`trade lab at ${width}px: the summary is ${sm.tables} tables or the page scrolls sideways (${sm.overflowPage})`);
-        if (sm.names.join('|') !== `${nameOf(sk[0])}|${nameOf(sk[2])}`) fail(`trade lab at ${width}px: the summary names ${JSON.stringify(sm.names)}`);
+        if (sm.names.map((t) => t.replace(/^(giving up|receiving)\s*/i, '').trim()).join('|') !== `${nameOf(sk[0])}|${nameOf(sk[2])}` || !/^giving up/i.test(sm.names[0]) || !/^receiving/i.test(sm.names[1])) fail(`trade lab at ${width}px: the summary names ${JSON.stringify(sm.names)}`);
       }
       if (await pg.getByText('Production per Game').count() || await pg.locator('.info-btn, .infotip').count()) fail('trade lab: a removed element is back');
       if (!/Season rate \(\d{4}–\d{2}\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
@@ -2803,7 +2803,7 @@ try {
       if (areas.join('|') !== 'Games Optimizer|Stats Normalizer|Matchup Planner|Trade Lab|Teams|Settings') fail(`matchup ${w}px: areas ${areas.join(', ')}`);
       const d = await pg.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map((x) => x.textContent), title: document.title, period: document.querySelector('.periodbar')?.innerText ?? '', stages: [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent.trim()) }));
       if (d.h1.length !== 1 || d.h1[0] !== 'Matchup Planner' || d.title !== 'Matchup Planner · Playoff Planner') fail(`matchup heading/title: ${JSON.stringify(d.h1)} ${d.title}`);
-      if (d.stages.join('|') !== 'Opponent Roster|Daily Lineup|Matchup Projections') fail(`matchup stages: ${d.stages}`);
+      if (d.stages.join('|') !== 'Rosters|Lineups|Matchup Projections') fail(`matchup stages: ${d.stages}`);
       if (/Full Playoffs/.test(d.period)) fail('Full Playoffs is offered in the Matchup Planner');
       if (!(await pg.locator('.periodbar .segmented button[aria-pressed=true], .periodbar .segmented .on, .periodbar .segmented .active').filter({ hasText: 'This Week' }).count())) fail('the Matchup Planner does not open on This Week');
       if (await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).isEnabled()) fail('Matchup Projections is available before anything is simulated');
@@ -2820,8 +2820,8 @@ try {
       if (mineName && (await pg.locator('.mp').getByText(mineName, { exact: true }).count())) fail('the Matchup Planner opponent roster stage shows the user\'s own roster');
       await overflow('roster stage');
       // Stage 2: the opponent's lineup editor (the opponent's players can be starred; no IR controls; no "NHL games this day" disclosure, 2026-12-10).
-      await pg.getByRole('button', { name: 'Daily Lineup' }).click();
-      await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 });
+      await pg.getByRole('button', { name: 'Lineups', exact: true }).click();
+      await pg.getByLabel(/^Lineup for/).first().waitFor({ timeout: 10_000 });
       if (!(await pg.getByLabel(/^Preferred:/).count())) fail('the Matchup Planner lineup stage has no star control for the opponent\'s players');
       if (await pg.locator('.lu-nhl').count() || (await pg.getByText(/NHL games this day/).count())) fail('the Matchup Planner lineup stage shows the NHL games disclosure');
       {
@@ -2834,16 +2834,36 @@ try {
         await pg.getByLabel(starLabel, { exact: true }).first().click(); // back to how it was
       }
       await overflow('lineup stage');
-      // Four options on every stage; My Set Lineup leaves for the user's own lineup with a way back to this stage (2026-12-10).
-      if ((await pg.locator('.mp-nav button').allInnerTexts()).join('|') !== 'Opponent Roster|Daily Lineup|Matchup Projections|New Matchup') fail('the Matchup Planner navigation is not the same four options on the lineup stage');
+      // Four options on every stage; the My Team / Opponent switch is the same control in the same place on Rosters and Lineups and changes the team in place (2026-12-21). No detours out of the planner.
+      if ((await pg.locator('.mp-nav button').allInnerTexts()).join('|') !== 'Rosters|Lineups|Matchup Projections|New Matchup') fail('the Matchup Planner navigation is not the same four options on the lineup stage');
       {
-        await pg.getByRole('button', { name: /^My Set Lineup/ }).click();
-        const back = pg.getByRole('button', { name: /Back to Matchup Planner/ });
-        await back.waitFor({ timeout: 10_000 }).catch(() => fail('no way back to the Matchup Planner on the user\'s own lineup page'));
-        await back.click();
-        await pg.getByRole('heading', { name: 'Opponent Lineup' }).waitFor({ timeout: 10_000 }).catch(() => fail('returning from My Set Lineup did not reopen the Daily Lineup stage'));
-        if ((await pg.locator('.mp-stages button[aria-pressed="true"]').allInnerTexts()).join() !== 'Daily Lineup') fail('the Daily Lineup stage is not selected after returning');
-        await pg.getByRole('button', { name: /^My Team/ }).waitFor({ timeout: 5_000 }).catch(() => {});
+        const switchAt = () => pg.evaluate(() => { const e = document.querySelector('.mp-side'); const r = e?.getBoundingClientRect(); return e ? { labels: [...e.querySelectorAll('button')].map((b) => b.textContent), top: Math.round(r.top + window.scrollY), left: Math.round(r.left) } : null; });
+        const onLineups = await switchAt();
+        if (!onLineups || onLineups.labels.join('|') !== 'My Team|Opponent') fail(`matchup ${w}px: the My Team / Opponent switch is missing on Lineups: ${JSON.stringify(onLineups)}`);
+        if (await pg.getByRole('button', { name: /My Set Lineup|My Team →/ }).count()) fail('the Matchup Planner still offers a detour link to My Team or Games Optimizer');
+        const stable = (k) => pg.evaluate((key) => { const v = JSON.parse(localStorage.getItem(key)); return JSON.stringify({ roster: v.roster, manual: v.manual, rosterEvents: v.rosterEvents }); }, k);
+        const savedBefore = await stable(siteKey);
+        await pg.getByRole('button', { name: 'My Team', exact: true }).click();
+        if ((await pg.locator('.mp-stages button[aria-pressed="true"]').allInnerTexts()).join() !== 'Lineups') fail('switching to My Team left the Lineups page');
+        if (mineName && !(await pg.locator('.mp').getByText(mineName, { exact: true }).count())) fail(`matchup ${w}px: My Team's lineup does not show the user's own player ${mineName}`);
+        if (!(await pg.getByLabel(/^Preferred:/).count())) fail('My Team\'s hypothetical lineup has no star controls');
+        // a hypothetical addition on My Team: it joins My Team's working roster only, never the saved roster or the opponent's pool
+        const search = pg.getByPlaceholder('Find a player to add…');
+        await search.fill(oppNames[0]);
+        await search.press('Enter');
+        await pg.waitForTimeout(200);
+        const mine = await pg.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); return { me: v.matchup.me.roster?.length ?? 0, saved: v.roster.length, opp: v.matchup.opponent.roster.length }; }, siteKey);
+        if (mine.me !== mine.saved + 1 || (await stable(siteKey)) !== savedBefore) fail(`matchup ${w}px: a hypothetical My Team addition changed the saved roster or was not kept (${JSON.stringify(mine)})`);
+        // Rosters shows My Team's copy with the same switch in the same place
+        await pg.getByRole('button', { name: 'Rosters', exact: true }).click();
+        await pg.getByRole('region', { name: 'Your hypothetical roster' }).waitFor({ timeout: 10_000 }).catch(() => fail('Rosters with My Team shows no hypothetical-roster note'));
+        const onRosters = await switchAt();
+        if (!onRosters || onRosters.top !== onLineups.top || onRosters.left !== onLineups.left) fail(`matchup ${w}px: the switch moved between Lineups and Rosters: ${JSON.stringify([onLineups, onRosters])}`);
+        await overflow('my team roster stage');
+        await pg.getByRole('button', { name: 'Opponent', exact: true }).click();
+        if ((await pg.getByLabel('Opponent name').inputValue()) !== 'Smoke Rivals FC') fail('switching back to the opponent lost its name');
+        await pg.getByRole('button', { name: 'Lineups', exact: true }).click();
+        await pg.getByLabel(/^Lineup for/).first().waitFor({ timeout: 10_000 });
       }
       // Stage 3: simulate, results only.
       await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
@@ -2888,7 +2908,7 @@ try {
       await pg.reload({ waitUntil: 'domcontentloaded' });
       await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       if (w === 1280) {
-        await pg.getByRole('button', { name: 'Opponent Roster', exact: true }).click();
+        await pg.getByRole('button', { name: 'Rosters', exact: true }).click();
         await pg.getByLabel('Opponent name').fill('Changed Name');
         await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).click();
         if (!(await pg.getByText(/Smoke Rivals FC/).count()) || !(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
@@ -2900,7 +2920,7 @@ try {
       if (errors.length) fail(`matchup page errors: ${errors.join('; ')}`);
       await ctx.close();
     }
-    console.log('matchup planner OK: three stages (Opponent Roster, Daily Lineup, Matchup Projections) with New Matchup, This Week default, name with spaces, opponent-only roster and lineup (opponent stars, no IR controls, no NHL games disclosure), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
+    console.log('matchup planner OK: three stages (Rosters, Lineups, Matchup Projections) with one My Team / Opponent switch in the same place on both pages (hypothetical My Team copy kept apart from the saved roster, no detour links) with New Matchup, This Week default, name with spaces, opponent-only roster and lineup (opponent stars, no IR controls, no NHL games disclosure), results-only page, last simulation kept across navigation and refresh, edits flagged until Simulate Again, saved roster and Games Optimizer lineups unchanged, no sideways scrolling at 1280, 390 and 360px');
   }
 
   // A sideways swipe that starts on a name scrolls the table and does not open a card (real touch gestures through the DevTools protocol).

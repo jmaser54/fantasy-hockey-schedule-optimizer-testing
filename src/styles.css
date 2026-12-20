@@ -651,6 +651,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tcs-table .tcs-names { left: 0; white-space: normal; min-width: 116px; max-width: 150px; }
 .tcs-table tfoot .tcs-recc, .tcs-table tfoot .tcs-names { background: var(--surface); }
 .tcs-table tbody th.tcs-names { font-size: 13px; font-weight: 600; color: var(--text); vertical-align: middle; }
+.tcs-side { display: block; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .03em; }
 .tcs-name { display: block; overflow-wrap: anywhere; line-height: 1.25; }
 .tcs-rec { display: block; font-size: 24px; font-weight: 800; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; color: var(--text); }
 .tcs-rec.good { color: var(--good); }

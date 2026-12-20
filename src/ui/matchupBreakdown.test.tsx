@@ -41,14 +41,14 @@ const gLog = (nhlId: number, games: GameLogRow[]): GameLogFile => ({ version: 1,
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const noop = () => {};
 
-function simulate(through: string, view = <MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} />): Partial<HarnessBox> {
+function simulate(through: string, view = <MatchupView onGoSettings={noop} />): Partial<HarnessBox> {
   state.current = file(through, skaters);
   state.last = file(through, skaters);
   const box: Partial<HarnessBox> = {};
   const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
   render(<Host initial={initial} box={box}>{view}</Host>);
   act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-  click('Daily Lineup');
+  click('Lineups');
   click('Simulate Matchup');
   return box;
 }
@@ -190,9 +190,9 @@ describe('markers, orientation and the missing-player explanation', () => {
     state.last = file('2027-02-28', { 1: row(10, 10), 11: row(10, 10), 12: row(10, 20) }); // Bruno Baker (mine) has no last-season row
     const box: Partial<HarnessBox> = {};
     const initial: AppState = reducer({ ...initialState(), league }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
-    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} /></Host>);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     click('Last season');
     const flagged = [...document.querySelectorAll('.tcs-table .tcs-flag')];
@@ -243,9 +243,9 @@ describe('period bar and the kept production-rate choice', () => {
   it('the global period bar is at the top on every stage, results included', () => {
     simulate('2027-02-28');
     expect(screen.getByTestId('period-bar')).toBeTruthy(); // results
-    click('Opponent Roster');
+    click('Rosters');
     expect(screen.getByTestId('period-bar')).toBeTruthy();
-    click('Daily Lineup');
+    click('Lineups');
     expect(screen.getByTestId('period-bar')).toBeTruthy();
     click('Matchup Projections');
     const bar = screen.getByTestId('period-bar');
@@ -261,11 +261,11 @@ describe('period bar and the kept production-rate choice', () => {
     function Shell({ show }: { show: boolean }) {
       const [rate, setRate] = useState<RateChoice>({ basis: null, customDays: 30 });
       held = rate;
-      return <Host initial={initial} box={box} show={show}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} rateChoice={rate} onRateChoice={setRate} /></Host>;
+      return <Host initial={initial} box={box} show={show}><MatchupView onGoSettings={noop} rateChoice={rate} onRateChoice={setRate} /></Host>;
     }
     const { rerender } = render(<Shell show />);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     const pressed = () => screen.getAllByRole('button').filter((b) => b.closest('.impact-window') && b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
     expect(pressed()).toEqual(['Season']); // the default for a new session
@@ -326,9 +326,9 @@ describe('record, projected saves, breakdown layout and the default period (2026
     const box: Partial<HarnessBox> = {};
     const base = initialState();
     const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: [] } }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
-    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} /></Host>);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     expect(document.querySelector('[data-np]')).toBeNull();
     expect(document.querySelector('.tcs-recc')!.textContent).toMatch(/^\d+–\d+–\d+$/);
@@ -341,9 +341,9 @@ describe('record, projected saves, breakdown layout and the default period (2026
     const box: Partial<HarnessBox> = {};
     const base = initialState();
     const initial: AppState = reducer({ ...base, league, scoring: { ...base.scoring, goalie: ['w', 'sv', 'svpct'] } }, { type: 'addPlayers', source: 'import', ids: ['a', 'b', 'gk'] });
-    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    render(<Host initial={initial} box={box}><MatchupView onGoSettings={noop} /></Host>);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     expect(visible(cellOf('in', 'SV/GP'))).toBe('25.0'); // 250 saves / 10 GP, one decimal
     expect(visible(cellOf('in', 'W/GP'))).toBe('0.60'); // other rates unchanged
@@ -353,9 +353,9 @@ describe('record, projected saves, breakdown layout and the default period (2026
     state.logs.set(21, gLog(21, [gRow('p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])]));
     state.current = file(D1, skaters);
     const b2: Partial<HarnessBox> = {};
-    render(<Host initial={initial} box={b2}><MatchupView onGoSettings={noop} onGoRoster={noop} onGoLineup={noop} /></Host>);
+    render(<Host initial={initial} box={b2}><MatchupView onGoSettings={noop} /></Host>);
     act(() => b2.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     expect(visible(cellOf('in', 'SV'))).toBe('30'); // actual accumulated saves: an integer
   });

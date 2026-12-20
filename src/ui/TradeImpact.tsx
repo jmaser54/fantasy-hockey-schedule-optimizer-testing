@@ -456,11 +456,17 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   );
   if (loading) return frame(shown.current?.key === key ? <div className="pp-stale tcs-stale" aria-busy="true">{shown.current.node}</div> : null);
   if (!canShow) return frame(null);
-  const names = (list: ImpactPlayer[]) => (list.length === 0 ? <span className="muted">No skaters</span> : list.map((p) => <span key={p.id} className="tcs-name"><Named id={p.id} name={p.name} /></span>));
+  // Every player of the trade is named on his side's row, goalies included (their statistics are reference-only, but the player is still part of the trade); the side's label says whether the row is given up or received.
+  const names = (list: TradeEntry[], label: string) => (
+    <>
+      <span className="tcs-side muted">{label}</span>
+      {list.length === 0 ? <span className="muted">No players</span> : list.map((p) => <span key={p.id} className="tcs-name" data-player={p.id}><Named id={p.id} name={p.name} />{p.goalie ? <span className="muted"> (G)</span> : null}</span>)}
+    </>
+  );
   const flagged = reference.some((c) => c.outFlag || c.inFlag);
   const node = (
     <>
-      <CategoryTable summary={summary} out={names(outP)} incoming={names(inP)} reference={reference} />
+      <CategoryTable summary={summary} out={names(outs, 'Giving up')} incoming={names(ins, 'Receiving')} reference={reference} />
       {reference.length > 0 && (
         <div className="small muted pp-note" role="note" data-goalie-note>
           <span aria-hidden="true">* </span>{GOALIE_NOTE_TRADE}

@@ -1,9 +1,10 @@
 /**
  * Matchup Planner (2026-12-09; redesigned 2026-12-10 into three stages): the user's team against one opponent over a period.
- *  1. Opponent Roster: the opponent's player pool (the app's own roster entry, in a scoped context) and the optional team name.
- *  2. Daily Lineup: the opponent's lineup for each date, in the Set Lineup editor, scoped to the opponent. The user's own team is their Games Optimizer roster and lineups, edited there.
+ *  1. Rosters: each team's player pool (the app's own roster entry, in a scoped context). A My Team / Opponent switch (the same one, in the same place, on Lineups) changes the team in place.
+ *  2. Lineups: each team's lineup for each date, in the Set Lineup editor, scoped to the team shown.
  *  3. Matchup Projections: the last simulated matchup, in Trade Lab's results form (MatchupResults.tsx).
- * Everything here is matchup-only state (`state.matchup`); the saved roster, Games Optimizer's lineups and Trade Lab are never written. The reused editor pieces run in scoped contexts (matchupScope.ts).
+ * Both teams are independently editable HYPOTHETICAL working copies (2026-12-21): the opponent's pool, and the user's copy of My Team made when the planner opens (`matchup.me.roster`). Everything here is
+ * matchup-only state (`state.matchup`); the saved roster, Games Optimizer's lineups and Trade Lab are never written. The reused editor pieces run in scoped contexts (matchupScope.ts).
  */
 import { useEffect, useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
@@ -23,29 +24,31 @@ import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
 import { RosterView } from './Roster.tsx';
-import { buildTeamModel, opponentRosterCtx, teamEditorCtx, type TeamModel } from './matchupScope.ts';
+import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';
 
 export type Stage = 'roster' | 'lineup' | 'results';
 const STAGES: { id: Stage; label: string }[] = [
-  { id: 'roster', label: 'Opponent Roster' },
-  { id: 'lineup', label: 'Daily Lineup' },
+  { id: 'roster', label: 'Rosters' },
+  { id: 'lineup', label: 'Lineups' },
   { id: 'results', label: 'Matchup Projections' },
 ];
 
 /**
- * `onLeaveFor` tells the app which stage the user left for their own roster / lineup, and `returnStage` is that stage when they come back (the app keeps it only for that detour and clears it
- * through `onReturnHandled`), so the planner reopens where it was. `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory, like the return stage), so it survives
- * leaving the planner and coming back; a new matchup resets it. All are optional.
+ * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
+ * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
  */
-export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage, onLeaveFor, onReturnHandled, rateChoice, onRateChoice }: { onGoSettings: () => void; onGoRoster: () => void; onGoLineup: () => void; returnStage?: Stage | null; onLeaveFor?: (stage: Stage) => void; onReturnHandled?: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void }) {
+export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode, toast } = root;
   const sim = state.matchup.sim;
   // Opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
-  const [stage, setStage] = useState<Stage>(() => (returnStage && (returnStage !== 'results' || sim) ? returnStage : sim ? 'results' : 'roster'));
+  const [stage, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
+  // The team shown on Rosters and Lineups (one switch for both pages, so the choice carries across them); each side's edits live in `state.matchup`, so switching loses nothing.
+  const [side, setSide] = useState<TeamKey>('opponent');
+  // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
   useEffect(() => {
-    if (returnStage) onReturnHandled?.();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
+  }, [state.matchup.me.roster, dispatch]);
   useEffect(() => {
     if (!sim && stage === 'results') setStage('roster');
   }, [sim, stage]);
@@ -53,7 +56,7 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const dates = selected.dates;
   const leagueOk = isLeagueComplete(state.league);
-  const meModel = useMemo(() => buildTeamModel(root, 'me'), [state.matchup, state.roster, state.manual, resolve]); // eslint-disable-line react-hooks/exhaustive-deps
+  const meModel = useMemo(() => buildTeamModel(root, 'me'), [state.matchup, state.roster, state.rosterEvents, state.manual, resolve]); // eslint-disable-line react-hooks/exhaustive-deps
   const oppModel = useMemo(() => buildTeamModel(root, 'opponent'), [state.matchup, resolve]); // eslint-disable-line react-hooks/exhaustive-deps
   const meDays = useMemo(() => teamDays(dates, meModel.input, seats, data.schedule), [dates, meModel, seats, data.schedule]);
   const oppDays = useMemo(() => teamDays(dates, oppModel.input, seats, data.schedule), [dates, oppModel, seats, data.schedule]);
@@ -68,24 +71,29 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
   }
 
   const opp = state.matchup.opponent;
+  const me = state.matchup.me;
   const poolSize = opp.roster.length;
-  const canSimulate = poolSize > 0 && state.roster.length > 0 && dates.length > 0 && !!period;
+  // My Team's working roster (the saved roster only until it is copied, a moment after the planner opens).
+  const myBook = me.roster ?? state.roster;
+  const myCount = me.roster ? entriesOn(me.roster, me.events ?? [], easternToday()).length : state.roster.length;
+  const canSimulate = poolSize > 0 && myCount > 0 && dates.length > 0 && !!period;
   const pending = !!sim && !!period && !sameMatchupInputs(sim, liveInputs(meDays, oppDays, opp.name?.trim() || undefined, period));
   const simulate = () => {
     if (!period) return;
     // With roster events the snapshot holds the whole book (a dropped player's past seats still resolve), IR cleared: its lineups are exact and already valid, and per-date IR is not replayed from a static flag.
     dispatch({
       type: 'matchupSimulate',
-      sim: { ...(opp.name?.trim() ? { opponentName: opp.name.trim() } : {}), period, me: snapshotTeam(meDays, root.rosterBook ? root.rosterBook.map((e) => ({ ...e, onIr: false })) : state.roster), opponent: snapshotTeam(oppDays, opp.roster) },
+      sim: { ...(opp.name?.trim() ? { opponentName: opp.name.trim() } : {}), period, me: snapshotTeam(meDays, (me.roster ? !!me.events?.length : !!root.rosterBook) ? (me.roster ?? root.rosterBook!).map((e) => ({ ...e, onIr: false })) : myBook), opponent: snapshotTeam(oppDays, opp.roster) },
     });
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm('Start a new matchup? This clears the opponent, their lineups and the saved results.')) return;
+    if (!confirm('Start a new matchup? This clears both teams’ hypothetical changes and lineups and the saved results. My Team and your saved teams are not changed.')) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
     setStage('roster');
+    setSide('opponent');
     toast('New matchup started.');
   };
 
@@ -107,15 +115,20 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
   }
 
   const oppName = opp.name?.trim() || 'Opponent';
-  const header = (title: string, lead: string, link: { label: string; go: () => void }) => (
+  // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
+  const switcher = (
+    <div className="segmented mp-side" role="group" aria-label="Team">
+      <button type="button" aria-pressed={side === 'me'} onClick={() => setSide('me')}>My Team</button>
+      <button type="button" aria-pressed={side === 'opponent'} onClick={() => setSide('opponent')}>Opponent</button>
+    </div>
+  );
+  const header = (lead: string) => (
     <section className="tl-top">
       <div className="tl-top-head">
-        <h2>{title}</h2>
-        <div className="tl-top-actions">
-          <button className="btn mp-mine" onClick={link.go}>{link.label}</button>
-        </div>
+        <h2>Matchup Planner</h2>
       </div>
       {nav}
+      {switcher}
       <p className="tl-lead">{lead}</p>
     </section>
   );
@@ -137,41 +150,84 @@ export function MatchupView({ onGoSettings, onGoRoster, onGoLineup, returnStage,
     return (
       <div className="stack mp trade-lab tl-build">
         {periodBar}
-        {header('Matchup Planner', 'Add every player your opponent could use this matchup.', { label: 'My Team →', go: () => { onLeaveFor?.('roster'); onGoRoster(); } })}
-        <section className="tl-card mp-opp-name">
-          <label className="tl-card-head" htmlFor="mp-opp-name">
-            <h3>Opponent</h3>
-            <span className="small muted">Team name (optional)</span>
-          </label>
-          <input id="mp-opp-name" aria-label="Opponent name" placeholder="Opponent name" maxLength={60} value={opp.name ?? ''} onChange={(e) => dispatch({ type: 'matchupOpponentName', name: e.target.value })} />
-          <SavedTeamPicker />
-        </section>
-        <Ctx.Provider value={opponentRosterCtx(root)}>
-          <RosterView />
-        </Ctx.Provider>
-        {cta({ label: 'Set Lineups →', go: () => setStage('lineup'), disabled: poolSize === 0 }, poolSize === 0 ? 'Add the opponent’s players to continue.' : `${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
+        {header(side === 'me' ? 'Your hypothetical roster for this matchup. Changes here never change My Team.' : 'Add every player your opponent could use this matchup.')}
+        {side === 'me' ? (
+          <>
+            <MyTeamCopy />
+            <Ctx.Provider value={teamRosterCtx(root, 'me')}>
+              <RosterView />
+            </Ctx.Provider>
+          </>
+        ) : (
+          <>
+            <section className="tl-card mp-opp-name">
+              <label className="tl-card-head" htmlFor="mp-opp-name">
+                <h3>Opponent</h3>
+                <span className="small muted">Team name (optional)</span>
+              </label>
+              <input id="mp-opp-name" aria-label="Opponent name" placeholder="Opponent name" maxLength={60} value={opp.name ?? ''} onChange={(e) => dispatch({ type: 'matchupOpponentName', name: e.target.value })} />
+              <SavedTeamPicker />
+            </section>
+            <Ctx.Provider value={opponentRosterCtx(root)}>
+              <RosterView />
+            </Ctx.Provider>
+          </>
+        )}
+        {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 }, poolSize === 0 ? 'Add the opponent’s players to continue.' : `Your team ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
       </div>
     );
   }
+  const shown = side === 'me' ? { model: meModel, days: meDays, name: 'Your team', size: myCount } : { model: oppModel, days: oppDays, name: oppName, size: poolSize };
   return (
     <div className="stack mp trade-lab tl-build">
       {periodBar}
-      {header('Opponent Lineup', `${oppName}’s lineup for each date. Your own lineups come from Games Optimizer.`, { label: 'My Set Lineup →', go: () => { onLeaveFor?.('lineup'); onGoLineup(); } })}
+      {header(side === 'me' ? 'Your lineup for each date in this matchup. Your saved Games Optimizer lineups are the starting point; changes here apply to this matchup only.' : `${oppName}’s lineup for each date.`)}
       {dates.length === 0 ? (
         <div className="empty">Enter a start and end date for your period above.</div>
-      ) : poolSize === 0 ? (
+      ) : shown.size === 0 ? (
         <div className="panel empty">
-          <strong>Add the opponent’s players first</strong>
+          <strong>{side === 'me' ? 'Add your players first' : 'Add the opponent’s players first'}</strong>
           <div style={{ marginTop: 8 }}>
-            <button className="btn primary" onClick={() => setStage('roster')}>Opponent Roster</button>
+            <button className="btn primary" onClick={() => setStage('roster')}>Rosters</button>
           </div>
         </div>
       ) : (
-        <OpponentLineup dates={dates} model={oppModel} days={oppDays} seats={seats} oppName={oppName} />
+        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} />
       )}
       {dates.length > 0 && poolSize > 0 && <ScenarioAvailability models={[{ key: 'me', label: 'Your team', model: meModel }, { key: 'opponent', label: oppName, model: oppModel }]} />}
-      {cta(null, state.roster.length === 0 ? 'Add your roster in My Team to simulate.' : 'Set the lineups, then simulate.')}
+      {cta(null, myCount === 0 ? 'Add your players on Rosters to simulate.' : 'Set the lineups, then simulate.')}
     </div>
+  );
+}
+
+/**
+ * The user's hypothetical roster's status line (2026-12-21): it is a copy of My Team made when the planner opened, edited here only. When My Team changed since, a note says so and Reload copies it again
+ * (replacing this matchup's version of the roster and the user's lineups here, after a confirmation when it was edited). Nothing here writes My Team.
+ */
+function MyTeamCopy() {
+  const { state, dispatch, toast } = useApp();
+  const me = state.matchup.me;
+  if (!me.roster) return null;
+  const edited = rosterStamp(me.roster) !== me.stamp || (me.events?.length ?? 0) !== state.rosterEvents.length || Object.keys(me.overrides).length > 0;
+  const changed = me.stamp !== undefined && rosterStamp(state.roster) !== me.stamp;
+  const reload = () => {
+    if (edited && !confirm('Reload My Team? This replaces your hypothetical roster and lineups in this matchup. My Team itself is not changed.')) return;
+    dispatch({ type: 'matchupCopyMyTeam', reload: true });
+    toast('Reloaded My Team');
+  };
+  return (
+    <section className="tl-card mp-me-copy" aria-label="Your hypothetical roster">
+      <p className="small mp-saved-status" role="status">
+        A copy of <b>My Team</b>{edited ? ', edited for this matchup' : ''}. Changes here never change My Team.
+        {changed && <> My Team has changed since this copy was made.</>}
+        {(edited || changed) && (
+          <>
+            {' '}
+            <button type="button" className="btn small ghost" onClick={reload}>Reload My Team</button>
+          </>
+        )}
+      </p>
+    </section>
   );
 }
 
@@ -263,8 +319,8 @@ function ScenarioAvailability({ models }: { models: { key: TeamKey; label: strin
   );
 }
 
-/** The opponent's day editor: add a player to the pool, pick a date, edit the lineup (Set Lineup's editor, scoped to the opponent). */
-function OpponentLineup({ dates, model, days, seats, oppName }: { dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; oppName: string }) {
+/** One team's day editor: add a player to its working roster, pick a date, edit the lineup (Set Lineup's editor, scoped to the team shown). */
+function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamKey; dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; teamName: string }) {
   const root = useApp();
   const { state, dispatch, selected, toast } = root;
   const today = easternToday();
@@ -272,21 +328,23 @@ function OpponentLineup({ dates, model, days, seats, oppName }: { dates: ISODate
   const date = picked && dates.includes(picked) ? picked : dates.find((d) => d >= today) ?? dates[0]!;
   const [sheet, setSheet] = useState<{ kind: 'player'; id: string } | { kind: 'fill'; seatKey: string } | null>(null);
   const ctx = teamEditorCtx(root, model, days, seats);
-  const exclude = useMemo(() => new Set(entriesOn(state.matchup.opponent.roster, state.matchup.opponent.events ?? [], today).map((e) => e.playerId)), [state.matchup.opponent.roster, state.matchup.opponent.events, today]);
+  const pool = side === 'me' ? { roster: state.matchup.me.roster ?? [], events: state.matchup.me.events } : state.matchup.opponent;
+  const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], today).map((e) => e.playerId)), [pool.roster, pool.events, today]);
   const edited = dates.some((d) => model.input.overrides[d]);
   return (
     <Ctx.Provider value={ctx}>
       <section className="tl-card mp-add">
         <div className="tl-card-head">
           <h3>Add Player</h3>
-          <span className="small muted">To {oppName}’s roster</span>
+          <span className="small muted">To {side === 'me' ? 'your' : `${teamName}’s`} roster</span>
         </div>
         <PlayerSearch
           exclude={exclude}
           placeholder="Find a player to add…"
           onPick={(p) => {
-            // The opponent's own planner (no roster limit applies to its pool): a search addition is a transaction, not an import.
-            const plan = root.transactOpponent({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
+            // The team's own working roster (no roster limit applies to a scenario pool): a search addition is a transaction, not an import.
+            const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date: easternToday() }] };
+            const plan = side === 'me' ? root.transactMine(req) : root.transactOpponent(req);
             if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             dispatch({ type: 'rosterTransaction', plan });
             toast(`Added ${p.name}`);
@@ -301,7 +359,7 @@ function OpponentLineup({ dates, model, days, seats, oppName }: { dates: ISODate
       </div>
       {edited && (
         <div>
-          <button className="btn small ghost" onClick={() => dispatch({ type: 'matchupClearOverrides', team: 'opponent', dates })}>Reset all lineups in this period</button>
+          <button className="btn small ghost" onClick={() => dispatch({ type: 'matchupClearOverrides', team: side, dates })}>Reset all lineups in this period</button>
         </div>
       )}
     </Ctx.Provider>

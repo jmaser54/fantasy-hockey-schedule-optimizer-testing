@@ -171,9 +171,9 @@ describe('roster rows: the full name on the first line, the team and then the ba
 describe('Matchup Planner: scenario availability', () => {
   it('lists injured players of both teams and lets the user treat them as available in this matchup only', () => {
     const box: Partial<HarnessBox> = {};
-    render(<Host initial={seeded()} box={box} espn={{ a: 'OUT', x: 'OUT', y: 'DAY_TO_DAY' }}><MatchupView onGoSettings={vi.fn()} onGoRoster={vi.fn()} onGoLineup={vi.fn()} /></Host>);
+    render(<Host initial={seeded()} box={box} espn={{ a: 'OUT', x: 'OUT', y: 'DAY_TO_DAY' }}><MatchupView onGoSettings={vi.fn()} /></Host>);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Daily Lineup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
     const panel = screen.getByRole('region', { name: 'Injured players in this matchup' });
     expect(within(panel).getAllByRole('checkbox')).toHaveLength(2); // Aaron (mine) and Xavier (opponent); day-to-day Yuri is not out
     const before = JSON.stringify({ o: box.state!.injuryOverrides, r: box.state!.roster, opp: box.state!.opponents, ir: box.state!.matchup.opponent.roster });

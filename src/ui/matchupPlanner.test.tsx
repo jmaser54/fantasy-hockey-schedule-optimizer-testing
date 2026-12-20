@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const goto = { settings: vi.fn(), roster: vi.fn(), lineup: vi.fn() };
-const view = <MatchupView onGoSettings={goto.settings} onGoRoster={goto.roster} onGoLineup={goto.lineup} />;
+const view = <MatchupView onGoSettings={goto.settings} />;
 function mount(initial: AppState = seeded(), box: Partial<HarnessBox> = {}) {
   const r = render(<Host initial={initial} box={box}>{view}</Host>);
   const again = (show: boolean) => r.rerender(<Host initial={initial} box={box} show={show}>{view}</Host>);
@@ -38,25 +38,27 @@ describe('Matchup Planner: three stages', () => {
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull(); // no lineup editor on the roster stage
     expect(screen.queryByRole('heading', { name: 'Matchup Projections' })).toBeNull();
     addToOpponent(box, 'x', 'y');
-    click('Daily Lineup');
-    expect(heading()[0]).toBe('Opponent Lineup');
+    click('Lineups');
+    expect(heading()[0]).toBe('Matchup Planner');
     expect(screen.queryByLabelText('Opponent name')).toBeNull(); // no roster entry on the lineup stage
     expect(screen.getByLabelText(/^Lineup for/)).toBeTruthy();
-    click('Opponent Roster');
+    click('Rosters');
     expect(screen.getByLabelText('Opponent name')).toBeTruthy();
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
   });
-  it('shows only the opponent: none of the user\'s roster or lineup, and a link to the user\'s own Games Optimizer areas', () => {
+  it('shows only the opponent by default; My Team is its own working copy, switched to in place, with no detour out of the planner', () => {
     const { box } = mount();
     addToOpponent(box, 'x');
-    expect(screen.queryByText('Aaron Able')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /My Team/ }));
-    expect(goto.roster).toHaveBeenCalled();
-    click('Daily Lineup');
+    expect(screen.queryByText('Aaron Able')).toBeNull(); // the opponent's roster does not show my players
+    fireEvent.click(screen.getByRole('button', { name: 'My Team' }));
+    expect(screen.getByText('Aaron Able')).toBeTruthy(); // my working copy of My Team, here, in the planner
+    expect(screen.queryByText('Xavier Xu')).toBeNull();
+    click('Lineups');
+    expect(screen.getByText('Aaron Able')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /My Set Lineup/ })).toBeNull();
+    click('Opponent');
     expect(screen.queryByText('Aaron Able')).toBeNull();
     expect(screen.getByText('Xavier Xu')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /My Set Lineup/ }));
-    expect(goto.lineup).toHaveBeenCalled();
   });
   it('the opponent pool is not limited by the league roster size', () => {
     const { box } = mount(seeded((s) => ({ ...s, league: { ...s.league, rosterSize: 1, irSlots: 0 } })));
@@ -93,7 +95,7 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
   it('quick add: a player found in the lineup stage joins the pool and is placed by the automatic lineup on the days he plays', () => {
     const { box } = mount();
     addToOpponent(box, 'x');
-    click('Daily Lineup');
+    click('Lineups');
     const search = screen.getByPlaceholderText('Find a player to add…');
     fireEvent.change(search, { target: { value: 'Yuri' } });
     fireEvent.keyDown(search, { key: 'Enter' });
@@ -105,7 +107,7 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
   it('lineup eligibility: a skater never takes the goalie slot, a goalie only the goalie slot, and the user\'s own roster is never used', () => {
     const { box } = mount();
     addToOpponent(box, 'x', 'gx');
-    click('Daily Lineup');
+    click('Lineups');
     const rows = Array.from(document.querySelectorAll('.lu-starters .lu-row')).map((r) => r.textContent ?? '');
     const g = rows.find((r) => r.startsWith('G'));
     expect(g).toContain('Gil Xeno');
@@ -116,7 +118,7 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
     const { box } = mount();
     const before = mine(box.state!);
     addToOpponent(box, 'x', 'y', 'z');
-    click('Daily Lineup');
+    click('Lineups');
     fireEvent.click(screen.getAllByRole('button', { name: /Xavier Xu, C/ })[0]!);
     const options = screen.queryAllByRole('button', { name: /Zane Zed|Yuri Young/ });
     if (options[0]) fireEvent.click(options[0]);
@@ -130,7 +132,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     const m = mount();
     addToOpponent(m.box, 'x', 'y');
     fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Rivals FC' } });
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
     return m;
   };
@@ -164,7 +166,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     const sim = JSON.stringify(box.state!.matchup.sim);
     expect(screen.queryByRole('status', { name: '' })).toBeNull();
     expect(document.querySelector('.tl-pending')).toBeNull(); // nothing changed yet
-    click('Opponent Roster');
+    click('Rosters');
     addToOpponent(box, 'z');
     fireEvent.change(screen.getByLabelText('Opponent name'), { target: { value: 'Other Team' } });
     expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim); // editing never rewrites the saved simulation
@@ -182,21 +184,21 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   });
   it('an edited opponent lineup also counts as a change, and changing it back does not', () => {
     const { box } = simulated();
-    click('Daily Lineup');
+    click('Lineups');
     act(() => box.dispatch!({ type: 'matchupSetOverride', team: 'opponent', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'y', 'C#1': null, 'G#0': null } } }));
     click('Matchup Projections');
     expect(document.querySelector('.tl-pending')).not.toBeNull();
-    click('Daily Lineup');
+    click('Lineups');
     act(() => box.dispatch!({ type: 'matchupClearOverrides', team: 'opponent', dates: ['2027-03-01'] }));
     click('Matchup Projections');
     expect(document.querySelector('.tl-pending')).toBeNull();
   });
   it('from the results the user can go back to the roster or the lineups, and start a new matchup (which clears the saved result)', () => {
     const { box } = simulated();
-    click('Daily Lineup');
-    expect(heading()[0]).toBe('Opponent Lineup');
+    click('Lineups');
+    expect(heading()[0]).toBe('Matchup Planner');
     click('Matchup Projections');
-    click('Opponent Roster');
+    click('Rosters');
     expect(heading()[0]).toBe('Matchup Planner');
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
@@ -218,9 +220,9 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     const { box } = mount();
     const before = mine(box.state!);
     addToOpponent(box, 'x', 'y');
-    click('Daily Lineup');
+    click('Lineups');
     click('Simulate Matchup');
-    click('Opponent Roster');
+    click('Rosters');
     addToOpponent(box, 'z');
     expect(mine(box.state!)).toBe(before);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -229,7 +231,7 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   });
   it('cannot simulate without an opponent or without the user\'s own roster', () => {
     const { box } = mount();
-    click('Daily Lineup');
+    click('Lineups');
     expect(screen.getByText('Add the opponent’s players first')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Simulate Matchup' }).hasAttribute('disabled')).toBe(true);
     const e = mount(seeded((s) => ({ ...s, roster: [] })));

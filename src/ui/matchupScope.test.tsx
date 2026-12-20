@@ -82,7 +82,7 @@ describe('day editor scope', () => {
     const before = mine(box.state);
     const view = (node: React.ReactNode) => render(<PlayerCardProvider><Ctx.Provider value={scoped()}>{node}</Ctx.Provider></PlayerCardProvider>);
     view(<DayLineup date={D} onPlayer={() => {}} onFill={() => {}} />);
-    expect(screen.queryAllByLabelText(/^Preferred:/)).toHaveLength(0);
+    expect(screen.queryAllByLabelText(/^Preferred:/).length).toBeGreaterThan(0); // the working team has its own stars (2026-12-21); they never reach the saved roster
     for (const b of screen.getAllByRole('button')) fireEvent.click(b); // includes Reset to Games Optimizer
     expect(mine(box.state)).toBe(before);
     cleanup();
@@ -146,9 +146,15 @@ describe('starring opponent players (2026-12-10)', () => {
     expect(box.state.matchup.opponent.roster.filter((e) => e.preferred).map((e) => e.playerId)).toEqual(['x']);
     expect(mine(box.state)).toBe(before); // my roster, lineups, trade, league untouched
     cleanup();
+    // My team's working copy has stars too (2026-12-21): the flag goes to matchup.me.roster, never to the saved roster.
+    box.state = reducer(box.state, { type: 'matchupCopyMyTeam' });
     const mineModel = buildTeamModel(ctx(), 'me');
     view(teamEditorCtx(ctx(), mineModel, teamDays([D], mineModel.input, seats, schedule), seats), <DayLineup date={D} onPlayer={() => {}} onFill={() => {}} />);
-    expect(screen.queryAllByLabelText(/^Preferred:/)).toHaveLength(0);
+    expect(screen.queryAllByLabelText(/^Preferred:/).length).toBeGreaterThan(0);
+    const saved = JSON.stringify(box.state.roster);
+    fireEvent.click(screen.getAllByLabelText(/^Preferred:/)[0]!);
+    expect(box.state.matchup.me.roster!.some((e) => e.preferred)).toBe(true);
+    expect(JSON.stringify(box.state.roster)).toBe(saved);
   });
 
   it('only the preferred toggle is routed from the opponent editor; other roster edits stay blocked', () => {

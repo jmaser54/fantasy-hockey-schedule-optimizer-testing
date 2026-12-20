@@ -69,6 +69,8 @@ export interface AppCtx {
   transact: (request: TransactionRequest, extra?: readonly Player[]) => TransactionPlan;
   /** The same for the opponent's roster, whatever the context (the Matchup Planner's own search uses it). */
   transactOpponent: (request: TransactionRequest, extra?: readonly Player[]) => TransactionPlan;
+  /** The same for the user's hypothetical working roster in the Matchup Planner (2026-12-21), whatever the context. */
+  transactMine: (request: TransactionRequest, extra?: readonly Player[]) => TransactionPlan;
   /** Opens League Settings. */
   openSettings: () => void;
   /** The period the period bar shows, as it is saved with a simulation (undefined while a Custom period has no dates). */

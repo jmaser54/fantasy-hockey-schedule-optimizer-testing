@@ -35,7 +35,7 @@ describe('CategorySummary', () => {
     expect(container.querySelectorAll('table')).toHaveLength(1);
     expect(container.querySelectorAll('.table-wrap')).toHaveLength(1); // one scroll container: table and impact row scroll together
     expect(cells(container, 'tr.tcs-head th.tcs-num')).toEqual(['G', 'A', 'FOL']);
-    expect(cells(container, 'tbody tr[data-side] th.tcs-names')).toEqual(['Out Skater', 'In Skater']);
+    expect(cells(container, 'tbody tr[data-side] th.tcs-names')).toEqual(['Giving upOut Skater', 'ReceivingIn Skater']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.0', '6.0', '8.0']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '3.0']);
     // every row has the same category columns (the record is one cell spanning both player rows), so nothing can misalign

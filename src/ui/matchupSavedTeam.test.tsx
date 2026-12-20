@@ -32,7 +32,7 @@ function withTeams(extra?: (s: AppState) => AppState): AppState {
     return extra ? extra(s) : s;
   });
 }
-const view = <MatchupView onGoSettings={vi.fn()} onGoRoster={vi.fn()} onGoLineup={vi.fn()} />;
+const view = <MatchupView onGoSettings={vi.fn()} />;
 function mount(initial: AppState = withTeams()) {
   const box: Partial<HarnessBox> = {};
   const r = render(<Host initial={initial} box={box}>{view}</Host>);

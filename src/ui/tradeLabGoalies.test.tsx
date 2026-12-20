@@ -94,6 +94,43 @@ describe('Trade Lab goalie categories', () => {
   });
 });
 
+describe('Trade Lab player names include goalies (2026-12-20)', () => {
+  const outS = impact('Out Skater', 2, { g: 10, a: 30 });
+  const inS = impact('In Skater', 3, { g: 20, a: 10 });
+  const outG = goalie('Out Goalie', sample(10, 6, 270, 300, 30, 36000)); // SV% .900
+  const inG = goalie('In Goalie', sample(5, 4, 140, 150, 10, 18000)); // SV% .933
+  const names = (c: ParentNode, side: string) => [...c.querySelectorAll(`tbody tr[data-side="${side}"] th.tcs-names .tcs-name`)].map((e) => e.textContent);
+  const label = (c: ParentNode, side: string) => c.querySelector(`tbody tr[data-side="${side}"] th.tcs-names .tcs-side`)!.textContent;
+
+  it('a goalie-only, single-player trade names the goalie on each side, labelled given up / received, beside that side’s own statistic', () => {
+    const { container } = renderSummary([inG], [outG], ['g', 'a'], ['svpct']);
+    expect(names(container, 'out')).toEqual(['Out Goalie (G)']);
+    expect(names(container, 'in')).toEqual(['In Goalie (G)']);
+    expect(label(container, 'out')).toBe('Giving up');
+    expect(label(container, 'in')).toBe('Receiving');
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-ref')).toEqual(['0.900']);
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-ref')).toEqual(['0.933']);
+    expect(container.querySelectorAll('[data-goalie-note]')).toHaveLength(1);
+  });
+
+  it('a mixed multi-player trade names every skater and goalie on the right side, with each side’s statistics on its own row', () => {
+    const outS2 = impact('Out Skater B', 1, { g: 5, a: 5 });
+    const { container } = renderSummary([skater(inS), inG], [skater(outS), skater(outS2), outG], ['g', 'a'], ['svpct']);
+    expect(names(container, 'out')).toEqual(['Out Skater', 'Out Skater B', 'Out Goalie (G)']);
+    expect(names(container, 'in')).toEqual(['In Skater', 'In Goalie (G)']);
+    expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.5', '6.5', '0.900']); // out: skaters' summed projection, then the goalie's actual SV%
+    expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '0.933']);
+  });
+
+  it('a goalie with no games is still named; a trade with a goalie on one side only names the other side’s players and says none for an empty side', () => {
+    const { container } = renderSummary([skater(inS)], [outG], ['g'], ['svpct']);
+    expect(names(container, 'out')).toEqual(['Out Goalie (G)']);
+    expect(names(container, 'in')).toEqual(['In Skater']);
+    const empty = renderSummary([], [skater(outS)], ['g'], ['svpct']).container;
+    expect(empty.querySelector('tbody tr[data-side="in"] th.tcs-names')!.textContent).toMatch(/No players/);
+  });
+});
+
 describe('goalieColumnsFor (shared with the Matchup Planner)', () => {
   const line = (id: string, s: GoalieSample) => ({ id, sample: s, dates: [] });
   it('ratios come from the combined components; counts are per goalie game, or summed on the matchup basis; the outcome is never decided', () => {

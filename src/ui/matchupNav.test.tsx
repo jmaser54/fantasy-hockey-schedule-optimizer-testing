@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Host, seeded, type HarnessBox } from './simHarness.tsx';
-import { MatchupView, type Stage } from './Matchup.tsx';
+import { MatchupView } from './Matchup.tsx';
 import { RosterView } from './Roster.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -17,29 +17,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const handlers = () => ({ settings: vi.fn(), roster: vi.fn(), lineup: vi.fn(), leave: vi.fn(), handled: vi.fn() });
-function mount(h: ReturnType<typeof handlers>, returnStage: Stage | null = null) {
+function mount() {
   const box: Partial<HarnessBox> = {};
-  const view = (rs: Stage | null) => <MatchupView onGoSettings={h.settings} onGoRoster={h.roster} onGoLineup={h.lineup} returnStage={rs} onLeaveFor={h.leave} onReturnHandled={h.handled} />;
-  const r = render(<Host initial={seeded()} box={box}>{view(returnStage)}</Host>);
-  const remount = (rs: Stage | null, show = true) => r.rerender(<Host initial={seeded()} box={box} show={show}>{view(rs)}</Host>);
-  return { box, remount };
+  const r = render(<Host initial={seeded()} box={box}><MatchupView onGoSettings={vi.fn()} /></Host>);
+  return { box, r };
 }
 const nav = () => [...document.querySelectorAll('.mp-nav button')].map((b) => b.textContent);
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const pressed = () => [...document.querySelectorAll('.mp-stages button[aria-pressed="true"]')].map((b) => b.textContent);
+const side = () => [...document.querySelectorAll('.mp-side button[aria-pressed="true"]')].map((b) => b.textContent);
 const addOpp = (box: Partial<HarnessBox>) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
-const ORDER = ['Opponent Roster', 'Daily Lineup', 'Matchup Projections', 'New Matchup'];
+const ORDER = ['Rosters', 'Lineups', 'Matchup Projections', 'New Matchup'];
 
 describe('Matchup Planner navigation', () => {
   it('shows the same four options, in the same order, on all three stages; New Matchup is an action apart from the stage switch', () => {
-    const { box } = mount(handlers());
+    const { box } = mount();
     addOpp(box);
     expect(nav()).toEqual(ORDER);
-    expect(pressed()).toEqual(['Opponent Roster']);
-    click('Daily Lineup');
+    expect(pressed()).toEqual(['Rosters']);
+    click('Lineups');
     expect(nav()).toEqual(ORDER);
-    expect(pressed()).toEqual(['Daily Lineup']);
+    expect(pressed()).toEqual(['Lineups']);
     click('Simulate Matchup');
     expect(screen.getByRole('heading', { name: 'Matchup Projections' })).toBeTruthy();
     expect(nav()).toEqual(ORDER);
@@ -48,10 +46,11 @@ describe('Matchup Planner navigation', () => {
     expect(newBtn.closest('.mp-stages')).toBeNull(); // not one of the stages
     expect(newBtn.className).toContain('mp-new');
     expect(document.body.textContent).not.toMatch(/\bResults\b/); // renamed everywhere
+    expect(document.body.textContent).not.toMatch(/Opponent Roster|Daily Lineup/);
   });
 
   it('Matchup Projections is unavailable until something is simulated; New Matchup still clears and keeps its confirmation', () => {
-    const { box } = mount(handlers());
+    const { box } = mount();
     expect((screen.getByRole('button', { name: 'Matchup Projections' }) as HTMLButtonElement).disabled).toBe(true);
     addOpp(box);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -60,47 +59,43 @@ describe('Matchup Planner navigation', () => {
     expect(nav()).toEqual(ORDER);
   });
 
-  it('the links to my own roster and lineup are large, secondary buttons that keep their behaviour and remember the stage left', () => {
-    const h = handlers();
-    const { box } = mount(h);
+  it('the My Team / Opponent switch is the same control in the same place on Rosters and on Lineups, and switching replaces the content in place', () => {
+    const { box } = mount();
     addOpp(box);
-    const mine = screen.getByRole('button', { name: 'My Team →' });
-    expect(mine.className).toContain('mp-mine');
-    fireEvent.click(mine);
-    expect(h.leave).toHaveBeenCalledWith('roster');
-    expect(h.roster).toHaveBeenCalledTimes(1);
-    click('Daily Lineup');
-    fireEvent.click(screen.getByRole('button', { name: 'My Set Lineup →' }));
-    expect(h.leave).toHaveBeenLastCalledWith('lineup');
-    expect(h.lineup).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('returning from my own roster or lineup', () => {
-  it('reopens the stage that was left, keeps the opponent, and tells the app the return was handled', () => {
-    const h = handlers();
-    const { box, remount } = mount(h);
-    addOpp(box);
-    click('Daily Lineup');
-    fireEvent.click(screen.getByRole('button', { name: 'My Set Lineup →' }));
-    remount(null, false); // the user is on their own lineup page
-    // ... changes there are ordinary roster changes in the one saved state
-    act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['d'] }));
-    remount('lineup'); // back
-    expect(pressed()).toEqual(['Daily Lineup']);
-    expect(h.handled).toHaveBeenCalled();
-    expect(box.state!.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['x', 'y']);
-    expect(box.state!.roster.map((e) => e.playerId)).toContain('d');
+    const place = () => {
+      const sw = document.querySelector('.mp-side')!;
+      return { labels: [...sw.querySelectorAll('button')].map((b) => b.textContent), prev: sw.previousElementSibling?.className, parent: sw.parentElement?.className };
+    };
+    const rosters = place();
+    expect(rosters.labels).toEqual(['My Team', 'Opponent']);
+    expect(side()).toEqual(['Opponent']);
+    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
+    click('My Team');
+    expect(side()).toEqual(['My Team']);
+    expect(screen.queryByLabelText('Opponent name')).toBeNull(); // the opponent's panel is replaced, not hidden behind another page
+    expect(screen.getByRole('region', { name: 'Your hypothetical roster' })).toBeTruthy();
+    expect(pressed()).toEqual(['Rosters']); // still on Rosters, still in the Matchup Planner
+    click('Lineups');
+    expect(side()).toEqual(['My Team']); // the choice carries across the two pages
+    expect(place()).toEqual(rosters);
+    click('Opponent');
+    expect(side()).toEqual(['Opponent']);
+    expect(pressed()).toEqual(['Lineups']);
+    expect(place()).toEqual(rosters);
   });
 
-  it('without a detour the planner opens as before, and a stale return to Matchup Projections without a simulation falls back to the roster', () => {
-    const h = handlers();
-    mount(h);
-    expect(pressed()).toEqual(['Opponent Roster']);
-    expect(h.handled).not.toHaveBeenCalled();
-    cleanup();
-    mount(handlers(), 'results');
-    expect(pressed()).toEqual(['Opponent Roster']);
+  it('there are no detour links or arrows to other parts of the app', () => {
+    const { box } = mount();
+    addOpp(box);
+    for (const stage of ['Rosters', 'Lineups']) {
+      click(stage);
+      for (const s of ['My Team', 'Opponent']) {
+        click(s);
+        expect(screen.queryByRole('button', { name: /My Team →|My Set Lineup →/ })).toBeNull();
+        expect(document.querySelector('.mp-mine')).toBeNull();
+        expect([...document.querySelectorAll('button')].some((b) => /→/.test(b.textContent ?? ''))).toBe(false);
+      }
+    }
   });
 });
 
@@ -119,7 +114,7 @@ describe('roster input order (site-wide)', () => {
   });
 
   it('the opponent roster in the Matchup Planner uses the same order', () => {
-    mount(handlers());
+    mount();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\s+/g, ' ').trim());
     expect(tabs.filter((t) => /Search Players|Upload Image|Paste Roster/.test(t ?? ''))).toEqual(['Search Players', 'Upload Image', 'Paste Roster']);
   });
