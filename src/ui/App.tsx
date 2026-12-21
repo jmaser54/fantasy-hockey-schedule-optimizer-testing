@@ -10,7 +10,8 @@ import { expandSeats, legacyFreezes, optimizeDatesOn, summarize, type DayResult,
 import { isLeagueComplete } from '../domain/league.ts';
 import { describeGaps } from '../domain/setupGaps.ts';
 import { matchupIdMigrations } from '../state/matchupState.ts';
-import { timelineRosters } from '../domain/rosterTimeline.ts';
+import { entriesOn, timelineRosters } from '../domain/rosterTimeline.ts';
+import { blockedRoster, leaveText, type Blocked } from '../domain/rosterResolve.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
@@ -99,7 +100,11 @@ export function App() {
   const [{ state: initial, notice }] = useState(loadFromStorage);
   const [state, dispatch] = useReducer(reducer, initial);
   const [status, setStatus] = useState<DataStatus>({ state: 'loading' });
-  const [tab, setTab] = useState<TabId>(tabFromHash);
+  const [tab, setTab] = useState<TabId>(() => {
+    // A roster still being resolved after an import (also after a reload) is where the user must stay (2026-12-21).
+    const lock = blockedRoster(initial, easternToday());
+    return lock ? lock.tab : tabFromHash();
+  });
   // The Matchup Planner's production-rate selection lives here (in memory) so leaving the planner and coming back keeps it; Trade Lab keeps its own.
   const [mpRate, setMpRate] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
   const [about, setAbout] = useState(isAboutHash);
@@ -150,11 +155,28 @@ export function App() {
 
   // League Settings registers a check here while it has unsaved edits; leaving asks first.
   const leaveGuard = useRef<(() => boolean) | null>(null);
+  // An import that left a roster over the league's limit: the roster page cannot be left until the ordinary Drop / Move to IR controls make it fit (`src/domain/rosterResolve.ts`).
+  const lockRef = useRef<Blocked | null>(null);
+  lockRef.current = blockedRoster(state, easternToday());
+  const lockedAway = (to: TabId | 'about') => {
+    const lock = lockRef.current;
+    if (!lock || to === lock.tab) return false;
+    const mine = lock.tab === 'roster';
+    const t = mine ? { roster: stateRef.current.roster, rosterEvents: stateRef.current.rosterEvents } : { roster: stateRef.current.opponents.find((o) => o.id === lock.teamId)!.roster, rosterEvents: [] as never[] };
+    setToastMsg(leaveText(entriesOn(t.roster, t.rosterEvents, easternToday()), stateRef.current.league));
+    return true;
+  };
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const tabNow = useRef(tab);
   tabNow.current = tab;
   useEffect(() => {
     // #about opens the About page and keeps the current tab to return to.
     const onHash = () => {
+      if (lockRef.current && lockedAway(isAboutHash() ? 'about' : tabFromHash())) {
+        history.replaceState(null, '', `#${lockRef.current.tab}`);
+        return;
+      }
       if (tabNow.current === 'league-settings' && leaveGuard.current && !leaveGuard.current()) {
         history.replaceState(null, '', '#league-settings');
         return;
@@ -179,6 +201,7 @@ export function App() {
   const lastTab = useRef<Partial<Record<AreaId, TabId>>>({});
   lastTab.current[area] = tab;
   const go = (id: TabId) => {
+    if (lockedAway(id)) return;
     if (tab === 'league-settings' && id !== tab && leaveGuard.current && !leaveGuard.current()) return;
     history.replaceState(null, '', `#${id}`);
     setTab(id);

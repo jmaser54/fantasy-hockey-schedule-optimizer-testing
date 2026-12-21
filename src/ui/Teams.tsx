@@ -10,6 +10,7 @@ import { GuidedAddCtx } from './guidedAddContext.ts';
 import type { OpponentTeam } from '../state/appState.ts';
 import { RosterView } from './Roster.tsx';
 import { opponentTeamCtx } from './opponentTeamScope.ts';
+import { leaveText, overLimit } from '../domain/rosterResolve.ts';
 
 /**
  * A team's name, edited in place: saved when the field loses focus or Enter is pressed, restored by Escape. Presentational (name, placeholder and `onSave` come from the caller), so the
@@ -81,7 +82,9 @@ const CHEVRON_LEFT = 'M10 3.5L5.5 8l4.5 4.5';
 export function OpponentTeamsView() {
   const root = useApp();
   const { state, dispatch, toast } = root;
-  const [openId, setOpenId] = useState<string | null>(null);
+  // A team whose import left it over the league's limit stays open (also after a reload) until it is resolved (2026-12-21).
+  const resolving = state.opponents.find((t) => t.resolveImport && overLimit(t.roster, state.league));
+  const [openId, setOpenId] = useState<string | null>(() => resolving?.id ?? null);
   const open = openId ? state.opponents.find((t) => t.id === openId) : undefined;
   type Mode = 'view' | 'add' | 'rename' | 'delete';
   const [mode, setMode] = useState<Mode>('view');
@@ -95,6 +98,7 @@ export function OpponentTeamsView() {
     setError(null);
   };
   const openTeam = (id: string | null) => {
+    if (resolving && id !== resolving.id && state.opponents.some((t) => t.id === resolving.id)) return toast(leaveText(resolving.roster, state.league)); // not before the roster fits
     setOpenId(id);
     back();
   };
@@ -120,7 +124,8 @@ export function OpponentTeamsView() {
   const remove = () => {
     if (!open) return;
     dispatch({ type: 'opponentDelete', id: open.id });
-    openTeam(null);
+    setOpenId(null);
+    back();
     toast(`Deleted ${open.name}`);
   };
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RosterView } from './Roster.tsx';
 import { Ctx, useApp, type AppCtx } from './context.ts';
@@ -53,18 +53,15 @@ describe('search additions versus imports', () => {
     expect(s.rosterEvents.some((e) => e.playerId === 'd' && e.id === 't1.0.e')).toBe(true);
     expect(box.toast).toHaveBeenCalledWith('Added Dmitri Dale');
   });
-  it('a pasted import of the same player over the limit waits for roster room (2026-12-18: imports obey the limit): the roster is unchanged and the pending import is saved', () => {
+  it('a pasted import over the limit adds the player to the ordinary roster (nothing is lost) and marks the roster as being resolved', () => {
     const box = open(4);
-    const before = box.state!;
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Dmitri Dale' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
-    expect(box.state!.roster).toBe(before.roster); // only the pending import is saved
-    expect(box.state!.txLog).toBe(before.txLog);
-    expect(box.state!.pendingImport).toEqual({ ids: ['d'], picks: {} });
-    // One bulk panel (2026-12-21): the staged player is shown as new and the roster is resolved there.
-    expect(screen.getByRole('region', { name: 'Make room for your roster upload' })).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Players to add' })).getByText(/Dmitri Dale/)).toBeTruthy();
+    expect(box.state!.roster.map((e) => e.playerId)).toContain('d');
+    expect(box.state!.resolveImport).toBe(true);
+    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Make room for your roster upload' })).toBeNull();
   });
   it('a pasted import within the limit is still the import baseline: no transaction, no dated events', () => {
     const box = open(5);

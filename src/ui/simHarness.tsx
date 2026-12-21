@@ -12,6 +12,7 @@ import { savedPeriodOf } from './periodModes.ts';
 import { Ctx, type AppCtx, type Window } from './context.ts';
 import { planFor } from '../state/rosterRouting.ts';
 import { easternToday } from '../domain/dates.ts';
+import { entriesOn } from '../domain/rosterTimeline.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { PlayerCardProvider } from './PlayerCard.tsx';
 
@@ -42,7 +43,7 @@ export interface HarnessBox {
 }
 
 /** Hosts `children` in an app context whose state is the real reducer's; `box` always holds the latest state. `show` mounts or unmounts the view (navigating away and back). */
-export function Host({ initial, box, show = true, extra = [], espn = {}, teams = [], children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; /** The schedule's NHL team list (none by default). */ teams?: readonly Team[]; /** More players for the directory (a test that needs a long list). */ extra?: readonly Player[]; /** ESPN's reported injury status by player id, as the published data would carry it (the user's manual statuses are applied on top, as the app does). */ espn?: Record<string, string>; children: ReactNode }) {
+export function Host({ initial, box, show = true, current = false, extra = [], espn = {}, teams = [], children }: { initial: AppState; box: Partial<HarnessBox>; show?: boolean; /** The app's own view (2026-12-21): `state.roster` is today's roster, not the stored book (a drop leaves the book). */ current?: boolean; /** The schedule's NHL team list (none by default). */ teams?: readonly Team[]; /** More players for the directory (a test that needs a long list). */ extra?: readonly Player[]; /** ESPN's reported injury status by player id, as the published data would carry it (the user's manual statuses are applied on top, as the app does). */ espn?: Record<string, string>; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initial);
   box.state = state;
   box.dispatch = dispatch;
@@ -55,7 +56,7 @@ export function Host({ initial, box, show = true, extra = [], espn = {}, teams =
     const roster = toLineupPlayers(state.roster, new Map(state.roster.flatMap((e) => (dir.has(e.playerId) ? [[e.playerId, dir.get(e.playerId)!] as const] : []))));
     const days = optimizeDates(window2.dates, roster, state.league, schedule, state.manual);
     return {
-      state, dispatch, data: { schedule, players: directory, teams: [...teams], season: '20262027' }, teams: new Map(), toast: box.toast as never, resolve: (id: string) => dir.get(id),
+      state: current ? { ...state, roster: [...entriesOn(state.roster, state.rosterEvents, easternToday())] } : state, dispatch, data: { schedule, players: directory, teams: [...teams], season: '20262027' }, teams: new Map(), toast: box.toast as never, resolve: (id: string) => dir.get(id),
       windows: [window2], playoffWindows: [], weekWindow: window2, selected: window2, lineupPlayers: roster, days,
       summarizeWindow: (w: Window, d = days, r = roster) => summarize(w.dates.map((x) => d.get(x)!).filter(Boolean), r, w.start, w.end),
       transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),

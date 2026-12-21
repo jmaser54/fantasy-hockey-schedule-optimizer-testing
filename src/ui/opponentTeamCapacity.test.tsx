@@ -137,16 +137,15 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(alpha(box)).toEqual(['x*', 'y']);
   });
 
-  it('a paste import that does not all fit adds nobody: every player is staged in one bulk panel, and the roster never goes over the limit', () => {
+  it('a paste import that does not all fit adds every player to the ordinary roster (nothing lost) and shows the capacity warning', () => {
     const box = mount(world(1, ['x']));
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Yuri Young\nZane Zed\nWalt West\nDmitri Dale' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
-    expect(alpha(box)).toEqual(['x']); // nothing added until the whole roster is resolved
-    expect(screen.getByRole('region', { name: 'Make room for your roster upload' })).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Players to add' }).querySelectorAll('li')).toHaveLength(4);
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(alpha(box)).toEqual(['x', 'y', 'z', 'w', 'd']);
+    expect(screen.getByText(/^Roster is full\. Drop or move (\d+ players|a player) to IR\.$/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // not finished while the roster is over the limit
   });
 
   it('a paste import into a team with room adds everything, as before', () => {
