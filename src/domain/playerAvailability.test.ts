@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { GameLogFile, PlayersFile } from '../data/format.ts';
+import { GAMELOG_SKATER_VALUES, type GameLogFile, type PlayersFile } from '../data/format.ts';
 import { buildPlayerIndex, matchName, searchPlayers } from './rosterImport.ts';
 import { customWindow, sampleFromGameLog } from './productionRate.ts';
 
@@ -67,18 +67,28 @@ describe('search is the same for every status', () => {
 describe('Custom Days projection sample', () => {
   const rater = read<{ gamesThrough: string }>('player-rater.json');
   const log = (id: number) => read<GameLogFile>(`gamelogs/${id}.json`);
-  it('MacKinnon: Custom 50 reads real production (not zeros), from played games only', () => {
-    const w = customWindow(rater.gamesThrough, 50);
-    const s = sampleFromGameLog(log(8477492), w.from, w.to)!;
-    expect(s.games).toBeGreaterThan(0);
+  // Deterministic fixture (2026-12-22): these two tests used MacKinnon's real log, whose missed / played games change with every data refresh (a played game on 2026-12-20 ended the
+  // "only missed games in the last 7 days" case). The behavior under test is a pure function of the log rows, so it is pinned on a built log instead.
+  const row = (date: string, status: 'p' | 'm', goals: number | null): GameLogFile['games'][number] =>
+    [date, 'AAA', 1, 'BBB', status, ...(status === 'p' ? [goals, 1, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 5, 4, 1000] : GAMELOG_SKATER_VALUES.map(() => null))] as unknown as GameLogFile['games'][number];
+  const fixture = (rows: GameLogFile['games']): GameLogFile => ({ version: 1, season: '20262027', statsFetchedAt: '2026-12-21T00:00:00Z', gamesThrough: '2026-12-20', nhlId: 1, kind: 'S', games: rows });
+  const THROUGH = '2026-12-20';
+  it('a window with played and missed games reads production from the played games only', () => {
+    const w = customWindow(THROUGH, 50);
+    const f = fixture([row('2026-11-10', 'p', 2), row('2026-11-20', 'm', null), row('2026-12-01', 'p', 1), row('2026-12-10', 'm', null)]);
+    const s = sampleFromGameLog(f, w.from, w.to)!;
+    expect(s.games).toBe(2);
+    expect(s.c.g).toBe(3);
     expect(Object.values(s.c).some((v) => (v ?? 0) > 0)).toBe(true);
-    const missedInWindow = log(8477492).games.filter((r) => r[4] === 'm' && r[0] >= w.from && r[0] <= w.to).length;
-    expect(missedInWindow).toBeGreaterThan(0); // his missed games are in the window and are not counted
-    expect(s.games).toBe(log(8477492).games.filter((r) => r[4] === 'p' && r[0] >= w.from && r[0] <= w.to).length);
   });
-  it('a player whose window holds only missed games has no rate (n/a), never zeros', () => {
-    const w = customWindow(rater.gamesThrough, 7);
-    expect(sampleFromGameLog(log(8477492), w.from, w.to)).toBeUndefined();
+  it('a window that holds only missed games has no rate (n/a), never zeros', () => {
+    const w = customWindow(THROUGH, 7);
+    // played earlier in the season, but every game inside the last 7 days was missed
+    const f = fixture([row('2026-11-20', 'p', 2), row('2026-12-14', 'm', null), row('2026-12-16', 'm', null), row('2026-12-18', 'm', null), row('2026-12-20', 'm', null)]);
+    expect(sampleFromGameLog(f, w.from, w.to)).toBeUndefined();
+    // the same log with one game played inside the window does produce a sample (so the assertion above is not vacuous)
+    const g = fixture([...f.games.slice(0, 4), row('2026-12-20', 'p', 2)]);
+    expect(sampleFromGameLog(g, w.from, w.to)?.games).toBe(1);
   });
   it('every rostered player with games in a 50-day window has a sample with games > 0 and a finite total', () => {
     const w = customWindow(rater.gamesThrough, 50);
