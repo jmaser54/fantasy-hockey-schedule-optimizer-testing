@@ -179,7 +179,7 @@ describe('successful transactions', () => {
     expect(box.state.txLog.seq).toBe(s0.txLog.seq + 1);
     expect(box.state.matchup).toEqual(s0.matchup);
     expect(screen.queryByRole('dialog')).toBeNull(); // the card closes after a commit
-    expect(box.toast).toHaveBeenCalledTimes(1);
+    expect(box.toast).not.toHaveBeenCalled(); // no success toast
   });
   it('Drop: the entry and its history stay; a dated drop event is added; the lineup seat is refilled by the planner; future events stay', () => {
     const s0 = commit(team(4, 2), [{ kind: 'add', playerId: 'd', date: FUTURE }]);
@@ -296,7 +296,7 @@ describe('stale reviews', () => {
     });
     expect(box.state.txLog.seq).toBe(seq + 1);
     expect(box.state.rosterEvents.filter((e) => e.playerId === 'a' && e.status === 'out')).toHaveLength(1);
-    expect(box.toast).toHaveBeenCalledTimes(1);
+    expect(box.toast).not.toHaveBeenCalled(); // no success toast
   });
 });
 

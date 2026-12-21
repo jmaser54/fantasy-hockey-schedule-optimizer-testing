@@ -23,6 +23,7 @@ import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
+import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';
 
@@ -39,7 +40,7 @@ const STAGES: { id: Stage; label: string }[] = [
  */
 export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void }) {
   const root = useApp();
-  const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode, toast } = root;
+  const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
   // Opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
   const [stageRaw, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
@@ -101,14 +102,13 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm('Start a new matchup? This clears both teams’ edits and lineups and the saved results. My Team and your saved teams are not changed.')) return;
+    if (!confirm(`Start a new matchup? This clears both teams’ edits and lineups and the saved results. My Team and your saved teams are not changed.${state.matchupScenarios.length ? ' Your saved scenarios are kept.' : ''}`)) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
     setStage('roster');
     setSide('opponent');
     setPick(null);
-    toast('New matchup started.');
   };
 
   // The stage switch; Results keeps it with New Matchup beside it, Rosters and Lineups put New Matchup in the title row (far right).
@@ -122,11 +122,15 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     </div>
   );
   const newButton = <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>;
+  const scenarios = <ScenarioBar rateChoice={rateChoice} onRateChoice={onRateChoice} onOpened={(hasSim) => { setPick(null); setStage(hasSim ? 'results' : 'roster'); }} />;
   const nav = (
-    <div className="mp-nav">
-      {stages}
-      {newButton}
-    </div>
+    <>
+      <div className="mp-nav">
+        {stages}
+        {newButton}
+      </div>
+      {scenarios}
+    </>
   );
   if (stage === 'results' && sim) {
     return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
@@ -149,6 +153,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
         {newButton}
       </div>
       <div className="mp-nav">{stages}</div>
+      {scenarios}
       {switcher}
       {lead && <p className="tl-lead">{lead}</p>}
     </section>

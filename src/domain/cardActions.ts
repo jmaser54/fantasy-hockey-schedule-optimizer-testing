@@ -57,7 +57,6 @@ export function confirmQuestion(action: CardAction, player: string, team: string
 }
 
 /** The short confirmation shown after a commit. */
-export const DONE_VERB: Record<CardAction, string> = { add: 'Added', drop: 'Dropped', ir: 'Moved to IR:', activate: 'Activated' };
 
 /**
  * Why the planner will not allow the change (its own messages: a full roster or IR, a status that changed). Empty when it can be confirmed. The ordinary confirmation shows nothing else of the

@@ -55,7 +55,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     searchAdd('Walt');
     expect(alpha(box)).toEqual(['x', 'w']);
     expect(screen.queryByText(FULL)).toBeNull();
-    expect(box.toast).toHaveBeenLastCalledWith('Added Walt West');
+    expect(box.toast).not.toHaveBeenCalled();
   });
 
   it('a full team does not take the player: the guided screen opens with the My Team message, and nothing is written', () => {
@@ -91,7 +91,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(alpha(box)).toEqual(['x', 'y', 'z']); // nothing written before Confirm
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(alpha(box)).toEqual(['x', 'z', 'w']);
-    expect(box.toast).toHaveBeenLastCalledWith('Added Walt West');
+    expect(box.toast).not.toHaveBeenCalled();
     expect(screen.queryByText(FULL)).toBeNull(); // back on the roster page
   });
 

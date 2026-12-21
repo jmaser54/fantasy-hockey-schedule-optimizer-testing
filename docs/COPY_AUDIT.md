@@ -2,6 +2,8 @@
 
 Date: 2026-12-22
 
+> **Superseded in part (2026-12-22):** the routine success toasts audited below (`Dropped`, `Moved to IR:`, `Activated`, `Added` on roster actions, `Lineup saved.`, `Settings saved`, `Roster cleared`, `Roster updated.`, `New matchup started.`, Opponent Team added / deleted) were removed by owner request; the rows below describe the copy as audited, not the current app. See `PROJECT_SOURCE_OF_TRUTH.md` §P.
+
 Status: recommendations only. Nothing in the app has been changed. Every "Rewrite" and "Remove" below is a proposal for the owner to accept or reject, and none of it removes functionality.
 
 ## Method

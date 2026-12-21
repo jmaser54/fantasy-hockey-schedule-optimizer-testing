@@ -79,6 +79,10 @@ export interface AppCtx {
   period?: SavedPeriod;
   /** Chooses a period mode like a click on the period toggle (a deliberate choice). */
   setPeriodMode?: (mode: 'thisWeek' | 'week' | 'playoffs' | 'custom') => void;
+  /** Puts a saved period back on the period bar as a deliberate choice (opening a saved Matchup scenario). */
+  restoreMatchupPeriod?: (period: SavedPeriod) => void;
+  /** True while the browser refuses to store the app's data (blocked or full): nothing shown as "saved" is then actually kept. */
+  storageFailed?: boolean;
   /** The period bar, for the Matchup Planner to place in its stages (the app's own placement is skipped there). */
   periodBar?: ReactNode;
   /** Per-team capabilities of a scoped context (Matchup Planner). Absent in the app's own context. */

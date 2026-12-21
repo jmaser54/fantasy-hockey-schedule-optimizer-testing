@@ -101,7 +101,7 @@ describe('My Team rows (Batch B)', () => {
       expect(box.state.rosterEvents.filter((e) => e.playerId === 'a').at(-1)).toMatchObject({ date: TODAY, status: 'out' });
       expect(box.state.txLog.txs.length).toBe(s0.txLog.txs.length + 1);
       expect(box.state.roster.map((e) => e.playerId)).toContain('a');
-      expect(box.toast).toHaveBeenCalledWith('Dropped Aaron Able');
+      expect(box.toast).not.toHaveBeenCalled(); // the dropped player visibly leaves the list
     });
     it('Move to IR and Activate', () => {
       const box = mount(team());

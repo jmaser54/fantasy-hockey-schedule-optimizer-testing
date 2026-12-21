@@ -2964,6 +2964,18 @@ try {
       await pg.getByRole('button', { name: 'Simulate Matchup' }).click();
       await pg.getByRole('heading', { name: 'Matchup Projections' }).waitFor({ timeout: 30_000 });
       if (await pg.getByLabel('Opponent name').count()) fail('the results page shows the roster input');
+      {
+        // Saved scenarios live inside the planner: save the matchup, see it listed and marked as the open scenario.
+        const bar = pg.getByRole('region', { name: 'Saved scenarios' });
+        if (!(await bar.count())) fail(`matchup ${w}px: the Saved scenarios control is missing from the results page`);
+        await bar.getByRole('button', { name: /^Save scenario$|^Save as new$/ }).first().click();
+        const nameIn = bar.getByRole('textbox').first();
+        await nameIn.fill(`Smoke scenario ${w}`);
+        await bar.getByRole('button', { name: 'Save', exact: true }).last().click();
+        await bar.getByText(`Smoke scenario ${w}`).first().waitFor({ timeout: 10_000 });
+        if (!(await bar.getByText('Saved', { exact: true }).count())) fail(`matchup ${w}px: the saved scenario is not marked Saved`);
+        await overflow('saved scenarios bar');
+      }
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
       {
         await pg.locator('.tcs-section .tcs-table').first().waitFor({ timeout: 30_000 });
@@ -3357,6 +3369,10 @@ try {
     // 2026-12-14: no page title above the form (the navigation names the page); Required (Roster Settings, Daily Lineup Slots, Scoring Categories) then Optional (eligibility, playoff rounds); the two group headings are checked separately.
     const order = ['Roster Settings', 'Daily Lineup Slots', 'Scoring Categories', 'Adjust Player Position Eligibility', 'Reset Custom Player Health Statuses', 'Fantasy Playoff Rounds'];
     if (await pg.getByRole('button', { name: 'Reset All Custom Health Statuses' }).count()) fail('Reset Custom Player Health Statuses is not closed by default');
+    // Reset preview: with no custom statuses the section lists nobody (the list appears only when there is something to reset).
+    await pg.getByRole('button', { name: /Reset Custom Player Health Statuses/ }).click();
+    if (await pg.locator('.hs-row').count()) fail('the reset preview lists players although none has a custom health status');
+    await pg.getByRole('button', { name: /Reset Custom Player Health Statuses/ }).click();
     if (order.some((n, i) => names[i] !== n)) fail(`League Settings sections are ${JSON.stringify(names)}, expected ${JSON.stringify(order)}`);
     if (new Set(heads.map((h) => `${h.size}|${h.weight}|${h.color}`)).size !== 1 || parseFloat(heads[0].size) < 16) fail(`League Settings headings differ or are small: ${JSON.stringify(heads)}`);
     const inputSize = await pg.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.settings-page input')).fontSize));
@@ -3731,7 +3747,7 @@ try {
       await open();
       await dlg.getByRole('button', { name: 'Remove all' }).click();
       await dlg.waitFor({ state: 'detached', timeout: 5_000 });
-      await pg.getByText('Roster cleared').first().waitFor({ timeout: 5_000 });
+      if (await pg.getByText('Roster cleared').count()) fail(`${w}px a "Roster cleared" toast is shown (the empty roster is the confirmation)`); // routine success toast removed 2026-12-23
       // Once a roster has dated events (search additions are transactions) Clear Roster keeps the book and history and drops everyone by a dated event; without events it empties the roster.
       await pg.waitForFunction(([k]) => {
         const j = JSON.parse(localStorage.getItem(k));

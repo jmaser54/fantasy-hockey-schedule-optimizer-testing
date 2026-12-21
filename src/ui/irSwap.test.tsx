@@ -111,7 +111,7 @@ describe('Move to IR with a full IR on My Team', () => {
     expect(box.state.txLog.txs.at(-1)!.ops.map((o) => o.kind).sort()).toEqual(['activate', 'toIr']);
     expect(screen.queryByText(IR_FULL_MESSAGE)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull(); // no extra confirmation or manual step
-    expect(box.toast).toHaveBeenLastCalledWith('Activated Bruno Baker. Aaron Able moved to IR.');
+    expect(box.toast).not.toHaveBeenCalled();
     expect(end).toHaveBeenCalledTimes(1);
   });
   it('with two players on IR the user chooses which one is activated', () => {
@@ -242,7 +242,7 @@ describe('Move to IR with a full IR on a persistent Opponent Team (its own roste
     expect(alpha(box.state)).toEqual(['w', 'x*', 'y']);
     expect(box.state.roster).toEqual(s0.roster); // My Team untouched
     expect(screen.queryByText(IR_FULL_MESSAGE)).toBeNull();
-    expect(box.toast).toHaveBeenLastCalledWith('Activated Walt West. Xavier Xu moved to IR.');
+    expect(box.toast).not.toHaveBeenCalled();
   });
   it('Cancel changes nothing; with an IR slot free the ordinary confirmation is kept', () => {
     const s0 = world(1);

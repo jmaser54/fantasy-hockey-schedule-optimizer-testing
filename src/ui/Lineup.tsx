@@ -343,7 +343,6 @@ export function useSaveDay() {
       toast('That change couldn’t be saved.');
       return false;
     }
-    toast('Lineup saved.');
     return true;
   };
 }

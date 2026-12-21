@@ -116,8 +116,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     // My Team and persistent Opponent Teams: a full roster opens the guided Add with this player instead of a notification. The Matchup Planner's opponent scenario pool keeps its own handling.
     if ((!team || persistent) && guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
     if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
-    dispatch({ type: 'rosterTransaction', plan });
-    toast(`Added ${p.name}`);
+    dispatch({ type: 'rosterTransaction', plan }); // the player is visibly a new row: no toast
   };
 
   /**
@@ -420,7 +419,6 @@ function ImportReview(props: {
               const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] }, [p]);
               if (plan.valid) {
                 dispatch({ type: 'rosterTransaction', plan });
-                toast(`Added ${p.name}`);
               } else if ((!team || team.persistent) && guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
               else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             }
@@ -583,7 +581,6 @@ function RosterTable() {
     const plan = transact(irSwapRequest(swapOut, activateId, easternToday()));
     if (!plan.valid) return toast(plan.errors[0]?.message ?? 'That change is not allowed');
     dispatch({ type: 'rosterTransaction', plan });
-    toast(`Activated ${resolve(activateId)?.name ?? activateId}. ${resolve(swapOut)?.name ?? swapOut} moved to IR.`);
     swapApi.end();
   };
   const firstIr = rows.find((r) => r.e.onIr && r.p)?.e.playerId;
@@ -683,7 +680,7 @@ function RosterTable() {
  * action as before.
  */
 function ClearRosterButton() {
-  const { state, dispatch, toast, team } = useApp();
+  const { state, dispatch, team } = useApp();
   const [asking, setAsking] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   if (state.roster.length === 0) return null;
@@ -704,7 +701,6 @@ function ClearRosterButton() {
           onConfirm={() => {
             setAsking(false);
             dispatch({ type: 'clearRoster' });
-            toast('Roster cleared');
           }}
         />,
         document.body,

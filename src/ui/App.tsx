@@ -39,7 +39,7 @@ import { MatchupView } from './Matchup.tsx';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 import { useAutoPeriod } from './useAutoPeriod.ts';
-import { samePeriod } from '../state/simSnapshot.ts';
+import { samePeriod, type SavedPeriod } from '../state/simSnapshot.ts';
 
 const TABS = [
   // Order and labels: owner decision 2026-11-24 (Schedules and Grid were one "Team Schedules" page).
@@ -324,6 +324,7 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
+            saveFailed={saveFailed}
             periodBar={!about && (area === 'planner' || area === 'trades')}
             onTradeLab={!about && tab === 'trades'}
             onMatchup={!about && tab === 'matchup'}
@@ -432,6 +433,8 @@ function Ready(props: {
   dispatch: AppCtx['dispatch'];
   data: AppCtx['data'];
   toast: AppCtx['toast'];
+  /** The browser refused the last save of the app's data. */
+  saveFailed?: boolean;
   /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
   /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */
@@ -469,6 +472,10 @@ function Ready(props: {
   useEffect(() => {
     for (const { from, to } of matchupIdMigrations(state.matchup, lookup.resolve)) baseDispatch({ type: 'matchupReplaceId', from, to });
   }, [lookup, state.matchup, baseDispatch]);
+  // The same for each saved Matchup scenario (2026-12-23).
+  useEffect(() => {
+    for (const sc of state.matchupScenarios) for (const { from, to } of matchupIdMigrations(sc.matchup, lookup.resolve)) baseDispatch({ type: 'matchupScenarioReplaceId', id: sc.id, from, to });
+  }, [lookup, state.matchupScenarios, baseDispatch]);
 
   const teams = useMemo(() => new Map(data.teams.map((t) => [t.id, t])), [data.teams]);
 
@@ -515,7 +522,7 @@ function Ready(props: {
   // Automatic period defaults (Trade Lab 2026-12-06, Matchup Planner 2026-12-09/10), owned by one mechanism (`useAutoPeriod`): each applies while the user has chosen no period this visit, the period the
   // visit had is restored on returning to an ordinary area, and a deliberate choice stands everywhere (see periodModes.ts `autoPeriodStep`). A feature's own saved period (the last simulated trade, the
   // planned matchup) is applied whenever it is opened. Matchup Planner's default is This Week (owner decision 2026-12-10, superseding the playoff-round default); Trade Lab's is Playoffs, Full Playoffs.
-  const { chose: chosePeriod, settled } = useAutoPeriod({
+  const { chose: chosePeriod, settled, restore: restorePick } = useAutoPeriod({
     dest: props.onTradeLab ? 'tradeLab' : props.onMatchup ? 'matchup' : 'other',
     pick: { mode, round: chosenRound, customPeriods, customTotal },
     apply: (p) => {
@@ -623,6 +630,8 @@ function Ready(props: {
     openSettings: props.onOpenSettings,
     period: savedPeriod,
     setPeriodMode: setMode,
+    restoreMatchupPeriod: (p: SavedPeriod) => restorePick(restoreSavedPeriod(p, { thisWeek: thisWeekWindow, week: weekWindow, rounds: playoffWindows })),
+    storageFailed: props.saveFailed,
   };
   const controls: PeriodControls = { mode, setMode, customPeriods, setCustomPeriods, customTotal, setCustomTotal };
   // The Matchup Planner places the period bar itself, at the top of every stage (2026-12-10: the results too; they stay those of the period that was simulated, and changing the period flags them as changed).

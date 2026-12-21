@@ -94,7 +94,7 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     expect(onIr(box.state, 'b')).toBe(false);
     expect(box.state.txLog.txs.length).toBe(s0.txLog.txs.length + 1);
     expect(box.state.txLog.txs.at(-1)!.ops.map((o) => o.kind).sort()).toEqual(['activate', 'drop']);
-    expect(box.toast).toHaveBeenCalledTimes(1);
+    expect(box.toast).not.toHaveBeenCalled(); // the roster change is visible: no success toast
   });
   it('a Move to IR resolves it using the slot the activation frees (IR limit 1, already full)', () => {
     const box = mount(team(3, 1));

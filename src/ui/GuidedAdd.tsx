@@ -13,7 +13,7 @@ import { useApp } from './context.ts';
 
 
 export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string; onDone: () => void; onCancel: () => void }) {
-  const { state, transact, dispatch, toast, resolve, team: scope } = useApp();
+  const { state, transact, dispatch, resolve, team: scope } = useApp();
   const [picks, setPicks] = useState<GuidedPicks>({});
   const [confirming, setConfirming] = useState<{ plan: TransactionPlan; updated: boolean } | null>(null);
   const busy = useRef(false);
@@ -39,7 +39,6 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
     if (!fresh.valid) return;
     busy.current = true;
     dispatch({ type: 'rosterTransaction', plan: fresh });
-    toast(`${kind === 'activate' ? 'Activated' : 'Added'} ${incoming}`);
     onDone();
   };
 

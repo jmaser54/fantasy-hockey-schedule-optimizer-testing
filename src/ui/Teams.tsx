@@ -109,7 +109,6 @@ export function OpponentTeamsView() {
     const id = `opp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     dispatch({ type: 'opponentCreate', id, name: draft });
     openTeam(id); // a new team opens straight onto its (empty) roster
-    toast(`Added ${cleanTeamName(draft)}`);
   };
   const rename = (name: string): boolean => {
     if (!open) return false;
@@ -126,7 +125,6 @@ export function OpponentTeamsView() {
     dispatch({ type: 'opponentDelete', id: open.id });
     setOpenId(null);
     back();
-    toast(`Deleted ${open.name}`);
   };
 
   if (open) {

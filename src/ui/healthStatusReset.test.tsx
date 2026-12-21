@@ -8,13 +8,13 @@ import { LeagueSettingsPage } from './Settings.tsx';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const guard = { current: null };
-function mount(box: Partial<HarnessBox> = {}) {
+function mount(box: Partial<HarnessBox> = {}, espn: Record<string, string> = { b: 'OUT' }) {
   const initial = seeded((s) => {
     let t = reducer(s, { type: 'setInjuryOverrides', overrides: { a: 'OUT', b: 'ACTIVE', c: 'DAY_TO_DAY' } });
     t = reducer(t, { type: 'updateEntry', id: 'c', patch: { positionsOverride: ['D'] } });
     return t;
   });
-  render(<Host initial={initial} box={box}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+  render(<Host initial={initial} box={box} espn={espn}><LeagueSettingsPage leaveGuard={guard} /></Host>);
   return box;
 }
 const open = () => fireEvent.click(screen.getByRole('button', { name: /Reset Custom Player Health Statuses/ }));
@@ -60,5 +60,42 @@ describe('Reset Custom Player Health Statuses', () => {
     act(() => box.dispatch!({ type: 'setInjuryOverrides', overrides: { a: 'OUT' } }));
     expect((screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }) as HTMLButtonElement).disabled).toBe(false);
     expect(document.body.textContent).toContain('1 player has a custom health status.');
+  });
+
+  it('lists each affected player with the custom status and the reported status that replaces it', () => {
+    mount(); // a: custom Out (reported healthy); b: custom Healthy (reported Out); c: custom Day-to-day (reported healthy)
+    open();
+    const rows = [...document.querySelectorAll('.hs-row')].map((r) => r.textContent ?? '');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatch(/Aaron Able.*Custom: Out.*Reported: Healthy/);
+    expect(rows[1]).toMatch(/Bruno Baker.*Custom: Healthy.*Reported: Out/);
+    expect(rows[2]).toMatch(/Carl Cole.*Custom: Day-to-day.*Reported: Healthy/);
+  });
+
+  it('lists a single player, and leaves out a custom status that matches the reported one', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={seeded((s) => reducer(s, { type: 'setInjuryOverrides', overrides: { a: 'OUT', c: 'OUT' } }))} box={box} espn={{ c: 'OUT' }}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+    open();
+    expect(document.querySelectorAll('.hs-row')).toHaveLength(1);
+    expect(document.body.textContent).toContain('1 player has a custom health status.');
+    expect(document.querySelector('.hs-list')?.textContent).not.toContain('Carl Cole');
+  });
+
+  it('updates the list when statuses change, and the reset clears exactly the players shown', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={seeded()} box={box}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+    open();
+    expect(document.querySelectorAll('.hs-row')).toHaveLength(0);
+    act(() => box.dispatch!({ type: 'setInjuryOverrides', overrides: { a: 'OUT' } }));
+    expect([...document.querySelectorAll('.hs-name')].map((n) => n.textContent)).toEqual([expect.stringContaining('Aaron Able')]);
+    act(() => box.dispatch!({ type: 'setInjuryOverrides', overrides: { a: 'OUT', b: 'DAY_TO_DAY' } }));
+    expect(document.querySelectorAll('.hs-row')).toHaveLength(2);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const before = { roster: box.state!.roster, league: box.state!.league };
+    fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
+    expect(box.state!.injuryOverrides).toEqual({});
+    expect(box.state!.roster).toBe(before.roster);
+    expect(box.state!.league).toBe(before.league);
+    expect(document.querySelectorAll('.hs-row')).toHaveLength(0);
   });
 });

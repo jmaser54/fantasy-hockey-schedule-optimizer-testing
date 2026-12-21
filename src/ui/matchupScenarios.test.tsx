@@ -1,0 +1,374 @@
+// @vitest-environment jsdom
+// Saved Matchup Planner scenarios (2026-12-18; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Saved Matchup scenarios"): persistence, restoration, editing, deletion and isolation.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
+import { scenarioChanged, SCENARIOS_MAX, type MatchupScenario } from '../state/matchupScenarios.ts';
+import { D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { MatchupView } from './Matchup.tsx';
+import { suggestName } from './MatchupScenarios.tsx';
+import type { SavedPeriod } from '../state/simSnapshot.ts';
+
+vi.mock('./usePlayerRater.ts', async (orig) => ({
+  ...(await orig<typeof import('./usePlayerRater.ts')>()),
+  usePlayerRater: () => ({ ready: true, of: () => undefined, historical: false, rostered: () => null, posRank: () => undefined, ratings: undefined, file: { gamesThrough: '2027-02-28', skaters: {} } }),
+}));
+vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSources: () => ({ ready: true, sources: {}, lastSeason: undefined }) }));
+vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const WEEK: SavedPeriod = { mode: 'thisWeek', round: null, start: '2027-03-01', end: '2027-03-02', name: 'This Week' };
+const LATER: SavedPeriod = { mode: 'custom', round: null, start: '2027-03-08', end: '2027-03-14', name: 'Week 21' };
+
+/** The user's team, two saved Opponent Teams (Rivals: x, y, z with z on IR; Sharks: w) and a working matchup started from Rivals for This Week. */
+function base(): AppState {
+  return seeded((s0) => {
+    let s = s0;
+    s = reducer(s, { type: 'opponentCreate', id: 'r', name: 'Rivals' });
+    s = reducer(s, { type: 'opponentCreate', id: 's', name: 'Sharks' });
+    s = reducer(s, { type: 'opponentRoster', id: 'r', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'z'] } });
+    s = { ...s, opponents: s.opponents.map((t) => (t.id === 'r' ? { ...t, roster: t.roster.map((e) => (e.playerId === 'z' ? { ...e, onIr: true } : e)) } : t)) };
+    s = reducer(s, { type: 'opponentRoster', id: 's', action: { type: 'addPlayers', source: 'import', ids: ['w'] } });
+    s = reducer(s, { type: 'matchupUseSavedTeam', teamId: 'r' });
+    s = reducer(s, { type: 'matchupSetPeriod', period: WEEK });
+    return reducer(s, { type: 'matchupCopyMyTeam' }); // the planner copies My Team when it opens
+  });
+}
+const saveNew = (s: AppState, id: string, name: string) => reducer(s, { type: 'matchupScenarioSaveNew', id, name, savedAt: '2026-12-18T12:00:00.000Z' });
+const sc = (s: AppState, id: string) => s.matchupScenarios.find((x) => x.id === id)!;
+const ids = (m: { opponent: { roster: { playerId: string }[] } }) => m.opponent.roster.map((e) => e.playerId);
+const lineup = { start: [], sit: [], lineup: { C1: 'y' } };
+/** Every field outside the scenarios and the working matchup, which no scenario action may touch. */
+const OUTSIDE = ['roster', 'rosterEvents', 'manual', 'scenario', 'tradeSim', 'league', 'opponents', 'txLog', 'injuryOverrides'] as const;
+
+describe('reducer: saving a scenario', () => {
+  it('Save as new stores a deep copy of the working matchup under the name and links the matchup to it; nothing else changes', () => {
+    const s = base();
+    const next = saveNew(s, 'a', '  Rivals   week ');
+    const a = sc(next, 'a');
+    expect(a.name).toBe('Rivals week');
+    expect(a.savedAt).toBe('2026-12-18T12:00:00.000Z');
+    expect(ids(a.matchup)).toEqual(['x', 'y', 'z']);
+    expect(a.matchup.opponent.source?.teamId).toBe('r'); // the saved-team link and change detection travel with the scenario
+    expect(a.matchup.period).toEqual(WEEK);
+    expect(a.matchup.opponent).not.toBe(s.matchup.opponent);
+    expect(a.matchup.opponent.roster[0]).not.toBe(s.matchup.opponent.roster[0]);
+    expect(a.matchup.scenarioId).toBeUndefined();
+    expect(next.matchup.scenarioId).toBe('a');
+    for (const k of OUTSIDE) expect(next[k]).toBe(s[k]);
+    expect(scenarioChanged(next.matchup, undefined, a)).toBe(false);
+  });
+  it('refuses an empty or taken name (any case), a reused id and a full list', () => {
+    let s = saveNew(base(), 'a', 'Rivals');
+    expect(saveNew(s, 'b', '   ')).toBe(s);
+    expect(saveNew(s, 'b', 'rIVALS')).toBe(s);
+    expect(saveNew(s, 'a', 'Other')).toBe(s);
+    for (let i = 1; i < SCENARIOS_MAX; i++) s = saveNew(s, `n${i}`, `S${i}`);
+    expect(s.matchupScenarios).toHaveLength(SCENARIOS_MAX);
+    expect(saveNew(s, 'more', 'One more')).toBe(s);
+  });
+  it('edits to the working matchup leave the saved scenario alone until Save, which writes them into that scenario only', () => {
+    let s = saveNew(base(), 'a', 'A');
+    s = saveNew(s, 'b', 'B'); // now linked to B
+    const a = sc(s, 'a');
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } });
+    s = reducer(s, { type: 'matchupSetOverride', team: 'opponent', date: D1, override: lineup });
+    expect(ids(sc(s, 'b').matchup)).toEqual(['x', 'y', 'z']);
+    expect(scenarioChanged(s.matchup, undefined, sc(s, 'b'))).toBe(true);
+    s = reducer(s, { type: 'matchupScenarioSave', savedAt: '2026-12-19T09:00:00.000Z' });
+    const b = sc(s, 'b');
+    expect(ids(b.matchup)).toEqual(['y', 'z']);
+    expect(b.matchup.opponent.overrides[D1]).toEqual(lineup);
+    expect(b.savedAt).toBe('2026-12-19T09:00:00.000Z');
+    expect(b.name).toBe('B');
+    expect(sc(s, 'a')).toBe(a);
+    expect(scenarioChanged(s.matchup, undefined, b)).toBe(false);
+  });
+  it('Save with no linked scenario changes nothing', () => {
+    const s = base();
+    expect(reducer(s, { type: 'matchupScenarioSave', savedAt: 'x' })).toBe(s);
+  });
+  it('saves the Results production basis with the scenario; a different basis counts as an unsaved change', () => {
+    let s = reducer(base(), { type: 'matchupScenarioSaveNew', id: 'a', name: 'A', savedAt: 't', rate: { basis: 'days', customDays: 14 } });
+    expect(sc(s, 'a').rate).toEqual({ basis: 'days', customDays: 14 });
+    expect(scenarioChanged(s.matchup, { basis: 'days', customDays: 14 }, sc(s, 'a'))).toBe(false);
+    expect(scenarioChanged(s.matchup, { basis: 'season', customDays: 14 }, sc(s, 'a'))).toBe(true);
+    s = reducer(s, { type: 'matchupScenarioSave', savedAt: 't2', rate: { basis: 'season', customDays: 30 } });
+    expect(sc(s, 'a').rate).toEqual({ basis: 'season', customDays: 30 });
+  });
+  it('the same dates under another period mode (This Week has moved on and comes back as Custom) are not a change', () => {
+    let s = saveNew(base(), 'a', 'A');
+    s = reducer(s, { type: 'matchupSetPeriod', period: { ...WEEK, mode: 'custom', name: 'Saved' } });
+    expect(scenarioChanged(s.matchup, undefined, sc(s, 'a'))).toBe(false);
+    s = reducer(s, { type: 'matchupSetPeriod', period: LATER });
+    expect(scenarioChanged(s.matchup, undefined, sc(s, 'a'))).toBe(true);
+  });
+});
+
+describe('reducer: opening, renaming and deleting', () => {
+  /** A: Rivals for This Week with a lineup. B: Sharks for Week 21. The working matchup is then B. */
+  function two(): AppState {
+    let s = reducer(base(), { type: 'matchupSetOverride', team: 'opponent', date: D1, override: lineup });
+    s = saveNew(s, 'a', 'A');
+    s = reducer(s, { type: 'matchupUseSavedTeam', teamId: 's' });
+    s = reducer(s, { type: 'matchupSetPeriod', period: LATER });
+    return saveNew(s, 'b', 'B');
+  }
+  it('Open makes the working matchup a copy of the scenario (pool, lineups, period, saved-team source) linked to it', () => {
+    const s = two();
+    const next = reducer(s, { type: 'matchupScenarioOpen', id: 'a' });
+    expect(next.matchup.scenarioId).toBe('a');
+    expect(ids(next.matchup)).toEqual(['x', 'y', 'z']);
+    expect(next.matchup.opponent.overrides[D1]).toEqual(lineup);
+    expect(next.matchup.period).toEqual(WEEK);
+    expect(next.matchup.opponent.source?.teamId).toBe('r');
+    expect(next.matchup.opponent).not.toBe(sc(s, 'a').matchup.opponent);
+    expect(next.matchupScenarios).toBe(s.matchupScenarios);
+    for (const k of OUTSIDE) expect(next[k]).toBe(s[k]);
+    expect(reducer(s, { type: 'matchupScenarioOpen', id: 'nope' })).toBe(s);
+  });
+  it('Open keeps the working matchup’s own vacancy records (they describe the user’s live lineups, not the scenario)', () => {
+    let s = two();
+    const vacated = [{ date: D1, seat: 'C1', playerId: 'a' }];
+    s = { ...s, manual: { [D1]: { start: [], sit: [], lineup: { C1: null } } }, matchup: { ...s.matchup, me: { ...s.matchup.me, vacated } } }; // a seat Games Optimizer emptied
+    expect(reducer(s, { type: 'matchupScenarioOpen', id: 'a' }).matchup.me.vacated).toBe(vacated);
+    expect(saveNew(s, 'c', 'C').matchupScenarios.at(-1)!.matchup.me.vacated).toEqual([]);
+  });
+  it('editing an opened scenario never changes it or any other scenario until saved', () => {
+    let s = reducer(two(), { type: 'matchupScenarioOpen', id: 'a' });
+    const before = s.matchupScenarios;
+    const frozen = JSON.stringify(before);
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'y' } });
+    s = reducer(s, { type: 'matchupSetOverride', team: 'opponent', date: D1, override: null });
+    s = reducer(s, { type: 'matchupOpponentName', name: 'Rivals what-if' });
+    expect(s.matchupScenarios).toBe(before);
+    expect(JSON.stringify(s.matchupScenarios)).toBe(frozen);
+    s = reducer(s, { type: 'matchupScenarioSave', savedAt: 't' });
+    expect(sc(s, 'b')).toBe(before[1]);
+    expect(ids(sc(s, 'a').matchup)).toEqual(['x', 'z']);
+  });
+  it('the saved Opponent Team is never written, and later changes to it neither reach a scenario nor are overwritten by one', () => {
+    let s = reducer(two(), { type: 'matchupScenarioOpen', id: 'a' });
+    const team = s.opponents;
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
+    s = reducer(s, { type: 'matchupScenarioSave', savedAt: 't' });
+    expect(s.opponents).toBe(team);
+    // The saved team changes afterwards: the scenario keeps its own pool.
+    s = reducer(s, { type: 'opponentRoster', id: 'r', action: { type: 'removePlayer', id: 'x' } });
+    expect(ids(sc(s, 'a').matchup)).toEqual(['x', 'y', 'z', 'gx']);
+    // Reloading the saved team changes the working copy only; the scenario changes only on Save.
+    s = reducer(s, { type: 'matchupUseSavedTeam', teamId: 'r' });
+    expect(ids(s.matchup)).toEqual(['y', 'z']);
+    expect(ids(sc(s, 'a').matchup)).toEqual(['x', 'y', 'z', 'gx']);
+    expect(s.matchup.scenarioId).toBe('a');
+    // Deleting the saved team leaves the scenario whole.
+    s = reducer(s, { type: 'opponentDelete', id: 'r' });
+    expect(ids(sc(s, 'a').matchup)).toEqual(['x', 'y', 'z', 'gx']);
+    expect(sc(s, 'a').matchup.opponent.source).toEqual(expect.objectContaining({ teamId: 'r', name: 'Rivals' }));
+  });
+  it('Rename changes the name only; an empty or taken name changes nothing', () => {
+    const s = two();
+    const next = reducer(s, { type: 'matchupScenarioRename', id: 'a', name: 'Rivals, close' });
+    expect(sc(next, 'a').name).toBe('Rivals, close');
+    expect(sc(next, 'a').matchup).toBe(sc(s, 'a').matchup);
+    expect(reducer(s, { type: 'matchupScenarioRename', id: 'a', name: 'b' })).toBe(s);
+    expect(reducer(s, { type: 'matchupScenarioRename', id: 'a', name: ' ' })).toBe(s);
+    expect(reducer(s, { type: 'matchupScenarioRename', id: 'a', name: 'A' })).toBe(s);
+  });
+  it('Delete removes only that scenario; the working matchup linked to it stays, unlinked', () => {
+    const s = two(); // linked to B
+    const delB = reducer(s, { type: 'matchupScenarioDelete', id: 'b' });
+    expect(delB.matchupScenarios.map((x) => x.id)).toEqual(['a']);
+    expect(sc(delB, 'a')).toBe(sc(s, 'a'));
+    expect(delB.matchup.scenarioId).toBeUndefined();
+    expect(ids(delB.matchup)).toEqual(['w']);
+    const delA = reducer(s, { type: 'matchupScenarioDelete', id: 'a' });
+    expect(delA.matchup).toBe(s.matchup);
+    expect(reducer(s, { type: 'matchupScenarioDelete', id: 'nope' })).toBe(s);
+  });
+  it('New Matchup unlinks the working matchup and keeps every saved scenario', () => {
+    const s = two();
+    const next = reducer(s, { type: 'matchupNew' });
+    expect(next.matchup.scenarioId).toBeUndefined();
+    expect(next.matchupScenarios).toBe(s.matchupScenarios);
+  });
+  it('a player id that resolves under a new id is rewritten in saved scenarios too', () => {
+    let s = two();
+    s = reducer(s, { type: 'matchupScenarioReplaceId', id: 'a', from: 'y', to: 'y2' });
+    expect(ids(sc(s, 'a').matchup)).toEqual(['x', 'y2', 'z']);
+    expect(sc(s, 'a').matchup.opponent.overrides[D1]!.lineup).toEqual({ C1: 'y2' });
+    s = reducer(s, { type: 'replacePlayer', from: 'w', to: 'w2' });
+    expect(ids(sc(s, 'b').matchup)).toEqual(['w2']);
+  });
+});
+
+describe('persistence', () => {
+  it('scenarios and the working matchup’s link survive a save and reload exactly', () => {
+    let s = reducer(base(), { type: 'matchupSetOverride', team: 'opponent', date: D1, override: lineup });
+    s = reducer(s, { type: 'matchupScenarioSaveNew', id: 'a', name: 'A', savedAt: 't', rate: { basis: 'range', customDays: 30, from: '2027-01-01', to: '2027-02-01' } });
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }); // an unsaved edit
+    const back = deserialize(serialize(s)).state;
+    expect(back.matchupScenarios).toEqual(s.matchupScenarios);
+    expect(back.matchup.scenarioId).toBe('a');
+    expect(ids(back.matchup)).toEqual(['y', 'z']);
+    expect(scenarioChanged(back.matchup, sc(back, 'a').rate, sc(back, 'a'))).toBe(true);
+  });
+  it('a malformed scenario is dropped without losing the others; a link to a missing scenario is removed; older saves load with none', () => {
+    const s = saveNew(saveNew(base(), 'a', 'A'), 'b', 'B');
+    const raw = JSON.parse(serialize(s));
+    expect(raw.matchupScenarios).toMatchObject({ v: 1 }); // its own versioned collection
+    raw.matchupScenarios.items[0].matchup = 'broken';
+    raw.matchupScenarios.items.push({ id: 'b', name: 'dup id', matchup: {} }, { id: 'c', name: 'b', matchup: {} }, 7);
+    raw.matchupScenarios.items[1].rate = { basis: 'nonsense', customDays: 10 };
+    const back = deserialize(JSON.stringify(raw)).state;
+    expect(back.matchupScenarios.map((x) => x.id)).toEqual(['b']);
+    expect(back.matchupScenarios[0]!.rate).toEqual({ basis: null, customDays: 10 });
+    expect(back.matchup.scenarioId).toBe('b');
+    raw.matchupScenarios = { v: 1, items: [] };
+    expect(deserialize(JSON.stringify(raw)).state.matchup.scenarioId).toBeUndefined();
+    delete raw.matchupScenarios;
+    expect(deserialize(JSON.stringify(raw)).state.matchupScenarios).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The page
+
+function mount(initial: AppState = base(), rate?: { rateChoice: { basis: null | 'season' | 'days'; customDays: number }; onRateChoice: ReturnType<typeof vi.fn> }) {
+  const box: Partial<HarnessBox> = {};
+  const view = <MatchupView onGoSettings={vi.fn()} {...(rate ?? {})} />;
+  const r = render(<Host initial={initial} box={box}>{view}</Host>);
+  const rerender = (show: boolean) => r.rerender(<Host initial={initial} box={box} show={show}>{view}</Host>);
+  return { box, rerender };
+}
+const bar = () => screen.getByRole('region', { name: 'Saved scenarios' });
+const now = () => bar().querySelector('.mp-sc-now')?.textContent ?? '';
+const click = (name: string | RegExp) => fireEvent.click(within(bar()).getByRole('button', { name }));
+
+describe('Matchup Planner: the saved-scenario bar', () => {
+  it('a new matchup is "Unsaved"; Save scenario offers the opponent and period as the name and saves it', () => {
+    const { box } = mount();
+    expect(now()).toBe('ScenarioUnsaved matchup');
+    expect(within(bar()).getByRole('button', { name: 'Saved (0)' })).toHaveProperty('disabled', true);
+    click('Save scenario');
+    const field = within(bar()).getByLabelText('Scenario name') as HTMLInputElement;
+    expect(field.value).toBe('Rivals · This Week');
+    fireEvent.change(field, { target: { value: 'Rivals, week 1' } });
+    click('Save');
+    expect(box.state!.matchupScenarios.map((x) => x.name)).toEqual(['Rivals, week 1']);
+    expect(box.state!.matchup.scenarioId).toBe(box.state!.matchupScenarios[0]!.id);
+    expect(now()).toBe('ScenarioRivals, week 1Saved');
+    expect(box.toast).not.toHaveBeenCalled(); // the bar itself says Saved; no toast
+    expect(within(bar()).queryByLabelText('Scenario name')).toBeNull();
+  });
+  it('a taken name is refused with a message and the field stays open', () => {
+    const { box } = mount(saveNew(base(), 'a', 'Rivals · This Week'));
+    click('Save as new');
+    expect((within(bar()).getByLabelText('Scenario name') as HTMLInputElement).value).toBe('Rivals · This Week 2');
+    fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'rivals · this week' } });
+    click('Save');
+    expect(within(bar()).getByRole('alert').textContent).toBe('A scenario named “rivals · this week” already exists.');
+    expect(box.state!.matchupScenarios).toHaveLength(1);
+    expect(within(bar()).getByLabelText('Scenario name')).toBeTruthy();
+  });
+  it('an edit shows "Unsaved changes" and a Save button that writes it into the open scenario', () => {
+    const { box } = mount(saveNew(base(), 'a', 'A'));
+    expect(within(bar()).queryByRole('button', { name: 'Save' })).toBeNull();
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
+    expect(now()).toBe('ScenarioAUnsaved changes');
+    click('Save');
+    expect(ids(sc(box.state!, 'a').matchup)).toEqual(['y', 'z']);
+    expect(now()).toBe('ScenarioASaved');
+  });
+  it('leaving the planner and coming back keeps the open scenario and its unsaved changes', () => {
+    const { box, rerender } = mount(saveNew(base(), 'a', 'A'));
+    act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
+    rerender(false);
+    expect(screen.queryByRole('region', { name: 'Saved scenarios' })).toBeNull();
+    rerender(true);
+    expect(now()).toBe('ScenarioAUnsaved changes');
+    expect(ids(box.state!.matchup)).toEqual(['y', 'z']);
+  });
+  it('Open puts back the scenario, its period and its production basis, asking first when unsaved work would be lost', () => {
+    let s = reducer(base(), { type: 'matchupScenarioSaveNew', id: 'a', name: 'A', savedAt: '2026-12-18T12:00:00.000Z', rate: { basis: 'days', customDays: 14 } });
+    s = reducer(s, { type: 'matchupUseSavedTeam', teamId: 's' });
+    s = reducer(s, { type: 'matchupSetPeriod', period: LATER });
+    s = saveNew(s, 'b', 'B');
+    s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } }); // B has unsaved changes
+    const onRateChoice = vi.fn();
+    const { box } = mount(s, { rateChoice: { basis: null, customDays: 30 }, onRateChoice });
+    click('Saved (2)');
+    const list = screen.getByRole('list', { name: 'Saved scenarios list' });
+    expect(within(list).getByRole('button', { name: 'Open A' }).textContent).toContain('vs Rivals');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(within(list).getByRole('button', { name: 'Open A' }));
+    expect(ask).toHaveBeenCalledWith('Open “A”? Unsaved changes to “B” will be lost.');
+    expect(box.state!.matchup.scenarioId).toBe('b');
+    ask.mockReturnValue(true);
+    fireEvent.click(within(list).getByRole('button', { name: 'Open A' }));
+    expect(box.state!.matchup.scenarioId).toBe('a');
+    expect(ids(box.state!.matchup)).toEqual(['x', 'y', 'z']);
+    expect(box.restorePeriod).toHaveBeenCalledWith(WEEK);
+    expect(onRateChoice).toHaveBeenCalledWith({ basis: 'days', customDays: 14 });
+    expect(box.toast).not.toHaveBeenCalled();
+    expect(ids(sc(box.state!, 'b').matchup)).toEqual(['w']); // B's unsaved edit was not written into B
+    expect(document.querySelector('.mp-side-opp')!.textContent).toBe('Rivals');
+  });
+  it('opening over an unsaved matchup with work asks; over an empty one it does not', () => {
+    const withA = reducer(saveNew(base(), 'a', 'A'), { type: 'matchupNew' });
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { box } = mount(withA);
+    click('Saved (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
+    expect(ask).not.toHaveBeenCalled();
+    expect(box.state!.matchup.scenarioId).toBe('a');
+    cleanup();
+    const busy = reducer(withA, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
+    const m2 = mount(busy);
+    click('Saved (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
+    expect(ask).toHaveBeenCalledWith('Open “A”? The current matchup is not saved and will be replaced.');
+    expect(m2.box.state!.matchup.scenarioId).toBe('a');
+  });
+  it('Rename from the list; Delete asks first and keeps the matchup on screen as unsaved', () => {
+    const { box } = mount(saveNew(base(), 'a', 'A'));
+    click('Saved (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Rename A' }));
+    fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'Rivals final' } });
+    click('Save');
+    expect(sc(box.state!, 'a').name).toBe('Rivals final');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Rivals final' }));
+    expect(ask).toHaveBeenCalledWith('Delete the saved scenario “Rivals final”? This cannot be undone. The matchup on screen stays, as an unsaved matchup.');
+    expect(box.state!.matchupScenarios).toHaveLength(1);
+    ask.mockReturnValue(true);
+    const matchupOpponent = box.state!.matchup.opponent;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Rivals final' }));
+    expect(box.state!.matchupScenarios).toEqual([]);
+    expect(box.state!.matchup.opponent).toBe(matchupOpponent);
+    expect(now()).toBe('ScenarioUnsaved matchup');
+  });
+  it('the saved-team picker is still there and separate: choosing a team does not save or change a scenario', () => {
+    const { box } = mount(saveNew(base(), 'a', 'A'));
+    const before = box.state!.matchupScenarios;
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.change(screen.getByLabelText('Saved Opponent Team'), { target: { value: 's' } });
+    expect(ids(box.state!.matchup)).toEqual(['w']);
+    expect(box.state!.matchupScenarios).toBe(before);
+    expect(now()).toBe('ScenarioAUnsaved changes');
+  });
+});
+
+describe('suggestName', () => {
+  it('uses the opponent and period, falls back to "Matchup", and numbers a taken name', () => {
+    const m = base().matchup;
+    expect(suggestName(m, [])).toBe('Rivals · This Week');
+    expect(suggestName({ ...m, opponent: { ...m.opponent, name: undefined }, period: undefined }, [])).toBe('Matchup');
+    const taken = [{ id: '1', name: 'Rivals · This Week' }, { id: '2', name: 'Rivals · This Week 2' }] as MatchupScenario[];
+    expect(suggestName(m, taken)).toBe('Rivals · This Week 3');
+  });
+});

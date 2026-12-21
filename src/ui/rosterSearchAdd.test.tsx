@@ -51,7 +51,7 @@ describe('search additions versus imports', () => {
     expect(s.txLog.txs).toHaveLength(1);
     expect(s.txLog.txs[0]!.ops[0]).toMatchObject({ kind: 'add', playerId: 'd', createdEntry: true });
     expect(s.rosterEvents.some((e) => e.playerId === 'd' && e.id === 't1.0.e')).toBe(true);
-    expect(box.toast).toHaveBeenCalledWith('Added Dmitri Dale');
+    expect(box.toast).not.toHaveBeenCalled();
   });
   it('a pasted import over the limit adds the player to the ordinary roster (nothing is lost) and marks the roster as being resolved', () => {
     const box = open(4);
@@ -148,7 +148,7 @@ describe('a full roster starts the guided Add (Batch A)', () => {
       create();
       expect(start).not.toHaveBeenCalled();
       expect(box.state!.roster.some((e) => e.playerId.startsWith('custom-'))).toBe(true);
-      expect(box.toast).toHaveBeenCalledWith('Added Zork Quux');
+      expect(box.toast).not.toHaveBeenCalled();
     });
     it('on a full roster without a guided Add available, the planner’s message is shown', () => {
       const box = open(4, { scope: withCustom });

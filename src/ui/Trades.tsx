@@ -18,7 +18,7 @@ import { CategorySummary, ProjectedProduction, TradeSummary, useTradeEntries, ty
  * "Update Roster", after the user confirms the listed changes.
  */
 export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
-  const { state, dispatch, resolve, data, windows, selected, summarizeWindow, toast, openSettings, period } = useApp();
+  const { state, dispatch, resolve, data, windows, selected, summarizeWindow, openSettings, period } = useApp();
   const scenario = state.scenario;
   const sim = state.tradeSim;
   // Builder or results; the selected players live in `state.scenario`, and the rate window here, so switching between the two keeps both. Trade Lab opens on the last simulated
@@ -109,7 +109,6 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     ];
     if (!confirm(lines.join('\n'))) return;
     dispatch({ type: 'scenarioApply' });
-    toast('Roster updated.');
   };
 
   const selRow = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;

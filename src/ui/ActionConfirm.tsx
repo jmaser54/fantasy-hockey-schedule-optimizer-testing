@@ -4,13 +4,13 @@
  * differs from the one shown, the question is shown again and nothing is committed. The reducer re-checks the plan atomically on commit, and a busy guard stops a double submission.
  */
 import { useRef, useState } from 'react';
-import { CARD_ACTION_LABEL, confirmQuestion, DONE_VERB, planErrors, requestFor, type CardAction } from '../domain/cardActions.ts';
+import { CARD_ACTION_LABEL, confirmQuestion, planErrors, requestFor, type CardAction } from '../domain/cardActions.ts';
 import { easternToday } from '../domain/dates.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
 import { useApp } from './context.ts';
 
 export function ActionConfirm({ action, playerId, name, teamName, plan: first, onCancel, onDone }: { action: CardAction; playerId: string; name: string; teamName: string; plan: TransactionPlan; onCancel: () => void; onDone: () => void }) {
-  const { transact, dispatch, toast } = useApp();
+  const { transact, dispatch } = useApp();
   const [shown, setShown] = useState({ plan: first, updated: false });
   const busy = useRef(false);
   const errors = planErrors(shown.plan);
@@ -25,7 +25,6 @@ export function ActionConfirm({ action, playerId, name, teamName, plan: first, o
     if (!fresh.valid) return;
     busy.current = true;
     dispatch({ type: 'rosterTransaction', plan: fresh });
-    toast(`${DONE_VERB[action]} ${name}`);
     onDone();
   };
   return (

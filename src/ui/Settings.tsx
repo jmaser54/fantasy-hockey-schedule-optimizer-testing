@@ -4,6 +4,7 @@ import { leagueGaps, stillNeededMessage } from '../domain/setupGaps.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, hasNoPositionSlots, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES, isScoringComplete, type ScoringSettings } from '../domain/scoring.ts';
 import type { LeagueConfig, Period, Player } from '../domain/types.ts';
+import { injuryLabel } from '../domain/injury.ts';
 import { useApp } from './context.ts';
 import { PosToggles } from './common.tsx';
 import { enterNext } from './enterNext.ts';
@@ -19,7 +20,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * (another tab or area, a link, a reload) asks first; staying keeps the edits.
  */
 export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch } = useApp();
   const [league, setLeague] = useState<LeagueConfig>(() => structuredClone(state.league));
   const [periods, setPeriods] = useState<Period[]>(() => structuredClone(state.periods));
   const [scoring, setScoring] = useState<ScoringSettings>(() => structuredClone(state.scoring));
@@ -85,7 +86,6 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     if (!same(eligibility, state.eligibility)) dispatch({ type: 'setEligibility', eligibility });
     setScoring(confirmed);
     setBase({ league: toSave, periods, scoring: confirmed, eligibility });
-    toast('Settings saved');
   };
   const discard = () => {
     setLeague(structuredClone(base.league));
@@ -369,12 +369,15 @@ function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; o
  * not through League Settings' Save, because manual statuses are saved the moment they are chosen. Closed by default.
  */
 function HealthStatusReset() {
-  const { state, dispatch } = useApp();
+  const { state, dispatch, data } = useApp();
   const [open, setOpen] = useState(false);
-  const count = Object.keys(state.injuryOverrides).length;
+  const stored = Object.keys(state.injuryOverrides).length;
+  // The players the reset changes: those whose manual status is in effect (a manual status equal to the reported one changes nobody and is not in effect). Read from the same directory the rest of the app uses.
+  const affected = useMemo(() => data.players.filter((p) => p.injurySource === 'manual').sort((a, b) => a.name.localeCompare(b.name)), [data.players]);
+  const count = affected.length;
   const reset = () => {
-    if (count === 0) return;
-    if (!confirm(`Reset ${count} custom health ${count === 1 ? 'status' : 'statuses'}? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed.`)) return;
+    if (stored === 0) return;
+    if (!confirm(count > 0 ? `Reset ${count} custom health ${count === 1 ? 'status' : 'statuses'}? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed.` : 'Clear the saved custom health statuses? None of them changes a player’s status now. Rosters, IR assignments, lineups and league settings are not changed.')) return;
     dispatch({ type: 'setInjuryOverrides', overrides: {} });
   };
   return (
@@ -392,11 +395,24 @@ function HealthStatusReset() {
       {open && (
         <div id="health-reset-body" className="elig-body">
           <p className="small muted">
-            {count === 0 ? 'No players have a custom health status, so there is nothing to reset.' : `${count} ${count === 1 ? 'player has' : 'players have'} a custom health status.`}{' '}
+            {stored === 0 ? 'No players have a custom health status, so there is nothing to reset.' : count === 0 ? 'Saved custom statuses exist, but none currently changes a player’s status.' : `${count} ${count === 1 ? 'player has' : 'players have'} a custom health status.`}{' '}
             Resetting restores the statuses reported by NHL / ESPN data. It does not change rosters, IR assignments, lineups or league settings.
           </p>
+          {count > 0 && (
+            <ul className="hs-list" aria-label="Players whose custom health status will be reset">
+              {affected.map((p) => (
+                <li key={p.id} className="hs-row">
+                  <span className="hs-name">{p.name}<span className="muted small"> {p.team}</span></span>
+                  <span className="hs-status small">
+                    <span>Custom: <b>{injuryLabel(p.injuryStatus)}</b></span>
+                    <span className="muted">Reported: <b>{injuryLabel(p.reportedInjuryStatus)}</b></span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div>
-            <button type="button" className="btn small" disabled={count === 0} onClick={reset}>
+            <button type="button" className="btn small" disabled={stored === 0} onClick={reset}>
               Reset All Custom Health Statuses
             </button>
           </div>

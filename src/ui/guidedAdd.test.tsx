@@ -172,7 +172,7 @@ describe('final confirmation and atomic commit', () => {
     expect(box.state.txLog.txs.at(-1)!.ops.length).toBe(3);
     for (const e of s0.rosterEvents) expect(box.state.rosterEvents).toContainEqual(e);
     expect(ids(box.state)).toEqual(expect.arrayContaining(['a', 'b', 'c', 'd', 'gk'])); // entries (history) are kept
-    expect(box.toast).toHaveBeenCalledTimes(1);
+    expect(box.toast).not.toHaveBeenCalled(); // the roster change is visible: no success toast
   });
   it('a double click on Confirm commits once', () => {
     const box = mount(team());
