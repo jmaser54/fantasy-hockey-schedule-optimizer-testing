@@ -48,7 +48,7 @@ describe('Reset Custom Player Health Statuses', () => {
     expect(box.state!.eligibility).toBe(before.eligibility);
     expect(box.state!.manual).toBe(before.manual);
     expect(box.state!.rosterEvents).toBe(before.events);
-    expect(box.toast).toHaveBeenCalledWith('Custom health statuses reset');
+    expect(box.toast).not.toHaveBeenCalled(); // no routine success message after an explicit, confirmed action
   });
 
   it('with no overrides it says nothing needs resetting and the action is disabled', () => {

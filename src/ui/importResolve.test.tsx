@@ -23,6 +23,7 @@ vi.mock('./usePlayerRater.ts', async (orig) => ({
 const FIRST = ['Liam', 'Noah', 'Oscar', 'Elias', 'Henry', 'Felix', 'Hugo', 'Isaac', 'Jasper', 'Kai', 'Leon', 'Milo', 'Nolan', 'Owen', 'Peter', 'Quentin', 'Rowan', 'Silas', 'Tobias', 'Ulrich', 'Victor', 'Wesley', 'Xander', 'Yannick', 'Zachary', 'Arlo'];
 const LAST = ['Abbott', 'Barnes', 'Carver', 'Dawson', 'Ellison', 'Fletcher', 'Garrison', 'Holloway', 'Ingram', 'Jennings', 'Kendall', 'Lockhart', 'Merritt', 'Norwood', 'Oakley', 'Prescott', 'Quimby', 'Radcliffe', 'Sterling', 'Thornton', 'Underwood', 'Vance', 'Whitaker', 'Yardley', 'Zeller', 'Ashford'];
 const SQUAD: Player[] = FIRST.map((f, i) => ({ id: `s${i + 1}`, name: `${f} ${LAST[i]}`, team: 'BBB', positions: ['C'], eligibilitySource: 'nhl', nhlId: 100 + i }));
+const DUPES: Player[] = ['s27', 's28'].map((id, i) => ({ id, name: 'Sam Same', team: i ? 'CCC' : 'BBB', positions: ['C'], eligibilitySource: 'nhl', nhlId: 900 + i }));
 const nameOf = (n: number) => SQUAD[n - 1]!.name;
 const paste = (from: number, to: number) => SQUAD.slice(from - 1, to).map((p) => p.name).join('\n');
 
@@ -45,14 +46,14 @@ function fullTeamWorld(rosterSize = 22, irSlots = 2): AppState {
 }
 function mountTeam(initial: AppState, status = STATUS) {
   const box: Partial<HarnessBox> = {};
-  render(<Host espn={status} initial={initial} box={box} extra={SQUAD}><OpponentTeamsView /></Host>);
+  render(<Host espn={status} initial={initial} box={box} extra={[...SQUAD, ...DUPES]}><OpponentTeamsView /></Host>);
   fireEvent.click(screen.getByRole('button', { name: /^Alpha, \d+ players?$/ }));
   return box as HarnessBox;
 }
 function mountMine(rosterSize = 22, irSlots = 2, status = STATUS, seeded = true) {
   const box: Partial<HarnessBox> = {};
   const base = { ...initialState(), league: league(rosterSize, irSlots) };
-  render(<Host current espn={status} initial={seeded ? reducer(base, { type: 'addPlayers', source: 'import', ids: ids(1, 22) }) : base} box={box} extra={SQUAD}><RosterView /></Host>);
+  render(<Host current espn={status} initial={seeded ? reducer(base, { type: 'addPlayers', source: 'import', ids: ids(1, 22) }) : base} box={box} extra={[...SQUAD, ...DUPES]}><RosterView /></Host>);
   return box as HarnessBox;
 }
 
@@ -215,7 +216,7 @@ describe('persistence and transaction history', () => {
     expect(loaded.resolveImport).toBe(true);
     expect(loaded.roster).toHaveLength(24);
     const box: Partial<HarnessBox> = {};
-    render(<Host current espn={STATUS} initial={loaded} box={box} extra={SQUAD}><RosterView /></Host>);
+    render(<Host current espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><RosterView /></Host>);
     expect(rows()).toHaveLength(24);
     expect(warning(FULL2)).toBeTruthy();
     act1(1, 'Drop');
@@ -234,7 +235,7 @@ describe('persistence and transaction history', () => {
     expect(loaded.opponents.find((t) => t.id === 'alpha')!.resolveImport).toBe(true);
     expect(loaded.opponents.find((t) => t.id === 'beta')!.resolveImport).toBeUndefined();
     const box: Partial<HarnessBox> = {};
-    render(<Host espn={STATUS} initial={loaded} box={box} extra={SQUAD}><OpponentTeamsView /></Host>);
+    render(<Host espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><OpponentTeamsView /></Host>);
     expect(rows()).toHaveLength(24);
     expect(warning(FULL2)).toBeTruthy();
     expect((box.state!.roster).map((e) => e.playerId)).toEqual(['a', 'b']); // My Team untouched
@@ -288,5 +289,79 @@ describe('ordinary imports that fit are unchanged', () => {
     importPaste(paste(1, 5));
     expect(alpha(box)).toEqual(ids(1, 5));
     expect(box.state.opponents.find((t) => t.id === 'alpha')!.resolveImport).toBeUndefined();
+  });
+});
+
+describe('the unresolved import is never presented as finished, and routine success messages stay quiet', () => {
+  it.each([
+    ['My Team', () => mountMine(), mine],
+    ['Opponent Team', () => mountTeam(fullTeamWorld()), alpha],
+  ] as const)('%s: no success toast, no Done, the tools cannot be collapsed; once resolved the collapse control returns', (_l, mount, roster) => {
+    const box = mount();
+    importPaste(paste(23, 24));
+    expect(roster(box)).toHaveLength(24);
+    expect(box.toast).not.toHaveBeenCalled(); // no "Added 2 players" instead of the warning
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse player tools' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Paste Roster' })).toBeTruthy(); // the tools stay open beside the warning
+    expect(screen.getByRole('alert').textContent).toBe(FULL2);
+    act1(1, 'Drop');
+    act1(2, 'Drop');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Collapse player tools' })).toBeTruthy();
+  });
+
+  it.each([
+    ['My Team', () => mountMine(), mine],
+    ['Opponent Team', () => mountTeam(fullTeamWorld()), alpha],
+  ] as const)('%s: the import review and its Done path add the chosen player to the same ordinary roster and the warning counts every player', (_l, mount, roster) => {
+    const box = mount();
+    importPaste(`${nameOf(23)}\nSam Same`); // one exact match (adds at once, over the limit) and one name that needs a choice
+    expect(roster(box)).toHaveLength(23);
+    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Sam Same · / })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 Player' }));
+    expect(roster(box)).toHaveLength(24); // nobody lost
+    expect(screen.getByRole('alert').textContent).toBe(FULL2); // recounted from the real roster
+    expect(box.toast).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Paste Roster' })).toBeTruthy();
+  });
+
+  it('a second import while unresolved adds to the same roster and the warning grows with it', () => {
+    const box = mountMine();
+    importPaste(paste(23, 23));
+    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+    importPaste(paste(24, 25));
+    expect(mine(box)).toHaveLength(25);
+    expect(screen.getByRole('alert').textContent).toBe('Roster is full. Drop or move 3 players to IR.');
+  });
+
+  it('IR players do not count as active: a roster with full IR plus 22 active is full, and two more imported players need two spots', () => {
+    const base = reducer({ ...initialState(), league: league(22, 2) }, { type: 'addPlayers', source: 'import', ids: ids(1, 24) });
+    const withIr = reducer(reducer(base, { type: 'updateEntry', id: 's3', patch: { onIr: true } }), { type: 'updateEntry', id: 's9', patch: { onIr: true } });
+    const box: Partial<HarnessBox> = {};
+    render(<Host current espn={STATUS} initial={withIr} box={box} extra={[...SQUAD, ...DUPES]}><RosterView /></Host>);
+    expect(screen.queryByRole('alert')).toBeNull(); // 22 active + 2 on IR is within the limits
+    importPaste(paste(25, 26));
+    expect(screen.getByRole('alert').textContent).toBe(FULL2);
+    expect(box.state!.resolveImport).toBe(true);
+  });
+
+  it('a recognized player already on the roster is not added twice and does not count again', () => {
+    const box = mountMine();
+    importPaste(`${paste(1, 3)}\n${nameOf(23)}\n${nameOf(23)}`);
+    expect(mine(box).filter((x) => x === 's23')).toHaveLength(1);
+    expect(mine(box)).toHaveLength(23);
+    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+  });
+});
+
+describe('Matchup Planner sync stays quiet', () => {
+  it('no source emits the removed sync / reset success messages', async () => {
+    const { readFileSync } = await import('node:fs');
+    const text = ['src/ui/matchupScope.ts', 'src/ui/Settings.tsx', 'src/ui/Roster.tsx'].map((f) => readFileSync(f, 'utf8')).join('\n');
+    for (const m of ['Synced from My Team', 'Roster is already synced with My Team', 'Custom health statuses reset']) expect(text).not.toContain(m);
+    expect(text).not.toMatch(/toast\(`Added \$\{fresh\.length\}/);
   });
 });

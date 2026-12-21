@@ -32,23 +32,20 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   const mineSide = key === 'me';
   const opp = mineSide ? { roster: root.state.matchup.me.roster ?? [], events: root.state.matchup.me.events } : root.state.matchup.opponent;
   const planSide = mineSide ? 'mine' : 'opponent';
-  // Sync from My Team (2026-12-21): offered only once the saved My Team differs from what this matchup copied. It replaces the working roster and the hypothetical changes made on it (roster edits, lineups,
-  // availability); the saved My Team is only read. The confirmation is asked when there are such changes to lose.
+  // Sync from My Team (2026-12-21): offered only once the saved My Team differs from what this matchup copied. It replaces the working roster and the hypothetical changes made on it (roster edits, lineups); the saved My Team is only read. The confirmation is asked when there are such changes to lose.
   const me = root.state.matchup.me;
   const stale = mineSide && !!me.roster && me.stamp !== undefined && rosterStamp(root.state.roster) !== me.stamp;
   const syncRun = !stale ? undefined : () => {
     const rosterMatches = rosterStamp(me.roster!) === rosterStamp(root.state.roster);
-    const hypothetical = (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0 || !!me.available?.length;
-    // Already the same as the saved My Team (same roster, nothing hypothetical on top): nothing to replace, so no confirmation and an honest message. The copy is re-stamped so the button goes away.
+    const hypothetical = (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0;
+    // Already the same as the saved My Team (same roster, nothing hypothetical on top): nothing to replace, so no confirmation and no message: the copy is re-stamped so the button simply goes away.
     if (rosterMatches && !hypothetical) {
       root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
-      root.toast('Roster is already synced with My Team');
       return;
     }
     const edited = rosterStamp(me.roster!) !== me.stamp || hypothetical;
     if (edited && !confirm('Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed.')) return;
     root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
-    root.toast('Synced from My Team');
   };
   // The opponent's roster today: with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
   const oppToday = entriesOn(opp.roster, opp.events ?? [], easternToday());
@@ -94,10 +91,6 @@ export interface TeamModel {
   input: TeamDayInput;
 }
 
-/** The scenario's availability assumptions applied to lineup players: one the user treats as available in this matchup is no longer out by default (his injury status itself is untouched). */
-const withScenario = (players: LineupPlayer[], available: readonly string[] | undefined): LineupPlayer[] =>
-  !available?.length ? players : players.map((p) => (p.outFrom !== undefined && available.includes(p.id) ? (({ outFrom: _o, ...rest }) => rest)(p) : p));
-
 /** The scenario pool of one side: the opponent's, or the user's hypothetical working roster once it is copied (undefined before: the planner then reads the saved My Team, as an older save did). */
 const poolOf = (m: AppCtx['state']['matchup'], key: TeamKey): { roster: RosterEntry[]; events: RosterEvent[] } | undefined =>
   key === 'opponent' ? { roster: m.opponent.roster, events: m.opponent.events ?? [] } : m.me.roster ? { roster: m.me.roster, events: m.me.events ?? [] } : undefined;
@@ -111,7 +104,7 @@ function poolPlayersOn(root: AppCtx, key: TeamKey): ((date: ISODate) => LineupPl
     const p = root.resolve(e.playerId);
     if (p) map.set(e.playerId, p);
   }
-  return (date) => withScenario(toLineupPlayers(entriesOn(pool.roster, pool.events, date), map), root.state.matchup[key].available);
+  return (date) => toLineupPlayers(entriesOn(pool.roster, pool.events, date), map);
 }
 
 export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
@@ -122,9 +115,7 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   const team: { intervals: MembershipInterval[]; overrides: Record<ISODate, DayOverride> } = { intervals: [], overrides: key === 'me' ? m.me.overrides : m.opponent.overrides };
   const current: readonly RosterEntry[] = pool ? pool.roster : root.rosterBook ?? root.state.roster;
   // The user's roster events resolve my team's membership and IR per date (Matchup Planner 2.0); the opponent's pool and a save without events are unchanged.
-  const available = m[key].available;
-  const basePlayersOn = pool ? poolPlayersOn(root, key) : root.rosterOn;
-  const playersOn = basePlayersOn && available?.length ? (date: ISODate) => withScenario(basePlayersOn(date), available) : basePlayersOn;
+  const playersOn = pool ? poolPlayersOn(root, key) : root.rosterOn;
   const currentIds = new Set(current.map((e) => e.playerId));
   const former: RosterEntry[] = [...new Set(team.intervals.map((i) => i.playerId))].filter((id) => !currentIds.has(id)).map((playerId) => ({ playerId, onIr: false }));
   const map = new Map<string, Player>();
@@ -132,7 +123,7 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
     const p = root.resolve(e.playerId);
     if (p) map.set(e.playerId, p);
   }
-  const players = withScenario(toLineupPlayers([...current, ...former], map), available);
+  const players = toLineupPlayers([...current, ...former], map);
   const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals, ...(playersOn ? { playersOn } : {}) };
   return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}) } };
 }

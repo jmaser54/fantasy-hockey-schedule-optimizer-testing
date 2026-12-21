@@ -11,10 +11,10 @@
  *
  * Pure: no storage, no React. The reducer wiring is in appState.ts; the derivation (restore or refill) is in src/domain/matchup*.ts.
  */
-import { addDays, isValidISODate } from '../domain/dates.ts';
+import { addDays, easternToday, isValidISODate } from '../domain/dates.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import type { ISODate, RosterEntry } from '../domain/types.ts';
-import { loadEvents, renameEventPlayer, type RosterEvent } from '../domain/rosterTimeline.ts';
+import { entriesOn, loadEvents, renameEventPlayer, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { emptyTxLog, loadTxLog, renameLogPlayer, type TxLog } from '../domain/txLog.ts';
 import { loadMatchupSim, loadSavedPeriod, type MatchupSim, type SavedPeriod, type SimTeam } from './simSnapshot.ts';
 
@@ -38,11 +38,6 @@ export interface VacatedSeat {
 export interface MatchupTeamState {
   intervals: MembershipInterval[];
   overrides: Record<ISODate, DayOverride>;
-  /**
-   * Scenario availability (2026-12-15): players this team treats as AVAILABLE in the matchup although their effective injury status says out. An assumption of this matchup only: it never
-   * changes a player's injury status or any persistent team's IR placement, and "New Matchup" clears it. Absent: no assumptions (every injured player stays out of the default lineup).
-   */
-  available?: string[];
 }
 export interface MatchupMe extends MatchupTeamState {
   vacated: VacatedSeat[];
@@ -177,7 +172,7 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
   if (from === to) return m;
   const uses =
     m.me.intervals.some((i) => i.playerId === from) || m.opponent.intervals.some((i) => i.playerId === from) || m.me.vacated.some((v) => v.playerId === from) ||
-    m.opponent.roster.some((e) => e.playerId === from) || (m.me.roster ?? []).some((e) => e.playerId === from) || (m.me.events ?? []).some((e) => e.playerId === from) || (!!m.me.txLog && JSON.stringify(m.me.txLog).includes(JSON.stringify(from))) || !!m.me.available?.includes(from) || !!m.opponent.available?.includes(from) || (m.opponent.events ?? []).some((e) => e.playerId === from) || (!!m.opponent.txLog && JSON.stringify(m.opponent.txLog).includes(JSON.stringify(from))) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
+    m.opponent.roster.some((e) => e.playerId === from) || (m.me.roster ?? []).some((e) => e.playerId === from) || (m.me.events ?? []).some((e) => e.playerId === from) || (!!m.me.txLog && JSON.stringify(m.me.txLog).includes(JSON.stringify(from))) || (m.opponent.events ?? []).some((e) => e.playerId === from) || (!!m.opponent.txLog && JSON.stringify(m.opponent.txLog).includes(JSON.stringify(from))) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
     (!!m.sim && JSON.stringify([m.sim.me, m.sim.opponent]).includes(JSON.stringify(from)));
   if (!uses) return m;
   const mapIntervals = (l: MembershipInterval[]) => normalizeIntervals(l.map((i) => (i.playerId === from ? { ...i, playerId: to } : i)));
@@ -200,7 +195,6 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
       intervals: mapIntervals(m.me.intervals),
       overrides: migrateOverrides(m.me.overrides, from, to),
       vacated: dedupeVacated(m.me.vacated.map((v) => (v.playerId === from ? { ...v, playerId: to } : v))),
-      ...(m.me.available ? { available: m.me.available.map((id) => (id === from ? to : id)) } : {}),
       ...(m.me.roster ? { roster: dedupeEntries(m.me.roster, from, to) } : {}),
       ...(m.me.events ? { events: renameEventPlayer(m.me.events, from, to) } : {}),
       ...(m.me.txLog ? { txLog: renameLogPlayer(m.me.txLog, from, to) } : {}),
@@ -210,7 +204,6 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
       roster,
       intervals: mapIntervals(m.opponent.intervals),
       overrides: migrateOverrides(m.opponent.overrides, from, to),
-      ...(m.opponent.available ? { available: m.opponent.available.map((id) => (id === from ? to : id)) } : {}),
       ...(m.opponent.events ? { events: renameEventPlayer(m.opponent.events, from, to) } : {}),
       ...(m.opponent.txLog ? { txLog: renameLogPlayer(m.opponent.txLog, from, to) } : {}),
     },
@@ -222,7 +215,6 @@ export function matchupPlayerIds(m: MatchupState): string[] {
   const ids = new Set<string>();
   for (const i of [...m.me.intervals, ...m.opponent.intervals]) ids.add(i.playerId);
   for (const v of m.me.vacated) ids.add(v.playerId);
-  for (const id of [...(m.me.available ?? []), ...(m.opponent.available ?? [])]) ids.add(id);
   for (const e of m.opponent.roster) ids.add(e.playerId);
   for (const e of m.opponent.events ?? []) ids.add(e.playerId);
   for (const e of m.me.roster ?? []) ids.add(e.playerId);
@@ -325,19 +317,6 @@ export interface MatchupLoaders {
 }
 
 /** Load the saved matchup. `manual` is the loaded Games Optimizer lineups: vacancy records whose seat is not null there are dropped. */
-const loadAvailable = (v: unknown): { available?: string[] } => {
-  const ids = Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
-  return ids.length ? { available: ids } : {};
-};
-
-/** One team's scenario availability with one player set (available: treated as available despite his injury status) or cleared. An empty list is stored as absent. */
-export function setScenarioAvailable(team: MatchupTeamState, playerId: string, available: boolean): MatchupTeamState {
-  const rest = (team.available ?? []).filter((id) => id !== playerId);
-  const list = available ? [...rest, playerId] : rest;
-  const { available: _old, ...without } = team;
-  return list.length ? { ...without, available: list } : without;
-}
-
 export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups): MatchupState {
   const base = emptyMatchup();
   if (!isObj(v)) return base;
@@ -353,7 +332,6 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       intervals: loadIntervals(me.intervals),
       overrides: loaders.manual(me.overrides),
       vacated: pruneVacated(loadVacated(me.vacated), manual),
-      ...loadAvailable(me.available),
       ...(Array.isArray(me.roster) ? { roster: loaders.roster(me.roster) ?? [] } : {}),
       ...(Array.isArray(me.roster) && loadEvents(me.events).length ? { events: loadEvents(me.events) } : {}),
       ...(Array.isArray(me.roster) && isObj(me.txLog) && JSON.stringify(loadTxLog(me.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(me.txLog) } : {}),
@@ -364,7 +342,6 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       roster: loaders.roster(opp.roster) ?? [],
       intervals: loadIntervals(opp.intervals),
       overrides: loaders.manual(opp.overrides),
-      ...loadAvailable(opp.available),
       ...(loadEvents(opp.events).length ? { events: loadEvents(opp.events) } : {}),
       ...(isObj(opp.txLog) && JSON.stringify(loadTxLog(opp.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(opp.txLog) } : {}),
       ...loadSource(opp.source),
@@ -400,7 +377,7 @@ export function myWorkingCopy(saved: { roster: readonly RosterEntry[]; events: r
   const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
   const events = copy(saved.events) as RosterEvent[];
   const log = copy(saved.txLog) as TxLog;
-  return { roster: copy(saved.roster) as RosterEntry[], ...(events.length ? { events } : {}), ...(JSON.stringify(log) !== JSON.stringify(emptyTxLog()) ? { txLog: log } : {}), stamp: rosterStamp(saved.roster) };
+  return { roster: copy(saved.roster) as RosterEntry[], ...(events.length ? { events } : {}), ...(JSON.stringify(log) !== JSON.stringify(emptyTxLog()) ? { txLog: log } : {}), stamp: rosterStamp(entriesOn(saved.roster, saved.events, easternToday())) }; // today's roster, the one the page compares it with (the book still holds dropped players)
 }
 
 function loadSource(v: unknown): { source?: OpponentSource } {

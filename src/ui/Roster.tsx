@@ -57,18 +57,20 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   useEffect(() => {
     if (!folded && state.roster.length === 0) setEntryOpen(true);
   }, [state.roster.length, folded]);
-  const showEntry = entryOpen || (!folded && state.roster.length === 0);
-  const closeEntry = () => {
-    setEntryOpen(false);
-    setOutcome(null);
-  };
-  // An import that leaves the roster over the league's limit (2026-12-21) keeps every recognized player on the ordinary roster and marks it "being resolved" (`resolveImport`, saved with the state;
+  // An import that leaves the roster over the league's limit keeps the tools open: they cannot be folded away while it is being resolved.
+  // (2026-12-21) The import keeps every recognized player on the ordinary roster and marks it "being resolved" (`resolveImport`, saved with the state;
   // the team scope routes the action to the open Opponent Team). The ordinary Drop / Move to IR controls resolve it; until then the user cannot leave (App, Teams) and nothing here says "Done".
   const unresolved = !!state.resolveImport && overLimit(state.roster, state.league);
   const resolveFlag = (value: boolean) => dispatch({ type: 'setResolveImport', value });
   useEffect(() => {
     if (state.resolveImport && !overLimit(state.roster, state.league)) resolveFlag(false); // resolved: the flag is cleared (a stale flag is also ignored everywhere)
   }, [state.resolveImport, state.roster, state.league]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showEntry = entryOpen || (!folded && state.roster.length === 0) || unresolved;
+  const closeEntry = () => {
+    if (unresolved) return;
+    setEntryOpen(false);
+    setOutcome(null);
+  };
   const { data } = useApp();
   const index = usePlayerIndex();
   const teamIds = useMemo(() => new Set(data.teams.map((t) => t.id)), [data.teams]);
@@ -101,7 +103,6 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
       dispatch({ type: 'rosterTransaction', plan });
     } else dispatch({ type: 'addPlayers', source: 'import', ids: fresh });
     if (enforced && overLimit([...state.roster, ...fresh.map((playerId) => ({ playerId, onIr: false }))], state.league)) resolveFlag(true);
-    toast(`Added ${fresh.length} player${fresh.length === 1 ? '' : 's'}`);
     return { added: fresh.length };
   };
   const add = (p: Player) => {
@@ -195,7 +196,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                   </button>
                 ))}
               </div>
-              {state.roster.length > 0 && (
+              {state.roster.length > 0 && !unresolved && (
                 <button type="button" className="entry-collapse" aria-label="Collapse player tools" aria-expanded={true} aria-controls="roster-entry" onClick={closeEntry}>
                   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
                     <path d="M5.5 15 12 8.5 18.5 15" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" />

@@ -64,22 +64,18 @@ describe('reducer: matchupUseSavedTeam', () => {
     expect(reducer(s, { type: 'matchupUseSavedTeam', teamId: 'nope' })).toBe(s);
     expect(reducer(s, { type: 'matchupUseSavedTeam', teamId: 'e' })).toBe(s);
   });
-  it('reloading the same saved team also resets the "treat as available" choices', () => {
-    let s = reducer(withTeams(), { type: 'matchupUseSavedTeam', teamId: 'r' });
-    s = reducer(s, { type: 'matchupSetAvailable', team: 'opponent', playerId: 'z', available: true });
-    expect(reducer(s, { type: 'matchupUseSavedTeam', teamId: 'r' }).matchup.opponent.available).toBeUndefined();
+  it('reloading the same saved team keeps My Team’s copy untouched', () => {
+    const s = reducer(withTeams(), { type: 'matchupUseSavedTeam', teamId: 'r' });
     expect(reducer(s, { type: 'matchupUseSavedTeam', teamId: 'r' }).matchup.me).toBe(s.matchup.me);
   });
-  it('switching teams replaces the pool and clears the previous pool’s lineups, events, log and availability, but keeps the period and saved simulation', () => {
+  it('switching teams replaces the pool and clears the previous pool’s lineups, events and log, but keeps the period and saved simulation', () => {
     let s = reducer(withTeams(), { type: 'matchupUseSavedTeam', teamId: 'r' });
     s = reducer(s, { type: 'matchupSetOverride', team: 'opponent', date: '2027-03-01', override: { start: [], sit: [], lineup: { C1: 'x' } } });
-    s = reducer(s, { type: 'matchupSetAvailable', team: 'opponent', playerId: 'z', available: true });
     s = { ...s, matchup: { ...s.matchup, period: { mode: 'thisWeek' } as never, sim: { marker: 1 } as never } };
     const next = reducer(s, { type: 'matchupUseSavedTeam', teamId: 's' });
     expect(ids(next)).toEqual(['w']);
     expect(next.matchup.opponent.name).toBe('Sharks');
     expect(next.matchup.opponent.overrides).toEqual({});
-    expect(next.matchup.opponent.available).toBeUndefined();
     expect(next.matchup.opponent.events).toBeUndefined();
     expect(next.matchup.opponent.txLog).toBeUndefined();
     expect(next.matchup.period).toBe(s.matchup.period);
@@ -92,8 +88,6 @@ describe('reducer: matchupUseSavedTeam', () => {
     s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
     s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'updateEntry', id: 'y', patch: { preferred: false } } });
     s = reducer(s, { type: 'matchupOpponentName', name: 'Rivals (what if)' });
-    s = reducer(s, { type: 'matchupSetAvailable', team: 'opponent', playerId: 'z', available: true }); // "treat as available" is this matchup's assumption only
-    expect(s.matchup.opponent.available).toEqual(['z']);
     expect(team(s, 'r')).toBe(saved);
     expect(team(s, 'r').roster.find((e) => e.playerId === 'z')).toEqual({ playerId: 'z', onIr: true });
     expect(ids(s)).toEqual(['y', 'z', 'gx']);

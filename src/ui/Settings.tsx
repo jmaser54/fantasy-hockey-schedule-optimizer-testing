@@ -369,14 +369,13 @@ function EligibilityEditor({ draft, onChange }: { draft: EligibilityOverrides; o
  * not through League Settings' Save, because manual statuses are saved the moment they are chosen. Closed by default.
  */
 function HealthStatusReset() {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch } = useApp();
   const [open, setOpen] = useState(false);
   const count = Object.keys(state.injuryOverrides).length;
   const reset = () => {
     if (count === 0) return;
     if (!confirm(`Reset ${count} custom health ${count === 1 ? 'status' : 'statuses'}? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed.`)) return;
     dispatch({ type: 'setInjuryOverrides', overrides: {} });
-    toast('Custom health statuses reset');
   };
   return (
     <>

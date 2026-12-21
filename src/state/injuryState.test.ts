@@ -73,23 +73,16 @@ describe('IR placement is its own decision in each context', () => {
   });
 });
 
-describe('Matchup scenario availability is local to the matchup', () => {
-  it('setting it touches only matchup.available; persistent injury status, rosters and IR stay as they were', () => {
-    const before = world();
-    const after = reducer(before, { type: 'matchupSetAvailable', team: 'me', playerId: 'nhl-9', available: true });
-    expect(after.matchup.me.available).toEqual(['nhl-9']);
-    expect({ ...after, matchup: before.matchup }).toEqual(before);
-    expect(after.injuryOverrides).toEqual({});
-    const opp = reducer(after, { type: 'matchupSetAvailable', team: 'opponent', playerId: 'nhl-8', available: true });
-    expect(opp.matchup.opponent.available).toEqual(['nhl-8']);
-    expect(opp.matchup.me.available).toEqual(['nhl-9']); // each team’s assumptions are its own
-  });
-  it('can be cleared, persists, and a new matchup starts without any', () => {
-    let s = reducer(world(), { type: 'matchupSetAvailable', team: 'me', playerId: 'nhl-9', available: true });
-    expect(deserialize(serialize(s)).state.matchup.me.available).toEqual(['nhl-9']);
-    expect(reducer(s, { type: 'matchupSetAvailable', team: 'me', playerId: 'nhl-9', available: false }).matchup.me.available).toBeUndefined();
-    s = reducer(s, { type: 'matchupNew' });
-    expect(s.matchup.me.available).toBeUndefined();
-    expect(s.matchup.opponent.available).toBeUndefined();
+describe('the removed Matchup "treat as available" assumption (2026-12-21)', () => {
+  it('an older save that still carries it loads without it, nothing else in the matchup changes, and it is not written back', () => {
+    const clean = world();
+    const raw = JSON.parse(serialize(clean)) as { matchup: { me: Record<string, unknown>; opponent: Record<string, unknown> } };
+    raw.matchup.me.available = ['nhl-9'];
+    raw.matchup.opponent.available = ['nhl-8'];
+    const loaded = deserialize(JSON.stringify(raw)).state;
+    expect('available' in loaded.matchup.me).toBe(false);
+    expect('available' in loaded.matchup.opponent).toBe(false);
+    expect(loaded.matchup).toEqual(clean.matchup);
+    expect(serialize(loaded)).not.toContain('available');
   });
 });

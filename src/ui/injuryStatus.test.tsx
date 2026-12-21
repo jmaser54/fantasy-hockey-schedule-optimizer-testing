@@ -168,58 +168,30 @@ describe('roster rows: the full name on the first line, the team and then the ba
   });
 });
 
-describe('Matchup Planner: scenario availability', () => {
-  it('lists injured players of both teams and lets the user treat them as available in this matchup only', () => {
+describe('Matchup Planner: no "Injured Players" section (removed 2026-12-21)', () => {
+  it('the Lineups stage shows no Injured Players section, treat-as-available checkboxes or explanatory copy, with injured players on both teams', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={seeded()} box={box} espn={{ a: 'OUT', x: 'OUT', y: 'DAY_TO_DAY' }}><MatchupView onGoSettings={vi.fn()} /></Host>);
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
     fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
-    const panel = screen.getByRole('region', { name: 'Injured players in this matchup' });
-    expect(within(panel).getAllByRole('checkbox')).toHaveLength(2); // Aaron (mine) and Xavier (opponent); day-to-day Yuri is not out
-    const before = JSON.stringify({ o: box.state!.injuryOverrides, r: box.state!.roster, opp: box.state!.opponents, ir: box.state!.matchup.opponent.roster });
-    fireEvent.click(within(panel).getByRole('checkbox', { name: /Aaron Able/ }));
-    expect(box.state!.matchup.me.available).toEqual(['a']);
-    expect(box.state!.matchup.opponent.available).toBeUndefined();
-    expect(JSON.stringify({ o: box.state!.injuryOverrides, r: box.state!.roster, opp: box.state!.opponents, ir: box.state!.matchup.opponent.roster })).toBe(before);
-    fireEvent.click(within(panel).getByRole('checkbox', { name: /Aaron Able/ }));
-    expect(box.state!.matchup.me.available).toBeUndefined();
+    expect(screen.queryByRole('region', { name: 'Injured players in this matchup' })).toBeNull();
+    expect(screen.queryByText('Injured Players')).toBeNull();
+    expect(screen.queryByText(/Out of the default lineup/)).toBeNull();
+    expect(screen.queryByText(/treat as available/)).toBeNull();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
-  it('the planner’s lineup uses an injured player when the scenario says available, while Games Optimizer’s default still leaves him out', () => {
+  it('an obsolete saved "available" list cannot bring an injured player into the planner lineup', () => {
     const seats = expandSeats(league.slots);
-    // Aaron is a ★ so he would play whenever he is allowed to; ESPN says he is out.
     const initial = seeded((st) => reducer(st, { type: 'updateEntry', id: 'a', patch: { preferred: true } }));
+    const stale = { ...initial, matchup: { ...initial.matchup, me: { ...initial.matchup.me, available: ['a'] } } } as AppState;
     const box: Partial<HarnessBox> = {};
-    const seen: { go?: boolean; planner?: boolean; plannerAvailable?: boolean; state?: AppState } = {};
-    const Probe = () => {
-      const root = useApp();
-      const seated = (m: ReturnType<typeof buildTeamModel>) => teamDays([D1], m.input, seats, schedule)[0]!.result.seats.map((x) => x.playerId);
-      seen.go = root.days.get(D1)!.seats.some((x) => x.playerId === 'a');
-      seen.planner = seated(buildTeamModel(root, 'me')).includes('a');
-      seen.state = root.state;
-      return null;
-    };
-    render(<Host initial={initial} box={box} espn={{ a: 'OUT' }}><Probe /></Host>);
-    expect(seen.go).toBe(false); // Games Optimizer: injured, so out of the default lineup
-    expect(seen.planner).toBe(false); // the planner starts from the same default
-    act(() => box.dispatch!({ type: 'matchupSetAvailable', team: 'me', playerId: 'a', available: true }));
-    expect(seen.planner).toBe(true); // this scenario expects him back
-    expect(seen.go).toBe(false); // ...without changing the persistent default
-    expect(seen.state!.injuryOverrides).toEqual({});
-    expect(seen.state!.roster.find((e) => e.playerId === 'a')!.onIr).toBe(false);
-  });
-  it('a scenario can also be undone: unchecking returns the planner to the injury default', () => {
-    const seats = expandSeats(league.slots);
-    const initial = seeded((st) => reducer(reducer(st, { type: 'updateEntry', id: 'a', patch: { preferred: true } }), { type: 'matchupSetAvailable', team: 'me', playerId: 'a', available: true }));
-    const box: Partial<HarnessBox> = {};
-    let planner = false;
+    let planner = true;
     const Probe = () => {
       const root = useApp();
       planner = teamDays([D1], buildTeamModel(root, 'me').input, seats, schedule)[0]!.result.seats.some((x) => x.playerId === 'a');
       return null;
     };
-    render(<Host initial={initial} box={box} espn={{ a: 'OUT' }}><Probe /></Host>);
-    expect(planner).toBe(true);
-    act(() => box.dispatch!({ type: 'matchupSetAvailable', team: 'me', playerId: 'a', available: false }));
-    expect(planner).toBe(false);
+    render(<Host initial={stale} box={box} espn={{ a: 'OUT' }}><Probe /></Host>);
+    expect(planner).toBe(false); // ESPN says out: the planner leaves him out, as Games Optimizer does
   });
 });

@@ -92,19 +92,20 @@ describe('My Team working copy', () => {
     expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull(); // in step again
   });
 
-  it('Sync from My Team says so when the working roster already matches the saved one, and keeps "Synced" for a real sync', () => {
+  it('Sync from My Team shows no success or no-op message: the button goes away once the roster matches', () => {
     const { box } = mount();
     click('My Team');
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // saved My Team changes; the working copy is untouched
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' })); // a real sync
-    expect(box.toast).toHaveBeenLastCalledWith('Synced from My Team');
+    expect(box.toast).not.toHaveBeenCalledWith('Synced from My Team'); // no routine success message: the roster itself shows the result
     expect(ask).not.toHaveBeenCalled(); // nothing hypothetical to lose
     // Same roster in the copy as the saved one, but the saved timeline moved on: the button is shown, and a click changes nothing.
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['y'] }));
     addMine(box, 'y');
     fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' }));
-    expect(box.toast).toHaveBeenLastCalledWith('Roster is already synced with My Team');
+    expect(box.toast).not.toHaveBeenCalled(); // no message either way: the button just goes away
+    expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull();
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk', 'y', 'z']);
   });
 

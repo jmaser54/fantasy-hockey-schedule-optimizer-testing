@@ -7,7 +7,7 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, setScenarioAvailable, withVacated,
+  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -205,8 +205,6 @@ export type Action =
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
-  /** Scenario availability (2026-12-15): treat an injured player as available (or not) in this matchup only. Touches only `matchup`. */
-  | { type: 'matchupSetAvailable'; team: TeamKey; playerId: string; available: boolean }
   | { type: 'matchupSetOverride'; team: TeamKey; date: ISODate; override: DayOverride | null; seats?: string[] }
   | { type: 'matchupClearOverrides'; team: TeamKey; dates?: ISODate[] }
   | { type: 'matchupOpponentName'; name: string }
@@ -446,8 +444,6 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const team = state.matchup[action.team];
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...team, intervals: setPlayerIntervals(team.intervals, action.playerId, action.intervals) } } };
     }
-    case 'matchupSetAvailable':
-      return { ...state, matchup: { ...state.matchup, [action.team]: setScenarioAvailable(state.matchup[action.team], action.playerId, action.available) } };
     case 'matchupClearIntervals':
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...state.matchup[action.team], intervals: [] } } };
     case 'matchupSetOverride': {
