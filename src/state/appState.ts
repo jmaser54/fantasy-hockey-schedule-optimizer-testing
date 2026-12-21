@@ -226,6 +226,8 @@ export type Action =
   | { type: 'opponentTransaction'; id: string; plan: TransactionPlan; today?: ISODate }
   /** Sets (or with null / no players, clears) a team's pending import: My Team's, or the Opponent Team `team`'s. Touches nothing else. */
   | { type: 'setResolveImport'; value: boolean; team?: string }
+  /** The same flag for a Matchup Planner working roster (the user's hypothetical `me` or the `opponent`). */
+  | { type: 'matchupSetResolve'; team: TeamKey; value: boolean }
   /** Saved data changed in another tab: show it here too. */
   | { type: 'load'; state: AppState };
 
@@ -287,14 +289,14 @@ function dropWithTimeline(state: AppState, ids: readonly string[], date: ISODate
 /** What a plan reads from the state for one team (the same function builds a plan's inputs and checks them again at commit, so the two can never disagree). */
 export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanInputs {
   if (side === 'me') return { side, book: state.roster, events: state.rosterEvents, lineups: state.manual, log: state.txLog, limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
-  // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a scenario pool like the opponent's: no roster-size limit, the league's IR slots apply.
+  // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a working roster like the opponent's: the league's roster size and IR slots apply (2026-12-22), judged on the dated roster (`entriesOn`), not the whole book.
   if (side === 'mine') {
     const me = state.matchup.me;
-    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: state.league.irSlots }, today };
+    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
   }
   const opp = state.matchup.opponent;
-  // The opponent's pool has no roster-size limit (it is everyone who could be on the team during the matchup), but the league's IR slots apply to it as to every team.
-  return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: Infinity, ir: state.league.irSlots }, today };
+  // The opponent's working roster obeys the league's roster size and IR slots like every team, judged per date on its dated roster (a player dropped earlier does not count).
+  return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
 }
 
 /** The user-set seats of a date after a lineup is saved by hand: seats that changed, seats named explicitly and seats already marked stay protected; a reset day forgets its markers. The same log when nothing changes. */
@@ -522,6 +524,12 @@ export function baseReducer(state: AppState, action: Action): AppState {
           return action.value ? { ...rest, resolveImport: true } : rest;
         }),
       };
+    }
+    case 'matchupSetResolve': {
+      const t = state.matchup[action.team];
+      if (!!action.value === !!t.resolveImport) return state;
+      const { resolveImport: _drop, ...rest } = t;
+      return { ...state, matchup: { ...state.matchup, [action.team]: action.value ? { ...rest, resolveImport: true } : rest } };
     }
     case 'opponentDelete':
       return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;

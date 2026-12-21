@@ -2850,7 +2850,8 @@ try {
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
     const mine = new Set(saved.roster.map((r) => r.playerId));
     const oppNames = players.filter((p) => p.nhlId !== undefined && !p.positions?.includes('G') && !mine.has(`nhl-${p.nhlId}`)).slice(0, 6).map((p) => p.name);
-    const seeded = { ...saved, periodsReviewed: true, matchup: undefined, tradeSim: undefined };
+    // The planner's working rosters obey the league's roster size (2026-12-22): leave room for the hypothetical additions below.
+    const seeded = { ...saved, periodsReviewed: true, matchup: undefined, tradeSim: undefined, league: { ...saved.league, rosterSize: Math.max(saved.league?.rosterSize ?? 0, saved.roster.length + 8, 12) } };
     for (const [w, h] of [[1280, 900], [390, 844], [360, 800]]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
@@ -2884,6 +2885,16 @@ try {
       }
       await pg.getByRole('button', { name: 'Add New Opponent' }).click();
       if (await pg.getByLabel('Saved Opponent Team').count()) fail('Add New Opponent shows the saved-team picker');
+      // 2026-12-22: Add New Opponent has a compact name field; the name reaches the team switcher, and a blank name goes back to the generic word.
+      {
+        const nameField = pg.getByLabel('Opponent name');
+        if ((await nameField.count()) !== 1) fail(`matchup ${w}px: Add New Opponent shows ${await nameField.count()} name fields`);
+        await nameField.fill('Smoke Rivals');
+        if (!(await pg.locator('.mp-side button').filter({ hasText: 'Smoke Rivals' }).count())) fail(`matchup ${w}px: the typed opponent name is not on the team switcher`);
+        await overflow('opponent name');
+        await nameField.fill('');
+        if ((await pg.locator('.mp-side button').allInnerTexts()).join('|') !== 'My Team|Opponent') fail(`matchup ${w}px: a blank opponent name did not return to "Opponent"`);
+      }
       if (await pg.getByPlaceholder(/(Add|Find) a player/).count()) fail('the opponent roster opened with the add tools already open');
       // 2026-12-22: both choices stay visible and switch the same area, in either direction.
       for (const [click, other] of [['Select Existing Opponent', 'Add New Opponent'], ['Add New Opponent', 'Select Existing Opponent']]) {

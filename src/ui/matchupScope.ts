@@ -26,7 +26,7 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
 }
 
 /**
- * The same for either side (2026-12-21): `'opponent'` is the opponent's pool, `'me'` the user's HYPOTHETICAL working roster (`matchup.me.roster`, copied from My Team). Both are scenario pools: no roster-size limit (the IR slots apply), no paste/import queue, and every edit is routed to that side's own working copy, never to the saved My Team.
+ * The same for either side (2026-12-21): `'opponent'` is the opponent's pool, `'me'` the user's HYPOTHETICAL working roster (`matchup.me.roster`, copied from My Team). Both are scenario pools: the league's roster size and IR slots apply (2026-12-22), no paste/import queue, and every edit is routed to that side's own working copy, never to the saved My Team.
  */
 export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   const mineSide = key === 'me';
@@ -55,6 +55,7 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
       if (a.plan.side === planSide) root.dispatch(a);
       return;
     }
+    if (a.type === 'setResolveImport') return root.dispatch({ type: 'matchupSetResolve', team: key, value: a.value }); // this working roster's own flag only (2026-12-22)
     if (refusesIr(a, root.resolve)) return; // fantasy IR needs an explicit injury designation (the unplanned pool path included)
     // On an opponent roster with a timeline, removals and IR changes are planner transactions for the opponent too.
     const routed = OPPONENT_ROSTER_ACTIONS.has(a.type) ? routeRosterAction(root.state, a, { today: easternToday(), schedule: root.data.schedule, slots: root.state.league.slots, resolve: root.resolve }, planSide) : null;
@@ -73,8 +74,8 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   }
   return {
     ...root,
-    // The pool is everyone who could be on the team during the matchup, so the league's roster size does not apply; its IR slots do.
-    state: { ...root.state, league: { ...root.state.league, rosterSize: Number.MAX_SAFE_INTEGER }, roster: [...oppToday], manual: {}, scenario: EMPTY_SCENARIO },
+    // The league's roster size and IR slots apply to a working roster too (2026-12-22), judged on its dated roster today (`oppToday`): a player dropped earlier is not counted. `resolveImport` is this side's own flag.
+    state: { ...root.state, roster: [...oppToday], manual: {}, scenario: EMPTY_SCENARIO, resolveImport: (mineSide ? me.resolveImport : root.state.matchup.opponent.resolveImport) },
     dispatch,
     transact: mineSide ? root.transactMine : root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),

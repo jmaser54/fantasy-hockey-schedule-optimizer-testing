@@ -33,12 +33,28 @@ export const resolveText = (roster: readonly RosterEntry[], league: Pick<LeagueC
 };
 
 /** Where the user must stay: the roster being resolved, or null. A flag whose roster now fits is stale and ignored. */
-export type Blocked = { tab: 'roster' } | { tab: 'opponent-teams'; teamId: string };
+export type Blocked = { tab: 'roster' } | { tab: 'opponent-teams'; teamId: string } | { tab: 'matchup'; side: 'me' | 'opponent' };
+interface WorkingSide {
+  roster?: readonly RosterEntry[];
+  events?: readonly RosterEvent[];
+  resolveImport?: boolean;
+}
+/** The Matchup Planner working roster being resolved (2026-12-22): judged on its dated roster today, like My Team. The opponent first (the side the user imports into), then the user's own. */
+export function blockedMatchupSide(m: { me: WorkingSide; opponent: WorkingSide } | undefined, league: LeagueConfig, today: ISODate): 'me' | 'opponent' | null {
+  if (!m) return null;
+  for (const side of ['opponent', 'me'] as const) {
+    const t = m[side];
+    if (t.resolveImport && t.roster && overLimit(entriesOn(t.roster, t.events ?? [], today), league)) return side;
+  }
+  return null;
+}
 export function blockedRoster(
-  s: { roster: readonly RosterEntry[]; rosterEvents: readonly RosterEvent[]; league: LeagueConfig; resolveImport?: boolean; opponents: readonly { id: string; roster: readonly RosterEntry[]; resolveImport?: boolean }[] },
+  s: { roster: readonly RosterEntry[]; rosterEvents: readonly RosterEvent[]; league: LeagueConfig; resolveImport?: boolean; opponents: readonly { id: string; roster: readonly RosterEntry[]; resolveImport?: boolean }[]; matchup?: { me: WorkingSide; opponent: WorkingSide } },
   today: ISODate,
 ): Blocked | null {
   if (s.resolveImport && overLimit(entriesOn(s.roster, s.rosterEvents, today), s.league)) return { tab: 'roster' };
+  const side = blockedMatchupSide(s.matchup, s.league, today);
+  if (side) return { tab: 'matchup', side };
   const t = s.opponents.find((x) => x.resolveImport && overLimit(x.roster, s.league));
   return t ? { tab: 'opponent-teams', teamId: t.id } : null;
 }

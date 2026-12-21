@@ -38,6 +38,8 @@ export interface VacatedSeat {
 export interface MatchupTeamState {
   intervals: MembershipInterval[];
   overrides: Record<ISODate, DayOverride>;
+  /** An import left this working roster over the league's roster size or IR slots (2026-12-22): the user must resolve it with Drop / Move to IR before leaving it. Saved, so a reload keeps the lock. */
+  resolveImport?: true;
 }
 export interface MatchupMe extends MatchupTeamState {
   vacated: VacatedSeat[];
@@ -336,6 +338,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       ...(Array.isArray(me.roster) && loadEvents(me.events).length ? { events: loadEvents(me.events) } : {}),
       ...(Array.isArray(me.roster) && isObj(me.txLog) && JSON.stringify(loadTxLog(me.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(me.txLog) } : {}),
       ...(Array.isArray(me.roster) && typeof me.stamp === 'string' ? { stamp: me.stamp } : {}),
+      ...(Array.isArray(me.roster) && me.resolveImport === true ? { resolveImport: true as const } : {}),
     },
     opponent: {
       ...(name ? { name } : {}),
@@ -345,6 +348,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       ...(loadEvents(opp.events).length ? { events: loadEvents(opp.events) } : {}),
       ...(isObj(opp.txLog) && JSON.stringify(loadTxLog(opp.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(opp.txLog) } : {}),
       ...loadSource(opp.source),
+      ...(opp.resolveImport === true ? { resolveImport: true as const } : {}),
     },
   };
 }

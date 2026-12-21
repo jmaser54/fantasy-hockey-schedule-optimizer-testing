@@ -91,8 +91,9 @@ describe('the three contexts stay independent', () => {
   it('Matchup hypothetical roster: the same request commits to it alone, and a stale plan is refused', () => {
     const s = base();
     const plan = planFor(s, 'opponent', env, act({ a: 'ir' }));
-    expect(plan.valid).toBe(true); // its pool has no roster or IR limit: a plain activation fits and so does any choice
-    const plain = planFor(s, 'opponent', env, act({}));
+    expect(plan.valid).toBe(true); // the league's limits apply to its working roster (2026-12-22): the activation plus a Move to IR fits
+    expect(refusedOnlyForFullRoster(planFor(s, 'opponent', env, act({})))).toBe(true); // a plain activation on a full roster is refused until the user chooses
+    const plain = planFor(s, 'opponent', env, act({ d: 'drop' }));
     expect(plain.valid).toBe(true);
     const next = reducer(s, { type: 'rosterTransaction', plan: plain, today: TODAY });
     expect(next.matchup.opponent.roster.find((e) => e.playerId === 'b')!.onIr).toBe(false);

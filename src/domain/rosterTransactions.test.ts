@@ -358,7 +358,9 @@ describe('opponent isolation and New Matchup', () => {
     expect(next.matchup.opponent.overrides[TODAY]!.lineup![C0]).not.toBe('a');
     expect(next.matchup.opponent.txLog!.txs).toHaveLength(1);
     const big = plan(s, apply(...['e', 'f'].map((id) => op('add', id, TODAY))), 'opponent');
-    expect(big.valid).toBe(true); // 6 players on a 4-player league: the opponent's pool is not limited
+    expect(big.valid).toBe(false); // the league's roster size applies to the opponent's working roster too (2026-12-22)
+    expect(big.errors.map((e) => e.code)).toContain('over-roster');
+    expect(plan(s, { type: 'apply', ops: ['e', 'f'].map((id) => op('add', id, TODAY)), enforceLimits: false }, 'opponent').valid).toBe(true); // an import is warning-only
   });
   it('a user transaction never changes the opponent, and plans for one team are rejected on the other', () => {
     const s = opp(mk());

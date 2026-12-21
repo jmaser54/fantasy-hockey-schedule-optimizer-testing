@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
+import { blockedMatchupSide } from '../domain/rosterResolve.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { teamDays, type TeamDay } from '../domain/matchupLineup.ts';
@@ -41,9 +42,20 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode, toast } = root;
   const sim = state.matchup.sim;
   // Opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
-  const [stage, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
+  const [stageRaw, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
+  // A working roster left over the league's limit by an import (2026-12-22) keeps the user on Rosters, on that team, until Drop / Move to IR make it fit: no Lineups, Results or other team (also after a reload).
+  const lock = blockedMatchupSide(state.matchup, state.league, easternToday());
+  const stage: Stage = lock ? 'roster' : stageRaw;
   // The team shown on Rosters and Lineups (one switch for both pages, so the choice carries across them); each side's edits live in `state.matchup`, so switching loses nothing.
-  const [side, setSide] = useState<TeamKey>('opponent');
+  const [sideRaw, setSide] = useState<TeamKey>('opponent');
+  const side: TeamKey = lock ?? sideRaw;
+  // When the lock lifts the user stays on the team (and page) they were resolving, so its roster page can clear its own flag.
+  useEffect(() => {
+    if (lock) {
+      setSide(lock);
+      setStage('roster');
+    }
+  }, [lock]);
   // The opponent screen opens on two choices until an opponent is selected or a new one is started (a pool with players or a saved-team source counts as selected).
   const [pick, setPick] = useState<'new' | 'existing' | null>(null);
   // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
@@ -51,8 +63,8 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
   }, [state.matchup.me.roster, dispatch]);
   useEffect(() => {
-    if (!sim && stage === 'results') setStage('roster');
-  }, [sim, stage]);
+    if (!sim && stageRaw === 'results') setStage('roster');
+  }, [sim, stageRaw]);
 
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const dates = selected.dates;
@@ -103,7 +115,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const stages = (
     <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
       {STAGES.map((st) => (
-        <button key={st.id} type="button" aria-pressed={stage === st.id} disabled={st.id === 'results' && !sim} onClick={() => setStage(st.id)}>
+        <button key={st.id} type="button" aria-pressed={stage === st.id} disabled={(st.id === 'results' && !sim) || (!!lock && st.id !== 'roster')} onClick={() => setStage(st.id)}>
           {st.label}
         </button>
       ))}
@@ -126,8 +138,8 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
   const switcher = (
     <div className="segmented mp-side" role="group" aria-label="Team">
-      <button type="button" aria-pressed={side === 'me'} onClick={() => setSide('me')}>My Team</button>
-      <button type="button" aria-pressed={side === 'opponent'} onClick={() => setSide('opponent')}>Opponent</button>
+      <button type="button" aria-pressed={side === 'me'} disabled={lock === 'opponent'} onClick={() => setSide('me')}>My Team</button>
+      <button type="button" className="mp-side-opp" aria-pressed={side === 'opponent'} disabled={lock === 'me'} title={oppName} onClick={() => setSide('opponent')}>{oppName}</button>
     </div>
   );
   const header = (lead?: string) => (
@@ -168,7 +180,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
           </>
         ) : (
           <>
-            <OpponentChoice mode={mode} onPick={setPick} />
+            <OpponentChoice mode={mode} onPick={setPick} name={opp.name ?? ''} onName={(name) => dispatch({ type: 'matchupOpponentName', name })} />
             {mode === 'existing' && <SavedTeamPicker />}
             {mode !== null && !(mode === 'existing' && !opp.source && poolSize === 0) && (
               <Ctx.Provider value={opponentRosterCtx(root)}>
@@ -177,7 +189,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
             )}
           </>
         )}
-        {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 }, poolSize === 0 ? 'Add the opponent’s players to continue.' : `Your team ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
+        {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 || !!lock }, lock ? 'Finish this roster to continue.' : poolSize === 0 ? 'Add the opponent’s players to continue.' : `Your team ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
       </div>
     );
   }
@@ -204,13 +216,19 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
 }
 
 /** The opponent-entry buttons (2026-12-22): two equal, neutral choices side by side that stay visible in both modes; the chosen one only changes the content below them. */
-function OpponentChoice({ mode, onPick }: { mode: 'new' | 'existing' | null; onPick: (m: 'new' | 'existing') => void }) {
+function OpponentChoice({ mode, onPick, name, onName }: { mode: 'new' | 'existing' | null; onPick: (m: 'new' | 'existing') => void; name: string; onName: (name: string) => void }) {
   return (
     <section className="panel mp-choice" aria-label="Choose an opponent">
       <div className="mp-choice-actions">
         <button type="button" className="btn" aria-pressed={mode === 'new'} onClick={() => onPick('new')}>Add New Opponent</button>
         <button type="button" className="btn" aria-pressed={mode === 'existing'} onClick={() => onPick('existing')}>Select Existing Opponent</button>
       </div>
+      {mode === 'new' && (
+        <label className="mp-opp-name">
+          <span className="small muted">Opponent name</span>
+          <input type="text" value={name} maxLength={60} placeholder="Opponent’s team name" aria-label="Opponent name" autoComplete="off" onChange={(e) => onName(e.target.value)} />
+        </label>
+      )}
     </section>
   );
 }

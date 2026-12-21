@@ -87,8 +87,6 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const issues = validateRoster(state.roster, playersMap, state.league);
 
   const persistent = !!team?.persistent;
-  /** My Team and persistent Opponent Teams obey the league's roster limit on imports (owner request 2026-12-18); the Matchup Planner's opponent scenario pool has no limits. */
-  const enforced = !team || persistent;
   /**
    * Several incoming players (paste, screenshot, review choices): every one is added to the ordinary roster, never silently dropped. On My Team they are the import baseline (`addPlayers`, no dated events,
    * as imports always were); on a persistent Opponent Team one planner transaction without the hard limit (warnings only, like the other unplanned imports); in the Matchup Planner's pool as before. When the
@@ -102,7 +100,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
       if (!plan.valid) return { added: 0 };
       dispatch({ type: 'rosterTransaction', plan });
     } else dispatch({ type: 'addPlayers', source: 'import', ids: fresh });
-    if (enforced && overLimit([...state.roster, ...fresh.map((playerId) => ({ playerId, onIr: false }))], state.league)) resolveFlag(true);
+    // Every roster obeys the league's limit on imports: My Team, persistent Opponent Teams and (2026-12-22) both Matchup Planner working rosters.
+    if (overLimit([...state.roster, ...fresh.map((playerId) => ({ playerId, onIr: false }))], state.league)) resolveFlag(true);
     return { added: fresh.length };
   };
   const add = (p: Player) => {

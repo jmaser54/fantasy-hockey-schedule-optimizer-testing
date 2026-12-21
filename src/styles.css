@@ -1628,3 +1628,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (max-width: 380px) {
   .area { font-size: 11px; }
 }
+/* Matchup Planner opponent name (2026-12-22): compact field under the two choices; the team switcher shows the name, ellipsised on narrow screens. */
+.mp-choice .mp-opp-name { display: grid; gap: 4px; margin-top: 12px; }
+.mp-side button { min-width: 0; }
+.mp-side .mp-side-opp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

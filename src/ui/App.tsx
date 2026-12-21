@@ -161,8 +161,8 @@ export function App() {
   const lockedAway = (to: TabId | 'about') => {
     const lock = lockRef.current;
     if (!lock || to === lock.tab) return false;
-    const mine = lock.tab === 'roster';
-    const t = mine ? { roster: stateRef.current.roster, rosterEvents: stateRef.current.rosterEvents } : { roster: stateRef.current.opponents.find((o) => o.id === lock.teamId)!.roster, rosterEvents: [] as never[] };
+    const st = stateRef.current;
+    const t = lock.tab === 'roster' ? { roster: st.roster, rosterEvents: st.rosterEvents } : lock.tab === 'matchup' ? { roster: st.matchup[lock.side].roster ?? [], rosterEvents: st.matchup[lock.side].events ?? [] } : { roster: st.opponents.find((o) => o.id === lock.teamId)!.roster, rosterEvents: [] as never[] };
     setToastMsg(leaveText(entriesOn(t.roster, t.rosterEvents, easternToday()), stateRef.current.league));
     return true;
   };

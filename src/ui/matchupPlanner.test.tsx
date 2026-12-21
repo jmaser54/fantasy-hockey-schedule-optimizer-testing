@@ -68,11 +68,11 @@ describe('Matchup Planner: three stages', () => {
     expect(screen.queryByText(/doesn’t fit your league settings/)).toBeNull();
     expect(box.state!.matchup.opponent.roster).toHaveLength(4);
   });
-  it('there is no opponent-name input in the planner; the name is the saved team’s own (or "Opponent")', () => {
-    const { box } = mount();
-    addToOpponent(box, 'x');
+  it('Add New Opponent offers the name field (see matchupOpponentName.test.tsx); Select Existing does not', () => {
+    mount();
     expect(screen.queryByLabelText('Opponent name')).toBeNull();
-    expect(screen.queryByPlaceholderText('Opponent name')).toBeNull();
+    click('Add New Opponent');
+    expect(screen.getByLabelText('Opponent name')).toBeTruthy();
   });
 });
 
