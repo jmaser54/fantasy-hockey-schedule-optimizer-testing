@@ -40,4 +40,17 @@ describe('Schedules columns by period', () => {
     const h = headers(all);
     expect(h).toEqual(expect.arrayContaining(['Round 1', 'Round 2', 'Total']));
   });
+  it('the Round and Light-Night headings and their body cells share the centered column class (alignment, 2026-12-22); Total and Your Players keep theirs', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={seeded()} box={box} teams={[{ id: 'AAA', name: 'Alpha Aces' }, { id: 'BBB', name: 'Bravo Bears' }]}><Scoped selected={all} /></Host>);
+    const ths = [...document.querySelector('table:not(.sh-cap) thead')!.querySelectorAll('th')];
+    const firstRow = [...document.querySelector('table:not(.sh-cap) tbody tr')!.children];
+    expect(ths.length).toBe(firstRow.length);
+    ths.forEach((th, i) => {
+      const t = th.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      const centered = /^Round \d|^Light-Night/.test(t);
+      expect(th.classList.contains('ctr'), `${t} heading`).toBe(centered);
+      expect(firstRow[i]!.classList.contains('ctr'), `${t} cell`).toBe(centered);
+    });
+  });
 });

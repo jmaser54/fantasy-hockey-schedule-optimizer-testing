@@ -144,9 +144,9 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
                 <th className="n rk">#</th>
                 {sortTh('team', 'Team', '', 'sticky')}
                 {gameCols.map((c) => (
-                  <Fragment key={c.key}>{sortTh(c.key, c.label, c.title, '', c.key.startsWith('round:'))}</Fragment>
+                  <Fragment key={c.key}>{sortTh(c.key, c.label, c.title, c.key.startsWith('round:') ? 'ctr' : '', c.key.startsWith('round:'))}</Fragment>
                 ))}
-                {sortTh('light', 'Light-Night Games', `Games on nights with 8 or fewer NHL games, in ${selected.name}. Those games compete with fewer of your other players for lineup spots`, '', true)}
+                {sortTh('light', 'Light-Night Games', `Games on nights with 8 or fewer NHL games, in ${selected.name}. Those games compete with fewer of your other players for lineup spots`, 'ctr', true)}
                 {sortTh('mine', 'Your Players', 'Players on your roster from this team. Click a count to see them')}
               </tr>
           }
@@ -185,11 +185,11 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
                         </div>
                       </td>
                       {gameCols.map((c) => (
-                        <td key={c.key} className={`n ${c.key === 'games' ? 'col-selected' : ''}`}>
+                        <td key={c.key} className={`n ${c.key.startsWith('round:') ? 'ctr' : ''} ${c.key === 'games' ? 'col-selected' : ''}`}>
                           {r.values[c.key]}
                         </td>
                       ))}
-                      <td className="n">{r.values.light}</td>
+                      <td className="n ctr">{r.values.light}</td>
                       <td className="n">
                         <MinePill team={r.team} count={players.length} open={expanded?.team === r.team && expanded.kind === 'players'} onToggle={() => toggle(r.team, 'players')} />
                       </td>

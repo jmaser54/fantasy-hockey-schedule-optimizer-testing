@@ -185,6 +185,7 @@ th.active { color: var(--accent); }
 table.team-table th.sortable.active { color: var(--muted); }
 table.team-table th.sortable.active:hover { color: var(--text); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+td.n.ctr, th.n.ctr { text-align: center; } /* Schedules (2026-12-22): the Round and Light-Night columns' values sit centered under their centered headers */
 td.n.rk-c, th.n.rk-c { text-align: center; } /* POS RK (2026-12-02): centered in its column */
 tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
@@ -813,7 +814,8 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .team-cell .muted { display: none; }
   table.team-table th.sortable .hw { display: inline-block; max-width: min-content; white-space: normal; } /* Light-Night Games and the round headings: two lines on phones in every period (2026-12-07); breaks only at spaces */
   table.team-table th.sortable .hw-w { white-space: nowrap; }
-  table.team-table thead th, table.team-table thead th.sticky { text-align: center; } /* Schedules column headings centered on phones so a two-line heading is balanced (2026-12-07); the data cells keep their alignment */
+  table.team-table thead th, table.team-table thead th.sticky { text-align: center; } /* Schedules column headings centered on phones so a two-line heading is balanced (2026-12-07); the team cell stays left (2026-12-22: the count cells are centered, see below) */
+  table.team-table tbody td.n:not(.rk) { text-align: center; } /* ...and (2026-12-22) the count cells sit centered under those centered headings, which also keeps the Games / Total and Your Players values from drifting to the right of them */
   table.team-table.next-week th.sortable { white-space: normal; } /* Next Week's team schedule headers wrap so the table fits a phone (also in the persistent header copy) */
   .lgrid .sticky { min-width: 128px; max-width: 150px; white-space: normal; }
   th, td { padding: 6px 8px; }

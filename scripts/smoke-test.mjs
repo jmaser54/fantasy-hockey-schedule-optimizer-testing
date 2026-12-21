@@ -3959,10 +3959,20 @@ try {
             const expected = width <= 600 ? want : 1;
             if (r.lines !== expected || r.breaks) fail(`${label} at ${width}px (${mode}): "${text}" is on ${r.lines} line(s) (broken inside a word: ${r.breaks}), expected ${expected}`);
           }
-          // Headings are centered on phones (2026-12-07), the data cells keep their alignment, and desktop headings keep theirs.
-          const al = await pg.evaluate(() => ({ head: [...document.querySelectorAll('table.team-table:not(.sh-strip) thead th')].map((h) => getComputedStyle(h).textAlign), data: [...new Set([...document.querySelectorAll('table.team-table:not(.sh-strip) tbody tr:first-child td')].map((h) => getComputedStyle(h).textAlign))].join() }));
-          if (width <= 600 ? al.head.some((a) => a !== 'center') : al.head[0] !== 'right' || al.head[1] !== 'left' || al.head.slice(2).some((a) => a !== 'right')) fail(`${label} at ${width}px (${mode}): heading alignment ${al.head}`);
-          if (al.data !== 'right,left') fail(`${label} at ${width}px (${mode}): data cell alignment changed (${al.data})`);
+          // Alignment (2026-12-22): on phones every heading is centered and the count cells are centered under them (the # cell stays right, the Team cell left). On desktop the Team heading is left, the
+          // Round and Light-Night headings and cells are centered (so the values sit under their headings), and the other count columns keep a right-aligned heading over right-aligned cells.
+          const al = await pg.evaluate(() => ({ head: [...document.querySelectorAll('table.team-table:not(.sh-strip) thead th')].map((h) => [getComputedStyle(h).textAlign, h.textContent.replace(/\s+/g, ' ').trim()]), body: [...document.querySelectorAll('table.team-table:not(.sh-strip) tbody tr:first-child td')].map((h) => getComputedStyle(h).textAlign) }));
+          const plain = (t) => t === 'Games' || t === 'Total' || t === 'Your Players' || t === '#' || t === 'Team';
+          if (width <= 600) {
+            if (al.head.some(([a]) => a !== 'center')) fail(`${label} at ${width}px (${mode}): heading alignment changed (${al.head.map((h) => h[0]).join()})`);
+            if (al.body[0] !== 'right' || al.body[1] !== 'left' || al.body.slice(2).some((a) => a !== 'center')) fail(`${label} at ${width}px (${mode}): data cells are not centered under the centered headings (${al.body.join()})`);
+          } else {
+            if (al.head[0][0] !== 'right' || al.head[1][0] !== 'left' || al.body[0] !== 'right' || al.body[1] !== 'left') fail(`${label} at ${width}px (${mode}): # / Team alignment changed (${al.head.map((h) => h[0]).join()} / ${al.body.join()})`);
+            al.head.slice(2).forEach(([a, t], k) => {
+              const want = plain(t) ? 'right' : 'center'; // every non-count heading here is a Round or the Light-Night Games column
+              if (a !== want || al.body[k + 2] !== want) fail(`${label} at ${width}px (${mode}): "${t}" heading is ${a} and its cells ${al.body[k + 2]}, expected both ${want}`);
+            });
+          }
           const ov = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           if (ov > 0) {
             const off = await pg.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).slice(0, 8).map((e) => `${e.tagName}.${String(e.className).slice(0, 30)}:${Math.round(e.getBoundingClientRect().right)}`));
