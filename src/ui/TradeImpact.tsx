@@ -199,7 +199,7 @@ export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { r
             <input
               type="text"
               inputMode="numeric"
-              aria-label="Last X days: number of days"
+              aria-label="Last X Days: number of days"
               aria-invalid={!draftValid}
               title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
               value={draft}
@@ -218,11 +218,11 @@ export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { r
           <div className="impact-range small">
             <label>
               <span>From</span>
-              <input type="date" aria-label="Custom range: from date" aria-invalid={!!rangeBad} max={anchor} value={rate.from} onChange={(e) => onRange(e.target.value, rate.to)} />
+              <input type="date" aria-label="Custom Range: from date" aria-invalid={!!rangeBad} max={anchor} value={rate.from} onChange={(e) => onRange(e.target.value, rate.to)} />
             </label>
             <label>
               <span>To</span>
-              <input type="date" aria-label="Custom range: to date" aria-invalid={!!rangeBad} max={anchor} value={rate.to} onChange={(e) => onRange(rate.from, e.target.value)} />
+              <input type="date" aria-label="Custom Range: to date" aria-invalid={!!rangeBad} max={anchor} value={rate.to} onChange={(e) => onRange(rate.from, e.target.value)} />
             </label>
           </div>
         )}

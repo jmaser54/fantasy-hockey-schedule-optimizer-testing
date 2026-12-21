@@ -190,7 +190,7 @@ describe('the roster cannot be left while it is over the limit', () => {
     act1(9, 'Move to IR');
     selectTeam('My Team');
     expect(rows()).toHaveLength(2); // Alpha's 24 are gone from view: My Team (2 players) is selected
-    expect((screen.getByLabelText('Team') as HTMLSelectElement).selectedOptions[0]!.text).toBe('My Team');
+    expect((screen.getByLabelText('Team') as HTMLSelectElement).selectedOptions[0]!.text).toMatch(/^My Team \(/);
   });
   it('blockedRoster names the roster to stay on, ignores a stale flag and a blank limit, and judges My Team by today’s roster', () => {
     const base = { ...initialState(), league: league(22, 2) };

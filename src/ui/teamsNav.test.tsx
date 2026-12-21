@@ -30,7 +30,7 @@ describe('Teams navigation (Batch 1, 2026-12-13)', () => {
   it('Teams is one page: a single team selector starting on My Team, an Add Team button and no placeholder', () => {
     render(<Host initial={initialState()} box={{}}><TeamsView /></Host>);
     expect(screen.getByRole('region', { name: 'Teams' })).toBeTruthy();
-    expect((screen.getByLabelText('Team') as HTMLSelectElement).selectedOptions[0]!.text).toBe('My Team');
+    expect((screen.getByLabelText('Team') as HTMLSelectElement).selectedOptions[0]!.text).toBe('My Team (0 players)');
     expect(screen.getByRole('button', { name: 'Add Team' })).toBeTruthy();
     expect(screen.queryByText(/Coming soon/)).toBeNull();
   });

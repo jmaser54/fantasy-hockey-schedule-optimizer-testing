@@ -842,7 +842,7 @@ function WindowDays({ days, onDays }: { days: number; onDays: (n: number) => voi
         min={WINDOW_DAYS_MIN}
         max={WINDOW_DAYS_MAX}
         step={1}
-        aria-label="Last X days: number of days"
+        aria-label="Last X Days: number of days"
         aria-invalid={!valid}
         value={draft}
         onChange={(e) => {
@@ -863,11 +863,11 @@ function WindowRange({ from, to, max, invalid, onRange }: { from: string; to: st
     <span className="bench-window">
       <label className="small muted">
         From
-        <input type="date" aria-label="Custom range: from date" aria-invalid={invalid} value={from} max={max ?? undefined} onChange={(e) => onRange(e.target.value, to)} />
+        <input type="date" aria-label="Custom Range: from date" aria-invalid={invalid} value={from} max={max ?? undefined} onChange={(e) => onRange(e.target.value, to)} />
       </label>
       <label className="small muted">
         To
-        <input type="date" aria-label="Custom range: to date" aria-invalid={invalid} value={to} max={max ?? undefined} onChange={(e) => onRange(from, e.target.value)} />
+        <input type="date" aria-label="Custom Range: to date" aria-invalid={invalid} value={to} max={max ?? undefined} onChange={(e) => onRange(from, e.target.value)} />
       </label>
     </span>
   );

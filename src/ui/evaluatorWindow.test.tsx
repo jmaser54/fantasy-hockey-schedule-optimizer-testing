@@ -101,7 +101,7 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     mount(page);
     await screen.findByLabelText('Season');
     pickSeason('window:days');
-    const days = (await screen.findByLabelText('Last X days: number of days')) as HTMLInputElement;
+    const days = (await screen.findByLabelText('Last X Days: number of days')) as HTMLInputElement;
     expect(days.value).toBe('30');
     // 2026-11-01..2026-11-30: Aaron played 3 (the 10-20 game is outside), Bruno 1 on the anchor night itself.
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('3'));
@@ -119,8 +119,8 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     mount(page);
     await screen.findByLabelText('Season');
     pickSeason('window:range');
-    const from = (await screen.findByLabelText('Custom range: from date')) as HTMLInputElement;
-    const to = screen.getByLabelText('Custom range: to date') as HTMLInputElement;
+    const from = (await screen.findByLabelText('Custom Range: from date')) as HTMLInputElement;
+    const to = screen.getByLabelText('Custom Range: to date') as HTMLInputElement;
     expect([from.value, to.value]).toEqual(['2026-11-01', '2026-11-30']); // the default 30 days until dates are typed
     expect(to.max).toBe('2026-11-30');
     fireEvent.change(from, { target: { value: '2026-11-25' } });

@@ -105,7 +105,7 @@ const goalieNamesInOrder = () => Array.from(document.querySelectorAll('tbody tr'
 const waitWindow = async () => {
   await screen.findByLabelText('Season');
   pickSeason('window:days');
-  await screen.findByLabelText('Last X days: number of days');
+  await screen.findByLabelText('Last X Days: number of days');
 };
 
 describe.each<EvaluatorPage>(['roster', 'rankings'])('goalies in Last X days and Custom range, page %s (2026-12-10)', (page) => {
@@ -131,7 +131,7 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('goalies in Last X days and
   it('follows the window: a one-day window ending on the anchor night has only the goalie who played it', async () => {
     mount(page);
     await waitWindow();
-    fireEvent.change(screen.getByLabelText('Last X days: number of days'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Last X Days: number of days'), { target: { value: '1' } });
     goPosition('G');
     if (page === 'rankings') {
       await waitFor(() => expect(rowOf('Gil Xeno')['GP']).toBe('1'));
@@ -143,8 +143,8 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('goalies in Last X days and
     mount(page);
     await screen.findByLabelText('Season');
     pickSeason('window:range');
-    const from = (await screen.findByLabelText('Custom range: from date')) as HTMLInputElement;
-    const to = screen.getByLabelText('Custom range: to date') as HTMLInputElement;
+    const from = (await screen.findByLabelText('Custom Range: from date')) as HTMLInputElement;
+    const to = screen.getByLabelText('Custom Range: to date') as HTMLInputElement;
     fireEvent.change(from, { target: { value: '2026-11-25' } });
     fireEvent.change(to, { target: { value: '2026-11-29' } });
     goPosition('G');

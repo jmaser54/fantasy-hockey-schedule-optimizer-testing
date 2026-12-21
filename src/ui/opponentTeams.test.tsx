@@ -69,7 +69,7 @@ describe('Unified Teams page: My Team and the saved Opponent Teams in one select
     s = reducer(s, { type: 'opponentRoster', id: 'b', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } });
     mount(s);
     expect(screen.getByRole('region', { name: 'Teams' })).toBeTruthy();
-    expect([...selector().options][0]!.text).toBe('My Team');
+    expect([...selector().options][0]!.text).toMatch(/^My Team \(\d+ players?\)$/);
     expect(overview()).toEqual([['Alpha', '0'], ['Beta', '2']]);
     expect(openName()).toBeNull();
     expect(screen.queryByRole('region', { name: /roster$/ })).toBeNull(); // no opponent roster is open
@@ -304,7 +304,7 @@ describe('Unified Teams page: My Team and the saved Opponent Teams in one select
     fireEvent.blur(field);
     expect(box.state.teamName).toBe('The Mighty');
     expect(box.state.opponents[0]).toBe(alpha);
-    expect([...selector().options][0]!.text).toBe('The Mighty (My Team)');
+    expect([...selector().options][0]!.text).toBe('The Mighty (My Team, 5 players)');
     // an opponent cannot take a player My Team has, and My Team's own name is taken for an opponent
     pickTeam('Alpha');
     searchAdd('Yuri');

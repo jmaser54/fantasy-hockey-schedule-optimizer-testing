@@ -163,7 +163,7 @@ describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => 
   });
   it('Last X days shows the day count, which only takes whole numbers from 1 to 365', () => {
     const { container, h } = show(info({ basis: 'days' }));
-    const input = screen.getByLabelText('Last X days: number of days') as HTMLInputElement;
+    const input = screen.getByLabelText('Last X Days: number of days') as HTMLInputElement;
     expect(input.value).toBe('30');
     fireEvent.change(input, { target: { value: '7' } });
     expect(h.d).toHaveBeenLastCalledWith(7);
@@ -174,8 +174,8 @@ describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => 
   });
   it('Custom range shows labelled From and To dates (capped at the latest complete night) and reports both when one changes', () => {
     const { h } = show(info({ basis: 'range', window: { ok: true, from: '2026-11-08', to: '2026-12-07' } }));
-    const from = screen.getByLabelText('Custom range: from date') as HTMLInputElement;
-    const to = screen.getByLabelText('Custom range: to date') as HTMLInputElement;
+    const from = screen.getByLabelText('Custom Range: from date') as HTMLInputElement;
+    const to = screen.getByLabelText('Custom Range: to date') as HTMLInputElement;
     expect([from.value, to.value, from.type, to.max]).toEqual(['2026-11-08', '2026-12-07', 'date', '2026-12-07']);
     fireEvent.change(from, { target: { value: '2026-11-20' } });
     expect(h.r).toHaveBeenLastCalledWith('2026-11-20', '2026-12-07');
@@ -184,8 +184,8 @@ describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => 
   });
   it('an unusable range marks both date inputs invalid', () => {
     show(info({ basis: 'range', from: '2026-12-05', to: '2026-12-01', window: { ok: false, issue: 'order' } }));
-    expect(screen.getByLabelText('Custom range: from date').getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByLabelText('Custom range: to date').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Custom Range: from date').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByLabelText('Custom Range: to date').getAttribute('aria-invalid')).toBe('true');
   });
   it('choosing a basis reports it', () => {
     const { h } = show(info({}));

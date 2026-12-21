@@ -198,7 +198,7 @@ export function TeamsView({ onGoLineup }: { onGoLineup?: () => void } = {}) {
           <label className="opp-pick">
             <span className="opp-pick-label">Team</span>
             <select className="opp-select" aria-label="Team" value={selected} onChange={(e) => choose(e.target.value)}>
-              <option value={ME}>{myName === 'My Team' ? 'My Team' : `${myName} (My Team)`}</option>
+              <option value={ME}>{myName === 'My Team' ? `My Team (${playerCount(state.roster.length)})` : `${myName} (My Team, ${playerCount(state.roster.length)})`}</option>
               {state.opponents.map((t) => (
                 <option key={t.id} value={t.id}>{`${t.name} (${playerCount(t.roster.length)})`}</option>
               ))}

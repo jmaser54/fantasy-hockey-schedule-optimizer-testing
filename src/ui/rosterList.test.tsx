@@ -198,7 +198,7 @@ describe('My Team rows (Batch B)', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Cancel/ }));
     expect(box.state.roster).toHaveLength(4);
     fireEvent.click(screen.getByRole('button', { name: 'Clear Roster' }));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Remove all/ }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Remove All/ }));
     expect(box.state.roster).toHaveLength(0);
   });
 });

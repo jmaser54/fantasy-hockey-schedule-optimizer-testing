@@ -758,7 +758,7 @@ export function ConfirmClearDialog({ count, onCancel, onConfirm, owner }: { coun
             Cancel
           </button>
           <button type="button" className="btn danger" ref={confirmBtn} onClick={onConfirm}>
-            Remove all
+            Remove All
           </button>
         </div>
       </div>

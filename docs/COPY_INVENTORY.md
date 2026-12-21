@@ -87,7 +87,7 @@ Behaviors to protect (existing, not rewritten): Regular mode filters counting st
 | Confirm | Discard your unsaved league settings changes? | Settings.tsx 41 | |
 | Confirm | Reset {N} custom health status(es)? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed. | Settings.tsx 380 | |
 | Confirm | Trade Lab apply confirmation (multi-line summary) | Trades.tsx 110 | |
-| Confirm (in-app) | Remove all {n} players from your roster? This can’t be undone. Your league settings are kept. (buttons Cancel / Remove all) | Roster.tsx ~712 | |
+| Confirm (in-app) | Remove all {n} players from your roster? This can’t be undone. Your league settings are kept. (buttons Cancel / Remove All) | Roster.tsx ~712 | |
 | Inline error | Enter a scenario name. / A scenario named “x” already exists. / maximum 20 scenarios | MatchupScenarios.tsx | |
 | Inline error / warning | Roster is full. Drop or move a player to IR. / Roster is full. Drop or move {N} players to IR. | rosterResolve.ts `resolveText` | |
 | Message | Nothing to change. · The date is not valid. · That player is not in the player data. · A player can have only one operation in a transaction. · That player is not on the roster on that date. · That transaction no longer exists. · That change has no stored event and cannot be edited. · The active roster would have {n} players on {date}; the limit is {n}. · IR would have {n} players on {date}; the limit is {n}. | rosterTransactions.ts 223-368 | Sentences; shown through toasts |
@@ -524,3 +524,7 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | text | The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked. | · | OK |  |
 | text | Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games. | · | OK |  |
 | text | Created by Jeff Maser. | · | OK |  |
+
+## Copy review gaps (2026-12-22)
+
+Reviewed in a browser or by test: navigation, Teams, Stats Normalizer, Matchup Planner, Trade Lab, confirm dialogs (Clear Roster button is now `Remove All`). **Not reviewed** because they need specific data or states: roster import review screens, rare error/warning toasts, extra Player Card states. Review these next.

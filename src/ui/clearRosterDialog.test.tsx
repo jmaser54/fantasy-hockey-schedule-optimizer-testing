@@ -9,7 +9,7 @@ describe('Clear Roster confirmation', () => {
     expect(clearRosterMessage(17)).toBe('Remove all 17 players from your roster? This can’t be undone. Your league settings are kept.');
   });
 
-  it('renders an accessible alertdialog with Cancel and Remove all', () => {
+  it('renders an accessible alertdialog with Cancel and Remove All', () => {
     const html = renderToStaticMarkup(createElement(ConfirmClearDialog, { count: 3, onCancel: () => {}, onConfirm: () => {} }));
     expect(html).toContain('role="alertdialog"');
     expect(html).toContain('aria-modal="true"');
@@ -17,7 +17,7 @@ describe('Clear Roster confirmation', () => {
     expect(html).toContain('aria-describedby="clear-roster-msg"');
     expect(html).toContain('Remove all 3 players from your roster?');
     expect(html).toMatch(/>Cancel<\/button>/);
-    expect(html).toMatch(/>Remove all<\/button>/);
+    expect(html).toMatch(/>Remove All<\/button>/);
   });
 
   it('does not depend on the native window.confirm()', () => {

@@ -274,20 +274,20 @@ describe('period bar and the kept production-rate choice', () => {
     rerender(<Shell show />); // and back
     expect(pressed()).toEqual(['Last Season']);
     click('Last X Days');
-    fireEvent.change(screen.getByLabelText('Last X days: number of days'), { target: { value: '14' } });
+    fireEvent.change(screen.getByLabelText('Last X Days: number of days'), { target: { value: '14' } });
     rerender(<Shell show={false} />);
     rerender(<Shell show />);
     expect(pressed()).toEqual(['Last X Days']);
-    expect((screen.getByLabelText('Last X days: number of days') as HTMLInputElement).value).toBe('14');
+    expect((screen.getByLabelText('Last X Days: number of days') as HTMLInputElement).value).toBe('14');
     expect(held).toMatchObject({ basis: 'days', customDays: 14 });
     click('Custom Range');
-    fireEvent.change(screen.getByLabelText('Custom range: from date'), { target: { value: '2027-02-10' } });
-    fireEvent.change(screen.getByLabelText('Custom range: to date'), { target: { value: '2027-02-20' } });
+    fireEvent.change(screen.getByLabelText('Custom Range: from date'), { target: { value: '2027-02-10' } });
+    fireEvent.change(screen.getByLabelText('Custom Range: to date'), { target: { value: '2027-02-20' } });
     rerender(<Shell show={false} />);
     rerender(<Shell show />);
     expect(pressed()).toEqual(['Custom Range']);
-    expect((screen.getByLabelText('Custom range: from date') as HTMLInputElement).value).toBe('2027-02-10');
-    expect((screen.getByLabelText('Custom range: to date') as HTMLInputElement).value).toBe('2027-02-20');
+    expect((screen.getByLabelText('Custom Range: from date') as HTMLInputElement).value).toBe('2027-02-10');
+    expect((screen.getByLabelText('Custom Range: to date') as HTMLInputElement).value).toBe('2027-02-20');
     // a genuinely new matchup returns to the default
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
