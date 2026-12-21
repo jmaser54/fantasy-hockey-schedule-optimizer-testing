@@ -890,10 +890,16 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .period-row { grid-template-columns: 1fr 140px 140px 40px; }
 }
 @media (pointer: coarse) and (max-width: 560px) {
-  /* 2026-12-22: the name column gets a floor wide enough for "Round 1" at 16px (it was cut to "Round"); the dates, which were then cut at the year, drop to 14px and lose the picker icon (tapping the field opens the picker). */
-  .period-row { grid-template-columns: minmax(76px, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) 28px; gap: 4px; }
-  .period-row input[type='date']:not(#_) { font-size: 14px !important; padding-left: 3px; padding-right: 2px; }
-  .period-row input[type='date']::-webkit-calendar-picker-indicator { display: none; }
+  /* 2026-12-22: at 16px (the no-zoom rule) the name and two dates no longer fit on one line below ~430px, and the name was cut to "Round". The name keeps a readable floor from 431px up; on narrower phones each round is two lines: name and remove, then the two dates. */
+  .period-row { grid-template-columns: minmax(84px, 0.9fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 32px; }
+}
+@media (pointer: coarse) and (max-width: 430px) {
+  .period-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; grid-template-areas: 'name name rm' 'start end .'; row-gap: 6px; }
+  .period-row > :nth-child(1) { grid-area: name; }
+  .period-row > :nth-child(2) { grid-area: start; }
+  .period-row > :nth-child(3) { grid-area: end; }
+  .period-row > :nth-child(4) { grid-area: rm; }
+}
 }
 }
 
