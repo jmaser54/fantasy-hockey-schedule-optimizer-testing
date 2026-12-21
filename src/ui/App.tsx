@@ -1,4 +1,4 @@
-import { DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, restoreSavedPeriod, roundChosen, savedPeriodOf, type PeriodMode } from './periodModes.ts';
+import { CUSTOM_TOTAL_ID, DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, periodsOverlap, restoreSavedPeriod, roundChosen, savedPeriodOf, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
@@ -410,11 +410,10 @@ interface CustomPeriod {
   start: string;
   end: string;
 }
-const CUSTOM_TOTAL = 'custom-total';
 const newCustomPeriod = (): CustomPeriod => ({ id: `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: '', start: '', end: '' });
 const isComplete = (p: CustomPeriod) => isValidISODate(p.start) && isValidISODate(p.end) && p.start <= p.end;
 
-interface PeriodControls {
+export interface PeriodControls {
   mode: Mode;
   setMode: (m: Mode) => void;
   customPeriods: CustomPeriod[];
@@ -507,7 +506,7 @@ function Ready(props: {
       isComplete(p) ? [{ id: p.id, name: p.name.trim() || `Period ${i + 1}`, start: p.start, end: p.end, dates: eachDate(p.start, p.end) }] : [],
     );
     const all = [...new Set(out.flatMap((w) => w.dates))].sort();
-    if (customTotal && all.length) out.push({ id: CUSTOM_TOTAL, name: 'Total', start: all[0]!, end: all[all.length - 1]!, dates: all });
+    if (customTotal && all.length) out.push({ id: CUSTOM_TOTAL_ID, name: 'Total', start: all[0]!, end: all[all.length - 1]!, dates: all });
     return out;
   }, [customPeriods, customTotal]);
 
@@ -695,7 +694,7 @@ function PeriodBar(props: PeriodControls & { hasWindow: boolean }) {
 }
 
 /** Custom mode's periods: any number, each with a name and any dates, plus an optional Total across them. */
-function CustomEditor({ customPeriods, setCustomPeriods, customTotal, setCustomTotal }: PeriodControls) {
+export function CustomEditor({ customPeriods, setCustomPeriods, customTotal, setCustomTotal }: PeriodControls) {
   const update = (i: number, patch: Partial<CustomPeriod>) => setCustomPeriods(customPeriods.map((p, k) => (k === i ? { ...p, ...patch } : p)));
   const anyComplete = customPeriods.some(isComplete);
   return (
@@ -731,6 +730,7 @@ function CustomEditor({ customPeriods, setCustomPeriods, customTotal, setCustomT
           </button>
         )}
       </div>
+      {customTotal && periodsOverlap(customPeriods.filter(isComplete)) && <p className="small muted custom-overlap-note">Overlapping dates are counted only once in the combined total.</p>}
     </div>
   );
 }

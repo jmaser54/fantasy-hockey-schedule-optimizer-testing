@@ -5,6 +5,7 @@ import { opponent } from '../domain/schedule.ts';
 import { gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
 import type { ISODate, TeamId } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
+import { CUSTOM_TOTAL_ID, FULL_PLAYOFFS_ID } from './periodModes.ts';
 import { StickyHeadTable } from './StickyHead.tsx';
 import { sortHeadKeys } from './common.tsx';
 import { PlayerName } from './PlayerCard.tsx';
@@ -66,19 +67,18 @@ interface Column {
 }
 
 function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
-  const { data, playoffWindows, selected, state } = useApp();
+  const { data, playoffWindows, windows, selected } = useApp();
   const teamIds = useMemo(() => data.teams.map((t) => t.id), [data.teams]);
   const gamesIn = useGamesInWindow();
   const byTeam = useRosterByTeam();
   const [expanded, setExpanded] = useState<{ team: TeamId; kind: 'games' | 'players' } | null>(null);
-  const isAll = selected.id === 'all';
-  const rounds = playoffWindows.filter((w) => w.id !== 'all');
-
-  // Columns follow the selected range. "Full playoffs" shows its rounds as a breakdown of the same
-  // dates; a single round or custom range shows only its own games (no all-rounds column, 2026-12-22).
-  const gameCols: Column[] = isAll
+  // "Full Playoffs" and the Custom "Total" show the periods they combine as a breakdown of the same dates (rounds, or every custom period in creation order), then Total. A single round, a single
+  // custom period or a week shows only its own games. The Total counts a date shared by overlapping periods once (its dates are the union; see `customWindows` in App.tsx).
+  const parts: Window[] | null =
+    selected.id === FULL_PLAYOFFS_ID ? playoffWindows.filter((w) => w.id !== FULL_PLAYOFFS_ID) : selected.id === CUSTOM_TOTAL_ID ? windows.filter((w) => w.id !== CUSTOM_TOTAL_ID) : null;
+  const gameCols: Column[] = parts
     ? [
-        ...rounds.map((r) => ({ key: `round:${r.id}`, label: r.name, title: `${formatShort(r.start)} – ${formatShort(r.end)}` })),
+        ...parts.map((r) => ({ key: `round:${r.id}`, label: r.name, title: `${formatShort(r.start)} – ${formatShort(r.end)}` })),
         { key: 'games', label: 'Total', title: `All games in ${selected.name}` },
       ]
     : [{ key: 'games', label: 'Games', title: `Games in ${selected.name} (${formatShort(selected.start)} – ${formatShort(selected.end)})` }];
@@ -90,8 +90,9 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
   const activeSort = sort.key === 'team' || numericKeys.includes(sort.key) ? sort : defaultSort;
 
   const light = useMemo(
-    () => rankTeams(data.schedule, teamIds, isAll ? state.periods : [{ start: selected.start, end: selected.end }]),
-    [data.schedule, teamIds, selected, isAll, state.periods],
+    () => rankTeams(data.schedule, teamIds, parts ? parts.map((w) => ({ start: w.start, end: w.end })) : [{ start: selected.start, end: selected.end }]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.schedule, teamIds, selected, windows, playoffWindows],
   );
   const lightBy = new Map(light.map((r) => [r.team, r.lightNight]));
 
@@ -101,7 +102,7 @@ function TeamRankings({ onGoRoster }: { onGoRoster: () => void }) {
       light: lightBy.get(team) ?? 0,
       mine: byTeam.get(team)?.length ?? 0,
     };
-    if (isAll) for (const r of rounds) values[`round:${r.id}`] = gamesIn(team, r);
+    if (parts) for (const r of parts) values[`round:${r.id}`] = gamesIn(team, r);
     return { team, values };
   });
   const sorted = sortTeamRows(rows, activeSort, ['games', 'light']);

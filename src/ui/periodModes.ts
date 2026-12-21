@@ -20,6 +20,18 @@ export const DEFAULT_PERIOD_MODE: PeriodMode = 'week';
  * and a round saved by an older visit (the old default, Round 1) does not override it.
  */
 export const FULL_PLAYOFFS_ID = 'all';
+/** The Custom period mode's optional combined window ("Total"): the union of the unique dates of every complete custom period (2026-12-22: shown as its own column after the individual periods). */
+export const CUSTOM_TOTAL_ID = 'custom-total';
+/** True when any two of these date ranges (inclusive ISO dates) share a calendar date; the Total counts such dates once. */
+export function periodsOverlap(ranges: readonly { start: string; end: string }[]): boolean {
+  const sorted = [...ranges].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  let reach = '';
+  for (const r of sorted) {
+    if (reach && r.start <= reach) return true;
+    if (r.end > reach) reach = r.end;
+  }
+  return false;
+}
 /** The selection to use: in Playoffs the round chosen this session, else Full Playoffs; any other mode uses the saved selection as before. */
 export const periodSelection = (mode: PeriodMode, chosenRound: string | null, saved: string): string => (mode === 'playoffs' ? chosenRound ?? FULL_PLAYOFFS_ID : saved);
 /** A round button or Lineup card pressed while in Playoffs is a deliberate choice for the session; a selection made in another mode is not a round. */
