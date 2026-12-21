@@ -2843,6 +2843,39 @@ try {
     console.log('trade lab OK: builder (Drop = the whole roster on the page, Add = search, no inner scroll area, Simulate Trade needs an add and a drop) and results (Games in Your Lineup Current / Proposed / Change matching the table; Projected Production = rate x each player\'s own remaining games, each player\'s calculation line, multi-player totals equal to the sum of the players; goalies named with nothing after the name and never projected; 15D and 7D windows change production but not games, no-7D-games player reads n/a; remaining games on This Week / Next Week; Edit Trade keeps the selection and the window); no info icons anywhere; no sideways scrolling at 1280, 390 and 360px; the saved roster is untouched');
   }
 
+  // Add New Opponent reachability (2026-12-22): the sticky stage bar used to cover the two opponent choices on short or narrow phones, so a tap landed on Set Lineups. On phones the bar now scrolls with the page.
+  // A real tap is a click at the button's own coordinates with no scrolling first: the first tap must flip the choice, again and again, and nothing else (no stage change) may receive it.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const seeded = { ...saved, periodsReviewed: true, matchup: undefined, tradeSim: undefined, league: { ...saved.league, rosterSize: Math.max(saved.league?.rosterSize ?? 0, saved.roster.length + 8, 12) } };
+    for (const [w, h] of [[390, 844], [360, 640], [320, 568], [390, 500], [560, 700]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true });
+      await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, seeded]);
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
+      await pg.getByRole('button', { name: 'Add New Opponent' }).waitFor({ timeout: 30_000 });
+      const stage = () => pg.evaluate(() => [...document.querySelectorAll('.mp-stages button[aria-pressed=true]')].map((b) => b.textContent.trim()).join('|'));
+      const before = await stage();
+      const tap = async (name) => {
+        const b = pg.getByRole('button', { name, exact: true });
+        const r = await b.evaluate((el) => { const x = el.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return { x: x.left + x.width / 2, y: x.top + x.height / 2, vh: innerHeight, top: x.top, bottom: x.bottom, self: hit === el || el.contains(hit), hit: hit?.className?.toString() ?? hit?.tagName }; });
+        if (r.bottom > r.vh || r.top < 0) { await b.evaluate((el) => el.scrollIntoView({ block: 'center' })); return tap(name); } // off screen: the user scrolls to it first, then taps
+        if (!r.self) fail(`${name} at ${w}x${h} is covered by "${r.hit}" at its own coordinates`);
+        await pg.mouse.click(r.x, r.y);
+        return r;
+      };
+      for (const [name, other] of [['Add New Opponent', 'Select Existing Opponent'], ['Select Existing Opponent', 'Add New Opponent'], ['Add New Opponent', 'Select Existing Opponent'], ['Add New Opponent', 'Select Existing Opponent']]) {
+        await tap(name);
+        if ((await pg.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')) !== 'true') fail(`the tap on ${name} at ${w}x${h} did not choose it`);
+        if ((await pg.getByRole('button', { name: other, exact: true }).getAttribute('aria-pressed')) === 'true') fail(`${other} stayed chosen after ${name} at ${w}x${h}`);
+        if (name === 'Add New Opponent' && !(await pg.getByLabel('Opponent name').count())) fail(`Add New Opponent at ${w}x${h} did not show the opponent name field`);
+      }
+      if ((await stage()) !== before) fail(`a tap on the opponent choices changed the stage at ${w}x${h} (${before} → ${await stage()})`);
+      if (w <= 560 && (await pg.evaluate(() => getComputedStyle(document.querySelector('.mp .tl-cta')).position)) !== 'static') fail(`the Matchup Planner stage bar is sticky on a ${w}px phone`);
+      await ctx.close();
+    }
+    console.log('Add New Opponent reachability OK: at 390x844, 360x640, 320x568, 390x500 and 560x700 a coordinate tap flips Add New / Select Existing Opponent every time, nothing covers them and the stage does not change');
+  }
   // Matchup Planner (2026-12-10, Testing): three stages (opponent roster, opponent daily lineup, results), This Week default, last simulation kept across navigation and refresh. Runs in throwaway
   // browser contexts on this site's own origin; nothing is sent anywhere.
   {

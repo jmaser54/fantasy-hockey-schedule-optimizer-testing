@@ -625,6 +625,8 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .tl-cta-text { font-size: 14px; }
 .tl-simulate { font-size: 16px; font-weight: 700; padding: 10px 22px; min-height: 44px; margin-left: auto; }
 @media (max-width: 480px) { .tl-simulate { width: 100%; } }
+/* Matchup Planner (2026-12-22): on phones the stage bar (Set Lineups) scrolls with the page instead of sticking over it. Stuck at the bottom it covered the Add New Opponent / Select Existing Opponent buttons on short or narrow screens (a tap landed on Set Lineups). Trade Lab keeps its sticky bar. */
+@media (max-width: 560px) { .mp .tl-cta { position: static; box-shadow: none; } }
 .trade-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: stretch; }
 .ts-side { border-radius: 8px; padding: 6px 12px; display: grid; gap: 2px; align-content: start; min-width: 0; }
 .ts-out { background: var(--bad-soft); }
