@@ -27,6 +27,13 @@ Vite + React + TypeScript single-page app, deployed to GitHub Pages. The canonic
 - This dev container can't reach the NHL/ESPN APIs, `github.io`, `playoffplanner.com` or `formspree.io`. Live checks happen only in the GitHub Actions smoke test.
 - Copy in the Lineup heading, the Roster tab and the paste label is asserted by `scripts/smoke-test.mjs`. Update it if you change that copy.
 
+## Recurring regression categories (details: `docs/PROJECT_SOURCE_OF_TRUTH.md` §G 28-32, `docs/COPY_INVENTORY.md`)
+- **UI copy and capitalization:** follow the standard in the source of truth (§B "Terminology and copy": Title Case for labels, sentence case for prose, "Sort and Filter by" the only exception). Search `src`, `scripts` and `docs` for every old string, update the tests and smoke assertions in the same commit, and keep a visible label and its ARIA label consistent. Don't invent new exceptions; propose them.
+- **Filters:** Regular mode filters counting stats on regular totals, Normalized mode on per-game values, every condition must match (AND). A copy or layout change must not alter this; run `src/domain/statFilters.test.ts` and `src/ui/filtersPanel.test.tsx`. Position filtering is single-select today; multi-select needs its own tests.
+- **Removed things stay removed:** before a merge or port, search for sections, controls, columns, badges and toasts that were removed on purpose (`src/ui/removedControls.test.ts`, `routineToasts.test.ts`); add to those guards when you remove something.
+- **Shared components:** list a shared component's consumers before changing it, keep page-specific wording in props, and verify every consumer, not only the page named in the request.
+- **Tests and real data:** never assert an outcome that depends on changing real NHL data (the refresh workflow runs `npm test` before fetching, so such a test blocks data refreshes); use fixtures.
+
 ## Git and deployment
 - This is the **testing repo** (`jmaser54/fantasy-hockey-schedule-optimizer-testing`). Work on its default branch `main` unless told otherwise; the live repo uses `claude/practical-faraday-ti8p02`.
 - **Every push to the default branch redeploys that repo's site** (here, the testing site) (`.github/workflows/deploy-pages.yml`), and CI runs on every push.
