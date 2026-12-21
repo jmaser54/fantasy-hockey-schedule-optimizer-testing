@@ -24,9 +24,9 @@ import { windowedGoalieLine } from './windowStats.ts';
 export type RateBasis = 'season' | 'last-season' | 'days' | 'range';
 export const RATE_BASES: { id: RateBasis; label: string }[] = [
   { id: 'season', label: 'Season' },
-  { id: 'last-season', label: 'Last season' },
-  { id: 'days', label: 'Last X days' },
-  { id: 'range', label: 'Custom range' },
+  { id: 'last-season', label: 'Last Season' },
+  { id: 'days', label: 'Last X Days' },
+  { id: 'range', label: 'Custom Range' },
 ];
 // The window rules live in statWindow.ts (shared with the Stats Normalizer); these are the names the production controls have always used.
 export const CUSTOM_DAYS_DEFAULT = WINDOW_DAYS_DEFAULT;

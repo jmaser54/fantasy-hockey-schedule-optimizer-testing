@@ -56,8 +56,8 @@ function mount(state: AppState = world(), extra: Player[] = []) {
   const r = render(<Host initial={state} box={box} extra={extra}><EvaluatorView page="rankings" onGoRoster={vi.fn()} /></Host>);
   return { box: box as HarnessBox, r };
 }
-const ready = () => screen.findByLabelText('Player pool');
-const pool = () => screen.getByLabelText('Player pool') as HTMLSelectElement;
+const ready = () => screen.findByLabelText('Fantasy Team');
+const pool = () => screen.getByLabelText('Fantasy Team') as HTMLSelectElement;
 const choose = (v: string) => fireEvent.change(pool(), { target: { value: v } });
 /** Rows of the rankings table (pinned rows included), each with its player name, shading and text. */
 const rows = () => {
@@ -82,7 +82,7 @@ const pos = (label: string) => {
 /** Adds "GP ≥ n" (what Min GP n was before 2026-12-17). */
 const addGpAtLeast = (n: string) => {
   openFilters();
-  fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
   const count = screen.getAllByLabelText(/^Condition \d+: value$/).length;
   fireEvent.change(screen.getByLabelText(`Condition ${count}: statistic`), { target: { value: 'gp' } });
   fireEvent.change(screen.getByLabelText(`Condition ${count}: comparison`), { target: { value: 'gte' } });
@@ -182,10 +182,10 @@ describe('paging never hides a team’s players', () => {
     mount(big(), long);
     await ready();
     expect(names()).toHaveLength(50);
-    expect(screen.getByRole('button', { name: /^Show \d+ more/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Show \d+ More/ })).toBeTruthy();
     choose('opp:t9');
     expect(names()).toHaveLength(60);
-    expect(screen.queryByRole('button', { name: /^Show \d+ more/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Show \d+ More/ })).toBeNull();
   });
   it('My Team shows every player too, however many', async () => {
     let s = big();
@@ -194,7 +194,7 @@ describe('paging never hides a team’s players', () => {
     await ready();
     choose('me');
     expect(names()).toHaveLength(64); // a, b, c, gk and the 60
-    expect(screen.queryByRole('button', { name: /^Show \d+ more/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Show \d+ More/ })).toBeNull();
   });
 });
 
@@ -245,7 +245,7 @@ describe('filters are the user’s, not the pool’s', () => {
       expect(conditionValues(), v).toEqual([]);
     }
   });
-  it('a chosen GP condition, position, stat group, benchmark and pins survive pool changes; the condition lasts the app session only', async () => {
+  it('a chosen GP condition, position, stat group, benchmark and pins survive pool changes; the condition is saved with them', async () => {
     const { box, r } = mount();
     await ready();
     addGpAtLeast('10');
@@ -265,7 +265,7 @@ describe('filters are the user’s, not the pool’s', () => {
     expect(names()).toEqual(['Xavier Xu', 'Yuri Young']); // GP ≥ 10 keeps y (10 GP); the goalie is out of the C view
     choose('opp:t2');
     expect(names()).toEqual(['Zane Zed']); // w has 5 GP
-    // Leaving and coming back in the same app session keeps the condition (in memory); a new session (page load) starts with none, while the saved pool stays.
+    // Leaving and coming back keeps the condition, and so does a new page load (the filters are saved since 2026-12-22: a browser refresh must not clear them); the saved pool stays too.
     r.unmount();
     const again = mount(box.state);
     await ready();
@@ -275,7 +275,7 @@ describe('filters are the user’s, not the pool’s', () => {
     resetFilterSession();
     mount(box.state);
     await ready();
-    expect(conditionValues()).toEqual([]);
+    expect(conditionValues()).toEqual(['10']);
     expect(pool().value).toBe('opp:t2');
   });
 });

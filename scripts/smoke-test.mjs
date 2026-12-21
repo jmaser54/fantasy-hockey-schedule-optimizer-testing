@@ -30,7 +30,7 @@ async function setMinGp(p, n) {
   const remove = p.getByRole('button', { name: /^Remove condition / });
   while (await remove.count()) await remove.first().click();
   if (String(n) !== '0') {
-    await p.getByRole('button', { name: '+ Add condition' }).click();
+    await p.getByRole('button', { name: '+ Add Condition' }).click();
     await p.getByLabel('Condition 1: value').fill(String(n));
   }
 }

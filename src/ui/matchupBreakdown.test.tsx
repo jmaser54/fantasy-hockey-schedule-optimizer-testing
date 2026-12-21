@@ -137,7 +137,7 @@ describe('category breakdowns', () => {
     state.logs.set(21, gLog(21, [gRow('p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])]));
     state.logs.set(22, gLog(22, [gRow('p', [1, 0, 1, 0, 20, 30, 10, 3600, 0])]));
     simulate(D1);
-    click('Show how Save percentage is calculated');
+    click('Show how Save Percentage is calculated');
     const text = breakdown().textContent!;
     expect(text).toMatch(/Gus Keeper/);
     expect(text).toMatch(/30 saves ÷ 32 shots against = 0\.938/);
@@ -149,7 +149,7 @@ describe('category breakdowns', () => {
   it('GAA: goals against x 3,600 over seconds on ice; a per-game category shows total over games played', () => {
     state.logs.set(21, gLog(21, [gRow('p', [1, 1, 0, 0, 30, 32, 2, 3600, 0])]));
     simulate(D1);
-    click('Show how Goals-against average is calculated');
+    click('Show how Goals-Against Average is calculated');
     expect(breakdown().textContent).toMatch(/2 goals against × 3,600 ÷ 3,600 s on ice = 2\.00/);
     click('Show how Wins is calculated');
     expect(breakdown().textContent).toMatch(/Wins: 1(?!\d| ÷)/); // the sum of the actual wins, in the scoreboard's unit
@@ -194,7 +194,7 @@ describe('markers, orientation and the missing-player explanation', () => {
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'gx'] } }));
     click('Lineups');
     click('Simulate Matchup');
-    click('Last season');
+    click('Last Season');
     const flagged = [...document.querySelectorAll('.tcs-table .tcs-flag')];
     expect(flagged.length).toBeGreaterThan(0);
     for (const f of flagged) {
@@ -269,23 +269,23 @@ describe('period bar and the kept production-rate choice', () => {
     click('Simulate Matchup');
     const pressed = () => screen.getAllByRole('button').filter((b) => b.closest('.impact-window') && b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
     expect(pressed()).toEqual(['Season']); // the default for a new session
-    click('Last season');
+    click('Last Season');
     rerender(<Shell show={false} />); // navigate away
     rerender(<Shell show />); // and back
-    expect(pressed()).toEqual(['Last season']);
-    click('Last X days');
+    expect(pressed()).toEqual(['Last Season']);
+    click('Last X Days');
     fireEvent.change(screen.getByLabelText('Last X days: number of days'), { target: { value: '14' } });
     rerender(<Shell show={false} />);
     rerender(<Shell show />);
-    expect(pressed()).toEqual(['Last X days']);
+    expect(pressed()).toEqual(['Last X Days']);
     expect((screen.getByLabelText('Last X days: number of days') as HTMLInputElement).value).toBe('14');
     expect(held).toMatchObject({ basis: 'days', customDays: 14 });
-    click('Custom range');
+    click('Custom Range');
     fireEvent.change(screen.getByLabelText('Custom range: from date'), { target: { value: '2027-02-10' } });
     fireEvent.change(screen.getByLabelText('Custom range: to date'), { target: { value: '2027-02-20' } });
     rerender(<Shell show={false} />);
     rerender(<Shell show />);
-    expect(pressed()).toEqual(['Custom range']);
+    expect(pressed()).toEqual(['Custom Range']);
     expect((screen.getByLabelText('Custom range: from date') as HTMLInputElement).value).toBe('2027-02-10');
     expect((screen.getByLabelText('Custom range: to date') as HTMLInputElement).value).toBe('2027-02-20');
     // a genuinely new matchup returns to the default

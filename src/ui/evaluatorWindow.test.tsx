@@ -82,7 +82,7 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     mount(page);
     await screen.findByLabelText('Season');
     const t = optionTexts();
-    expect(t.slice(-2)).toEqual(['Last X days', 'Custom range']);
+    expect(t.slice(-2)).toEqual(['Last X Days', 'Custom Range']);
     expect(t.length).toBe(1 + HISTORICAL_SEASONS.length + 2);
   });
 
@@ -94,7 +94,7 @@ describe.each<EvaluatorPage>(['roster', 'rankings'])('Stats Normalizer windows, 
     expect(optionTexts().some((x) => /Last X days|Custom range/.test(x))).toBe(false);
     expect(loadGameLog).not.toHaveBeenCalled();
     pickSeason(file.season);
-    await waitFor(() => expect(optionTexts().slice(-2)).toEqual(['Last X days', 'Custom range']));
+    await waitFor(() => expect(optionTexts().slice(-2)).toEqual(['Last X Days', 'Custom Range']));
   });
 
   it('Last X days defaults to 30, ends on the latest complete night (inclusive), and shows the window’s games', async () => {
@@ -173,7 +173,7 @@ describe('statistical conditions follow the selected season or window (2026-12-1
     await screen.findByLabelText('Season');
     await waitFor(() => expect(gpOf('Carl Cole')).toBe('8'));
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
     fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '10' } });
     await waitFor(() => expect(screen.queryByText('Carl Cole')).toBeNull());
     expect(gpOf('Bruno Baker')).toBe('12');

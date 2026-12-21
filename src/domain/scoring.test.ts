@@ -32,8 +32,8 @@ describe('scoring categories (2026-11-29: STP, DEF, ATOI added)', () => {
   });
   it('the default labels are the existing category labels, with no duplicates', () => {
     const label = (list: readonly { id: string; label: string }[], id: string) => list.find((c) => c.id === id)!.label;
-    expect(DEFAULT_SCORING.skater.map((c) => label(SKATER_CATEGORIES, c))).toEqual(['Goals', 'Assists', 'Power-play points', 'Short-handed points', 'Shots on goal', 'Hits', 'Blocked shots']);
-    expect(DEFAULT_SCORING.goalie.map((c) => label(GOALIE_CATEGORIES, c))).toEqual(['Wins', 'Save percentage', 'Goals-against average', 'Shutouts']);
+    expect(DEFAULT_SCORING.skater.map((c) => label(SKATER_CATEGORIES, c))).toEqual(['Goals', 'Assists', 'Power-Play Points', 'Short-Handed Points', 'Shots on Goal', 'Hits', 'Blocked Shots']);
+    expect(DEFAULT_SCORING.goalie.map((c) => label(GOALIE_CATEGORIES, c))).toEqual(['Wins', 'Save Percentage', 'Goals-Against Average', 'Shutouts']);
     expect(new Set(DEFAULT_SCORING.skater).size).toBe(7);
     expect(new Set(DEFAULT_SCORING.goalie).size).toBe(4);
   });

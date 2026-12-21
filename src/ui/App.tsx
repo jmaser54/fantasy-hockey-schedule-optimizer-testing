@@ -47,11 +47,11 @@ const TABS = [
   { id: 'grid', label: 'Grid' },
   { id: 'lineup', label: 'Lineup' },
 ] as const;
-/** Player Evaluator's destinations (no period bar). */
-const EVALUATOR_TABS = [
-  { id: 'evaluator', label: 'My Players' },
-  { id: 'player-rankings', label: 'Player Rankings' },
-] as const;
+/**
+ * The Stats Normalizer's destination (no period bar). My Players was removed on 2026-12-22 (owner decision, Confirmed): Player Rankings already offers the Fantasy Team filter. An old #evaluator link
+ * opens Player Rankings (see `tabFromHash`).
+ */
+const EVALUATOR_TABS = [{ id: 'player-rankings', label: 'Player Rankings' }] as const;
 /**
  * Teams (Batch 1, 2026-12-13): the home of persistent team management, between Trade Lab and Settings. My Team is the roster page that used to be Settings' My Roster tab; it keeps the id `roster`
  * so #roster (old links, bookmarks, the app's own callers) opens it. Opponent Teams is a placeholder until opponent records exist.
@@ -73,14 +73,14 @@ const isTeamsTab = (t: TabId) => TEAMS_TABS.some((e) => e.id === t);
 const isSettingsTab = (t: TabId) => SETTINGS_TABS.some((e) => e.id === t);
 const isTradeTab = (t: TabId) => TRADE_TABS.some((e) => e.id === t);
 /** The pages where a Player Card may change My Team (an allow-list: Matchup Planner, Trade Lab and any page not listed offer no roster action). */
-const CARD_ACTION_TABS: readonly string[] = ['rankings', 'grid', 'lineup', 'evaluator', 'player-rankings', 'roster'];
+const CARD_ACTION_TABS: readonly string[] = ['rankings', 'grid', 'lineup', 'player-rankings', 'roster'];
 const isMatchupTab = (t: TabId) => MATCHUP_TABS.some((e) => e.id === t);
 
 /** The product areas (primary navigation), in this order; each shows its own destinations beneath. */
 type AreaId = 'planner' | 'evaluator' | 'matchup' | 'trades' | 'teams' | 'settings';
 export const AREAS: { id: AreaId; label: string; first: TabId }[] = [
   { id: 'planner', label: 'Games Optimizer', first: 'rankings' },
-  { id: 'evaluator', label: 'Stats Normalizer', first: 'evaluator' },
+  { id: 'evaluator', label: 'Stats Normalizer', first: 'player-rankings' },
   { id: 'matchup', label: 'Matchup Planner', first: 'matchup' },
   { id: 'trades', label: 'Trade Lab', first: 'trades' },
   { id: 'teams', label: 'Teams', first: 'roster' },
@@ -93,6 +93,7 @@ const isAboutHash = () => globalThis.location?.hash === '#about';
 
 function tabFromHash(): TabId {
   const h = globalThis.location?.hash.replace('#', '');
+  if (h === 'evaluator') return 'player-rankings';
   return (ALL_TABS.find((t) => t.id === h)?.id ?? 'rankings') as TabId;
 }
 
@@ -342,7 +343,7 @@ export function App() {
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
             {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} rateChoice={mpRate} onRateChoice={setMpRate} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
-            {!about && isEvaluatorTab(tab) && <EvaluatorView page={tab === 'player-rankings' ? 'rankings' : 'roster'} onGoRoster={() => go('roster')} />}
+            {!about && isEvaluatorTab(tab) && <EvaluatorView page="rankings" onGoRoster={() => go('roster')} />}
           </Ready>
         )}
         </div>

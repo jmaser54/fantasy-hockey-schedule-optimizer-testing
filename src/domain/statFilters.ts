@@ -91,22 +91,6 @@ export interface FilterContext {
   goalieCategories: readonly GoalieCategory[];
 }
 
-/** One short sentence for the panel: what counting-stat conditions are compared against right now. */
-export function measureSentence(m: FilterMeasure): string {
-  switch (m.kind) {
-    case 'actual':
-      return m.benchmark === 'actuals' ? 'Counting stats filter on actual totals.' : 'Counting stats filter on regular totals (Sort by: Regular).';
-    case 'per-game':
-      return 'Counting stats filter on per-game values (Sort by: Normalized).';
-    case 'per-60':
-      return 'Counting stats filter on per-60-minute values (Sort by: Normalized).';
-    case 'scaled':
-      return `Counting stats filter on values normalized to ${m.gamesPlayed} GP (Sort by: Normalized).`;
-    case 'unavailable':
-      return 'Counting stats have no normalized values: choose a benchmark.';
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Metrics
 
@@ -144,10 +128,10 @@ const SHORT: Partial<Record<StatKey, string>> = {
 };
 const LABEL = new Map(STAT_DEFINITIONS.map((d) => [d.key, d.label]));
 
-const GP: FilterMetric = { id: 'gp', label: 'Games played', short: 'GP', group: 'General', unit: 'games', scaled: false, appliesTo: 'all', decimals: 0, value: (s) => s.gamesPlayed };
+const GP: FilterMetric = { id: 'gp', label: 'Games Played', short: 'GP', group: 'General', unit: 'games', scaled: false, appliesTo: 'all', decimals: 0, value: (s) => s.gamesPlayed };
 // Time on ice (the requested analysis filter): always offered, reported as an average per game (seconds), entered and compared in minutes.
 const TOI: FilterMetric = {
-  id: 'toiPerGame', label: 'Time on ice per game', short: 'TOI', group: 'General', unit: 'minutes', scaled: false, appliesTo: 'skater', decimals: 2,
+  id: 'toiPerGame', label: 'Average Time on Ice', short: 'TOI', group: 'General', unit: 'minutes', scaled: false, appliesTo: 'skater', decimals: 2,
   value: (s) => { const v = skaterValue(s, 'toiPerGame'); return v === null ? null : v / 60; },
 };
 
@@ -157,14 +141,14 @@ const skaterMetric = (k: StatKey): FilterMetric => ({
 
 type GoalieMetricSpec = { label: string; short: string; unit: MetricUnit; decimals: number; pick: (v: GoalieFilterValues) => number | null };
 const GOALIE_METRICS: Record<GoalieCategory, GoalieMetricSpec> = {
-  gs: { label: 'Games started', short: 'GS', unit: 'count', decimals: 0, pick: (v) => v.gs ?? null },
+  gs: { label: 'Games Started', short: 'GS', unit: 'count', decimals: 0, pick: (v) => v.gs ?? null },
   w: { label: 'Wins', short: 'W', unit: 'count', decimals: 0, pick: (v) => v.w },
   l: { label: 'Losses', short: 'L', unit: 'count', decimals: 0, pick: (v) => v.l },
-  otl: { label: 'Overtime losses', short: 'OTL', unit: 'count', decimals: 0, pick: (v) => v.otl },
+  otl: { label: 'Overtime Losses', short: 'OTL', unit: 'count', decimals: 0, pick: (v) => v.otl },
   sv: { label: 'Saves', short: 'SV', unit: 'count', decimals: 0, pick: (v) => v.sv },
-  ga: { label: 'Goals against', short: 'GA', unit: 'count', decimals: 0, pick: (v) => v.ga },
-  svpct: { label: 'Save percentage', short: 'SV%', unit: 'percent', decimals: 1, pick: (v) => (v.svpct === null ? null : v.svpct * 100) },
-  gaa: { label: 'Goals-against average', short: 'GAA', unit: 'average', decimals: 2, pick: (v) => v.gaa },
+  ga: { label: 'Goals Against', short: 'GA', unit: 'count', decimals: 0, pick: (v) => v.ga },
+  svpct: { label: 'Save Percentage', short: 'SV%', unit: 'percent', decimals: 1, pick: (v) => (v.svpct === null ? null : v.svpct * 100) },
+  gaa: { label: 'Goals-Against Average', short: 'GAA', unit: 'average', decimals: 2, pick: (v) => v.gaa },
   so: { label: 'Shutouts', short: 'SO', unit: 'count', decimals: 0, pick: (v) => v.so },
 };
 const goalieMetric = (c: GoalieCategory): FilterMetric => {

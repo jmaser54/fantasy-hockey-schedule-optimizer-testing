@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CONDITION_OPERATORS, filterMetrics, measureKey, measureSentence, newCondition, parseThreshold, unitLabel, type ConditionOperator, type FilterContext, type MetricGroup, type StatCondition } from '../domain/statFilters.ts';
+import { CONDITION_OPERATORS, filterMetrics, measureKey, newCondition, parseThreshold, unitLabel, type ConditionOperator, type FilterContext, type MetricGroup, type StatCondition } from '../domain/statFilters.ts';
 import type { Team } from '../domain/types.ts';
 
 /**
@@ -70,7 +70,7 @@ export function FiltersPanel({ screen, chips, onReset, children }: { screen: 'ra
         {children}
         <div className="filters-actions">
           <button type="button" className="btn small" disabled={chips.length === 0} onClick={onReset}>
-            Reset filters
+            Reset Filters
           </button>
         </div>
       </div>
@@ -83,9 +83,9 @@ export function TeamField({ teams, value, onChange }: { teams: readonly Team[]; 
   const sorted = [...teams].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <label className="field filters-field">
-      <span className="small muted">Team</span>
-      <select aria-label="NHL team" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="">All teams</option>
+      <span className="small muted">NHL Team</span>
+      <select aria-label="NHL Team" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">All Teams</option>
         {sorted.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
@@ -113,7 +113,7 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
   };
   return (
     <div className="field filters-field conds" role="group" aria-label="Statistical conditions">
-      <span className="small muted">Stat conditions</span>
+      <span className="small muted">Stat Conditions</span>
       {conditions.map((c, i) => {
         const n = i + 1;
         const bad = c.value.trim() !== '' && parseThreshold(c.value) === null;
@@ -149,9 +149,10 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
       })}
       <div className="cond-foot">
         <button type="button" className="btn small" onClick={() => onChange([...conditions, newCondition('gp', 'gte', '', key)])}>
-          + Add condition
+          + Add Condition
         </button>
-        <span className="small muted cond-basis">{measureSentence(ctx.measure)} Every condition must match.</span>
+        {/* Warning only (the explanatory sentences about benchmarks and modes were removed 2026-12-22): without a benchmark the counting-stat conditions have nothing to compare. */}
+        {ctx.measure.kind === 'unavailable' && <span className="small muted cond-basis">Counting stats have no normalized values: choose a benchmark.</span>}
       </div>
     </div>
   );

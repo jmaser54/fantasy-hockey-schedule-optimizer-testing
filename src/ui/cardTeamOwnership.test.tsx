@@ -115,10 +115,10 @@ describe('the Stats Normalizer player card names the fantasy team (Batch C)', ()
 describe('team names never appear in the player rows', () => {
   it('no owner column and no team name in any row, in any pool', async () => {
     mount();
-    await screen.findByLabelText('Player pool');
+    await screen.findByLabelText('Fantasy Team');
     const table = () => document.querySelector('.sh-scroll table')!.textContent!;
     for (const pool of ['all', 'me', 'opp:t1', 'opp:t2']) {
-      fireEvent.change(screen.getByLabelText('Player pool'), { target: { value: pool } });
+      fireEvent.change(screen.getByLabelText('Fantasy Team'), { target: { value: pool } });
       expect(table(), pool).not.toMatch(/Dave|Beta|Ducks|Owner/);
     }
     const heads = [...document.querySelectorAll('.sh-strip thead th')].map((t) => t.textContent);

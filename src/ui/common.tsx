@@ -160,7 +160,7 @@ export function PlayerSearch(props: {
 }
 
 export function Delta({ value }: { value: number }) {
-  if (value === 0) return <span className="muted">+0</span>;
+  if (value === 0) return <span className="impact-even">0</span>; // exactly no change: unsigned and neutral, never "+0"
   return <span className={value > 0 ? 'delta-pos' : 'delta-neg'}>{value > 0 ? `+${value}` : `−${-value}`}</span>;
 }
 

@@ -16,7 +16,7 @@ import { leaveText, overLimit } from '../domain/rosterResolve.ts';
  * A team's name, edited in place: saved when the field loses focus or Enter is pressed, restored by Escape. Presentational (name, placeholder and `onSave` come from the caller), so the
  * same field can head an opponent's page later.
  */
-export function TeamNameField({ name, placeholder, onSave, label = 'Team name', id = 'team-name-input' }: { name: string; placeholder: string; /** Returning false means the name was refused: the field goes back to the saved name. */ onSave: (name: string) => boolean | void; label?: string; id?: string }) {
+export function TeamNameField({ name, placeholder, onSave, label = 'Team Name', id = 'team-name-input' }: { name: string; placeholder: string; /** Returning false means the name was refused: the field goes back to the saved name. */ onSave: (name: string) => boolean | void; label?: string; id?: string }) {
   const [draft, setDraft] = useState(name);
   useEffect(() => setDraft(name), [name]);
   const cancelled = useRef(false);
@@ -209,7 +209,7 @@ export function OpponentTeamsView() {
                 type="text"
                 aria-label="New team"
                 value={draft}
-                placeholder="Team name"
+                placeholder="Team Name"
                 maxLength={TEAM_NAME_MAX}
                 autoComplete="off"
                 autoFocus={!noTeams}
@@ -274,7 +274,7 @@ function RenameRow({ name, onSave, onDone }: { name: string; onSave: (name: stri
       <input
         className="opp-field"
         type="text"
-        aria-label="Team name"
+        aria-label="Team Name"
         value={draft}
         maxLength={TEAM_NAME_MAX}
         autoComplete="off"

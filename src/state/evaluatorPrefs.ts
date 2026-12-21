@@ -1,6 +1,7 @@
 import { HISTORICAL_SEASONS } from '../data/format.ts';
 import { WINDOW_DAYS_DEFAULT, parseWindowDays } from '../domain/statWindow.ts';
 import { DEFAULT_BENCHMARK, DEFAULT_RANKING_MIN_GP, SEASON_GAMES, type BenchmarkChoice } from '../domain/evaluator.ts';
+import { CONDITION_OPERATORS, NO_ROW_FILTERS, type RowFilters, type StatCondition } from '../domain/statFilters.ts';
 
 /**
  * Player Evaluator preferences: pinned players (which also serve as the comparison players, 2026-12-01), the selected benchmark, the rankings'
@@ -53,14 +54,27 @@ export interface EvaluatorPrefs {
    * that was deleted shows as All Players; the saved value is kept as it was.
    */
   pool: string;
+  /**
+   * Stats Normalizer filters (2026-12-22, Confirmed: they survive a browser refresh and clear only through the app's own reset / clear controls): the Position selection
+   * (several allowed; empty = All), the NHL team and the statistical conditions, and the two modes the conditions are written under (Sort by, Stat Display). Saved with the
+   * rest of these preferences, so a reload restores them before the first paint.
+   */
+  positions: PositionCode[];
+  filters: RowFilters;
+  sortBasis: 'actual' | 'normalized';
+  statDisplay: 'both' | 'actual' | 'normalized';
 }
+
+/** A position in the Position filter: the NHL skater codes (C, L, R, D) and G. */
+export type PositionCode = 'C' | 'L' | 'R' | 'D' | 'G';
+export const POSITION_CODES: readonly PositionCode[] = ['C', 'L', 'R', 'D', 'G'];
 
 export type StatsWindowKind = 'days' | 'range';
 
 export type HistoricalBasis = 'full-season' | 'per-game';
 
 export function defaultEvaluatorPrefs(): EvaluatorPrefs {
-  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season', window: null, windowDays: WINDOW_DAYS_DEFAULT, windowFrom: '', windowTo: '', pool: 'all' };
+  return { version: EVALUATOR_PREFS_VERSION, pinned: [], benchmark: DEFAULT_BENCHMARK, minGamesPlayed: DEFAULT_RANKING_MIN_GP, season: null, historicalBasis: 'full-season', window: null, windowDays: WINDOW_DAYS_DEFAULT, windowFrom: '', windowTo: '', pool: 'all', positions: [], filters: NO_ROW_FILTERS, sortBasis: 'actual', statDisplay: 'both' };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -103,7 +117,23 @@ export function parseEvaluatorPrefs(raw: string | null): EvaluatorPrefs {
   const windowFrom = typeof data.windowFrom === 'string' ? data.windowFrom : '';
   const windowTo = typeof data.windowTo === 'string' ? data.windowTo : '';
   const pool = typeof data.pool === 'string' && (data.pool === 'all' || data.pool === 'me' || (data.pool.startsWith('opp:') && data.pool.length > 4 && data.pool.length < 80)) ? data.pool : 'all';
-  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis, window, windowDays, windowFrom, windowTo, pool };
+  const positions = Array.isArray(data.positions) ? POSITION_CODES.filter((c) => (data.positions as unknown[]).includes(c)) : [];
+  const sortBasis = data.sortBasis === 'normalized' ? 'normalized' : 'actual';
+  const statDisplay = data.statDisplay === 'actual' || data.statDisplay === 'normalized' ? data.statDisplay : 'both';
+  return { ...base, pinned, benchmark, minGamesPlayed, season, historicalBasis, window, windowDays, windowFrom, windowTo, pool, positions, filters: loadFilters(data.filters), sortBasis, statDisplay };
+}
+
+/** Tolerant: a team that is not a short string, or a condition that is not complete, is dropped; nothing else is guessed. */
+function loadFilters(v: unknown): RowFilters {
+  if (!isObj(v)) return NO_ROW_FILTERS;
+  const team = typeof v.team === 'string' && v.team.length > 0 && v.team.length < 12 ? v.team : null;
+  const ops = new Set<string>(CONDITION_OPERATORS.map((o) => o.id));
+  const conditions: StatCondition[] = (Array.isArray(v.conditions) ? v.conditions : []).flatMap((c): StatCondition[] =>
+    isObj(c) && typeof c.id === 'string' && c.id.length < 40 && typeof c.metric === 'string' && c.metric.length < 40 && typeof c.op === 'string' && ops.has(c.op) && typeof c.value === 'string' && c.value.length <= 8
+      ? [{ id: c.id, metric: c.metric, op: c.op as StatCondition['op'], value: c.value, ...(typeof c.measure === 'string' && c.measure.length < 60 ? { measure: c.measure } : {}) }]
+      : [],
+  ).slice(0, 20);
+  return { team, conditions };
 }
 
 /**
@@ -127,7 +157,7 @@ export function togglePin(prefs: EvaluatorPrefs, nhlId: number): EvaluatorPrefs 
 }
 
 /** What can be saved: the window fields are optional so a caller that predates them (a saved-prefs fixture) still works; absent ones are saved as the defaults. */
-type SavablePrefs = Omit<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool'> & Partial<Pick<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool'>>;
+type SavablePrefs = Omit<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool' | 'positions' | 'filters' | 'sortBasis' | 'statDisplay'> & Partial<Pick<EvaluatorPrefs, 'window' | 'windowDays' | 'windowFrom' | 'windowTo' | 'pool' | 'positions' | 'filters' | 'sortBasis' | 'statDisplay'>>;
 
 export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
   return JSON.stringify({
@@ -142,6 +172,10 @@ export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
     windowFrom: prefs.windowFrom ?? '',
     windowTo: prefs.windowTo ?? '',
     pool: prefs.pool ?? 'all',
+    positions: prefs.positions ?? [],
+    filters: prefs.filters ?? NO_ROW_FILTERS,
+    sortBasis: prefs.sortBasis ?? 'actual',
+    statDisplay: prefs.statDisplay ?? 'both',
   });
 }
 

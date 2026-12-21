@@ -50,7 +50,7 @@ const names = () => [...document.querySelectorAll<HTMLElement>('.sh-scroll table
 const chips = () => [...document.querySelectorAll('.filters-chips li span')].map((e) => e.textContent);
 const addCondition = (metric: string, op: string, value: string) => {
   open();
-  fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
   const n = screen.getAllByLabelText(/^Condition \d+: value$/).length;
   fireEvent.change(screen.getByLabelText(`Condition ${n}: statistic`), { target: { value: metric } });
   fireEvent.change(screen.getByLabelText(`Condition ${n}: comparison`), { target: { value: op } });
@@ -64,7 +64,7 @@ const pick = (menu: RegExp, item: string) => {
 const ready = async () => waitFor(() => expect(names().length).toBeGreaterThan(0));
 
 describe('Filters panel state (2026-12-17)', () => {
-  it('starts collapsed in a fresh session; each screen remembers its own open state while the app session lasts, never in storage', async () => {
+  it('starts collapsed in a fresh session; each screen remembers its own open state while the app session lasts, never in storage (the filters themselves are saved, 2026-12-22)', async () => {
     const r = mount('rankings');
     await ready();
     expect(isOpen()).toBe(false);
@@ -86,7 +86,7 @@ describe('Filters panel state (2026-12-17)', () => {
     await ready();
     expect(isOpen()).toBe(true);
     expect(Object.keys(localStorage).sort()).toEqual(keys);
-    expect(JSON.stringify(localStorage)).not.toMatch(/filters-open|conditions/);
+    expect(JSON.stringify(localStorage)).not.toMatch(/filters-open/);
     // A new session (page load) starts collapsed.
     cleanup();
     resetFilterSession();
@@ -103,7 +103,7 @@ describe('Filters panel state (2026-12-17)', () => {
     // Season / Last X days / Custom range is a primary control beside Benchmark, never inside Filters (owner decision 2026-12-17).
     expect(screen.getByLabelText('Season').closest('#filters-rankings')).toBeNull();
     expect(screen.getByLabelText('Season').closest('[hidden]')).toBeNull();
-    expect(screen.getByLabelText('Player pool').closest('#filters-rankings')).not.toBeNull();
+    expect(screen.getByLabelText('Fantasy Team').closest('#filters-rankings')).not.toBeNull();
   });
 });
 
@@ -133,7 +133,9 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     addCondition('goals', 'gte', '8');
     expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
     expect(chips()).toEqual(['G ≥ 8']);
-    expect(document.querySelector('.cond-basis')!.textContent).toBe('Counting stats filter on regular totals (Sort by: Regular). Every condition must match.');
+    // The explanatory sentence about what the conditions compare against was removed (2026-12-22); the behaviour it described is what these assertions check.
+    expect(document.querySelector('.cond-basis')).toBeNull();
+    expect(screen.queryByText(/Every condition must match|Counting stats filter on/)).toBeNull();
     // Regular Stats Only keeps Sort by on Regular (already there), and Both leaves it alone: the condition is untouched.
     pick(/^Stat display/, 'Regular Stats Only');
     pick(/^Stat display/, 'Regular + Normalized Stats');
@@ -144,7 +146,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
     expect(box.toast).toHaveBeenCalledWith(expect.stringMatching(/^Filter removed: G ≥ 8\./));
     expect(names()).toEqual(['Aaron Able', 'Bruno Baker', 'Carl Cole', ...(page === 'rankings' ? ['Dmitri Dale'] : [])]);
-    expect(document.querySelector('.cond-basis')!.textContent).toMatch(/^Counting stats filter on per-game values \(Sort by: Normalized\)/);
+    expect(screen.queryByText(/Every condition must match|Counting stats filter on/)).toBeNull();
     // The same Goals statistic now filters per game: 0.50, 0.25, 1.00, 0.10.
     addCondition('goals', 'gt', '0.4');
     expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
@@ -165,7 +167,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     await ready();
     pick(/^Sort columns by/, 'Normalized Stats');
     open();
-    fireEvent.change(screen.getByLabelText('NHL team'), { target: { value: 'AAA' } });
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
     addCondition('gp', 'gte', '1');
     addCondition('goals', 'gte', '0.4');
     expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1', 'G/GP ≥ 0.4']);
@@ -217,7 +219,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     addCondition('goals', 'gte', '0');
     expect(order()).toEqual(before);
     expect(settings()).toEqual(was);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Filters' }));
     expect(order()).toEqual(before);
     expect(settings()).toEqual(was);
   });
@@ -225,20 +227,20 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     mount(page);
     await ready();
     open();
-    fireEvent.change(screen.getByLabelText('NHL team'), { target: { value: 'AAA' } });
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
     expect(names()).toEqual(page === 'rankings' ? ['Aaron Able', 'Dmitri Dale'] : ['Aaron Able']);
-    expect(Array.from((screen.getByLabelText('NHL team') as HTMLSelectElement).options).map((o) => o.text)).toEqual(['All teams', 'Alpha Aces', 'Bravo Bears', 'Charlie Cats']);
+    expect(Array.from((screen.getByLabelText('NHL Team') as HTMLSelectElement).options).map((o) => o.text)).toEqual(['All Teams', 'Alpha Aces', 'Bravo Bears', 'Charlie Cats']);
     addCondition('toiPerGame', 'gt', '23');
     expect(names()).toEqual(page === 'rankings' ? ['Dmitri Dale'] : []);
     fireEvent.click(within(screen.getByRole('group', { name: 'Position' })).getByRole('button', { name: 'C' }));
     expect(chips()).toEqual(['C', 'Alpha Aces', 'TOI > 23 min']);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Filters' }));
     expect(chips()).toEqual([]);
-    expect((screen.getByLabelText('NHL team') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('NHL Team') as HTMLSelectElement).value).toBe('');
     expect(screen.queryAllByLabelText(/^Condition \d+: value$/)).toHaveLength(0);
     expect(within(screen.getByRole('group', { name: 'Position' })).getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
     await waitFor(() => expect(names().length).toBeGreaterThan(1));
-    expect(screen.getByRole('button', { name: 'Reset filters' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Reset Filters' }).hasAttribute('disabled')).toBe(true);
   });
   it('conditions, team, position and stat group are kept when the season changes; Reset leaves the season alone', async () => {
     mount(page);
@@ -258,7 +260,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(chips()).toContain('G ≥ 3');
     expect(names()).not.toContain('Carl Cole');
     expect(chips()).not.toContain(past.slice(0, 4));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Filters' }));
     expect(chips()).toEqual([]);
     expect((screen.getByLabelText('Season') as HTMLSelectElement).value).toBe(past);
     expect(within(screen.getByRole('group', { name: 'Stat group' })).getByRole('button', { name: 'Peripherals' }).getAttribute('aria-pressed')).toBe('true'); // not a filter: Reset leaves it
@@ -320,7 +322,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('Stat Display and Sort by o
     const box = await setup();
     open();
     if (page === 'rankings') position('C');
-    fireEvent.change(screen.getByLabelText('NHL team'), { target: { value: 'AAA' } });
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
     addCondition('gp', 'gte', '1');
     addCondition('goals', 'gte', '3');
     const kept = ['Alpha Aces', 'GP ≥ 1', 'G ≥ 3'];
@@ -346,7 +348,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('Stat Display and Sort by o
     const box = await setup();
     open();
     if (page === 'rankings') position('C');
-    fireEvent.change(screen.getByLabelText('NHL team'), { target: { value: 'AAA' } });
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
     addCondition('gp', 'gte', '1');
     addCondition('toiPerGame', 'gt', '10');
     addCondition('goals', 'gte', '3');

@@ -761,7 +761,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .pp-calc { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 480px) { .pp-line { flex-direction: column; gap: 0; } .pp-side { padding: 6px 8px; } .pp-net { font-size: 20px; } .lu-stat b { font-size: 20px; } }
 .pp-note { margin-top: 2px; }
-.impact-even { color: var(--muted); font-weight: 600; }
+.impact-even { color: var(--text); font-weight: 600; } /* an exact tie: neutral black, no sign, no advantage colour */
 
 /* Modal */
 .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 40px 12px; overflow-y: auto; }
@@ -1366,7 +1366,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .bench-window label { display: inline-flex; align-items: center; gap: 6px; }
 .bench-window input[type='date'] { width: 142px; box-sizing: border-box; height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
 .bench-window input[aria-invalid='true'] { border-color: var(--bad, #b3261e); }
-.win-note { margin: 0; }
 @media (max-width: 600px) {
   .bench-window { flex: 1 1 100%; }
   .bench-window input[type='number'], .bench-window input[type='date'] { font-size: 16px; height: 36px; }

@@ -24,7 +24,7 @@ describe('Teams navigation (Batch 1, 2026-12-13)', () => {
   it('every other destination is where it was', () => {
     expect(areaOf('rankings')).toBe('planner');
     expect(areaOf('lineup')).toBe('planner');
-    expect(areaOf('evaluator')).toBe('evaluator');
+    expect(areaOf('player-rankings')).toBe('evaluator');
     expect(areaOf('matchup')).toBe('matchup');
     expect(areaOf('trades')).toBe('trades');
   });
@@ -62,7 +62,7 @@ describe('League Settings page (Batch 1)', () => {
   it('keeps its Save and Discard controls and holds no roster management', () => {
     mount();
     expect(screen.getByRole('button', { name: 'Save League Settings' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Discard Changes' })).toBeTruthy();
     for (const name of [/Add Players/, /Clear Roster/, /Paste Roster/, /Search Players/, /Upload Image/]) expect(screen.queryByRole('button', { name }) ?? screen.queryByRole('tab', { name })).toBeNull();
   });
 });

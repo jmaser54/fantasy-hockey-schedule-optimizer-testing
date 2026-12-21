@@ -76,7 +76,7 @@ describe('CategorySummary', () => {
     const { container } = renderSummary([up], [base], ['g', 'fol', 'a']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num').slice(0, 2)).toEqual(['5.0', '5.0']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num').slice(0, 2)).toEqual(['5.0', '5.0']);
-    expect(cells(container, 'tfoot td[data-impact]').slice(0, 2)).toEqual(['+0.0', '+0.0']);
+    expect(cells(container, 'tfoot td[data-impact]').slice(0, 2)).toEqual(['+0.04', '+0.04']); // never "+0.0": a real change gets the digits it needs
     const bold = (side: string) => [...container.querySelectorAll(`tbody tr[data-side="${side}"] td.tcs-num`)].map((td) => td.querySelector('b') !== null);
     expect(bold('in').slice(0, 2)).toEqual([true, false]); // G: higher wins; FOL: higher is worse, so In does not win...
     expect(bold('out').slice(0, 2)).toEqual([false, true]); // ...Out has the lower FOL
@@ -102,7 +102,7 @@ describe('CategorySummary', () => {
     const section = container.querySelector('.tcs-section')!;
     expect(section.querySelector('.tl-card-head h3')!.textContent).toBe('Projected Production');
     expect(section.querySelector('.tl-card-head .impact-controls .impact-window')).not.toBeNull();
-    expect([...section.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last season', 'Last X days', 'Custom range']);
+    expect([...section.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last Season', 'Last X Days', 'Custom Range']);
     (section.querySelectorAll('.impact-window button')[1] as HTMLButtonElement).click();
     expect(picked).toEqual(['last-season']);
     const none = renderSummary([], [], ['g'], true).container;
@@ -158,7 +158,7 @@ describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => 
   it('offers the four bases as one pressed-state group, and the inputs slot is there (empty) for Season and Last season', () => {
     const { container } = show(info({}));
     const group = container.querySelector('[role="group"][aria-label="Production basis"]')!;
-    expect([...group.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Season', 'true'], ['Last season', 'false'], ['Last X days', 'false'], ['Custom range', 'false']]);
+    expect([...group.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Season', 'true'], ['Last Season', 'false'], ['Last X Days', 'false'], ['Custom Range', 'false']]);
     expect(container.querySelector('.impact-slot')!.children.length).toBe(0);
   });
   it('Last X days shows the day count, which only takes whole numbers from 1 to 365', () => {
@@ -189,9 +189,9 @@ describe('ProductionControls: Last X days and Custom range (2026-12-10)', () => 
   });
   it('choosing a basis reports it', () => {
     const { h } = show(info({}));
-    fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Range' }));
     expect(h.b).toHaveBeenCalledWith('range');
-    fireEvent.click(screen.getByRole('button', { name: 'Last X days' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last X Days' }));
     expect(h.b).toHaveBeenLastCalledWith('days');
   });
 });

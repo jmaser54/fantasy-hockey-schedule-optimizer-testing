@@ -254,7 +254,7 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     const { box } = mount();
     expect(now()).toBe('ScenarioUnsaved matchup');
     expect(within(bar()).getByRole('button', { name: 'Saved (0)' })).toHaveProperty('disabled', true);
-    click('Save scenario');
+    click('Save Scenario');
     const field = within(bar()).getByLabelText('Scenario name') as HTMLInputElement;
     expect(field.value).toBe('Rivals · This Week');
     fireEvent.change(field, { target: { value: 'Rivals, week 1' } });
@@ -267,7 +267,7 @@ describe('Matchup Planner: the saved-scenario bar', () => {
   });
   it('a taken name is refused with a message and the field stays open', () => {
     const { box } = mount(saveNew(base(), 'a', 'Rivals · This Week'));
-    click('Save as new');
+    click('Save as New');
     expect((within(bar()).getByLabelText('Scenario name') as HTMLInputElement).value).toBe('Rivals · This Week 2');
     fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'rivals · this week' } });
     click('Save');

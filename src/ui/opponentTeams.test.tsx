@@ -47,7 +47,7 @@ const pickTeam = (name: string) => {
 };
 const startRename = (name: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'Rename Team' }));
-  const field = screen.getByLabelText('Team name') as HTMLInputElement;
+  const field = screen.getByLabelText('Team Name') as HTMLInputElement;
   fireEvent.change(field, { target: { value: name } });
   return field;
 };
@@ -156,21 +156,21 @@ describe('Opponent Teams page (Batch C)', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(names()).toEqual(['Alpha', 'Beta']);
-    expect(screen.queryByLabelText('Team name')).toBeNull();
+    expect(screen.queryByLabelText('Team Name')).toBeNull();
     expect(openName()).toBe('Beta');
     // Escape
     fireEvent.keyDown(startRename('Gamma'), { key: 'Escape' });
     expect(names()).toEqual(['Alpha', 'Beta']);
-    expect(screen.queryByLabelText('Team name')).toBeNull();
+    expect(screen.queryByLabelText('Team Name')).toBeNull();
     // blur does not save, and the form stays open
     const field = startRename('Gamma');
     fireEvent.blur(field);
     expect(names()).toEqual(['Alpha', 'Beta']);
-    expect(screen.getByLabelText('Team name')).toBe(field);
+    expect(screen.getByLabelText('Team Name')).toBe(field);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     // a fresh rename starts from the saved name, not the discarded draft
     fireEvent.click(screen.getByRole('button', { name: 'Rename Team' }));
-    expect((screen.getByLabelText('Team name') as HTMLInputElement).value).toBe('Beta');
+    expect((screen.getByLabelText('Team Name') as HTMLInputElement).value).toBe('Beta');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     // Save
     startRename('Beta: The Sequel!');
@@ -180,7 +180,7 @@ describe('Opponent Teams page (Batch C)', () => {
     // Enter (form submit)
     fireEvent.submit(startRename('Gamma').form!);
     expect(names()).toEqual(['Alpha', 'Gamma']);
-    expect(screen.queryByLabelText('Team name')).toBeNull();
+    expect(screen.queryByLabelText('Team Name')).toBeNull();
   });
   it('a clashing rename is refused with a message, keeps the saved name and leaves the field open', () => {
     const { box } = mount();
@@ -190,7 +190,7 @@ describe('Opponent Teams page (Batch C)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(box.state.opponents.map((t) => t.name)).toEqual(['Alpha', 'Beta']);
     expect(box.toast).toHaveBeenCalledWith(expect.stringContaining('already exists'));
-    expect((screen.getByLabelText('Team name') as HTMLInputElement).value).toBe('alpha');
+    expect((screen.getByLabelText('Team Name') as HTMLInputElement).value).toBe('alpha');
   });
   it('adds and removes players on the open team; the rows are the same compact rows as My Team', () => {
     const { box } = mount();

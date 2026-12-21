@@ -90,7 +90,9 @@ const openFilters = () => {
 };
 const goPosition = (label: string) => {
   openFilters();
-  fireEvent.click(screen.getByRole('group', { name: 'Position' }).querySelector(`button:nth-child(${['All', 'C', 'LW', 'RW', 'D', 'G'].indexOf(label) + 1})`)!);
+  const btn = screen.getByRole('group', { name: 'Position' }).querySelector(`button:nth-child(${['All', 'C', 'LW', 'RW', 'D', 'G'].indexOf(label) + 1})`)!;
+  // Position is a multi-select since 2026-12-22 (a second click on a pressed button un-selects it): this helper means "show this position", so it leaves an already pressed one alone.
+  if (btn.getAttribute('aria-pressed') !== 'true') fireEvent.click(btn);
 };
 /** A player's row as { header: cell text }, found by the table's own header row (the first columns differ between tables). */
 const rowOf = (name: string): Record<string, string> => {
@@ -186,7 +188,7 @@ describe('goalies on Player Rankings in a window: GP condition, sorting, pinning
     await waitWindow();
     goPosition('G');
     await waitFor(() => expect(rowOf('Gil Xeno')['GP']).toBe('1'));
-    fireEvent.click(screen.getByRole('button', { name: '+ Add condition' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
     fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '2' } });
     await waitFor(() => expect(screen.queryByText('Gil Xeno')).toBeNull());
     expect(rowOf('Gus Keeper')['GP']).toBe('3');

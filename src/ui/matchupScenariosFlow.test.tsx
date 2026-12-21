@@ -43,7 +43,7 @@ const nameField = () => within(bar()).getByLabelText('Scenario name') as HTMLInp
 const now = () => bar().querySelector('.mp-sc-now')?.textContent ?? '';
 const formSave = () => fireEvent.click(within(nameField().closest('form') as HTMLElement).getByRole('button', { name: 'Save' }));
 const saveAs = (name: string) => {
-  click(/^Save scenario$|^Save as new$/);
+  click(/^Save Scenario$|^Save as New$/);
   fireEvent.change(nameField(), { target: { value: name } });
   formSave();
 };
@@ -114,7 +114,7 @@ describe('Saved scenarios on the Matchup Planner page', () => {
     act(() => box.dispatch({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
     expect(now()).toBe('ScenarioAUnsaved changes');
     const original = JSON.stringify(box.state.matchupScenarios[0]!.matchup);
-    click('Save as new'); // a second version, not a replacement
+    click('Save as New'); // a second version, not a replacement
     fireEvent.change(nameField(), { target: { value: 'A v2' } });
     formSave();
     expect(box.state.matchupScenarios.map((s) => s.name)).toEqual(['A', 'A v2']);
@@ -152,14 +152,14 @@ describe('Saved scenarios on the Matchup Planner page', () => {
 
   it('names: empty and duplicate names are refused inline and nothing is saved; a rename keeps the content', () => {
     const { box } = mount();
-    click('Save scenario');
+    click('Save Scenario');
     fireEvent.change(nameField(), { target: { value: '   ' } });
     formSave();
     expect(within(bar()).getByRole('alert').textContent).toBe('Enter a scenario name.');
     expect(box.state.matchupScenarios).toEqual([]);
     fireEvent.change(nameField(), { target: { value: 'First' } });
     formSave();
-    click('Save as new');
+    click('Save as New');
     fireEvent.change(nameField(), { target: { value: 'first' } });
     formSave();
     expect(within(bar()).getByRole('alert').textContent).toBe('A scenario named “first” already exists.');
@@ -239,7 +239,7 @@ describe('simulation and roster limits after reopening', () => {
     expect(box.state.matchup.opponent.resolveImport).toBe(true);
     expect(screen.getByText('Roster is full. Drop or move 2 players to IR.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Lineups' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(bar()).getByRole('button', { name: 'Save as new' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(bar()).getByRole('button', { name: 'Save as New' }) as HTMLButtonElement).disabled).toBe(true);
     for (const n of ['x', 'y']) fireEvent.click(within(screen.getByText(({ w: 'Walt West', x: 'Xavier Xu', y: 'Yuri Young', z: 'Zane Zed' })[n as 'x']).closest('.rrow') as HTMLElement).getByRole('button', { name: 'Drop' }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByRole('button', { name: 'Lineups' }) as HTMLButtonElement).disabled).toBe(false);

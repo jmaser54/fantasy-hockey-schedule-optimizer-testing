@@ -185,7 +185,40 @@ describe('formatting', () => {
     expect(formatDelta('g', -0.34, false, 'rate')).toEqual({ text: '−0.34', tone: 'bad' });
     expect(formatDelta('fol', 2, true, 'total')).toEqual({ text: '+2.0', tone: 'bad' });
     expect(formatDelta('ga', -1.2, true, 'total')).toEqual({ text: '−1.2', tone: 'good' });
-    expect(formatDelta('g', 0.004, false, 'rate')).toEqual({ text: '0.00', tone: 'even' });
+  });
+  // Signed zero never shows (owner requirement 2026-12-22): sign and tone come from the unrounded difference, and a real difference too small for the usual precision gets the digits it needs.
+  it('a nonzero difference that would round to zero is shown with more digits, with its sign and tone', () => {
+    expect(formatDelta('g', 0.004, false, 'rate')).toEqual({ text: '+0.004', tone: 'good' });
+    expect(formatDelta('g', -0.004, false, 'rate')).toEqual({ text: '−0.004', tone: 'bad' });
+    expect(formatDelta('g', -0.06, false, 'total')).toEqual({ text: '−0.1', tone: 'bad' }); // already visible at one decimal: ordinary rounding, no extra digits
+    expect(formatDelta('g', -0.04, false, 'total')).toEqual({ text: '−0.04', tone: 'bad' }); // would round to −0.0: shown with the extra digit
+    expect(formatDelta('g', 0.04, false, 'total')).toEqual({ text: '+0.04', tone: 'good' });
+    expect(formatDelta('g', -0.0004, false, 'total')).toEqual({ text: '−0.0004', tone: 'bad' }); // one extra digit is not always enough: there is no fixed limit
+    expect(formatDelta('g', 0.0000032, false, 'total')).toEqual({ text: '+0.000003', tone: 'good' });
+    expect(formatDelta('fol', 0.04, true, 'total')).toEqual({ text: '+0.04', tone: 'bad' }); // fewer is better: a rise is unfavorable
+    expect(formatDelta('fol', -0.04, true, 'total')).toEqual({ text: '−0.04', tone: 'good' });
+    expect(formatDelta('atoi', 0.4, false, 'total')).toEqual({ text: '+0:00.4', tone: 'good' }); // under half a second
+    expect(formatDelta('atoi', -26, false, 'total')).toEqual({ text: '−0:26', tone: 'bad' });
+  });
+  it('a difference that rounds to the first visible digit is not mistaken for zero: -0.04 rounds to -0.0 at one decimal but is not a tie', () => {
+    for (const x of [0.04, -0.04, 0.049, -0.049]) {
+      const d = formatDelta('g', x, false, 'total');
+      expect(d.text).not.toMatch(/^[+−]?0\.0$/);
+      expect(d.tone).not.toBe('even');
+    }
+  });
+  it('an exact zero (and floating-point noise) is an unsigned, neutral zero in every mode: never +0.0 or −0.0', () => {
+    for (const zero of [0, -0, 1e-12, -1e-12, 0.1 + 0.2 - 0.3]) {
+      expect(formatDelta('g', zero, false, 'total')).toEqual({ text: '0.0', tone: 'even' });
+      expect(formatDelta('g', zero, true, 'total')).toEqual({ text: '0.0', tone: 'even' });
+      expect(formatDelta('g', zero, false, 'rate')).toEqual({ text: '0.00', tone: 'even' });
+    }
+    expect(formatDelta('atoi', 0, false, 'total')).toEqual({ text: '0:00', tone: 'even' });
+  });
+  it('no formatted difference is ever a signed zero, whatever the input', () => {
+    for (const x of [0, -0, 0.04, -0.04, 0.0049, -0.0049, 1e-7, -1e-7, 1e-10, 0.049999, 0.05, -0.05, 0.94, 2, -2.2])
+      for (const lower of [false, true])
+        for (const mode of ['rate', 'total'] as const) expect(formatDelta('g', x, lower, mode).text).not.toMatch(/^[+−]0(\.0+)?$/);
   });
 });
 
@@ -260,22 +293,22 @@ describe('category comparison summary', () => {
     expect(col(sum([x], [y], ['g']), 'g')).toMatchObject({ winner: null, delta: { tone: 'even' } });
     expect(sum([x], [y], ['g']).record).toEqual({ wins: 0, losses: 0, ties: 1 });
   });
-  it('a small real change that displays as 0.0 is NOT a tie: it has a winner, a signed colored impact and counts in the record', () => {
+  it('a small real change that would display as 0.0 is NOT a tie: it has a winner, a signed colored impact with the digits it needs, and counts in the record', () => {
     const up = player('up', 1, sample(100, { g: 50.4 })), base = player('base', 1, sample(100, { g: 50 })); // +0.004 per game
     const better = sum([up], [base], ['g']);
-    expect(col(better, 'g')).toMatchObject({ winner: 'in', delta: { text: '+0.0', tone: 'good' } });
+    expect(col(better, 'g')).toMatchObject({ winner: 'in', delta: { text: '+0.004', tone: 'good' } });
     expect(better.record).toEqual({ wins: 1, losses: 0, ties: 0 });
     const worse = sum([base], [up], ['g']);
-    expect(col(worse, 'g')).toMatchObject({ winner: 'out', delta: { text: '\u22120.0', tone: 'bad' } });
+    expect(col(worse, 'g')).toMatchObject({ winner: 'out', delta: { text: '\u22120.004', tone: 'bad' } });
     expect(worse.record).toEqual({ wins: 0, losses: 1, ties: 0 });
   });
   it('small changes follow the direction of inverse categories (FOL): a tiny fall is favorable, a tiny rise unfavorable', () => {
     const lo = player('lo', 1, sample(100, { fol: 50 })), hi = player('hi', 1, sample(100, { fol: 50.4 }));
     const fell = sum([lo], [hi], ['fol']); // FOL fell by 0.004
-    expect(col(fell, 'fol')).toMatchObject({ winner: 'in', delta: { text: '\u22120.0', tone: 'good' } });
+    expect(col(fell, 'fol')).toMatchObject({ winner: 'in', delta: { text: '\u22120.004', tone: 'good' } });
     expect(fell.record).toEqual({ wins: 1, losses: 0, ties: 0 });
     const rose = sum([hi], [lo], ['fol']);
-    expect(col(rose, 'fol')).toMatchObject({ winner: 'out', delta: { text: '+0.0', tone: 'bad' } });
+    expect(col(rose, 'fol')).toMatchObject({ winner: 'out', delta: { text: '+0.004', tone: 'bad' } });
     expect(rose.record).toEqual({ wins: 0, losses: 1, ties: 0 });
   });
   it('the record counts better / worse / unchanged categories; n/a categories (here FOW, and ATOI with no ice time) are not counted', () => {
@@ -339,7 +372,7 @@ describe('category comparison summary', () => {
     });
     it('a difference under one second that displays 0:00 still has a winner (decided from the unrounded values); equal values tie', () => {
       const up = col(sum([player('i', 3, sample(10, { toi: 12004 }))], [player('o', 3, sample(10, { toi: 12000 }))], ['atoi']), 'atoi'); // 1200.4 vs 1200 s
-      expect(up).toMatchObject({ winner: 'in', delta: { text: '+0:00', tone: 'good' } });
+      expect(up).toMatchObject({ winner: 'in', delta: { text: '+0:00.4', tone: 'good' } });
       const tie = sum([player('i', 3, toi(20))], [player('o', 3, toi(20))], ['atoi']);
       expect(col(tie, 'atoi')).toMatchObject({ winner: null, delta: { text: '0:00', tone: 'even' } });
       expect(tie.record).toEqual({ wins: 0, losses: 0, ties: 1 });
@@ -393,5 +426,57 @@ describe('categoryTotal (summed components, same definitions as the projection)'
     expect(categoryTraits('fol')).toEqual({ average: false, lower: true });
     expect(categoryTraits('g')).toEqual({ average: false, lower: false });
     expect(categoryTraits('zzz')).toBeUndefined();
+  });
+});
+
+// Math audit (2026-12-22): the supplied Matchup table (You vs The Engine Stealer) reads G 18.0 vs 18.1 shown as −0.0, A 28.4 vs 30.7 as −2.2, PTS 46.5 vs 48.8 as −2.3, STP 14.9 vs 16.4 as −1.4, SOG 111.5 vs 121.7
+// as −10.2, HIT 51.0 vs 56.1 as −5.1, PIM 21.7 vs 37.8 as −16.1, ATOI 19:52 vs 19:26 as +0:26. Those numbers are reproduced here from unrounded totals that display exactly so: every apparent
+// inconsistency (PTS 46.5 ≠ 18.0 + 28.4, A 30.7 − 28.4 = 2.3 shown as 2.2) is the rounding of separately displayed totals, while the underlying arithmetic is exact.
+describe('math audit: displayed totals and differences against the unrounded values', () => {
+  const U = { g: 18.04, a: 28.44, ppp: 14.5, shp: 0.44, sog: 111.46, hit: 50.96, pim: 21.66, toi: 1192 }; // You
+  const O = { g: 18.08, a: 30.68, ppp: 16, shp: 0.36, sog: 121.66, hit: 56.06, pim: 37.76, toi: 1166 }; // The Engine Stealer
+  const side = (c: Record<string, number>) => [player('p', 1, sample(1, { ...c, ppg: 0, shg: 0, blk: 0, pm: 0, gwg: 0, fow: 0, fol: 0, hat: 0 }))];
+  const ids = ['g', 'a', 'pts', 'stp', 'sog', 'hit', 'pim', 'atoi'];
+  const rows = projectedImpact(side(U), side(O), ids).rows;
+  const r = (id: string) => rows.find((x) => x.id === id)!;
+  const shown = (id: string, x: number | null) => formatValue(id, x!, 'total');
+
+  it('the displayed totals are the supplied ones', () => {
+    expect([['g', 'incoming'], ['a', 'incoming'], ['pts', 'incoming'], ['stp', 'incoming'], ['sog', 'incoming'], ['hit', 'incoming'], ['pim', 'incoming']].map(([id, k]) => shown(id!, (r(id!) as never)[k!]))).toEqual(['18.0', '28.4', '46.5', '14.9', '111.5', '51.0', '21.7']);
+    expect([['g', 'out'], ['a', 'out'], ['pts', 'out'], ['stp', 'out'], ['sog', 'out'], ['hit', 'out'], ['pim', 'out']].map(([id, k]) => shown(id!, (r(id!) as never)[k!]))).toEqual(['18.1', '30.7', '48.8', '16.4', '121.7', '56.1', '37.8']);
+  });
+
+  it('PTS is exactly G + A on both sides, from the unrounded totals (46.48 = 18.04 + 28.44), although the displayed 18.0 + 28.4 = 46.4', () => {
+    expect(r('pts').incoming!).toBeCloseTo(r('g').incoming! + r('a').incoming!, 10);
+    expect(r('pts').out!).toBeCloseTo(r('g').out! + r('a').out!, 10);
+    expect(r('pts').incoming!).toBeCloseTo(46.48, 10);
+    expect(Number(shown('g', r('g').incoming)) + Number(shown('a', r('a').incoming))).toBeCloseTo(46.4, 10); // the rounded parts do not add up; that is display rounding, not a calculation error
+  });
+
+  it('every difference is the unrounded totals subtracted, not the displayed numbers: A 30.7 − 28.4 shows as 2.2 because the totals are 30.68 and 28.44', () => {
+    const text = (id: string) => categorySummary(rows).columns.find((c) => c.id === id)!.delta!.text;
+    expect(r('a').net!).toBeCloseTo(-2.24, 10);
+    expect(Number(shown('a', r('a').out)) - Number(shown('a', r('a').incoming))).toBeCloseTo(2.3, 10); // subtracting the displayed values would say 2.3
+    expect(text('a')).toBe('−2.2');
+    expect(text('pts')).toBe('−2.3'); // 48.76 − 46.48 = 2.28
+    expect(text('stp')).toBe('−1.4'); // 16.36 − 14.94 = 1.42
+    expect(text('sog')).toBe('−10.2');
+    expect(text('hit')).toBe('−5.1');
+    expect(text('pim')).toBe('−16.1');
+  });
+
+  it('G: the unrounded difference of −0.04 is shown as −0.04 (it was the −0.0 of the report), neither a tie nor a signed zero', () => {
+    const g = categorySummary(rows).columns.find((c) => c.id === 'g')!;
+    expect(g.delta).toEqual({ text: '−0.04', tone: 'bad' });
+    expect(g.winner).toBe('out');
+  });
+
+  it('ATOI is compared as seconds per game and shown as minutes:seconds: 19:52 against 19:26 is +0:26 (26 seconds)', () => {
+    const atoi = categorySummary(rows).columns.find((c) => c.id === 'atoi')!;
+    expect(atoi.incoming).toBe(1192);
+    expect(atoi.out).toBe(1166);
+    expect(formatValue('atoi', atoi.incoming!, 'total')).toBe('19:52');
+    expect(formatValue('atoi', atoi.out!, 'total')).toBe('19:26');
+    expect(atoi.delta).toEqual({ text: '+0:26', tone: 'good' });
   });
 });

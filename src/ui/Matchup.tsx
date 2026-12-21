@@ -113,7 +113,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     setStage('results');
   };
   const startNew = () => {
-    if (!confirm(`Start a new matchup? This clears both teams’ edits and lineups and the saved results. My Team and your saved teams are not changed.${state.matchupScenarios.length ? ' Your saved scenarios are kept.' : ''}`)) return;
+    if (!confirm(START_NEW_MATCHUP_CONFIRM)) return;
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
@@ -355,6 +355,12 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
 }
 
 /** Scroll `el` into a comfortable place below the sticky navigation unless it is already clearly in view (its top between the navigation and the lower part of the window). */
+/**
+ * The Start a new matchup confirmation (approved wording 2026-12-22, Confirmed): a title question, then one sentence. It does exactly what it says: the current matchup's team edits and lineups
+ * are cleared; My Team, the saved teams and the saved scenarios are untouched (`matchupNew` never writes them).
+ */
+export const START_NEW_MATCHUP_CONFIRM = 'Start a new matchup?\n\nThis resets the current matchup’s team edits and lineups. Your saved teams and scenarios stay intact.';
+
 export function scrollIntoClearView(el: HTMLElement) {
   if (typeof window.scrollTo !== 'function') return;
   const bar = document.querySelector('.tabbar')?.getBoundingClientRect();

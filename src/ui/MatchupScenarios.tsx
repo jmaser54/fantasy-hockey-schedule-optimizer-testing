@@ -116,7 +116,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
           {open && changed && (
             <button type="button" className="btn small primary" disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={save}>Save</button>
           )}
-          <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save as new' : 'Save scenario'}</button>
+          <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save as New' : 'Save Scenario'}</button>
           <button type="button" className="btn small" aria-expanded={mode === 'list'} disabled={list.length === 0} onClick={() => setMode(mode === 'list' ? 'idle' : 'list')}>
             Saved ({list.length})
           </button>

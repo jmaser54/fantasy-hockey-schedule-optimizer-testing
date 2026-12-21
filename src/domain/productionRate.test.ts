@@ -21,7 +21,7 @@ const last = rater('20252026', null, { 'nhl-1': { pos: 'F', s: sRow(80, 40, 50) 
 
 describe('production bases', () => {
   it('are Season, Last season, Last X days and Custom range, in that order', () => {
-    expect(RATE_BASES.map((b) => b.label)).toEqual(['Season', 'Last season', 'Last X days', 'Custom range']);
+    expect(RATE_BASES.map((b) => b.label)).toEqual(['Season', 'Last Season', 'Last X Days', 'Custom Range']);
   });
   it('current-season data present: all four are offered and the default is Season; before it, only Last Season, which is the default', () => {
     expect(seasonAvailable(current)).toBe(true);
@@ -43,7 +43,7 @@ describe('production bases', () => {
   });
 });
 
-describe('Last X days', () => {
+describe('Last X Days', () => {
   it('accepts whole numbers 1 to 365 only', () => {
     expect(CUSTOM_DAYS_DEFAULT).toBe(30);
     for (const ok of ['1', '30', '365', ' 7 ', '007', 14]) expect(parseCustomDays(ok)).not.toBeNull();

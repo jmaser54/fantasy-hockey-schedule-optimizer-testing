@@ -10,7 +10,7 @@ const mount = () => {
   render(<Host initial={seeded()} box={box}><MyTeamHeader /></Host>);
   return box as HarnessBox;
 };
-const field = () => screen.getByLabelText('Team name') as HTMLInputElement;
+const field = () => screen.getByLabelText('Team Name') as HTMLInputElement;
 
 describe('My Team name field', () => {
   it('shows the default "My Team" as the placeholder while no name is saved', () => {

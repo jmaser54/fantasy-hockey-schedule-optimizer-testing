@@ -255,7 +255,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             {dirty ? 'Unsaved changes' : savedIncomplete || needsReview ? 'Save to confirm your League Settings' : ''}
           </span>
           <button className="btn ghost" disabled={!dirty} onClick={discard}>
-            Discard changes
+            Discard Changes
           </button>
           <button className="btn primary" disabled={hasErrors} onClick={() => save()}>
             Save League Settings
@@ -377,7 +377,7 @@ function HealthStatusReset() {
   const count = affected.length;
   const reset = () => {
     if (stored === 0) return;
-    if (!confirm(count > 0 ? `Reset ${count} custom health ${count === 1 ? 'status' : 'statuses'}? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed.` : 'Clear the saved custom health statuses? None of them changes a player’s status now. Rosters, IR assignments, lineups and league settings are not changed.')) return;
+    if (!confirm(resetStatusesConfirm(count))) return;
     dispatch({ type: 'setInjuryOverrides', overrides: {} });
   };
   return (
@@ -422,6 +422,13 @@ function HealthStatusReset() {
     </>
   );
 }
+
+/**
+ * The custom health status reset confirmation (approved wording 2026-12-22, Confirmed): a title that counts the statuses being reset, then what happens and what does not change. The reset itself
+ * (`setInjuryOverrides` with none) is unchanged. With saved statuses that currently change nobody (count 0) the title asks to clear them instead.
+ */
+export const resetStatusesConfirm = (count: number): string =>
+  `${count === 0 ? 'Clear the saved custom statuses?' : count === 1 ? 'Reset 1 custom status?' : `Reset all ${count} custom statuses?`}\n\n${count === 0 ? 'None of them changes a player’s status now. ' : ''}Players return to their NHL/ESPN-reported status. Rosters, IR assignments, lineups, and league settings stay unchanged.`;
 
 /** A saved override that does not apply to this player (invalid for him, or equal to his default) is not listed. */
 const isSkipped = (p: Player, draft: EligibilityOverrides) => draftPositions(p, draft).join() === defaultPositionsOf(p).join();

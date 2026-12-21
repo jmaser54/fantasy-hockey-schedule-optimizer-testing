@@ -3,7 +3,7 @@ import type { SkaterStatLine } from '../data/format.ts';
 import type { Benchmark, StatKey } from './evaluator.ts';
 import type { GoalieCategory } from './scoring.ts';
 import {
-  activeConditions, conditionText, filterMeasure, filterMetrics, matchesRowFilters, measureFromKey, measureKey, measureSentence, meetsCondition, metricIn, newCondition, parseThreshold,
+  activeConditions, conditionText, filterMeasure, filterMetrics, matchesRowFilters, measureFromKey, measureKey, meetsCondition, metricIn, newCondition, parseThreshold,
   reconcileConditions, removalReason, rowFiltersEmpty, unitLabel, type ConditionOperator, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters,
 } from './statFilters.ts';
 
@@ -47,12 +47,6 @@ describe('the table measurement a filter follows (owner requirement 2026-12-17)'
     expect(new Set(keys).size).toBe(5);
     for (const m of [ACTUAL, PER_GAME, { kind: 'per-60' }, { kind: 'scaled', gamesPlayed: 34 }, { kind: 'unavailable' }] as FilterMeasure[]) expect(measureKey(measureFromKey(measureKey(m)))).toBe(measureKey(m));
     expect(measureFromKey(undefined)).toEqual(ACTUAL);
-  });
-  it('says what the conditions compare against', () => {
-    expect(measureSentence(PER_GAME)).toBe('Counting stats filter on per-game values (Sort by: Normalized).');
-    expect(measureSentence({ kind: 'scaled', gamesPlayed: 34 })).toMatch(/normalized to 34 GP/);
-    expect(measureSentence(ACTUAL)).toMatch(/regular totals \(Sort by: Regular\)/);
-    expect(measureSentence({ kind: 'actual', benchmark: 'actuals' })).toBe('Counting stats filter on actual totals.');
   });
 });
 

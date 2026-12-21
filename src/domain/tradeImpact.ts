@@ -226,19 +226,41 @@ export function formatValue(id: string, x: number, mode: 'rate' | 'total'): stri
   return id === 'pm' ? signed(r, Math.abs(r).toFixed(dp)) : Math.abs(r) === 0 ? (0).toFixed(dp) : r.toFixed(dp);
 }
 
-/** A difference as signed text, and whether it is favorable (a rise, or a fall for fewer-is-better categories), unfavorable or rounds to no change. */
+/** Differences at or below this are floating-point noise (about 1e-15 from summing rate x games), not a real change: they are an exact tie. Far below any digit a user could want to see. */
+const TIE_EPSILON = 1e-9;
+/** The most decimals a real difference is ever shown with (anything smaller than a billionth is the noise above). */
+const MAX_DECIMALS = 9;
+
+/** The decimals needed to show `abs` (> 0) as something other than zero, starting from `dp`: a real difference is never displayed as a zero. */
+function visibleDecimals(abs: number, dp: number): number {
+  let d = dp;
+  while (d < MAX_DECIMALS && Number(abs.toFixed(d)) === 0) d++;
+  return d;
+}
+
+/**
+ * A difference as signed text, and whether it is favorable (a rise, or a fall for fewer-is-better categories), unfavorable or no change at all.
+ *
+ * Sign, tone and the text all come from the UNROUNDED difference `x`, never from the rounded display (owner requirement 2026-12-22, Confirmed):
+ * - A genuine tie (exactly zero, or floating-point noise) shows as an unsigned, neutral "0.0" ("0.00" for a rate, "0:00" for ATOI): never "+0.0" or "−0.0".
+ * - A real difference that would round to zero at the usual precision (1 decimal for a total, 2 for a rate, whole seconds for ATOI) is shown with as many extra digits as it takes to be
+ *   visibly nonzero ("−0.06", "+0.004", "+0:00.4"), and keeps its sign and its favorable / unfavorable tone.
+ */
 export function formatDelta(id: string, x: number, lower: boolean, mode: 'rate' | 'total'): { text: string; tone: Tone } {
-  let r: number, text: string;
+  const abs = Math.abs(x);
+  const dp = mode === 'rate' ? 2 : 1;
+  if (!(abs > TIE_EPSILON)) return { text: id === 'atoi' ? '0:00' : (0).toFixed(dp), tone: 'even' };
+  let text: string;
   if (id === 'atoi') {
-    r = Math.round(x);
-    const a = Math.abs(r);
-    text = `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`;
-  } else {
-    const dp = mode === 'rate' ? 2 : 1;
-    r = Number(x.toFixed(dp));
-    text = Math.abs(r).toFixed(dp);
-  }
-  return { text: signed(r, text), tone: r === 0 ? 'even' : r > 0 !== lower ? 'good' : 'bad' };
+    const whole = Math.round(abs);
+    if (whole > 0) text = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    else {
+      // Under half a second: show tenths (and further digits if it takes them) so the difference is not "0:00".
+      const d = visibleDecimals(abs, 1);
+      text = `0:${abs.toFixed(d).padStart(3 + d, '0')}`;
+    }
+  } else text = abs.toFixed(visibleDecimals(abs, dp));
+  return { text: signed(x, text), tone: x > 0 !== lower ? 'good' : 'bad' };
 }
 
 // ----- category comparison summary (2026-12-08) -----
@@ -251,7 +273,7 @@ export interface SummaryColumn {
   /** Each side's projected total (null: not available, shown "n/a"). */
   out: N;
   incoming: N;
-  /** The change in the user's projected total, `net` (incoming minus outgoing, from the unrounded totals). `tone` is decided from that unrounded change (reversed for fewer-is-better categories); `text` is only its display, signed from the unrounded change, so a small real change reads "+0.0" / "\u22120.0" and keeps its color. Null when a total is n/a. */
+  /** The change in the user's projected total, `net` (incoming minus outgoing, from the unrounded totals). `tone` is decided from that unrounded change (reversed for fewer-is-better categories); `text` is only its display, signed from the unrounded change, so a small real change shows the extra digits it needs (never "+0.0" or "−0.0") and keeps its color; an exact tie is an unsigned "0.0". Null when a total is n/a. */
   delta: { text: string; tone: Tone } | null;
   /** The side with the better total, decided from the unrounded totals (the same change as `delta.tone`); null only for a genuine tie or when a total is n/a. */
   winner: 'out' | 'in' | null;
@@ -261,9 +283,6 @@ export interface CategorySummary {
   /** Categories the trade improves ('in' wins) / worsens ('out' wins) / leaves unchanged, among the categories with both totals. */
   record: { wins: number; losses: number; ties: number };
 }
-
-/** Differences below this are floating-point noise from summing rate x games (about 1e-15), not a real change: two totals that agree up to it are a genuine tie. Far below any displayed digit. */
-const TIE_EPSILON = 1e-9;
 
 /**
  * A side's ATOI as one rate: its players' per-game rates weighted by each one's own remaining games (total projected ice time / total projected games), never a sum of rates and never multiplied
@@ -289,10 +308,8 @@ export function categorySummary(rows: readonly ProjectedRow[]): CategorySummary 
     let delta: SummaryColumn['delta'] = null;
     let winner: SummaryColumn['winner'] = null;
     if (r.net !== null) {
-      const tone: Tone = Math.abs(r.net) <= TIE_EPSILON ? 'even' : r.net > 0 !== r.lower ? 'good' : 'bad';
-      const shown = formatDelta(r.id, r.net, r.lower, 'total').text;
-      // A real change that rounds to zero keeps its direction in the sign (formatDelta shows plain "0.0").
-      const text = tone !== 'even' && !/^[+\u2212]/.test(shown) ? `${r.net > 0 ? '+' : '\u2212'}${shown}` : shown;
+      // Sign, tone and text are all decided from the unrounded change (`formatDelta`): a real change too small for the usual precision shows extra digits, never "+0.0" or "−0.0".
+      const { text, tone } = formatDelta(r.id, r.net, r.lower, 'total');
       delta = { text, tone };
       winner = tone === 'good' ? 'in' : tone === 'bad' ? 'out' : null;
       if (tone === 'good') record.wins++;

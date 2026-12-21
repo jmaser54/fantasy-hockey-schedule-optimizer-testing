@@ -70,7 +70,7 @@ describe('Last Season with players the data does not cover (regression)', () => 
     rater.last = file({ 1: row(10, 10), 11: row(10, 10), 12: row(10, 20) }); // b (nhl 2) has no last-season row
     simulate();
     run();
-    click('Last season');
+    click('Last Season');
     expect(cell('in', 'G')).toBe('2.0**'); // a's last-season 1 goal per game x 2 days; b's season rate (2.0) was not substituted and he is not counted as 0
     expect(cell('out', 'G')).not.toMatch(/\*|n\/a/); // the opponent side is complete
     expect(document.querySelector('.pp-missing em')?.textContent).toBe('Players without games during the selected historical production-rate period (Bruno Baker) are excluded from projections, not counted as zero.');
@@ -88,7 +88,7 @@ describe('Last Season with players the data does not cover (regression)', () => 
     rater.last = file({ 1: row(10, 10), 2: row(10, 20), 11: row(10, 10) }); // y (nhl 12) has no last-season row
     simulate();
     run();
-    click('Last season');
+    click('Last Season');
     expect(cell('out', 'G')).toMatch(/^\d+\.\d\*\*$/);
     expect(cell('in', 'G')).not.toMatch(/\*|n\/a/);
     expect(document.querySelector('.pp-missing em')?.textContent).toMatch(/\(Yuri Young\)/);
@@ -99,7 +99,7 @@ describe('Last Season with players the data does not cover (regression)', () => 
     rater.last = file({ 1: row(10, 0), 2: row(10, 0), 11: row(10, 10), 12: row(10, 20) });
     simulate();
     run();
-    click('Last season');
+    click('Last Season');
     expect(cell('in', 'G')).toBe('0.0');
     expect(cell('out', 'G')).not.toMatch(/\*|n\/a/);
     expect(cellEl('out', 'G')?.querySelector('b')).not.toBeNull(); // the opponent wins goals
@@ -112,7 +112,7 @@ describe('Last Season with players the data does not cover (regression)', () => 
     rater.last = file({ 11: row(10, 10), 12: row(10, 20) });
     simulate();
     run();
-    click('Last season');
+    click('Last Season');
     expect(cell('in', 'G')).toBe('n/a');
   });
 });
@@ -183,7 +183,7 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     rater.last = file(season, { 22: [10, 10, 5, 210, 240, 20, 36000, 0, 4, 1] }); // Gus Keeper (21) has no last-season row
     simulate();
     run();
-    click('Last season');
+    click('Last Season');
     expect(gcell('in', 'W/GP')).toBe('n/a');
     expect(gcell('out', 'W/GP')).toBe('0.50'); // last season's 5 wins / 10 GP, not this season's 0.30
     expect(gcell('out', 'SO/GP')).toBe('0.00'); // a real zero stays 0
@@ -216,6 +216,6 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     rater.last = file(season);
     simulate();
     run();
-    expect([...document.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last season', 'Last X days', 'Custom range']);
+    expect([...document.querySelectorAll('.impact-window button')].map((b) => b.textContent)).toEqual(['Season', 'Last Season', 'Last X Days', 'Custom Range']);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WINDOW_DAYS_DEFAULT, lastDaysWindow, parseWindowDays, resolveStatWindow, windowIssueText } from './statWindow.ts';
 
 const ANCHOR = '2026-12-05';
-describe('Last X days', () => {
+describe('Last X Days', () => {
   it('ends on the latest complete night and counts back inclusively', () => {
     expect(resolveStatWindow({ kind: 'days', days: 1 }, ANCHOR)).toEqual({ ok: true, from: ANCHOR, to: ANCHOR });
     expect(resolveStatWindow({ kind: 'days', days: 7 }, ANCHOR)).toEqual({ ok: true, from: '2026-11-29', to: ANCHOR });
@@ -23,7 +23,7 @@ describe('Last X days', () => {
   });
 });
 
-describe('Custom range', () => {
+describe('Custom Range', () => {
   const range = (from: string, to: string) => ({ kind: 'range' as const, from, to });
   it('both ends are inclusive and a single night is a range', () => {
     expect(resolveStatWindow(range('2026-11-20', '2026-12-05'), ANCHOR)).toEqual({ ok: true, from: '2026-11-20', to: '2026-12-05' });
