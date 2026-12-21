@@ -96,13 +96,17 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const addImported = (ids: string[]): { added: number; notAdded: number } => {
     if (!ids.length) return { added: 0, notAdded: 0 };
     const r = enforced ? planTeamAdds(state.roster, easternToday(), transact, ids) : { plan: null, added: [...new Set(ids)], refused: [] as string[] };
+    // One bulk transaction (owner request 2026-12-21): when the upload does not all fit, NOTHING is added now; every recognized player is staged and the user resolves the whole roster in one place.
+    if (enforced && (r.refused.length > 0 || (pend?.ids.length ?? 0) > 0)) {
+      const staged = [...new Set([...(pend?.ids ?? []), ...ids.filter((id) => !onRoster.has(id))])];
+      setPend({ ids: staged, picks: pend?.picks ?? {} });
+      return { added: 0, notAdded: staged.length };
+    }
     if (persistent) {
       if (r.plan) dispatch({ type: 'rosterTransaction', plan: r.plan });
     } else if (r.added.length) dispatch({ type: 'addPlayers', source: 'import', ids: r.added });
-    if (r.refused.length) setPend({ ids: [...new Set([...(pend?.ids ?? []), ...r.refused])], picks: pend?.picks ?? {} });
     if (r.added.length) toast(`Added ${nPlayers(r.added.length)}`);
-    if (r.refused.length) toast(`Roster is full. ${nPlayers(r.refused.length)} not added yet: free roster spots to add ${r.refused.length === 1 ? 'this player' : 'them'}.`);
-    return { added: r.added.length, notAdded: r.refused.length };
+    return { added: r.added.length, notAdded: 0 };
   };
   const add = (p: Player) => {
     if (onRoster.has(p.id)) return toast(`${p.name} is already on ${owner} roster`);

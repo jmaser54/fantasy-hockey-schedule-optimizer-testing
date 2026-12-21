@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RosterView } from './Roster.tsx';
 import { Ctx, useApp, type AppCtx } from './context.ts';
@@ -62,10 +62,9 @@ describe('search additions versus imports', () => {
     expect(box.state!.roster).toBe(before.roster); // only the pending import is saved
     expect(box.state!.txLog).toBe(before.txLog);
     expect(box.state!.pendingImport).toEqual({ ids: ['d'], picks: {} });
-    // Nobody can move to IR, so the established full-roster Add takes the held player (2026-12-20).
-    expect(screen.getByRole('region', { name: /^Make room on / })).toBeTruthy();
-    expect(screen.getByText('Adding Dmitri Dale')).toBeTruthy();
-    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
+    // One bulk panel (2026-12-21): the staged player is shown as new and the roster is resolved there.
+    expect(screen.getByRole('region', { name: 'Make room for your roster upload' })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Players to add' })).getByText(/Dmitri Dale/)).toBeTruthy();
   });
   it('a pasted import within the limit is still the import baseline: no transaction, no dated events', () => {
     const box = open(5);

@@ -137,19 +137,16 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(alpha(box)).toEqual(['x*', 'y']);
   });
 
-  it('a paste import adds what fits and keeps the rest waiting for roster room; it never goes over the limit', () => {
+  it('a paste import that does not all fit adds nobody: every player is staged in one bulk panel, and the roster never goes over the limit', () => {
     const box = mount(world(1, ['x']));
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Yuri Young\nZane Zed\nWalt West\nDmitri Dale' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
-    expect(alpha(box)).toEqual(['x', 'y', 'z']); // 1 + 4 asked, room for 2
-    expect(screen.getByText(/2 waiting for roster room/)).toBeTruthy();
-    // No one can move to IR here, so the established full-roster Add takes the first held player (2026-12-20).
-    expect(screen.getByRole('region', { name: /^Make room on / })).toBeTruthy();
-    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // a partial result is not a finished import
-    expect(box.toast).toHaveBeenCalledWith('Roster is full. 2 players not added yet: free roster spots to add them.');
+    expect(alpha(box)).toEqual(['x']); // nothing added until the whole roster is resolved
+    expect(screen.getByRole('region', { name: 'Make room for your roster upload' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Players to add' }).querySelectorAll('li')).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
   });
 
   it('a paste import into a team with room adds everything, as before', () => {
