@@ -33,7 +33,7 @@ export const resolveText = (roster: readonly RosterEntry[], league: Pick<LeagueC
 };
 
 /** Where the user must stay: the roster being resolved, or null. A flag whose roster now fits is stale and ignored. */
-export type Blocked = { tab: 'roster' } | { tab: 'opponent-teams'; teamId: string } | { tab: 'matchup'; side: 'me' | 'opponent' };
+export type Blocked = { tab: 'roster'; teamId?: string } | { tab: 'matchup'; side: 'me' | 'opponent' };
 interface WorkingSide {
   roster?: readonly RosterEntry[];
   events?: readonly RosterEvent[];
@@ -56,7 +56,7 @@ export function blockedRoster(
   const side = blockedMatchupSide(s.matchup, s.league, today);
   if (side) return { tab: 'matchup', side };
   const t = s.opponents.find((x) => x.resolveImport && overLimit(x.roster, s.league));
-  return t ? { tab: 'opponent-teams', teamId: t.id } : null;
+  return t ? { tab: 'roster', teamId: t.id } : null;
 }
 
 /** Said when the user tries to leave a roster that is still being resolved. */

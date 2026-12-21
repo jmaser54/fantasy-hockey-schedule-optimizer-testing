@@ -6,9 +6,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, initialState, reducer, serialize, type AppState } from '../state/appState.ts';
+import { selectTeam } from './teamsTestUtil.ts';
 import { Host, league as harnessLeague, type HarnessBox } from './simHarness.tsx';
 import { blockedRoster } from '../domain/rosterResolve.ts';
-import { OpponentTeamsView } from './Teams.tsx';
+import { TeamsView } from './Teams.tsx';
 import { RosterView } from './Roster.tsx';
 import type { Player } from '../domain/types.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
@@ -46,8 +47,8 @@ function fullTeamWorld(rosterSize = 22, irSlots = 2): AppState {
 }
 function mountTeam(initial: AppState, status = STATUS) {
   const box: Partial<HarnessBox> = {};
-  render(<Host espn={status} initial={initial} box={box} extra={[...SQUAD, ...DUPES]}><OpponentTeamsView /></Host>);
-  fireEvent.click(screen.getByRole('button', { name: /^Alpha, \d+ players?$/ }));
+  render(<Host espn={status} initial={initial} box={box} extra={[...SQUAD, ...DUPES]}><TeamsView /></Host>);
+  selectTeam('Alpha');
   return box as HarnessBox;
 }
 function mountMine(rosterSize = 22, irSlots = 2, status = STATUS, seeded = true) {
@@ -179,17 +180,17 @@ describe('insufficient IR capacity', () => {
 });
 
 describe('the roster cannot be left while it is over the limit', () => {
-  it('Opponent Team: All Teams explains why and stays; once resolved it leaves', () => {
+  it('Opponent Team: Switching to My Team explains why and stays; once resolved it leaves', () => {
     const box = mountTeam(fullTeamWorld());
     importPaste(paste(23, 24));
-    fireEvent.click(screen.getByRole('button', { name: 'All Teams' }));
+    selectTeam('My Team');
     expect(box.toast).toHaveBeenLastCalledWith('Finish your roster before leaving. Roster is full. Drop or move 2 players to IR.');
     expect(rows()).toHaveLength(24);
     act1(3, 'Move to IR');
     act1(9, 'Move to IR');
-    fireEvent.click(screen.getByRole('button', { name: 'All Teams' }));
-    expect(rows()).toHaveLength(0);
-    expect(screen.getByRole('button', { name: /^Alpha, \d+ players?$/ })).toBeTruthy();
+    selectTeam('My Team');
+    expect(rows()).toHaveLength(2); // Alpha's 24 are gone from view: My Team (2 players) is selected
+    expect((screen.getByLabelText('Team') as HTMLSelectElement).selectedOptions[0]!.text).toBe('My Team');
   });
   it('blockedRoster names the roster to stay on, ignores a stale flag and a blank limit, and judges My Team by today’s roster', () => {
     const base = { ...initialState(), league: league(22, 2) };
@@ -200,7 +201,7 @@ describe('the roster cannot be left while it is over the limit', () => {
     expect(blockedRoster({ ...reducer(base, { type: 'addPlayers', source: 'import', ids: ids(1, 22) }), resolveImport: true }, today)).toBeNull(); // fits: stale flag
     expect(blockedRoster({ ...over, league: league(NaN, NaN), resolveImport: true }, today)).toBeNull();
     const opp = reducer(reducer(base, { type: 'opponentCreate', id: 'alpha', name: 'Alpha' }), { type: 'opponentRoster', id: 'alpha', action: { type: 'addPlayers', source: 'import', ids: ids(1, 23) } });
-    expect(blockedRoster({ ...opp, opponents: opp.opponents.map((t) => ({ ...t, resolveImport: true as const })) }, today)).toEqual({ tab: 'opponent-teams', teamId: 'alpha' });
+    expect(blockedRoster({ ...opp, opponents: opp.opponents.map((t) => ({ ...t, resolveImport: true as const })) }, today)).toEqual({ tab: 'roster', teamId: 'alpha' });
   });
 });
 
@@ -226,7 +227,7 @@ describe('persistence and transaction history', () => {
     expect(box.state!.rosterEvents.filter((e) => e.playerId === 's1' || e.playerId === 's2').length).toBeGreaterThan(0);
     expect(box.state!.resolveImport).toBeUndefined();
   });
-  it('Opponent Team: a reload reopens the unresolved team (not the overview) with its players and the warning', () => {
+  it('Opponent Team: a reload reopens the unresolved team (not My Team) with its players and the warning', () => {
     const first = mountTeam(fullTeamWorld());
     importPaste(paste(23, 24));
     const saved = serialize(first.state);
@@ -235,7 +236,7 @@ describe('persistence and transaction history', () => {
     expect(loaded.opponents.find((t) => t.id === 'alpha')!.resolveImport).toBe(true);
     expect(loaded.opponents.find((t) => t.id === 'beta')!.resolveImport).toBeUndefined();
     const box: Partial<HarnessBox> = {};
-    render(<Host espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><OpponentTeamsView /></Host>);
+    render(<Host espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><TeamsView /></Host>);
     expect(rows()).toHaveLength(24);
     expect(warning(FULL2)).toBeTruthy();
     expect((box.state!.roster).map((e) => e.playerId)).toEqual(['a', 'b']); // My Team untouched

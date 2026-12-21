@@ -1511,22 +1511,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 .opp-confirm-text { flex: 1 1 200px; min-width: 0; }
 .opp-confirm-btns { display: inline-flex; gap: 6px; flex: none; }
 /* Overview (owner 2026-12-17): every team as a compact row (name, player count, chevron); two or more columns where they fit. The open team's head: back button, name and count, icons. */
-.opp-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
-.opp-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 8px 6px 12px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
-.opp-item:hover { border-color: var(--accent); }
-.opp-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.opp-item-name, .opp-team-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opp-count { flex: none; min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; }
-.opp-item-chev { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }
 .opp-team-head { gap: 6px; }
-.opp-back { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 0 10px 0 6px; font-size: 13px; font-weight: 600; }
-.opp-team-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; padding-left: 4px; font-size: 16px; }
 .opp-team-head:last-child { border-bottom: 0; }
+/* The unified Teams selector (2026-12-22): one select for My Team (first) and the saved Opponent Teams, with Rename, Delete and Add Team beside it. */
+.opp-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.opp-pick-label { flex: none; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.opp-select { flex: 0 1 340px; min-width: 0; min-height: 36px; padding: 4px 8px; font: inherit; font-size: 16px; font-weight: 700; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
 @media (max-width: 600px) {
-  /* Phones: the back button and the icons share the first line; the team's name gets the full second line, so it is not cut short. */
+  /* Phones: the selector takes its own full line; Rename, Delete and Add Team share the line below it. */
   .opp-team-head { flex-wrap: wrap; row-gap: 8px; }
-  .opp-team-head .opp-back { margin-right: auto; }
-  .opp-team-title { order: 1; flex-basis: 100%; padding-left: 2px; }
+  .opp-pick { flex-basis: 100%; }
+  .opp-select { flex: 1 1 auto; }
+  .opp-add-btn { margin-left: auto; }
 }
 .eval-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .pool-pick { display: inline-flex; min-width: 0; }

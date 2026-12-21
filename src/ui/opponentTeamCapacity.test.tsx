@@ -2,8 +2,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
+import { selectTeam } from './teamsTestUtil.ts';
 import { Host, league as harnessLeague, type HarnessBox, players } from './simHarness.tsx';
-import { OpponentTeamsView } from './Teams.tsx';
+import { TeamsView } from './Teams.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -28,13 +29,11 @@ function world(ir = 1, alpha = ['x', 'y', 'z']): AppState {
 /** Opens a team from the Opponent Teams overview (owner 2026-12-17: the page starts on the list of all teams; "All Teams" returns to it). */
 const pickTeam = (id: string) => {
   const name = id === 'alpha' ? 'Alpha' : 'Beta';
-  const back = screen.queryByRole('button', { name: 'All Teams' });
-  if (back) fireEvent.click(back);
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}, \\d+ players?$`) }));
+  selectTeam(name);
 };
 function mount(initial: AppState) {
   const box: Partial<HarnessBox> = {};
-  render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><OpponentTeamsView /></Host>);
+  render(<Host espn={ALL_OUT} initial={initial} box={box} extra={[]}><TeamsView /></Host>);
   pickTeam('alpha');
   return box as HarnessBox;
 }

@@ -24,7 +24,7 @@ import { Ctx, useApp, type AppCtx, type Window } from './context.ts';
 import { AboutView } from './About.tsx';
 import { EvaluatorView } from './Evaluator.tsx';
 import { ContactForm } from './Contact.tsx';
-import { MyTeamHeader, OpponentTeamsView } from './Teams.tsx';
+import { TeamsView } from './Teams.tsx';
 import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { GuidedAdd } from './GuidedAdd.tsx';
 import { TradeTargetCtx } from './tradeContext.ts';
@@ -32,7 +32,6 @@ import { GuidedAddCtx, IrSwapCtx } from './guidedAddContext.ts';
 import { useGuidedAddFlow, useIrSwapFlow } from './guidedAddFlow.ts';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
-import { RosterView } from './Roster.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
 import { MatchupView } from './Matchup.tsx';
@@ -54,12 +53,9 @@ const TABS = [
 const EVALUATOR_TABS = [{ id: 'player-rankings', label: 'Player Rankings' }] as const;
 /**
  * Teams (Batch 1, 2026-12-13): the home of persistent team management, between Trade Lab and Settings. My Team is the roster page that used to be Settings' My Roster tab; it keeps the id `roster`
- * so #roster (old links, bookmarks, the app's own callers) opens it. Opponent Teams is a placeholder until opponent records exist.
+ * so #roster (old links, bookmarks, the app's own callers) opens it. Unified 2026-12-22: one Teams page with a selector (My Team and the saved Opponent Teams); the old #opponent-teams link opens it (see `tabFromHash`).
  */
-const TEAMS_TABS = [
-  { id: 'roster', label: 'My Team' },
-  { id: 'opponent-teams', label: 'Opponent Teams' },
-] as const;
+const TEAMS_TABS = [{ id: 'roster', label: 'Teams' }] as const;
 /** Settings holds League Settings only (one destination, so no second row). */
 const SETTINGS_TABS = [{ id: 'league-settings', label: 'League Settings' }] as const;
 /** Trade Lab is its own top-level destination (owner decision 2026-12-03); #trades is unchanged. */
@@ -94,6 +90,7 @@ const isAboutHash = () => globalThis.location?.hash === '#about';
 function tabFromHash(): TabId {
   const h = globalThis.location?.hash.replace('#', '');
   if (h === 'evaluator') return 'player-rankings';
+  if (h === 'opponent-teams') return 'roster';
   return (ALL_TABS.find((t) => t.id === h)?.id ?? 'rankings') as TabId;
 }
 
@@ -163,7 +160,7 @@ export function App() {
     const lock = lockRef.current;
     if (!lock || to === lock.tab) return false;
     const st = stateRef.current;
-    const t = lock.tab === 'roster' ? { roster: st.roster, rosterEvents: st.rosterEvents } : lock.tab === 'matchup' ? { roster: st.matchup[lock.side].roster ?? [], rosterEvents: st.matchup[lock.side].events ?? [] } : { roster: st.opponents.find((o) => o.id === lock.teamId)!.roster, rosterEvents: [] as never[] };
+    const t = lock.tab === 'roster' && !lock.teamId ? { roster: st.roster, rosterEvents: st.rosterEvents } : lock.tab === 'matchup' ? { roster: st.matchup[lock.side].roster ?? [], rosterEvents: st.matchup[lock.side].events ?? [] } : { roster: st.opponents.find((o) => o.id === lock.teamId)!.roster, rosterEvents: [] as never[] };
     setToastMsg(leaveText(entriesOn(t.roster, t.rosterEvents, easternToday()), stateRef.current.league));
     return true;
   };
@@ -336,8 +333,7 @@ export function App() {
             {!about && tab === 'grid' && <GridView />}
             {!about && tab === 'roster' && guided.guidedId && <GuidedAdd incomingId={guided.guidedId} onDone={() => guided.end(false)} onCancel={() => guided.end(true)} />}
             {/* Kept mounted (hidden) while the guided Add is open, so the search tools come back as they were. */}
-            {!about && tab === 'roster' && <div style={{ display: guided.guidedId ? 'none' : 'contents' }}><MyTeamHeader /><RosterView onGoLineup={() => go('lineup')} /></div>}
-            {!about && tab === 'opponent-teams' && <OpponentTeamsView />}
+            {!about && tab === 'roster' && <div style={{ display: guided.guidedId ? 'none' : 'contents' }}><TeamsView onGoLineup={() => go('lineup')} /></div>}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
