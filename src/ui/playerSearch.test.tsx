@@ -13,11 +13,11 @@ const P = (id: string, name: string, extra: Partial<Player> = {}): Player => ({ 
 const data = { players: [P('nhl-1', 'Nathan MacKinnon', { nhlId: 1 }), P('nhl-2', 'Ghost Healthy', { nhlId: 2 }), P('nhl-3', 'Injured Ivan', { nhlId: 3 }), P('nhl-4', 'Gone Inactive', { nhlId: 4, inactive: true } as Partial<Player>)] };
 const ctx = { data, state: { customPlayers: [] }, teams: new Map() } as unknown as AppCtx;
 
-function search(q: string, exclude?: ReadonlySet<string>) {
+function search(q: string, exclude?: ReadonlySet<string>, alreadyIn?: string) {
   const picked: string[] = [];
   const r = render(
     <Ctx.Provider value={ctx}>
-      <PlayerSearch exclude={exclude} onPick={(p) => picked.push(p.id)} />
+      <PlayerSearch exclude={exclude} alreadyIn={alreadyIn} onPick={(p) => picked.push(p.id)} />
     </Ctx.Provider>,
   );
   const input = screen.getByLabelText('Search players');
@@ -39,8 +39,13 @@ describe('PlayerSearch', () => {
   it('a player who is already on the roster / in the trade is named, not silently hidden behind "No players match"', () => {
     const { list } = search('mackinnon', new Set(['nhl-1']));
     const l = list().join(' | ');
-    expect(l).toContain('Nathan MacKinnon is already on your roster or in this trade');
+    expect(l).toContain('Nathan MacKinnon is already on your roster.');
+    expect(l).not.toContain('in this trade');
     expect(l).not.toContain('No players match');
+  });
+  it('Trade Lab keeps its trade-specific wording', () => {
+    const l = search('mackinnon', new Set(['nhl-1']), 'on your roster or in this trade').list().join(' | ');
+    expect(l).toContain('Nathan MacKinnon is already on your roster or in this trade');
   });
   it('a real miss still says no players match', () => {
     expect(search('zzzz', new Set(['nhl-1'])).list().join()).toContain('No players match');

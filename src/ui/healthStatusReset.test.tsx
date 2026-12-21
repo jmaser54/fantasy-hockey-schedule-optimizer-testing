@@ -98,4 +98,18 @@ describe('Reset Custom Player Health Statuses', () => {
     expect(box.state!.league).toBe(before.league);
     expect(document.querySelectorAll('.hs-row')).toHaveLength(0);
   });
+
+  it('shows each player on two lines: name and team, then Custom and Reported with identical markup', () => {
+    mount();
+    open();
+    const row = document.querySelectorAll('.hs-row')[1]!; // Bruno Baker: a long reported status against a short custom one
+    expect(row.children).toHaveLength(2);
+    expect(row.children[0]!.className).toBe('hs-name');
+    expect(row.children[0]!.textContent).toBe('Bruno Baker BBB');
+    const fields = [...row.querySelectorAll('.hs-field')];
+    expect(fields.map((f) => f.textContent)).toEqual(['Custom: Healthy', 'Reported: Out']);
+    // The same classes (so the same size, weight and colour) on both fields' labels and values; neither carries emphasis of its own.
+    expect(fields.map((f) => [...f.children].map((c) => c.className))).toEqual([['hs-label', 'hs-value'], ['hs-label', 'hs-value']]);
+    expect(row.querySelector('b, strong, .muted')).toBeNull();
+  });
 });

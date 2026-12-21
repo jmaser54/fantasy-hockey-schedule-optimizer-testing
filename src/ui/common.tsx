@@ -97,6 +97,8 @@ export function PlayerSearch(props: {
   exclude?: ReadonlySet<string>;
   placeholder?: string;
   autoFocus?: boolean;
+  /** The rest of "<name> is already …" for a player the screen already has; names the place that is true there (default: the user's roster). */
+  alreadyIn?: string;
 }) {
   const index = usePlayerIndex();
   const { teams } = useApp();
@@ -149,7 +151,7 @@ export function PlayerSearch(props: {
             </li>
           ))}
           {already.map((p) => (
-            <li key={`already-${p.id}`} className="muted already-added">{p.name} is already on your roster or in this trade</li>
+            <li key={`already-${p.id}`} className="muted already-added">{p.name} is already {props.alreadyIn ?? 'on your roster.'}</li>
           ))}
         </ul>
       )}

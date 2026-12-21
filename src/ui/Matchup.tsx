@@ -6,7 +6,7 @@
  * Both teams are independently editable HYPOTHETICAL working copies (2026-12-21): the opponent's pool, and the user's copy of My Team made when the planner opens (`matchup.me.roster`). Everything here is
  * matchup-only state (`state.matchup`); the saved roster, Games Optimizer's lineups and Trade Lab are never written. The reused editor pieces run in scoped contexts (matchupScope.ts).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
 import { blockedMatchupSide } from '../domain/rosterResolve.ts';
@@ -59,6 +59,17 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   }, [lock]);
   // The opponent screen opens on two choices until an opponent is selected or a new one is started (a pool with players or a saved-team source counts as selected).
   const [pick, setPick] = useState<'new' | 'existing' | null>(null);
+  // Feedback for choosing an opponent (2026-12-22): the roster / entry area appears lower on the page, so after the render that shows it the page scrolls there unless it is already clearly in view.
+  const [reveal, setReveal] = useState<{ what: 'entry' | 'roster'; n: number } | null>(null);
+  const choiceRef = useRef<HTMLDivElement>(null);
+  const rosterRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    const target = reveal.what === 'entry' ? choiceRef.current : rosterRef.current ?? choiceRef.current;
+    if (!target) return;
+    const raf = requestAnimationFrame(() => scrollIntoClearView(target));
+    return () => cancelAnimationFrame(raf);
+  }, [reveal]);
   // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
   useEffect(() => {
     if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
@@ -185,12 +196,14 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
           </>
         ) : (
           <>
-            <OpponentChoice mode={mode} onPick={setPick} name={opp.name ?? ''} onName={(name) => dispatch({ type: 'matchupOpponentName', name })} />
-            {mode === 'existing' && <SavedTeamPicker />}
+            <OpponentChoice mode={mode} onPick={(m) => { setPick(m); if (m === 'new') setReveal((r) => ({ what: 'entry', n: (r?.n ?? 0) + 1 })); }} choiceRef={choiceRef} name={opp.name ?? ''} onName={(name) => dispatch({ type: 'matchupOpponentName', name })} />
+            {mode === 'existing' && <SavedTeamPicker onUsed={() => setReveal((r) => ({ what: 'roster', n: (r?.n ?? 0) + 1 }))} />}
             {mode !== null && !(mode === 'existing' && !opp.source && poolSize === 0) && (
-              <Ctx.Provider value={opponentRosterCtx(root)}>
-                <RosterView key="opponent" />
-              </Ctx.Provider>
+              <div ref={rosterRef} className="mp-roster-area">
+                <Ctx.Provider value={opponentRosterCtx(root)}>
+                  <RosterView key="opponent" />
+                </Ctx.Provider>
+              </div>
             )}
           </>
         )}
@@ -221,9 +234,10 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
 }
 
 /** The opponent-entry buttons (2026-12-22): two equal, neutral choices side by side that stay visible in both modes; the chosen one only changes the content below them. */
-function OpponentChoice({ mode, onPick, name, onName }: { mode: 'new' | 'existing' | null; onPick: (m: 'new' | 'existing') => void; name: string; onName: (name: string) => void }) {
+function OpponentChoice({ mode, onPick, choiceRef, name, onName }: { mode: 'new' | 'existing' | null; onPick: (m: 'new' | 'existing') => void; choiceRef: RefObject<HTMLDivElement>; name: string; onName: (name: string) => void }) {
   return (
     <section className="panel mp-choice" aria-label="Choose an opponent">
+      <div ref={choiceRef} className="mp-choice-anchor" />
       <div className="mp-choice-actions">
         <button type="button" className="btn" aria-pressed={mode === 'new'} onClick={() => onPick('new')}>Add New Opponent</button>
         <button type="button" className="btn" aria-pressed={mode === 'existing'} onClick={() => onPick('existing')}>Select Existing Opponent</button>
@@ -243,7 +257,7 @@ function OpponentChoice({ mode, onPick, name, onName }: { mode: 'new' | 'existin
  * has players); the saved team is never written, and edits here stay in the matchup. The line underneath says which saved team is in use, whether the pool was edited here, and whether the
  * saved team changed since (Reload copies it again). Teams with no players cannot be chosen. A deleted team is named as no longer saved; the scenario keeps its players.
  */
-function SavedTeamPicker() {
+function SavedTeamPicker({ onUsed }: { onUsed?: () => void }) {
   const { state, dispatch } = useApp();
   const opp = state.matchup.opponent;
   const teams = state.opponents;
@@ -257,6 +271,7 @@ function SavedTeamPicker() {
     if (!team || team.roster.length === 0) return;
     if (opp.roster.length > 0 && !confirm(`Start from ${team.name}? This replaces the opponent’s players and lineups in this matchup. ${team.name} itself is not changed.`)) return;
     dispatch({ type: 'matchupUseSavedTeam', teamId: team.id });
+    onUsed?.();
   };
   return (
     <div className="mp-saved">
@@ -313,6 +328,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
         <PlayerSearch
           exclude={exclude}
           placeholder="Find a player to add…"
+          alreadyIn={`on ${side === 'me' ? 'your' : `${teamName}’s`} roster.`}
           onPick={(p) => {
             // The team's own working roster (no roster limit applies to a scenario pool): a search addition is a transaction, not an import.
             const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date: easternToday() }] };
@@ -336,4 +352,15 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
       )}
     </Ctx.Provider>
   );
+}
+
+/** Scroll `el` into a comfortable place below the sticky navigation unless it is already clearly in view (its top between the navigation and the lower part of the window). */
+export function scrollIntoClearView(el: HTMLElement) {
+  if (typeof window.scrollTo !== 'function') return;
+  const bar = document.querySelector('.tabbar')?.getBoundingClientRect();
+  const top = bar ? Math.max(0, bar.bottom) : 0;
+  const rect = el.getBoundingClientRect();
+  const vh = window.innerHeight || 0;
+  if (rect.top >= top + 8 && rect.top <= vh * 0.6) return;
+  window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - top - 12), behavior: 'smooth' });
 }

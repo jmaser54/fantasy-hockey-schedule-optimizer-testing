@@ -402,10 +402,11 @@ function HealthStatusReset() {
             <ul className="hs-list" aria-label="Players whose custom health status will be reset">
               {affected.map((p) => (
                 <li key={p.id} className="hs-row">
-                  <span className="hs-name">{p.name}<span className="muted small"> {p.team}</span></span>
-                  <span className="hs-status small">
-                    <span>Custom: <b>{injuryLabel(p.injuryStatus)}</b></span>
-                    <span className="muted">Reported: <b>{injuryLabel(p.reportedInjuryStatus)}</b></span>
+                  <span className="hs-name">{p.name} {p.team}</span>
+                  <span className="hs-status">
+                    <span className="hs-field"><span className="hs-label">Custom:</span> <span className="hs-value">{injuryLabel(p.injuryStatus)}</span></span>
+                    <span className="hs-sep" aria-hidden="true">|</span>
+                    <span className="hs-field"><span className="hs-label">Reported:</span> <span className="hs-value">{injuryLabel(p.reportedInjuryStatus)}</span></span>
                   </span>
                 </li>
               ))}

@@ -79,13 +79,20 @@ describe('Player Card: the user’s team is the default', () => {
       close();
     }
   });
-  it('shows [IR] beside the positions from the user’s roster timeline, not the entry flag', () => {
+  it('shows no [IR] badge beside the positions, whatever the roster timeline says (IR placement is a roster decision, not a health status)', () => {
     // b's entry says IR, but the timeline activated him today
     const s = commit(base(), 'me', [{ kind: 'activate', playerId: 'b', date: TODAY }]);
     mount(s, <Names />);
     open('Bruno Baker');
     expect(chips()).toEqual(['Your Team']);
     expect(card().querySelector('.card-ir')).toBeNull();
+  });
+  it('a player placed on IR shows no [IR] badge on the card', () => {
+    const s = commit(base(), 'me', [{ kind: 'toIr', playerId: 'a', date: TODAY }]);
+    mount(s, <Names />);
+    open('Aaron Able');
+    expect(card().querySelector('.card-ir')).toBeNull();
+    expect(card().textContent).not.toContain('[IR]');
   });
   it('a card opened from the user’s own Matchup Planner lineup is the user’s card', () => {
     mount(base(), <Scoped scope={lineupOf('me')}><Names /></Scoped>);
@@ -103,6 +110,7 @@ describe('Player Card: explicit opponent context', () => {
       open(name);
       expect(card().getAttribute('data-team')).toBe('opponent');
       expect(chips()).toEqual(['Opponent’s team', status]);
+      expect(card().textContent).not.toContain('[IR]');
       close();
     }
   });

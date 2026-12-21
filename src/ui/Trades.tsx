@@ -197,7 +197,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             <span className="small muted">{nAdd === 0 ? 'Search for players' : `${nAdd} selected`}</span>
           </div>
           <div className="tl-add-body">
-            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
+            <PlayerSearch exclude={exclude} placeholder="Find a player to add…" alreadyIn="on your roster or in this trade" onPick={(p) => set({ ...scenario, adds: [...scenario.adds, p.id] })} />
             <div className="tl-roster">
               {scenario.adds.map((id) => {
                 const p = resolve(id);

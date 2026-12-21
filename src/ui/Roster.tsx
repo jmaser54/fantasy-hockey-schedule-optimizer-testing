@@ -204,7 +204,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
             </div>
             {mode === 'search' && (
               <div className="add-bar">
-                <PlayerSearch onPick={add} exclude={onRoster} placeholder="Add a player by name…" />
+                <PlayerSearch onPick={add} exclude={onRoster} placeholder="Add a player by name…" alreadyIn={`on ${owner} roster.`} />
               </div>
             )}
             {mode === 'paste' && <PasteBox onImport={importText} />}

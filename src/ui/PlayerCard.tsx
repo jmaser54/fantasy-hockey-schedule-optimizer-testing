@@ -217,7 +217,6 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
     const mine = owner.entry;
     return mine?.positionsOverride && mine.positionsOverride.length > 0 ? mine.positionsOverride : player.positions;
   }, [player, owner.entry]);
-  const onIr = owner.status === 'ir';
   const ratings = rater.of(card.nhlId);
   const rank = rater.posRank(card.nhlId);
   const rost = rater.rostered(card.nhlId);
@@ -237,7 +236,7 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
             {player && (
               <div className="card-sub">
                 <span className="card-team">{player.team}</span>
-                {positions.length > 0 && <span className="card-pos">{positions.join(', ')}{onIr && <> <span className="card-ir">[IR]</span></>}</span>}
+                {positions.length > 0 && <span className="card-pos">{positions.join(', ')}</span>}
                 <InjuryEditor player={player} />
               </div>
             )}

@@ -156,4 +156,16 @@ describe('a full roster starts the guided Add (Batch A)', () => {
       expect(box.toast).toHaveBeenCalledWith(expect.stringMatching(/limit is 4/));
     });
   });
+
+  it('a player already on My Team is named as "already on your roster." (no trade wording) and is not added', () => {
+    const box = open(5);
+    const before = box.state!.roster;
+    const input = screen.getByLabelText('Search players');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'Aaron' } });
+    const line = document.querySelector('.suggest li.already-added')!;
+    expect(line.textContent).toBe('Aaron Able is already on your roster.');
+    expect(document.querySelector('.suggest li[role="option"]')).toBeNull();
+    expect(box.state!.roster).toBe(before);
+  });
 });

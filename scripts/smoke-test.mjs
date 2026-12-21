@@ -3979,11 +3979,13 @@ try {
         await pg.locator('.periodbar [aria-label="Date range"] button', { hasText: names[0] }).click();
         await pg.waitForTimeout(250);
         await check(`${names[0]} alone`, [light]);
+        if (await pg.locator('table.team-table:not(.sh-strip) thead th', { hasText: 'Full Playoffs' }).count()) fail(`${names[0]} alone at ${width}px: the Full Playoffs column is shown for a single round`);
         await modeBtn('Custom');
         await pg.getByLabel('Period 1 start date').fill('2027-02-22');
         await pg.getByLabel('Period 1 end date').fill('2027-03-07');
         await pg.waitForTimeout(400);
         await check('Custom', [light]);
+        if (await pg.locator('table.team-table:not(.sh-strip) thead th', { hasText: 'Full Playoffs' }).count()) fail(`Custom period at ${width}px: the Full Playoffs column is shown`);
         // The Custom period's name and date inputs share one height (2026-12-10): box-sizing, height and line-height are set together, and the phone font size is kept.
         {
           const hs = await pg.evaluate(() => ['Period 1 name', 'Period 1 start date', 'Period 1 end date'].map((l) => { const e = document.querySelector(`[aria-label="${l}"]`) ?? [...document.querySelectorAll('.custom-row input')].find((x) => x.getAttribute('aria-label')?.startsWith(l.replace('Period 1', '').trim()) || false); const r = e.getBoundingClientRect(); return [Math.round(r.height * 10) / 10, parseFloat(getComputedStyle(e).fontSize)]; }));
