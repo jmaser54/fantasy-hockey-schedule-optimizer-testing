@@ -328,7 +328,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   );
   // Your rostered NHL ids for Player Rankings' blue shading: the evaluation lists rostered skaters (`result.rosterNhlIds`) and sets your goalies aside, so goalies are added here.
   const rankingsRosterIds = useMemo(() => new Set([...(result?.rosterNhlIds ?? []), ...rosterGoalieIds]), [result, rosterGoalieIds]);
-  const irNhlIds = useMemo(() => new Set(refRoster.filter((e) => e.onIr).flatMap((e) => { const n = resolve(e.playerId)?.nhlId; return n === undefined ? [] : [n]; })), [refRoster, resolve]);
   // Pinned players for My Players, in pin order: a rostered or comparison player as already evaluated, any other pinned skater evaluated like a comparison.
   const pinnedSubjects = useMemo(() => {
     if (!result) return [];
@@ -611,7 +610,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
             onPosition={setRosterPosition}
             filter={rowFilter}
             rosterGoalieIds={rosterGoalieIds}
-            irNhlIds={irNhlIds}
             goalieInfo={goalieInfo}
             positionsOf={positionsOf}
             totals={totals}
@@ -637,7 +635,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
           poolGoalieIds={rosterGoalieIds}
           poolEmpty={refRoster.length === 0}
           ghostInfo={(id) => directoryByNhlId.get(id)}
-          irNhlIds={irNhlIds}
           positions={rankPositions}
           onPositions={setRankPositions}
           filter={rowFilter}
@@ -1192,7 +1189,6 @@ function RosterPanel(props: {
   filter: RowFilter;
   /** Your goalies / players on IR for the G view (2026-11-30). */
   rosterGoalieIds: ReadonlySet<number>;
-  irNhlIds: ReadonlySet<number>;
   goalieInfo: (nhlId: number) => { name: string; team: string } | undefined;
   /** The positions listed next to a player's name (My Roster's order), for POS RK. */
   positionsOf: (nhlId: number | undefined, nhlPos?: SkaterPositionCode) => Position[];
@@ -1303,7 +1299,6 @@ function RosterPanel(props: {
         </span>
         <span className="ev-meta">
           G · {g.team}
-          {props.irNhlIds.has(g.nhlId) && ' [IR]'}
         </span>
         <PinButton name={g.name} pinned={pinnedSet.has(g.nhlId)} onToggle={() => props.onTogglePin(g.nhlId)} />
       </th>
@@ -1338,8 +1333,6 @@ function RosterPanel(props: {
           <span className="ev-meta">
             {s.stats ? `${props.positionsOf(s.nhlId, s.stats.position).join(', ')} · ` : ''}
             {props.teamOf(s.nhlId, s.stats)}
-            {/* IR on the team/position line (2026-11-28; was a badge beside the name), as in Player Rankings. */}
-            {s.onIr && ' [IR]'}
           </span>
           {s.nhlId !== undefined && <PinButton name={s.name} pinned={isPinned(s)} onToggle={() => props.onTogglePin(s.nhlId!)} />}
         </th>
@@ -1383,7 +1376,7 @@ function RosterPanel(props: {
         </div>
       ) : null}
       {position === 'G' && hasGoalies ? (
-        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={NO_IDS} irNhlIds={props.irNhlIds} onlyIds={props.rosterGoalieIds} yoursIds={props.rosterGoalieIds} noGamesText={props.noGames || REASON['no-games']} pinned={props.pinned} onTogglePin={props.onTogglePin} />
+        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={NO_IDS} onlyIds={props.rosterGoalieIds} yoursIds={props.rosterGoalieIds} noGamesText={props.noGames || REASON['no-games']} pinned={props.pinned} onTogglePin={props.onTogglePin} />
       ) : showTable && (
         <StickyHeadTable
           tableClass="eval-table"
@@ -1622,7 +1615,7 @@ const fmtGoalie = (k: GoalieStatKey, g: GoalieEntry) => (k === 'gaa' ? fmtGaa(g.
  * Player Rankings, G (2026-11-29): every goalie with season Player Rater totals and at least the Min GP,
  * with the goalie categories selected in League Settings and the Player Rater columns (sorted by PR by default).
  */
-function GoalieRankings(props: { /** Stats group: GP always, goalie statistics under All only, then Research under Research/All (2026-12-06). */ group: StatGroupId; /** The season Player Rater (season views). Without it (Last X days / Custom range) the rows come from `goalieRows` and there are no Research columns. */ rater?: RaterView; goalieRows?: readonly GoalieEntry[]; info: (nhlId: number) => { name: string; team: string } | undefined; /** Team and statistical conditions (2026-12-17). */ filter: RowFilter; rosterNhlIds: ReadonlySet<number>; irNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** My Players, G: the warning for a rostered goalie without games in the season. */ noGamesText?: string; /** My Players, G: your goalies; a goalie not in this set (pinned, not rostered) gets the comparison shading, as on My Players' All table. */ yoursIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
+function GoalieRankings(props: { /** Stats group: GP always, goalie statistics under All only, then Research under Research/All (2026-12-06). */ group: StatGroupId; /** The season Player Rater (season views). Without it (Last X days / Custom range) the rows come from `goalieRows` and there are no Research columns. */ rater?: RaterView; goalieRows?: readonly GoalieEntry[]; info: (nhlId: number) => { name: string; team: string } | undefined; /** Team and statistical conditions (2026-12-17). */ filter: RowFilter; rosterNhlIds: ReadonlySet<number>; /** My Players, G: only these goalies (yours). */ onlyIds?: ReadonlySet<number>; /** My Players, G: the warning for a rostered goalie without games in the season. */ noGamesText?: string; /** My Players, G: your goalies; a goalie not in this set (pinned, not rostered) gets the comparison shading, as on My Players' All table. */ yoursIds?: ReadonlySet<number>; /** Player Rankings (2026-12-01): pinned NHL ids and the shared pin toggle; goalies pinned here stay on top. Not given on My Players (skater-only). */ pinned?: readonly number[]; onTogglePin?: (id: number) => void }) {
   const { state } = useApp();
   const research = !!props.rater && showsResearch(props.group);
   const statCols = goalieStatCols('G', props.group, state.scoring.goalie);
@@ -1693,7 +1686,6 @@ function GoalieRankings(props: { /** Stats group: GP always, goalie statistics u
         </span>
         <span className="ev-meta">
           G · {r.team}
-          {props.irNhlIds.has(r.nhlId) && ' [IR]'}
         </span>
         {props.onTogglePin && <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin!(r.nhlId)} />}
       </th>
@@ -1766,8 +1758,6 @@ function RankingsPanel(props: {
   seasonText: string;
   /** Compare a player / Clear pinned players, shared with My Players (2026-12-01). */
   compare: React.ReactNode;
-  /** Your players on IR (by NHL id): "[IR]" after their team, as in My Players. */
-  irNhlIds: ReadonlySet<number>;
   /** Position selection (owned by the Evaluator and saved; empty = All; several allowed, 2026-12-22) and the team / statistical conditions of the Filters panel (2026-12-17; they replace Min GP). */
   positions: readonly PositionCode[];
   onPositions: (p: PositionCode[]) => void;
@@ -2016,7 +2006,6 @@ function RankingsPanel(props: {
                         </span>
                         <span className="ev-meta">
                           {line ? `${props.positionsOf(r.nhlId, line.position).join(', ')} · ${props.teamOf(r.nhlId, line)}` : r.goalie ? `G · ${r.goalie.team}` : `${props.positionsOf(r.nhlId).join(', ')} · ${props.teamOf(r.nhlId)}`}
-                          {props.irNhlIds.has(r.nhlId) && ' [IR]'}
                         </span>
                         <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin(r.nhlId)} />
                       </th>
@@ -2043,7 +2032,7 @@ function RankingsPanel(props: {
       )}
       {props.compare}
       {position === 'G' && hasGoalies ? (
-        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
+        <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={props.rosterNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
       ) : !canRank ? (
         <div className="empty">Choose a benchmark above to rank on {LABEL.get(key as StatKey)?.toLowerCase()}.</div>
       ) : (
@@ -2082,7 +2071,7 @@ function RankingsPanel(props: {
             </div>
           )}
           {wantG && hasGoalies && (
-            <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={props.rosterNhlIds} irNhlIds={props.irNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
+            <GoalieRankings group={group} rater={props.rater} goalieRows={props.goalieRows} info={props.goalieInfo} filter={props.filter} rosterNhlIds={props.rosterNhlIds} pinned={props.pinned} onTogglePin={props.onTogglePin} {...(team ? { onlyIds: props.poolGoalieIds ?? NO_IDS, yoursIds: props.poolGoalieIds ?? NO_IDS, noGamesText: REASON['no-games'] } : {})} />
           )}
         </>
       )}

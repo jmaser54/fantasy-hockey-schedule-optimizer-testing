@@ -368,7 +368,7 @@ function TeamPlayers({ team, players }: { team: TeamId; players: RosteredPlayer[
         <span key={p.id} onClick={(e) => e.stopPropagation()}>
           {i > 0 && ', '}
           <PlayerName nhlId={p.nhlId} name={p.name} />
-          {` (${p.positions.join(', ')}${p.onIr ? ' [IR]' : ''})`}
+          {` (${p.positions.join(', ')})`}
         </span>
       ))}
     </div>

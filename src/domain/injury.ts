@@ -29,7 +29,14 @@ const SHORT: Record<string, string> = { DAY_TO_DAY: 'DTD', OUT: 'Out', INJURY_RE
 
 const pretty = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export const injuryLabel = (status: string | undefined): string => (!status || status === HEALTHY ? 'Healthy' : INJURY_CHOICES.find((c) => c.status === status)?.label ?? pretty(status));
-/** The compact form shown in lists and the card chip. */
+/**
+ * The bracketed tag shown beside a player's name in rosters, lineups and schedules (owner decision 2026-12-22): [IR] NHL injured reserve, [DTD] day-to-day, [SSPD] suspended,
+ * [O] out, [Q] questionable. Healthy / no status: nothing. Any other value is NOT mapped to one of these: it keeps the explicit readable fallback of `injuryBadge` (e.g. "Doubtful"),
+ * so an unknown status is never shown as a different one. This is a NHL health status only; a fantasy IR slot (a roster decision) has no tag.
+ */
+const TAGS: Record<string, string> = { INJURY_RESERVE: '[IR]', DAY_TO_DAY: '[DTD]', SUSPENSION: '[SSPD]', OUT: '[O]', QUESTIONABLE: '[Q]' };
+export const injuryTag = (status: string | undefined): string => (!status || status === HEALTHY ? '' : TAGS[status] ?? injuryBadge(status));
+/** The compact form shown in the card chip (the editor; readable names, not brackets). */
 export const injuryBadge = (status: string | undefined): string => (status ? SHORT[status] ?? pretty(status) : '');
 
 /**

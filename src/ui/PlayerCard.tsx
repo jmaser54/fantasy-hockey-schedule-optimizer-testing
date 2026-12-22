@@ -13,7 +13,7 @@ import { entryForNhlId } from '../domain/teamOwnership.ts';
 import { useTradeTarget } from './tradeContext.ts';
 import { resolveCardTarget, type CardTarget } from '../domain/cardActions.ts';
 import { CardActions } from './CardActions.tsx';
-import { injuryBadge, injuryLabel, isOutStatus } from '../domain/injury.ts';
+import { injuryLabel, injuryTag, isOutStatus } from '../domain/injury.ts';
 import { InjuryEditor } from './InjuryEditor.tsx';
 import { formatPosRank, describePosRank } from '../domain/positionRank.ts';
 import { Ctx, useApp } from './context.ts';
@@ -39,7 +39,7 @@ export function InjuryBadge({ nhlId }: { nhlId: number | undefined }) {
   if (!p?.injuryStatus) return null;
   return (
     <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={injuryLabel(p.injuryStatus)}>
-      {injuryBadge(p.injuryStatus)}
+      {injuryTag(p.injuryStatus)}
     </span>
   );
 }

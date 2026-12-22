@@ -129,24 +129,61 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
   });
 });
 
+describe('the bracketed health tags on My Team rows (owner decision 2026-12-22)', () => {
+  const tagOf = (name: string) => [...document.querySelectorAll('.rrow')].find((r) => r.querySelector('.name-link')?.textContent === name)?.querySelector('.inj-badge') as HTMLElement | null;
+  it('shows [IR] [DTD] [SSPD] [O] [Q] for the five statuses, red for Out / NHL IR / Suspended and amber for day-to-day / questionable, and nothing when healthy', () => {
+    mountRoster({ a: 'OUT', b: 'INJURY_RESERVE', c: 'DAY_TO_DAY', gk: 'QUESTIONABLE' });
+    expect(tagOf('Aaron Able')!.textContent).toBe('[O]');
+    expect(tagOf('Bruno Baker')!.textContent).toBe('[IR]');
+    expect(tagOf('Carl Cole')!.textContent).toBe('[DTD]');
+    expect(tagOf('Gus Keeper')!.textContent).toBe('[Q]');
+    expect(tagOf('Aaron Able')!.dataset.out).toBe('true');
+    expect(tagOf('Bruno Baker')!.dataset.out).toBe('true');
+    expect(tagOf('Carl Cole')!.dataset.out).toBe('false');
+    expect(tagOf('Gus Keeper')!.dataset.out).toBe('false');
+  });
+  it('a suspended player shows [SSPD] in red, and an unrecognized status keeps a readable word instead of an approved label', () => {
+    mountRoster({ a: 'SUSPENSION', b: 'DOUBTFUL' });
+    expect(tagOf('Aaron Able')!.textContent).toBe('[SSPD]');
+    expect(tagOf('Aaron Able')!.dataset.out).toBe('true');
+    expect(tagOf('Bruno Baker')!.textContent).toBe('Doubtful');
+  });
+  it('a manual status on the Player Card wins over ESPN’s on the row, while the card editor keeps readable names', () => {
+    mountRoster({ a: 'OUT' });
+    const card = openCard('Aaron Able');
+    expect(chipOf(card).textContent).toBe('Out'); // the editor chip is not a bracketed badge
+    pick(card, 'Day-to-day');
+    expect(chipOf(card).textContent).toBe('DTD');
+    expect(tagOf('Aaron Able')!.textContent).toBe('[DTD]');
+    expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Healthy', 'Day-to-day', 'Out', 'NHL injured reserve', 'Suspended']);
+    pick(card, 'Healthy');
+    expect(tagOf('Aaron Able')).toBeNull();
+  });
+  it('a fantasy IR slot adds no tag of its own: NHL injured reserve and the IR slot are separate', () => {
+    const box = mountRoster({ b: 'INJURY_RESERVE' });
+    expect(tagOf('Bruno Baker')!.textContent).toBe('[IR]'); // the NHL status, whether or not Bruno is in an IR slot
+    expect(box.state.roster.find((e) => e.playerId === 'b')!.onIr).toBe(false);
+  });
+});
+
 describe('the same effective status shows everywhere the player is listed', () => {
   it('My Team rows carry the badge, and a manual change shows at once', () => {
     mountRoster();
-    expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('Out');
+    expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('[O]');
     expect(badges().find((r) => r[0] === 'Bruno Baker')![1]).toBeNull();
     const card = openCard('Aaron Able');
     pick(card, 'Day-to-day');
-    expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('DTD');
+    expect(badges().find((r) => r[0] === 'Aaron Able')![1]).toBe('[DTD]');
   });
   it('an Opponent Team’s rows show the same effective status, and the card edited from there changes it for every view', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={world()} box={box} espn={ESPN}><TeamsView /><PlayerCardHost /></Host>);
     selectTeam('Rivals'); // the page opens on My Team; the selector switches
-    expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('DTD');
+    expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('[DTD]');
     expect(badges().find((r) => r[0] === 'Yuri Young')![1]).toBeNull();
     const card = openCard('Xavier Xu');
     pick(card, 'Out');
-    expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('Out');
+    expect(badges().find((r) => r[0] === 'Xavier Xu')![1]).toBe('[O]');
     expect(box.state!.opponents[0]!.roster.every((e) => !e.onIr)).toBe(true); // IR placement unchanged
   });
 });

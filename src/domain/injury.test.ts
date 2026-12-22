@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEALTHY, applyInjuries, injuryBadge, injuryLabel, isOutStatus, loadInjuryOverrides, reportedStatusOf, setInjuryOverride, withInjury } from './injury.ts';
+import { HEALTHY, applyInjuries, injuryBadge, injuryLabel, injuryTag, isOutStatus, loadInjuryOverrides, reportedStatusOf, setInjuryOverride, withInjury } from './injury.ts';
 import { dailyGroupCounts, lineupGroupTotals } from './capacity.ts';
 import { expandSeats, optimizeDay, optimizeRange, startPlayer, type LineupPlayer } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
@@ -53,7 +53,7 @@ describe('injury status: ESPN and the user’s manual status', () => {
     for (const s of ['OUT', 'INJURY_RESERVE', 'SUSPENSION', 'FIFTEEN_DAY_DL']) expect(isOutStatus(s), s).toBe(true);
     for (const s of ['DAY_TO_DAY', 'QUESTIONABLE', 'SOMETHING_NEW', undefined, HEALTHY]) expect(isOutStatus(s), String(s)).toBe(false);
     expect(injuryLabel(undefined)).toBe('Healthy');
-    expect(injuryBadge('INJURY_RESERVE')).toBe('NHL IR');
+    expect(injuryBadge('INJURY_RESERVE')).toBe('NHL IR'); // the Player Card chip keeps its readable names
     expect(injuryLabel('SOMETHING_NEW')).toBe('Something new');
   });
 });
@@ -154,3 +154,37 @@ describe('Games Optimizer totals leave out injured players in every calculation 
     expect([withHurt.scheduled, withHurt.usable, withHurt.optimalUsable]).toEqual([without.scheduled, without.usable, without.optimalUsable]);
   });
 });
+
+describe('the bracketed health tag beside a player’s name (owner decision 2026-12-22)', () => {
+  it('maps the five approved statuses and nothing else to their labels', () => {
+    expect(injuryTag('INJURY_RESERVE')).toBe('[IR]');
+    expect(injuryTag('DAY_TO_DAY')).toBe('[DTD]');
+    expect(injuryTag('SUSPENSION')).toBe('[SSPD]');
+    expect(injuryTag('OUT')).toBe('[O]');
+    expect(injuryTag('QUESTIONABLE')).toBe('[Q]'); // absent from the published data today, supported all the same
+  });
+  it('healthy, ACTIVE and no status have no tag', () => {
+    for (const s of [undefined, '', HEALTHY]) expect(injuryTag(s), String(s)).toBe('');
+  });
+  it('an unknown status keeps an explicit readable fallback and is never shown as an approved label', () => {
+    const approved = ['[IR]', '[DTD]', '[SSPD]', '[O]', '[Q]'];
+    for (const s of ['DOUBTFUL', 'PROBABLE', 'SOMETHING_NEW', 'FIFTEEN_DAY_DL']) {
+      expect(approved, s).not.toContain(injuryTag(s));
+      expect(injuryTag(s), s).toBe(injuryBadge(s));
+      expect(injuryTag(s).length, s).toBeGreaterThan(0);
+    }
+    expect(injuryTag('DOUBTFUL')).toBe('Doubtful');
+  });
+  it('the tag follows the EFFECTIVE status: a manual status wins over ESPN’s, and a manual Healthy removes it', () => {
+    const p = { id: 'x', name: 'X', team: 'AAA', positions: ['C'], injuryStatus: 'OUT' } as unknown as Player;
+    expect(injuryTag(withInjury(p, {}).injuryStatus)).toBe('[O]');
+    expect(injuryTag(withInjury(p, { x: 'DAY_TO_DAY' }).injuryStatus)).toBe('[DTD]');
+    expect(injuryTag(withInjury(p, { x: 'QUESTIONABLE' }).injuryStatus)).toBe('[Q]');
+    expect(injuryTag(withInjury(p, { x: HEALTHY }).injuryStatus)).toBe('');
+  });
+  it('colors follow isOutStatus: red for Out, NHL IR and Suspended; amber for day-to-day and questionable', () => {
+    for (const s of ['OUT', 'INJURY_RESERVE', 'SUSPENSION']) expect(isOutStatus(s), s).toBe(true);
+    for (const s of ['DAY_TO_DAY', 'QUESTIONABLE']) expect(isOutStatus(s), s).toBe(false);
+  });
+});
+

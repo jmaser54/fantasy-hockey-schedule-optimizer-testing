@@ -1684,7 +1684,8 @@ try {
     console.log('row shading OK: Player Rankings blue = on your roster, for pinned and listed goalies (All and G views) and unchanged for skaters (390px touch)');
   }
 
-  // [IR] on goalies (2026-12-02): a rostered goalie on IR shows "[IR]" under the name on Player Rankings (All and G views); a rostered goalie not on IR does not.
+  // No fantasy-IR marker (2026-12-22): a rostered goalie in a fantasy IR slot shows nothing extra under the name on Player Rankings (All and G views); "[IR]" now belongs only to the NHL
+  // injured-reserve health badge, which these rows do not carry. The goalie rows are still found and shown, so the check cannot pass on a missing row.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
     const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players;
@@ -1713,13 +1714,13 @@ try {
       for (let i = 0; i < 60 && !((await meta(nameOf(irId))).length && (await meta(nameOf(activeId))).length); i++) await g.waitForTimeout(250); // the Player Rater and rows may still be loading
       const a = await meta(nameOf(irId));
       const b = await meta(nameOf(activeId));
-      if (!a.length || !a.every((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie on IR ${nameOf(irId)} does not show [IR]: ${JSON.stringify(a)}`);
-      if (!b.length || b.some((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie not on IR ${nameOf(activeId)} shows [IR] (or is missing): ${JSON.stringify(b)}`);
+      if (!a.length || a.some((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie in an IR slot ${nameOf(irId)} shows a fantasy-IR [IR] marker (or is missing): ${JSON.stringify(a)}`);
+      if (!b.length || b.some((t) => /\[IR\]/.test(t))) fail(`${where}: the rostered goalie not in an IR slot ${nameOf(activeId)} shows [IR] (or is missing): ${JSON.stringify(b)}`);
     };
     await check('Player Rankings', 'player-rankings', false);
     await check('Player Rankings G view', 'player-rankings', true);
     await ctx.close();
-    console.log('goalie IR OK: a rostered goalie on IR shows [IR], one not on IR does not, on Player Rankings (All and G views)');
+    console.log('goalie IR OK: a rostered goalie in a fantasy IR slot shows no [IR] marker on Player Rankings (All and G views)');
   }
 
   // Player Cards (2026-12-02): a player's name opens the same game-by-game card everywhere; the card is a table of team games (date + opponent, newest first) by the League Settings

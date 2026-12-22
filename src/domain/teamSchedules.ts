@@ -99,9 +99,9 @@ export function rosterPlayersByTeam(
   return out;
 }
 
-/** One rostered player with eligible positions (and IR) in parentheses: "Leo Carlsson (C)", "Player Name (C, RW [IR])". */
+/** One rostered player with eligible positions in parentheses: "Leo Carlsson (C)", "Player Name (C, RW)". A fantasy IR slot is deliberately not marked here (owner decision 2026-12-22: it was confused with the NHL injured-reserve badge). */
 export function formatRosteredPlayer(p: RosteredPlayer): string {
-  return `${p.name} (${p.positions.join(', ')}${p.onIr ? ' [IR]' : ''})`;
+  return `${p.name} (${p.positions.join(', ')})`;
 }
 
 /**

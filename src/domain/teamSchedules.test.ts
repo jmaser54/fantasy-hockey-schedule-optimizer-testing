@@ -93,17 +93,17 @@ describe('roster players by team', () => {
 });
 
 describe('compact rostered-player list (2026-11-26, revised)', () => {
-  it('positions in parentheses after each name, IR in brackets, players joined by commas', () => {
+  it('positions in parentheses after each name, no mark for a fantasy IR slot, players joined by commas', () => {
     expect(formatRosterList([])).toBe('');
     expect(formatRosterList([{ id: 'a', name: 'Leo Carlsson', positions: ['C'], onIr: false }])).toBe('Leo Carlsson (C)');
     expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: false })).toBe('Player Name (C, RW)');
-    expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: true })).toBe('Player Name (C, RW [IR])');
+    expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: true })).toBe('Player Name (C, RW)');
     expect(
       formatRosterList([
         { id: 'a', name: 'Lukas Dostal', positions: ['G'], onIr: false },
         { id: 'b', name: 'Tristan Luneau', positions: ['D'], onIr: true },
       ]),
-    ).toBe('Lukas Dostal (G), Tristan Luneau (D [IR])');
+    ).toBe('Lukas Dostal (G), Tristan Luneau (D)');
   });
 });
 

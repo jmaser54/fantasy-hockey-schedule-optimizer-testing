@@ -129,16 +129,16 @@ describe('player pools show the right players', () => {
     await ready();
     choose('me');
     expect(names()).toEqual(['Aaron Able', 'Bruno Baker', 'Carl Cole', 'Gus Keeper']);
-    expect(rows().find((r) => r.name === 'Bruno Baker')!.text).toContain('[IR]');
+    expect(rows().find((r) => r.name === 'Bruno Baker')!.text).not.toContain('[IR]'); // a fantasy IR slot is not marked (2026-12-22)
     expect(rows().find((r) => r.name === 'Aaron Able')!.text).not.toContain('[IR]');
     expect(shaded()).toEqual([]); // nothing pinned: nothing to shade
   });
-  it('an Opponent Team lists its own players (goalie and IR included), with its own IR marks', async () => {
+  it('an Opponent Team lists its own players (goalie and IR included), without any IR mark', async () => {
     mount();
     await ready();
     choose('opp:t1');
     expect(names()).toEqual(['Gil Xeno', 'Xavier Xu', 'Yuri Young']);
-    expect(rows().find((r) => r.name === 'Yuri Young')!.text).toContain('[IR]');
+    expect(rows().find((r) => r.name === 'Yuri Young')!.text).not.toContain('[IR]');
     expect(rows().find((r) => r.name === 'Xavier Xu')!.text).not.toContain('[IR]');
     choose('opp:t2');
     expect(names()).toEqual(['Walt West', 'Zane Zed']);
