@@ -60,7 +60,7 @@ describe('search additions versus imports', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Players' }));
     expect(box.state!.roster.map((e) => e.playerId)).toContain('d');
     expect(box.state!.resolveImport).toBe(true);
-    expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
+    expect(screen.getByText('Roster is over the limit. Drop or move a player to IR.')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Make room for your roster upload' })).toBeNull();
   });
   it('a pasted import within the limit is still the import baseline: no transaction, no dated events', () => {

@@ -27,6 +27,8 @@ export interface MatchupResultsProps {
   /** The inputs have changed since this simulation: the page says so and offers to simulate again. */
   pending: boolean;
   canSimulate: boolean;
+  /** Why nothing can be simulated now: a team whose roster is over the league limits (named), or null. */
+  blocked?: string | null;
   onSimulateAgain: () => void;
   /** The Matchup Planner's four-option navigation, the same on every stage. */
   nav: ReactNode;
@@ -37,7 +39,7 @@ export interface MatchupResultsProps {
   onRateChoice?: (c: RateChoice) => void;
 }
 
-export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
+export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateAgain, nav, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
   const { state, data, resolve } = useApp();
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const meDays = useMemo(() => simTeamDays(sim.me, seats, data.schedule, resolve), [sim.me, seats, data.schedule, resolve]);
@@ -91,6 +93,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
         </div>
         {nav}
         <div className="small muted" role="note">For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.</div>
+        {blocked && <div className="notice small" role="status">{blocked} These are the previous results.</div>}
         {pending && (
           <div className="tl-pending" role="status">
             <span>Your inputs have changed since this simulation. These are the previous results.</span>

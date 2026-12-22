@@ -237,7 +237,7 @@ describe('simulation and roster limits after reopening', () => {
     click('Saved (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open Too big' }));
     expect(box.state.matchup.opponent.resolveImport).toBe(true);
-    expect(screen.getByText('Roster is full. Drop or move 2 players to IR.')).toBeTruthy();
+    expect(screen.getByText('Roster is over the limit. Drop or move a player to IR.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Lineups' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(bar()).getByRole('button', { name: 'Save as New' }) as HTMLButtonElement).disabled).toBe(true);
     for (const n of ['x', 'y']) fireEvent.click(within(screen.getByText(({ w: 'Walt West', x: 'Xavier Xu', y: 'Yuri Young', z: 'Zane Zed' })[n as 'x']).closest('.rrow') as HTMLElement).getByRole('button', { name: 'Drop' }));

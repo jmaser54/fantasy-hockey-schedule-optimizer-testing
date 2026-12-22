@@ -27,6 +27,7 @@ import { lineupGroupTotals } from '../domain/capacity.ts';
 import { useApp, type Window } from './context.ts';
 import { PosBadges, PreferredToggle, RosterMismatchNotice } from './common.tsx';
 import { validateRoster } from '../domain/roster.ts';
+import { overLimit } from '../domain/rosterResolve.ts';
 import { useIrSwap } from './guidedAddContext.ts';
 import { ScheduleGrid } from './Schedule.tsx';
 
@@ -131,6 +132,8 @@ export function LineupView({ onGoRoster }: { onGoRoster: () => void }) {
   // (2026-11-28 redesign: one compact strip so the schedule starts near the top of the screen).
   // The saved roster vs the league settings, above the period cards (2026-12-04; My Roster shows the same issues).
   const savedIssues = validateRoster(state.roster, new Map(state.roster.flatMap((e) => { const p = resolve(e.playerId); return p ? [[e.playerId, p] as const] : []; })), state.league);
+  // A roster over the current league limits is not planned with (2026-12-22): nothing is calculated or shown as if it fit, and the saved lineups stay as they are.
+  if (overLimit(state.roster, state.league)) return <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
   const shared = (
     <>
       <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />

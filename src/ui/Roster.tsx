@@ -13,7 +13,7 @@ import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
-import { overLimit, resolveText } from '../domain/rosterResolve.ts';
+import { limitWarnings, overLimit } from '../domain/rosterResolve.ts';
 import { LOOK } from './CardActions.tsx';
 import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
 
@@ -86,7 +86,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     }
     return m;
   }, [state.roster, resolve]);
-  const issues = validateRoster(state.roster, playersMap, state.league);
+  // The limit warnings are above the player list (`RosterTable`); this notice keeps the per-player data issues.
+  const issues = validateRoster(state.roster, playersMap, state.league).filter((i) => i.kind !== 'over-roster' && i.kind !== 'over-ir');
 
   const persistent = !!team?.persistent;
   /**
@@ -232,19 +233,15 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
             )}
             </>
           )}
-          {unresolved ? (
-            <div className="notice small" role="alert">{resolveText(state.roster, state.league)}</div>
-          ) : (
-            issues.length > 0 && (
-              <div className="notice" role="alert">
-                <b>Roster doesn’t fit your league settings</b>
-                <ul>
-                  {issues.map((i, k) => (
-                    <li key={k}>{describeIssue(i)}</li>
-                  ))}
-                </ul>
-              </div>
-            )
+          {issues.length > 0 && (
+            <div className="notice" role="alert">
+              <b>Roster doesn’t fit your league settings</b>
+              <ul>
+                {issues.map((i, k) => (
+                  <li key={k}>{describeIssue(i)}</li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
         )}
@@ -615,6 +612,10 @@ function RosterTable() {
   };
   return (
     <section className="panel">
+      {/* Directly above the player list, for every team (2026-12-22): judged live against the current league settings, so they come and go with the roster and the settings. */}
+      {limitWarnings(state.roster, state.league).map((text) => (
+        <div key={text} className="notice small roster-limit" role="alert">{text}</div>
+      ))}
       <ul className="roster-list">
         {rows.map(({ e, p }) => {
           if (!p) {

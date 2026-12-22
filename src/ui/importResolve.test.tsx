@@ -80,8 +80,8 @@ const act1 = (n: number, label: 'Drop' | 'Move to IR') => {
   fireEvent.click(within(row(n)).getByRole('button', { name: label }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 };
-const FULL1 = 'Roster is full. Drop or move a player to IR.';
-const FULL2 = 'Roster is full. Drop or move 2 players to IR.';
+/** The one exact warning (owner wording 2026-12-22): the same for one or several players over. */
+const OVER = 'Roster is over the limit. Drop or move a player to IR.';
 const warning = (text: string) => screen.queryByText(text);
 
 describe.each([
@@ -101,7 +101,7 @@ describe.each([
     expect(screen.queryByRole('region', { name: 'Make room for your roster upload' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Players to add' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm Roster' })).toBeNull();
-    expect(warning(FULL2)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // the import is not finished while it is over the limit
   });
 
@@ -109,11 +109,10 @@ describe.each([
     const box = mount();
     importPaste(paste(23, 24));
     act1(1, 'Drop');
-    expect(warning(FULL1)).toBeTruthy(); // one spot still to free: the same message, the count adapted
+    expect(warning(OVER)).toBeTruthy(); // one spot still to free: the same message
     act1(2, 'Drop');
     expect(active(roster(box))).toHaveLength(22);
-    expect(warning(FULL1)).toBeNull();
-    expect(warning(FULL2)).toBeNull();
+    expect(warning(OVER)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(box.state.resolveImport).toBeUndefined();
     expect(box.state.opponents.every((t) => !t.resolveImport)).toBe(true);
@@ -153,7 +152,7 @@ describe.each([
     importPaste(paste(23, 24));
     expect(onIr(roster(box))).toEqual([]);
     expect(active(roster(box))).toHaveLength(24);
-    expect(warning(FULL2)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
   });
 });
 
@@ -163,10 +162,10 @@ describe('insufficient IR capacity', () => {
     importPaste(paste(23, 24));
     act1(3, 'Move to IR');
     expect(onIr(mine(box))).toEqual(['s3*']);
-    expect(warning(FULL1)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
     fireEvent.click(within(row(9)).getByRole('button', { name: 'Move to IR' })); // IR is full: the ordinary full-IR swap starts (none in this harness), nothing is changed
     expect(onIr(mine(box))).toEqual(['s3*']);
-    expect(warning(FULL1)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
   });
   it('a league with no IR: only drops resolve it', () => {
     const box = mountMine(22, 0);
@@ -184,7 +183,7 @@ describe('the roster cannot be left while it is over the limit', () => {
     const box = mountTeam(fullTeamWorld());
     importPaste(paste(23, 24));
     selectTeam('My Team');
-    expect(box.toast).toHaveBeenLastCalledWith('Finish your roster before leaving. Roster is full. Drop or move 2 players to IR.');
+    expect(box.toast).toHaveBeenLastCalledWith('Finish your roster before leaving. Roster is over the limit. Drop or move a player to IR.');
     expect(rows()).toHaveLength(24);
     act1(3, 'Move to IR');
     act1(9, 'Move to IR');
@@ -219,10 +218,10 @@ describe('persistence and transaction history', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host current espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><RosterView /></Host>);
     expect(rows()).toHaveLength(24);
-    expect(warning(FULL2)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
     act1(1, 'Drop');
     act1(2, 'Drop');
-    expect(warning(FULL2)).toBeNull();
+    expect(warning(OVER)).toBeNull();
     expect(box.state!.txLog.txs).toHaveLength(2);
     expect(box.state!.rosterEvents.filter((e) => e.playerId === 's1' || e.playerId === 's2').length).toBeGreaterThan(0);
     expect(box.state!.resolveImport).toBeUndefined();
@@ -238,7 +237,7 @@ describe('persistence and transaction history', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host espn={STATUS} initial={loaded} box={box} extra={[...SQUAD, ...DUPES]}><TeamsView /></Host>);
     expect(rows()).toHaveLength(24);
-    expect(warning(FULL2)).toBeTruthy();
+    expect(warning(OVER)).toBeTruthy();
     expect((box.state!.roster).map((e) => e.playerId)).toEqual(['a', 'b']); // My Team untouched
   });
   it('players an earlier build kept in a separate pending list are never lost: they join the roster, which is marked to be resolved', () => {
@@ -305,7 +304,7 @@ describe('the unresolved import is never presented as finished, and routine succ
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Collapse player tools' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Paste Roster' })).toBeTruthy(); // the tools stay open beside the warning
-    expect(screen.getByRole('alert').textContent).toBe(FULL2);
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
     act1(1, 'Drop');
     act1(2, 'Drop');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -319,23 +318,23 @@ describe('the unresolved import is never presented as finished, and routine succ
     const box = mount();
     importPaste(`${nameOf(23)}\nSam Same`); // one exact match (adds at once, over the limit) and one name that needs a choice
     expect(roster(box)).toHaveLength(23);
-    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
     fireEvent.click(screen.getAllByRole('button', { name: /^Sam Same · / })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 Player' }));
     expect(roster(box)).toHaveLength(24); // nobody lost
-    expect(screen.getByRole('alert').textContent).toBe(FULL2); // recounted from the real roster
+    expect(screen.getByRole('alert').textContent).toBe(OVER); // recounted from the real roster
     expect(box.toast).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Paste Roster' })).toBeTruthy();
   });
 
-  it('a second import while unresolved adds to the same roster and the warning grows with it', () => {
+  it('a second import while unresolved adds to the same roster and the warning stays', () => {
     const box = mountMine();
     importPaste(paste(23, 23));
-    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
     importPaste(paste(24, 25));
     expect(mine(box)).toHaveLength(25);
-    expect(screen.getByRole('alert').textContent).toBe('Roster is full. Drop or move 3 players to IR.');
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
   });
 
   it('IR players do not count as active: a roster with full IR plus 22 active is full, and two more imported players need two spots', () => {
@@ -345,7 +344,7 @@ describe('the unresolved import is never presented as finished, and routine succ
     render(<Host current espn={STATUS} initial={withIr} box={box} extra={[...SQUAD, ...DUPES]}><RosterView /></Host>);
     expect(screen.queryByRole('alert')).toBeNull(); // 22 active + 2 on IR is within the limits
     importPaste(paste(25, 26));
-    expect(screen.getByRole('alert').textContent).toBe(FULL2);
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
     expect(box.state!.resolveImport).toBe(true);
   });
 
@@ -354,7 +353,7 @@ describe('the unresolved import is never presented as finished, and routine succ
     importPaste(`${paste(1, 3)}\n${nameOf(23)}\n${nameOf(23)}`);
     expect(mine(box).filter((x) => x === 's23')).toHaveLength(1);
     expect(mine(box)).toHaveLength(23);
-    expect(screen.getByRole('alert').textContent).toBe(FULL1);
+    expect(screen.getByRole('alert').textContent).toBe(OVER);
   });
 });
 

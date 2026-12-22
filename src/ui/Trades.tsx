@@ -3,6 +3,7 @@ import { isLeagueComplete } from '../domain/league.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { optimizeDates } from '../domain/optimizer.ts';
 import { describeIssue, describeTradeCapacity, describeTradeIssue, newOrWorseIssues, toLineupPlayers, tradeCapacity, validateRoster } from '../domain/roster.ts';
+import { overLimit } from '../domain/rosterResolve.ts';
 import type { Player } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
 import { sameTradeInputs } from '../state/simSnapshot.ts';
@@ -31,7 +32,10 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
     if (!sim) setView('build');
   }, [sim]);
   // The results show the simulated trade; the builder (and its roster notices) the live one.
-  const results = view === 'results' && !!sim;
+  // A roster over the current league limits is not simulated with (2026-12-22). A result whose own roster is over them (the settings changed since) is not shown either: its lineups would be worked out again from that roster.
+  const over = overLimit(state.roster, state.league);
+  const simFits = !!sim && !overLimit(sim.roster, state.league);
+  const results = view === 'results' && !!sim && simFits;
   const trade = results ? sim : { roster: state.roster, adds: scenario.adds, drops: scenario.drops };
   const pending = !!sim && !sameTradeInputs(sim, { roster: state.roster, adds: scenario.adds, drops: scenario.drops });
   const proposed = useMemo(() => proposedRoster({ roster: trade.roster, scenario: { adds: trade.adds, drops: trade.drops } }), [trade.roster, trade.adds, trade.drops]);
@@ -89,7 +93,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   const capacity = tradeCapacity(trade.roster, proposed, state.league);
   const noRoom = capacity.over > 0;
   const tradeIssues = (savedIssues.length > 0 ? newOrWorseIssues(savedIssues, proposedIssues) : proposedIssues).filter((i) => !(noRoom && i.kind === 'over-roster'));
-  const savedNotice = <RosterMismatchNotice issues={savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
+  const savedNotice = <RosterMismatchNotice issues={over ? validateRoster(state.roster, mapFor(state.roster), state.league) : savedIssues} onRoster={onGoRoster} onSettings={openSettings} />;
   const onRoster = new Set(trade.roster.map((e) => e.playerId));
   const exclude = new Set([...onRoster, ...scenario.adds]);
   const set = (next: typeof scenario) => dispatch({ type: 'scenario', scenario: next });
@@ -163,7 +167,7 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           {pending && (
             <div className="tl-pending" role="status">
               <span>The trade has changed since this simulation. These are the previous results.</span>
-              <button className="btn small primary" disabled={!ready || noRoom} onClick={simulate}>
+              <button className="btn small primary" disabled={!ready || noRoom || over} onClick={simulate}>
                 Simulate Again
               </button>
             </div>
@@ -241,7 +245,9 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
 
       <div className="tl-cta">
         <div className="tl-cta-text">
-          {ready ? (
+          {over ? (
+            <span className="muted">Correct My Team’s roster to simulate a trade.</span>
+          ) : ready ? (
             <>
               <b>Dropping {nSel}</b> · <b>Adding {nAdd}</b>
             </>
@@ -249,12 +255,12 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
             <span className="muted">Add and drop at least one player to simulate a trade.</span>
           )}
         </div>
-        {sim && (
+        {simFits && (
           <button className="btn small" onClick={() => setView('results')}>
             Last Results
           </button>
         )}
-        <button className="btn primary tl-simulate" disabled={!ready || noRoom} onClick={simulate}>
+        <button className="btn primary tl-simulate" disabled={!ready || noRoom || over} onClick={simulate}>
           Simulate Trade
         </button>
       </div>

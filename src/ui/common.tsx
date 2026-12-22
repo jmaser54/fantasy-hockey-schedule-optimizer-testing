@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { buildPlayerIndex, searchPlayers } from '../domain/rosterImport.ts';
+import { correctFirstText } from '../domain/rosterResolve.ts';
 import { describeIssue, type RosterIssue } from '../domain/roster.ts';
 import { POSITIONS, POSITION_LABELS, type Player, type Position } from '../domain/types.ts';
 import { useApp } from './context.ts';
@@ -197,14 +198,18 @@ export const sortHeadKeys = {
  */
 export function RosterMismatchNotice({ issues, onRoster, onSettings }: { issues: readonly RosterIssue[]; onRoster: () => void; onSettings: () => void }) {
   if (issues.length === 0) return null;
+  // Over a league limit (2026-12-22): the page is blocked until the roster is corrected. The warning itself is above the player list on My Team, so it is not repeated here.
+  const other = issues.filter((i) => i.kind !== 'over-roster' && i.kind !== 'over-ir');
   return (
     <div className="notice roster-mismatch">
-      <b>Roster doesn’t fit your league settings</b>
-      <ul>
-        {issues.map((i, k) => (
-          <li key={k}>{describeIssue(i)}</li>
-        ))}
-      </ul>
+      <b>{other.length < issues.length ? correctFirstText(['My Team']) : 'Roster doesn’t fit your league settings'}</b>
+      {other.length > 0 && (
+        <ul>
+          {other.map((i, k) => (
+            <li key={k}>{describeIssue(i)}</li>
+          ))}
+        </ul>
+      )}
       <div className="notice-actions">
         <button type="button" className="btn small" onClick={onRoster}>
           My Team

@@ -21,16 +21,22 @@ export const irExcess = (roster: readonly RosterEntry[], league: Pick<LeagueConf
 
 export const overLimit = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): boolean => activeExcess(roster, league) > 0 || irExcess(roster, league) > 0;
 
-/** The capacity warning in its ordinary wording (one spot: the established message; several: the count). */
-export const rosterFullText = (excess: number): string => (excess <= 1 ? 'Roster is full. Drop or move a player to IR.' : `Roster is full. Drop or move ${excess} players to IR.`);
+/** The two limit warnings, in the owner's exact wording (2026-12-22): the same on My Team, every Opponent Team and both Matchup Planner rosters. */
+export const OVER_ROSTER_TEXT = 'Roster is over the limit. Drop or move a player to IR.';
+export const OVER_IR_TEXT = 'Too many players are on IR. Activate a player from IR.';
 
-/** What the user must still do, in the same wording, for an IR count over its slots too. */
-export const resolveText = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): string => {
-  const a = activeExcess(roster, league);
-  const i = irExcess(roster, league);
-  if (a > 0) return rosterFullText(a);
-  return i > 0 ? `IR is full. Activate ${i === 1 ? 'a player' : `${i} players`} from IR.` : '';
-};
+/**
+ * The warnings a roster has under the CURRENT league settings (none when it fits). Always worked out from the roster and the settings as they are now, never stored: so a roster that was imported,
+ * saved or restored before the settings changed is judged by the settings of today, in both directions.
+ */
+export const limitWarnings = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): string[] => [
+  ...(activeExcess(roster, league) > 0 ? [OVER_ROSTER_TEXT] : []),
+  ...(irExcess(roster, league) > 0 ? [OVER_IR_TEXT] : []),
+];
+
+/** Why a page cannot use these teams' rosters yet (it names them; the warnings themselves are above each roster's player list). */
+export const correctFirstText = (teams: readonly string[]): string =>
+  teams.length === 1 ? `${teams[0]}’s roster doesn’t fit your league settings. Correct it before continuing.` : `The rosters of ${teams.join(' and ')} don’t fit your league settings. Correct them before continuing.`;
 
 /** Where the user must stay: the roster being resolved, or null. A flag whose roster now fits is stale and ignored. */
 export type Blocked = { tab: 'roster'; teamId?: string } | { tab: 'matchup'; side: 'me' | 'opponent' };
@@ -60,4 +66,4 @@ export function blockedRoster(
 }
 
 /** Said when the user tries to leave a roster that is still being resolved. */
-export const leaveText = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): string => `Finish your roster before leaving. ${resolveText(roster, league)}`;
+export const leaveText = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): string => `Finish your roster before leaving. ${limitWarnings(roster, league).join(' ')}`;

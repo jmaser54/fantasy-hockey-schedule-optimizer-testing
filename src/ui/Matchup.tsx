@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
-import { blockedMatchupSide } from '../domain/rosterResolve.ts';
+import { blockedMatchupSide, correctFirstText, overLimit } from '../domain/rosterResolve.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
 import { teamDays, type TeamDay } from '../domain/matchupLineup.ts';
@@ -101,7 +101,11 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   // My Team's working roster (the saved roster only until it is copied, a moment after the planner opens).
   const myBook = me.roster ?? state.roster;
   const myCount = me.roster ? entriesOn(me.roster, me.events ?? [], easternToday()).length : state.roster.length;
-  const canSimulate = poolSize > 0 && myCount > 0 && dates.length > 0 && !!period;
+  // Either working roster over the current league limits (2026-12-22): judged live on today's roster, so a roster made or restored before the settings changed counts too. Such a roster is not planned or simulated with; nothing on it is changed.
+  const oppLabel = opp.name?.trim() || 'Opponent';
+  const over = { me: overLimit(me.roster ? entriesOn(me.roster, me.events ?? [], easternToday()) : state.roster, state.league), opponent: overLimit(entriesOn(opp.roster, opp.events ?? [], easternToday()), state.league) };
+  const blocked = over.me || over.opponent ? correctFirstText([...(over.me ? ['My Team'] : []), ...(over.opponent ? [oppLabel] : [])]) : null;
+  const canSimulate = poolSize > 0 && myCount > 0 && dates.length > 0 && !!period && !blocked;
   const pending = !!sim && !!period && !sameMatchupInputs(sim, liveInputs(meDays, oppDays, opp.name?.trim() || undefined, period));
   const simulate = () => {
     if (!period) return;
@@ -144,10 +148,10 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     </>
   );
   if (stage === 'results' && sim) {
-    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
+    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} blocked={blocked} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
   }
 
-  const oppName = opp.name?.trim() || 'Opponent';
+  const oppName = oppLabel;
   // Both opponent-entry buttons stay visible; the chosen one decides what the area below shows (2026-12-22). Before any choice, a saved-team source means Select Existing and a non-empty hand-entered pool means Add New.
   const mode: 'new' | 'existing' | null = pick ?? (opp.source ? 'existing' : poolSize > 0 ? 'new' : null);
   // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
@@ -172,7 +176,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const cta = (next: { label: string; go: () => void; disabled?: boolean } | null, hint: string) => (
     <div className="tl-cta">
       <div className="tl-cta-text">
-        {pending ? <span className="muted">Changes since the last simulation.</span> : <span className="muted">{hint}</span>}
+        {blocked && !lock ? <span className="muted">{blocked}</span> : pending ? <span className="muted">Changes since the last simulation.</span> : <span className="muted">{hint}</span>}
       </div>
       {next && (
         <button className="btn primary tl-simulate" disabled={next.disabled} onClick={next.go}>{next.label}</button>
@@ -221,6 +225,13 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
       ) : shown.size === 0 ? (
         <div className="panel empty">
           <strong>{side === 'me' ? 'Add your players first' : 'Add the opponent’s players first'}</strong>
+          <div style={{ marginTop: 8 }}>
+            <button className="btn primary" onClick={() => setStage('roster')}>Rosters</button>
+          </div>
+        </div>
+      ) : over[side] ? (
+        <div className="panel empty">
+          <strong>Correct this roster before setting lineups</strong>
           <div style={{ marginTop: 8 }}>
             <button className="btn primary" onClick={() => setStage('roster')}>Rosters</button>
           </div>

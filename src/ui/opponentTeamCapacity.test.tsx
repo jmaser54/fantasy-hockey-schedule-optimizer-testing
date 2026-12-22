@@ -143,7 +143,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Yuri Young\nZane Zed\nWalt West\nDmitri Dale' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
     expect(alpha(box)).toEqual(['x', 'y', 'z', 'w', 'd']);
-    expect(screen.getByText(/^Roster is full\. Drop or move (\d+ players|a player) to IR\.$/)).toBeTruthy();
+    expect(screen.getByText('Roster is over the limit. Drop or move a player to IR.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull(); // not finished while the roster is over the limit
   });
 

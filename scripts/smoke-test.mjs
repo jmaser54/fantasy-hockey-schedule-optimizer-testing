@@ -4224,7 +4224,7 @@ try {
   }
   console.log(`sortable tables OK: at 1280 and 390px no sort widens a table or grows its scrollable width, columns keep their widths across sorts (Player Rankings, Team Schedules, Grid), no number is clipped, sort arrows never overflow, headers sort from the keyboard (Enter, Space) with a focus ring and scroll into view, the hidden header copy is not focusable, and the rows shown survive sorting and Sort by (${Math.round((Date.now() - sortStart) / 1000)}s)`);
 
-  // Saved-roster mismatch warnings (2026-12-04): Lineup and Trade Lab (build and results) show the saved roster's league-settings issues with My Roster / League Settings buttons; no other page does.
+  // Saved-roster mismatch warnings (2026-12-04): Lineup and Trade Lab show the saved roster's league-settings issues with My Roster / League Settings buttons; no other page does.
   {
     const mStart = Date.now();
     const saved = await context.storageState();
@@ -4256,15 +4256,20 @@ try {
       return { above: !periods || n.bottom <= periods.top + 1, buttons: [...document.querySelectorAll('.roster-mismatch button')].map((b) => b.textContent), role: document.querySelector('.roster-mismatch').getAttribute('role') };
     });
     if (!lu.above || lu.buttons.join() !== 'My Team,League Settings' || lu.role) fail(`Lineup warning is misplaced or lacks its buttons: ${JSON.stringify(lu)}`);
+    // Nothing is planned with a roster over the limit (2026-12-22): the notice names it and no lineup or games total shows; My Team has the exact warning directly above the player list.
+    if (await p.locator('.plan-views, .sg-panel, .lu, .lu-summary').count()) fail('Games Optimizer plans with a roster over the league limit');
+    if (!/^My Team’s roster doesn’t fit your league settings\. Correct it before continuing\.$/.test(await p.locator('.roster-mismatch b').innerText())) fail('the Lineup warning does not name the roster to correct');
     await p.locator('.roster-mismatch').getByRole('button', { name: 'My Team' }).click();
     await p.waitForTimeout(500);
     if (!/#roster$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s My Team button did not open My Team');
+    const limit = await p.evaluate(() => { const w = [...document.querySelectorAll('.roster-limit')]; return { t: w.map((x) => x.textContent), next: w.at(-1)?.nextElementSibling?.className }; });
+    if (limit.t.join('|') !== 'Roster is over the limit. Drop or move a player to IR.' || limit.next !== 'roster-list') fail(`My Team's limit warning is wrong or not directly above the players: ${JSON.stringify(limit)}`);
     await p.goto(`${base}#lineup`, { waitUntil: 'load' });
     await p.waitForTimeout(1000);
     await p.locator('.roster-mismatch').getByRole('button', { name: 'League Settings' }).click();
     await p.waitForTimeout(500);
     if (!/#league-settings$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s League Settings button did not open League Settings');
-    // Trade Lab: above the whole page intro (heading, Update Roster and the description); a trade that changes the roster adds only its own lines; results keep the warning
+    // Trade Lab: above the whole page intro (heading, Update Roster and the description); a trade that changes the roster adds only its own lines; it cannot be simulated until the roster fits
     await p.goto(`${base}#trades`, { waitUntil: 'load' });
     await p.waitForTimeout(1500);
     const order = await p.evaluate(() => {
@@ -4286,10 +4291,8 @@ try {
     await p.locator('.tl-drop input[type=checkbox]').first().check();
     await p.waitForTimeout(400);
     const same = await p.evaluate(() => [...document.querySelectorAll('.notice')].map((n) => n.querySelector('b')?.textContent));
-    if (same.length !== 1 || same[0] !== 'Roster doesn’t fit your league settings') fail(`an equal-size trade repeated the saved issue: ${JSON.stringify(same)}`);
-    await p.getByRole('button', { name: 'Simulate Trade' }).click();
-    await p.waitForTimeout(2000);
-    if ((await count(p)) !== 1 || !(await p.locator('.tl-results').count())) fail('Trade Lab results lost the saved-roster warning');
+    if (same.length !== 1 || same[0] !== 'My Team’s roster doesn’t fit your league settings. Correct it before continuing.') fail(`an equal-size trade repeated the saved issue: ${JSON.stringify(same)}`);
+    if (await p.getByRole('button', { name: 'Simulate Trade' }).isEnabled()) fail('Trade Lab can simulate with a roster over the league limit');
     await ctx.close();
     // Not on the other pages
     for (const hash of ['#rankings', '#grid', '#player-rankings']) {

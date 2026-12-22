@@ -1691,3 +1691,5 @@ html.card-open, html.card-open body { overflow: hidden; }
 .evaluator .segmented.pos-seg button { min-width: 40px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .evaluator .segmented.pos-seg button[aria-pressed='true'] { border-color: var(--text); }
 @media (max-width: 600px) { .evaluator .segmented.pos-seg button { min-width: 38px; min-height: 40px; padding: 4px 8px; } }
+/* Roster limit warnings, directly above the player list (2026-12-22). */
+.roster-limit { margin: 10px 12px; }
