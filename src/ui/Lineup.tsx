@@ -224,6 +224,41 @@ const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 /** Monday of the date's week. */
 const mondayOf = (d: ISODate) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 
+/** The headline and the Skaters / Goalies facts of the scheduled-games-fit summary: ONE presentation for the Games Optimizer Lineup tab and Matchup Planner. `owner` is "your" or "<team>’s". */
+function FitText({ summary, totals: t, owner = 'your' }: { summary: { usable: number; scheduled: number }; totals: ReturnType<typeof lineupGroupTotals>; owner?: string }) {
+  return (
+    <div className="lu-summary-text">
+      <div className="panel-head lu-summary-head">
+        {/* The period's name is in the period selector above, so the headline leads with the numbers. */}
+        <h2>
+          <span className="lu-big">
+            {summary.usable} of {summary.scheduled}
+          </span>{' '}
+          scheduled games fit {owner} lineup
+        </h2>
+      </div>
+      <p className="lu-facts small">
+        Skaters {t.skaters.inLineup}/{t.skaters.scheduled} · Goalies {t.goalies.inLineup}/{t.goalies.scheduled}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Matchup Planner's scheduled-games-fit summary (2026-12-22): the same calculation (`summarizeWindow` + `lineupGroupTotals`) and text as Games Optimizer, read from the scoped team context it is
+ * rendered in, so it reflects the selected team's working roster and lineup over the matchup's own dates.
+ */
+export function FitSummary({ window: w, owner }: { window: Window; owner: string }) {
+  const { summarizeWindow, lineupPlayers, bookPlayers, rosterOn } = useApp();
+  const summary = summarizeWindow(w);
+  const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
+  return (
+    <section className="panel lu-summary" aria-label={`Scheduled games that fit ${owner} lineup`}>
+      <FitText summary={summary} totals={t} owner={owner} />
+    </section>
+  );
+}
+
 /**
  * The period summary (headline, facts, the Team Schedule / Set Lineup switcher passed in as `switcher`, and the
  * your-changes bar; shown once above both views) or, with part="calendar", the day calendar (Set Lineup's day picker).
@@ -261,20 +296,7 @@ export function PeriodOverview({ window: w, date, onDate, part, switcher }: { wi
     );
   return (
     <section className="panel lu-summary" aria-label={`${w.name} overview`}>
-      <div className="lu-summary-text">
-        <div className="panel-head lu-summary-head">
-          {/* The period's name is in the period selector above, so the headline leads with the numbers. */}
-          <h2>
-            <span className="lu-big">
-              {summary.usable} of {summary.scheduled}
-            </span>{' '}
-            scheduled games fit your lineup
-          </h2>
-        </div>
-        <p className="lu-facts small">
-          Skaters {t.skaters.inLineup}/{t.skaters.scheduled} · Goalies {t.goalies.inLineup}/{t.goalies.scheduled}
-        </p>
-      </div>
+      <FitText summary={summary} totals={t} />
       {switcher}
       {manualDates.length > 0 && (
         <div className="lu-manual-bar">

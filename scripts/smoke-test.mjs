@@ -2773,6 +2773,12 @@ try {
       await pg.getByRole('button', { name: 'Lineups', exact: true }).click();
       await pg.getByLabel(/^Lineup for/).first().waitFor({ timeout: 10_000 });
       if (!(await pg.getByLabel(/^Preferred:/).count())) fail('the Matchup Planner lineup stage has no star control for the opponent\'s players');
+      // Scheduled-games-fit summary (2026-12-22): the Games Optimizer's headline and Skaters / Goalies facts appear in Matchup Planner itself, for the team shown.
+      {
+        const fit = await pg.locator('.mp .lu-summary').first().innerText();
+        if (!/\d+ of \d+\s*scheduled games fit .+ lineup/.test(fit) || !/Skaters \d+\/\d+ · Goalies \d+\/\d+/.test(fit)) fail(`matchup ${w}px: the lineup stage has no scheduled-games-fit summary: ${JSON.stringify(fit)}`);
+        await overflow('games-fit summary');
+      }
       if (await pg.locator('.lu-nhl').count() || (await pg.getByText(/NHL games this day/).count())) fail('the Matchup Planner lineup stage shows the NHL games disclosure');
       {
         const starLabel = await pg.getByLabel(/^Preferred:/).first().getAttribute('aria-label');

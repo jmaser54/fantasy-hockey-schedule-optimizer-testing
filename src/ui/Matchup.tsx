@@ -21,7 +21,7 @@ import { PlayerSearch } from './common.tsx';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
-import { DayLineup, FillSheet, PeriodOverview, PlayerSheet } from './Lineup.tsx';
+import { DayLineup, FillSheet, FitSummary, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
 import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
@@ -340,6 +340,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
         />
       </section>
       <div className="lu">
+        <FitSummary window={{ ...selected, dates }} owner={side === 'me' ? 'your' : `${teamName}’s`} />
         <PeriodOverview window={{ ...selected, dates }} date={date} onDate={setPicked} part="calendar" />
         <DayLineup date={date} onPlayer={(id) => setSheet({ kind: 'player', id })} onFill={(seatKey) => setSheet({ kind: 'fill', seatKey })} />
         {sheet?.kind === 'player' && <PlayerSheet playerId={sheet.id} date={date} onClose={() => setSheet(null)} />}

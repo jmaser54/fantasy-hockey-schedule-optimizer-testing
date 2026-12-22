@@ -6,7 +6,7 @@ import { expandSeats, type LineupPlayer } from '../domain/optimizer.ts';
 import { opponent } from '../domain/schedule.ts';
 import type { ISODate } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
-import { PosBadges, PreferredToggle } from './common.tsx';
+import { PreferredToggle } from './common.tsx';
 import { StickyHeadTable } from './StickyHead.tsx';
 
 /**
@@ -119,10 +119,12 @@ export function ScheduleGrid({
                       <span className="sg-name-in">
                         <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />
                         <span className="sg-player">
-                          <span className="sg-pname"><PlayerName nhlId={p.nhlId} name={p.name} /><InjuryBadge nhlId={p.nhlId} /></span>
+                          <span className="sg-pname"><PlayerName nhlId={p.nhlId} name={p.name} /></span>
+                          {/* Second line: all positions as plain comma-separated text, then the NHL health badge (nothing when healthy). A fantasy IR slot has no marker (the IR group says it). */}
                           <span className="sg-meta">
-                            <PosBadges positions={p.positions} />
-                            {p.onIr && <span className="badge">IR</span>}
+                            <span className="sg-pos">{p.positions.join(', ')}</span>
+                            {' '}
+                            <InjuryBadge nhlId={p.nhlId} />
                           </span>
                         </span>
                       </span>

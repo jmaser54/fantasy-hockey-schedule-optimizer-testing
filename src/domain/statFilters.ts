@@ -96,7 +96,7 @@ export interface FilterContext {
 
 /** How a metric is entered. `percent` is entered as 0–100 and stored as a 0–1 fraction; `minutes` is entered in minutes and stored in seconds. */
 export type MetricUnit = 'games' | 'count' | 'percent' | 'minutes' | 'average';
-export type MetricGroup = 'General' | 'Skater categories' | 'Goalie categories';
+export type MetricGroup = 'Games' | 'Skater categories' | 'Goalie categories';
 
 export interface FilterMetric {
   id: string;
@@ -128,10 +128,10 @@ const SHORT: Partial<Record<StatKey, string>> = {
 };
 const LABEL = new Map(STAT_DEFINITIONS.map((d) => [d.key, d.label]));
 
-const GP: FilterMetric = { id: 'gp', label: 'Games Played', short: 'GP', group: 'General', unit: 'games', scaled: false, appliesTo: 'all', decimals: 0, value: (s) => s.gamesPlayed };
+const GP: FilterMetric = { id: 'gp', label: 'Games Played', short: 'GP', group: 'Games', unit: 'games', scaled: false, appliesTo: 'all', decimals: 0, value: (s) => s.gamesPlayed };
 // Time on ice (the requested analysis filter): always offered, reported as an average per game (seconds), entered and compared in minutes.
 const TOI: FilterMetric = {
-  id: 'toiPerGame', label: 'Average Time on Ice', short: 'TOI', group: 'General', unit: 'minutes', scaled: false, appliesTo: 'skater', decimals: 2,
+  id: 'toiPerGame', label: 'Average Time on Ice', short: 'TOI', group: 'Skater categories', unit: 'minutes', scaled: false, appliesTo: 'skater', decimals: 2,
   value: (s) => { const v = skaterValue(s, 'toiPerGame'); return v === null ? null : v / 60; },
 };
 

@@ -125,6 +125,25 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(names()).toEqual(all);
     expect(chips()).toEqual([]);
   });
+  it('the statistic list: Games Played alone at the top with no heading, Average Time on Ice first under Skater categories, no General heading, Choose a Statistic until chosen (2026-12-22)', async () => {
+    mount(page);
+    await ready();
+    open();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
+    const select = screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement;
+    const kids = [...select.children].map((c) => (c.tagName === 'OPTGROUP' ? `group:${(c as HTMLOptGroupElement).label}` : `option:${(c as HTMLOptionElement).textContent}`));
+    expect(kids[0]).toBe('option:Choose a Statistic');
+    expect(kids[1]).toBe('option:Games Played'); // top level, under no heading
+    expect(kids.filter((k) => k.startsWith('group:'))[0]).toBe('group:Skater categories');
+    expect(kids.some((k) => /General/.test(k))).toBe(false);
+    const skaters = select.querySelector('optgroup[label="Skater categories"]')!;
+    expect([...skaters.children][0]!.textContent).toBe('Average Time on Ice');
+    expect(select.querySelector('optgroup[label="Games"]')).toBeNull();
+    expect(select.value).toBe(''); // still nothing selected
+    // Choosing Average Time on Ice still works as before.
+    fireEvent.change(select, { target: { value: 'toiPerGame' } });
+    expect(select.value).toBe('toiPerGame');
+  });
   it('+ Add Condition opens the statistic list at once and preselects nothing (2026-12-22)', async () => {
     const showPicker = vi.fn();
     (HTMLSelectElement.prototype as unknown as { showPicker: () => void }).showPicker = showPicker;

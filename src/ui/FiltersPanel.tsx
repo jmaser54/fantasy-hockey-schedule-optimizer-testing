@@ -96,7 +96,8 @@ export function TeamField({ teams, value, onChange }: { teams: readonly Team[]; 
   );
 }
 
-const GROUPS: MetricGroup[] = ['General', 'Skater categories', 'Goalie categories'];
+// Games Played stands alone at the top with no heading (owner decision 2026-12-22); Average Time on Ice is the first entry under Skater categories.
+const GROUPS: MetricGroup[] = ['Games', 'Skater categories', 'Goalie categories'];
 
 /**
  * Statistical conditions: any number of "statistic, comparison, number" rows, all of which must match (AND). A row whose number is not
@@ -140,15 +141,18 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
                   Choose a Statistic
                 </option>
               )}
-              {GROUPS.filter((g) => metrics.some((m) => m.group === g)).map((g) => (
-                <optgroup key={g} label={g}>
-                  {metrics.filter((m) => m.group === g).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
+              {GROUPS.filter((g) => metrics.some((m) => m.group === g)).map((g) => {
+                const options = metrics.filter((m) => m.group === g).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ));
+                return g === 'Games' ? options : (
+                  <optgroup key={g} label={g}>
+                    {options}
+                  </optgroup>
+                );
+              })}
             </select>
             <select className="cond-op" aria-label={`Condition ${n}: comparison`} value={c.op} onChange={(e) => update(c.id, { op: e.target.value as ConditionOperator })}>
               {CONDITION_OPERATORS.map((o) => (
