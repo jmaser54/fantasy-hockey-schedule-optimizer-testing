@@ -269,7 +269,7 @@ const watch = (p) => {
 };
 watch(page);
 /** Poll until check() is true, or fail with msg. */
-const gViewReady = (pg) => pg.waitForFunction(() => { const m = [...document.querySelectorAll('.rank-table tbody:not(.pinned-rows) tr .ev-meta')].slice(0, 12); return m.length >= 5 && m.every((e) => /^G ·/.test(e.textContent.trim())); }, null, { timeout: 30_000 }); // the G view has replaced the All table
+const gViewReady = (pg) => pg.waitForFunction(() => { const m = [...document.querySelectorAll('.rank-table tbody:not(.pinned-rows) tr .ev-meta')].slice(0, 12); return m.length >= 5 && m.every((e) => / · G( ·|$)/.test(e.textContent.trim())); }, null, { timeout: 30_000 }); // the G view has replaced the All table
 const until = async (check, msg, ms = 5000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await check()) return;
   fail(msg);
@@ -1465,7 +1465,7 @@ try {
     // A player already in the ranking: pinned from the search, the others keep their ranks.
     await setMinGp(page, '0');
     const ranked = await bodyRows();
-    const at3 = ranked.findIndex((r, i) => i >= 2 && !/^G ·/.test(r.split('|')[2]) && !r.split('|')[3]); // a skater not on the roster
+    const at3 = ranked.findIndex((r, i) => i >= 2 && !/ · G( ·|$)/.test(r.split('|')[2]) && !r.split('|')[3]); // a skater not on the roster
     const third = ranked[at3].split('|')[1];
     await search(third);
     await page.waitForFunction((n) => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].some((tr) => tr.textContent.includes(n)), third, { timeout: 10_000 });
@@ -1475,7 +1475,7 @@ try {
     // One pinned list: the pin control unpins one player and leaves the other; a ranking row's pin control adds one; Clear Pinned Players empties the list.
     await page.evaluate((n) => [...document.querySelectorAll('.rank-table tbody.pinned-rows tr')].find((tr) => tr.textContent.includes(n)).querySelector('button.ev-pin').click(), cand.name);
     if ((await pinnedNames('.rank-table')).join() !== third) fail(`unpinning ${cand.name} did not leave only ${third} pinned: ${await pinnedNames('.rank-table')}`);
-    const skater0 = ranked.find((r) => !/^G ·/.test(r.split('|')[2]) && r.split('|')[1] !== third).split('|')[1];
+    const skater0 = ranked.find((r) => !/ · G( ·|$)/.test(r.split('|')[2]) && r.split('|')[1] !== third).split('|')[1];
     await page.locator(`.rank-table tbody:not(.pinned-rows) tr:has-text("${skater0}") button.ev-pin`).first().click();
     if ((await pinnedNames('.rank-table')).length !== 2) fail('a pin made from a ranking row is missing from the pinned list');
     await page.getByRole('button', { name: 'Clear Pinned Players' }).click();
@@ -2965,7 +2965,7 @@ try {
       const lines = [grab('reg'), ...(cell.querySelector('[data-rk="norm"]') ? [grab('norm')] : [])];
       const sty = (e) => (e ? { fs: getComputedStyle(e).fontSize, fw: getComputedStyle(e).fontWeight, color: getComputedStyle(e).color } : null);
       const pr = row.children[i - 1];
-      return { heads, i, found: true, positions: row.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), lines, text: cell.textContent.trim(), cls: cell.className, boldStyle: sty(cell.querySelector('[data-rk="norm"]')), smallStyle: sty(cell.querySelector('[data-rk="reg"]')), prReg: sty(pr.querySelector('b')), prNorm: sty(pr.querySelector('.ev-actual')), noExtra: !cell.querySelector('.rk, .rk-line, .r-posrk, mark'), regDom: cell.querySelector('[data-rk="reg"]') ? 1 : undefined, normFirst: cell.querySelector('[data-rk="norm"]') && cell.querySelector('[data-rk="reg"]') ? !!(cell.querySelector('[data-rk="norm"]').compareDocumentPosition(cell.querySelector('[data-rk="reg"]')) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined };
+      return { heads, i, found: true, positions: row.querySelector('.ev-meta').textContent.split(' · ')[1].split(', '), lines, text: cell.textContent.trim(), cls: cell.className, boldStyle: sty(cell.querySelector('[data-rk="norm"]')), smallStyle: sty(cell.querySelector('[data-rk="reg"]')), prReg: sty(pr.querySelector('b')), prNorm: sty(pr.querySelector('.ev-actual')), noExtra: !cell.querySelector('.rk, .rk-line, .r-posrk, mark'), regDom: cell.querySelector('[data-rk="reg"]') ? 1 : undefined, normFirst: cell.querySelector('[data-rk="norm"]') && cell.querySelector('[data-rk="reg"]') ? !!(cell.querySelector('[data-rk="norm"]').compareDocumentPosition(cell.querySelector('[data-rk="reg"]')) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined };
     }, [name, root]);
     const wantLines = (x) => [ranksInOrder(regular.get(x.key), x.positions).map(String), ...(x.positions[0] === 'G' ? [] : [ranksInOrder(normalized.get(x.key), x.positions).map(String)])];
     const check = async (where, root) => {
@@ -3003,7 +3003,7 @@ try {
         const heads = [...table.querySelectorAll('thead tr th')].map((t) => t.textContent.trim().replace(/\s*[↓↑]$/, ''));
         const i = heads.indexOf('POS RK');
         return [...table.querySelectorAll('tbody:not(.pinned-rows) tr')].slice(0, 60).map((r) => {
-          const positions = r.querySelector('.ev-meta')?.textContent.split(' · ')[0].split(', ') ?? [];
+          const positions = r.querySelector('.ev-meta')?.textContent.split(' · ')[1].split(', ') ?? [];
           const grab = (kind) => [...(r.children[i]?.querySelectorAll(`[data-rk="${kind}"]`) ?? [])].map((x) => x.textContent.trim()).join(' ').split(/,\s*/).filter(Boolean);
           return { name: r.querySelector('.name-link')?.textContent.trim(), positions, reg: grab('reg'), norm: grab('norm') };
         });
@@ -3129,7 +3129,7 @@ try {
     await li.click({ force: true });
     const row = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Matthew Tkachuk' }).first();
     await row.waitFor({ timeout: 15_000 });
-    const pinned = (await row.locator('.ev-meta').innerText()).split(' · ')[0].trim();
+    const pinned = (await row.locator('.ev-meta').innerText()).split(' · ')[1].trim();
     if (pinned !== want || pinned !== suggested) fail(`Tkachuk regression: suggestion ${suggested} vs pinned row ${pinned} vs eligibility ${want}`);
     await ctx.close();
     // Three-position player: the POS RK cell has two lines per rank row (a, b, / c), is no wider than a one-position row's, and stays aligned with its neighbours, desktop and phones.
@@ -3154,7 +3154,7 @@ try {
         const i = heads.findIndex((h) => h.textContent.trim().startsWith('POS RK'));
         const rows = [...t.querySelectorAll('tbody tr')];
         const r3 = rows.find((r) => r.querySelector('.name-link')?.textContent.trim() === nm);
-        const r1 = rows.find((r) => r.querySelector('.ev-meta')?.textContent.split(' · ')[0].split(', ').length === 1 && !r.closest('.pinned-rows') && /\d/.test(r.children[i]?.textContent ?? ''));
+        const r1 = rows.find((r) => r.querySelector('.ev-meta')?.textContent.split(' · ')[1].split(', ').length === 1 && !r.closest('.pinned-rows') && /\d/.test(r.children[i]?.textContent ?? ''));
         const box = (e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10 }; };
         const lines = (r, k) => [...r.children[i].querySelectorAll(`[data-rk="${k}"]`)].map((e) => e.textContent.trim());
         const prev = r3.children[i - 1];
@@ -3181,7 +3181,7 @@ try {
     await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     await setMinGp(pg, '0');
     await pg.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
-    const rowsOf = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].slice(0, 80).map((r) => { const g = (k) => [...r.children[i].querySelectorAll(`[data-rk="${k}"]`)].map((x) => x.textContent.trim()).join(' ').split(/,\s*/).filter(Boolean); return { name: r.querySelector('.name-link')?.textContent.trim(), labels: r.querySelector('.ev-meta').textContent.split(' · ')[0].split(', '), reg: g('reg'), norm: g('norm') }; }); });
+    const rowsOf = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].slice(0, 80).map((r) => { const g = (k) => [...r.children[i].querySelectorAll(`[data-rk="${k}"]`)].map((x) => x.textContent.trim()).join(' ').split(/,\s*/).filter(Boolean); return { name: r.querySelector('.name-link')?.textContent.trim(), labels: r.querySelector('.ev-meta').textContent.split(' · ')[1].split(', '), reg: g('reg'), norm: g('norm') }; }); });
     const all = await rowsOf();
     const multiAll = all.filter((r) => r.labels.length > 1 && !r.labels.includes('G'));
     if (!multiAll.length || multiAll.some((r) => r.reg.length !== r.labels.length)) fail(`All view: multi-position players do not show one rank per position: ${JSON.stringify(multiAll.slice(0, 3))}`);
@@ -3281,7 +3281,7 @@ try {
     await pg.waitForFunction(() => !/…/.test(document.querySelector('.rank-table tbody')?.innerText ?? '…'), null, { timeout: 30_000 });
     const expandAll2 = async (pg) => { for (let i = 0; i < 40; i++) { const more = pg.getByRole('button', { name: /^Show \d+ More$/ }); if (!(await more.count())) break; await more.first().click(); await pg.waitForTimeout(80); } };
     const namesIn = async () => { await expandAll2(pg); return namesNow(); };
-    const namesNow = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => [r.querySelector('.name-link')?.textContent.trim(), r.querySelector('.ev-meta').textContent.split(' · ')[0]]); });
+    const namesNow = () => pg.evaluate(() => { const t = [...document.querySelectorAll('.rank-table')].find((x) => x.querySelector('tbody:not(.pinned-rows)')); return [...t.querySelectorAll('tbody:not(.pinned-rows) tr')].map((r) => [r.querySelector('.name-link')?.textContent.trim(), r.querySelector('.ev-meta').textContent.split(' · ')[1]]); });
     for (const b of ['LW', 'RW']) {
       await pg.getByRole('button', { name: b, exact: true }).first().click();
       await pg.waitForTimeout(600);
@@ -3297,7 +3297,7 @@ try {
     await li.click({ force: true });
     const prow = pg.locator('.rank-table tbody.pinned-rows tr', { hasText: 'Matthew Tkachuk' }).first();
     await prow.waitFor({ timeout: 15_000 });
-    if ((await prow.locator('.ev-meta').innerText()).split(' · ')[0].trim() !== 'LW, RW') fail('the pinned row does not show the custom eligibility');
+    if ((await prow.locator('.ev-meta').innerText()).split(' · ')[1].trim() !== 'LW, RW') fail('the pinned row does not show the custom eligibility');
     const rk = await prow.evaluate((r) => { const t = r.closest('table'); const i = [...t.querySelectorAll('thead th')].findIndex((h) => h.textContent.trim().startsWith('POS RK')); const pr = r.children[i - 1].querySelector('b')?.textContent; return { regs: [...r.children[i].querySelectorAll('[data-rk="reg"]')].map((x) => x.textContent.trim()).join(' '), pr }; });
     if (rk.regs.split(/,\s*/).filter(Boolean).length !== 2) fail(`Tkachuk's POS RK shows ${rk.regs}, expected one rank per custom position`);
     // The overall PR value does not change with eligibility.
@@ -3725,7 +3725,7 @@ try {
     for (const x of ['DEF', 'PPG', 'GWG', 'GS', 'L', 'OTL', 'GA', 'SO']) if (!headsRank.includes(x)) fail(`Player Rankings lacks a selected category column ${x}: ${headsRank.join(',')}`);
     // D points are a defenseman's points; forwards count 0.
     const defAt = headsRank.indexOf('DEF') - 1;
-    const metaDef = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, c) => trs.filter((tr) => tr.querySelector('.ev-meta') && !/^G ·/.test(tr.querySelector('.ev-meta').textContent)).slice(0, 60).map((tr) => [tr.querySelector('.ev-meta').textContent.split(' · ')[0], tr.querySelectorAll('td')[c].textContent]), defAt);
+    const metaDef = await page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, c) => trs.filter((tr) => tr.querySelector('.ev-meta') && !/ · G( ·|$)/.test(tr.querySelector('.ev-meta').textContent)).slice(0, 60).map((tr) => [tr.querySelector('.ev-meta').textContent.split(' · ')[1], tr.querySelectorAll('td')[c].textContent]), defAt);
     if (!metaDef.some(([pos, v]) => pos === 'D' && parseFloat(v) > 0)) fail('no defenseman has D points in Player Rankings');
     if (metaDef.some(([pos, v]) => pos !== 'D' && parseFloat(v) !== 0)) fail('a forward has D points');
     await setCats(['Defensemen Points', 'Power-Play Goals', 'Game-Winning Goals', 'Games Started', 'Losses', 'Overtime Losses', 'Goals Against'], false);

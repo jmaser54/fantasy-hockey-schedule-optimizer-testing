@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { isLightNight, rankTeams } from '../domain/rankings.ts';
 import { opponent } from '../domain/schedule.ts';
-import { gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
+import { gridCell, matchupsOn, nextSort, toggleNight, rosterPlayersByTeam, rosteredDetail, sortTeamRows, type RosteredPlayer, type SortState, type TeamRow } from '../domain/teamSchedules.ts';
 import type { ISODate, TeamId } from '../domain/types.ts';
 import { useApp, type Window } from './context.ts';
 import { CUSTOM_TOTAL_ID, FULL_PLAYOFFS_ID } from './periodModes.ts';
@@ -368,7 +368,7 @@ function TeamPlayers({ team, players }: { team: TeamId; players: RosteredPlayer[
         <span key={p.id} onClick={(e) => e.stopPropagation()}>
           {i > 0 && ', '}
           <PlayerName nhlId={p.nhlId} name={p.name} />
-          {` (${p.positions.join(', ')})`}
+          {` ${rosteredDetail(p)}`}
         </span>
       ))}
     </div>

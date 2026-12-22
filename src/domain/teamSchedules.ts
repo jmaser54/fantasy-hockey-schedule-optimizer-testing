@@ -3,6 +3,7 @@
  * matchups, and grouping rostered players by NHL team. Presentation only;
  * nothing here affects the lineup optimizer.
  */
+import { injuryTag } from './injury.ts';
 import { opponent, type ScheduleIndex } from './schedule.ts';
 import type { ISODate, Player, Position, RosterEntry, TeamId } from './types.ts';
 
@@ -77,6 +78,8 @@ export interface RosteredPlayer {
   name: string;
   positions: Position[];
   onIr: boolean;
+  /** The player's EFFECTIVE NHL injury status (ESPN's or the user's manual one); absent when healthy. Not the fantasy IR slot. */
+  injuryStatus?: string;
   /** For the Player Card; players without one are plain text. */
   nhlId?: number;
 }
@@ -92,16 +95,23 @@ export function rosterPlayersByTeam(
     if (!p) continue;
     const positions = e.positionsOverride && e.positionsOverride.length > 0 ? e.positionsOverride : p.positions;
     const list = out.get(p.team) ?? [];
-    list.push({ id: p.id, name: p.name, positions, onIr: e.onIr, ...(p.nhlId !== undefined ? { nhlId: p.nhlId } : {}) });
+    list.push({ id: p.id, name: p.name, positions, onIr: e.onIr, ...(p.injuryStatus ? { injuryStatus: p.injuryStatus } : {}), ...(p.nhlId !== undefined ? { nhlId: p.nhlId } : {}) });
     out.set(p.team, list);
   }
   for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }
 
-/** One rostered player with eligible positions in parentheses: "Leo Carlsson (C)", "Player Name (C, RW)". A fantasy IR slot is deliberately not marked here (owner decision 2026-12-22: it was confused with the NHL injured-reserve badge). */
+/**
+ * One rostered player with eligible positions in parentheses, then the NHL health tag when one applies: "Leo Carlsson (C)", "Player Name (C, RW [IR])". The tag is the player's NHL injury status
+ * (`injuryTag`: [IR] [DTD] [SSPD] [O] [Q]); a fantasy IR slot (`onIr`) is deliberately not marked (owner decision 2026-12-22: it was confused with the NHL injured reserve).
+ */
+export const rosteredDetail = (p: RosteredPlayer): string => {
+  const tag = injuryTag(p.injuryStatus);
+  return `(${p.positions.join(', ')}${tag ? ` ${tag}` : ''})`;
+};
 export function formatRosteredPlayer(p: RosteredPlayer): string {
-  return `${p.name} (${p.positions.join(', ')})`;
+  return `${p.name} ${rosteredDetail(p)}`;
 }
 
 /**

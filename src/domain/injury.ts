@@ -25,8 +25,8 @@ export const INJURY_CHOICES: readonly { status: string; label: string }[] = [
   { status: 'SUSPENSION', label: 'Suspended' },
 ];
 
-/** The Player Card's compact status chip (owner decision 2026-12-22): O, IR, DTD, SSPD (the bracket-free forms of the row tags). */
-const SHORT: Record<string, string> = { DAY_TO_DAY: 'DTD', OUT: 'O', INJURY_RESERVE: 'IR', SUSPENSION: 'SSPD' };
+/** The Player Card's status chip (owner decision 2026-12-22, superseding the compact O / DTD / SSPD): Out, IR, Day-to-day, Suspended; healthy reads Healthy. Row tags use `injuryTag` instead. */
+const SHORT: Record<string, string> = { DAY_TO_DAY: 'Day-to-day', OUT: 'Out', INJURY_RESERVE: 'IR', SUSPENSION: 'Suspended' };
 
 const pretty = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export const injuryLabel = (status: string | undefined): string => (!status || status === HEALTHY ? 'Healthy' : INJURY_CHOICES.find((c) => c.status === status)?.label ?? pretty(status));

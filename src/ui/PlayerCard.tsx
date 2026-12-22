@@ -33,14 +33,17 @@ const CardCtx = createContext<((nhlId: number, name: string, opener: HTMLElement
 const CardStateCtx = createContext<{ card: OpenCard | null; close: () => void }>({ card: null, close: () => {} });
 
 /** The player's effective injury status as a compact badge (nothing when healthy). Global to the player: the same in every roster, lineup and list; edited only on the Player Card. */
-export function InjuryBadge({ nhlId }: { nhlId: number | undefined }) {
+export function InjuryBadge({ nhlId, lead = '' }: { nhlId: number | undefined; /** Text shown just before the badge, only when there is a badge (a separator such as " · "). */ lead?: string }) {
   const ctx = useContext(Ctx);
   const p = nhlId === undefined ? undefined : ctx?.resolve(`nhl-${nhlId}`) ?? ctx?.data?.players?.find((x) => x.nhlId === nhlId);
   if (!p?.injuryStatus) return null;
   return (
-    <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={injuryLabel(p.injuryStatus)}>
-      {injuryTag(p.injuryStatus)}
-    </span>
+    <>
+      {lead}
+      <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={injuryLabel(p.injuryStatus)}>
+        {injuryTag(p.injuryStatus)}
+      </span>
+    </>
   );
 }
 

@@ -58,7 +58,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     mountRoster();
     const card = openCard('Aaron Able');
     const chip = chipOf(card);
-    expect(chip.textContent).toBe('O');
+    expect(chip.textContent).toBe('Out');
     expect(card.querySelector('.card-sub')!.contains(chip)).toBe(true); // in the existing header line
     expect(card.querySelector('.card-injury')).toBeNull(); // no separate injury section
     expect(card.textContent).not.toMatch(SOURCE_TEXT); // explanations live inside the menu only
@@ -91,7 +91,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     pick(card, 'Healthy');
     fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Reset' }));
     expect(box.state.injuryOverrides).toEqual({});
-    expect(chipOf(card).textContent).toBe('O');
+    expect(chipOf(card).textContent).toBe('Out');
     expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT);
   });
   it('a player ESPN reports healthy can be marked injured by hand and restored', () => {
@@ -151,9 +151,9 @@ describe('the bracketed health tags on My Team rows (owner decision 2026-12-22)'
   it('a manual status on the Player Card wins over ESPN’s on the row, while the card editor keeps readable names', () => {
     mountRoster({ a: 'OUT' });
     const card = openCard('Aaron Able');
-    expect(chipOf(card).textContent).toBe('O'); // the editor chip is not a bracketed badge
+    expect(chipOf(card).textContent).toBe('Out'); // the editor chip is not a bracketed badge
     pick(card, 'Day-to-day');
-    expect(chipOf(card).textContent).toBe('DTD');
+    expect(chipOf(card).textContent).toBe('Day-to-day');
     expect(tagOf('Aaron Able')!.textContent).toBe('[DTD]');
     expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Healthy', 'Day-to-day', 'Out', 'IR', 'Suspended']);
     pick(card, 'Healthy');
@@ -234,23 +234,34 @@ describe('Matchup Planner: no "Injured Players" section (removed 2026-12-21)', (
   });
 });
 
-describe('Player Card compact status labels and menu (owner decision 2026-12-22)', () => {
-  it('the chip reads Healthy / O / IR / DTD / SSPD, and the menu offers IR instead of NHL injured reserve', () => {
-    for (const [espn, chip] of [['OUT', 'O'], ['INJURY_RESERVE', 'IR'], ['DAY_TO_DAY', 'DTD'], ['SUSPENSION', 'SSPD']] as const) {
-      mountRoster({ a: espn });
+describe('Player Card status labels (owner decision 2026-12-22)', () => {
+  it('the chip reads Healthy / Out / IR / Day-to-day / Suspended, and the menu offers Healthy, Day-to-day, Out, IR, Suspended', () => {
+    for (const [espn, chip] of [[undefined, 'Healthy'], ['OUT', 'Out'], ['INJURY_RESERVE', 'IR'], ['DAY_TO_DAY', 'Day-to-day'], ['SUSPENSION', 'Suspended']] as const) {
+      mountRoster(espn ? { a: espn } : {});
       const card = openCard('Aaron Able');
-      expect(chipOf(card).textContent, espn).toBe(chip);
-      expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent), espn).toEqual(['Healthy', 'Day-to-day', 'Out', 'IR', 'Suspended']);
+      expect(chipOf(card).textContent, String(espn)).toBe(chip);
+      expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent), String(espn)).toEqual(['Healthy', 'Day-to-day', 'Out', 'IR', 'Suspended']);
       cleanup();
     }
   });
-  it('choosing IR sets the same status as before, and the readable name and colors elsewhere are unchanged', () => {
+  it('selecting each status stores the same underlying value and shows its label', () => {
+    for (const [label, value] of [['Day-to-day', 'DAY_TO_DAY'], ['Out', 'OUT'], ['IR', 'INJURY_RESERVE'], ['Suspended', 'SUSPENSION']] as const) {
+      const box = mountRoster({});
+      const card = openCard('Aaron Able');
+      pick(card, label);
+      expect(Object.values(box.state.injuryOverrides), label).toEqual([value]);
+      expect(chipOf(card).textContent, label).toBe(label);
+      expect(chipOf(card).getAttribute('data-status'), label).toBe(value === 'DAY_TO_DAY' ? 'dtd' : 'out'); // the same colour hooks as before
+      cleanup();
+    }
     const box = mountRoster({ a: 'OUT' });
     const card = openCard('Aaron Able');
-    pick(card, 'IR');
-    expect(Object.values(box.state.injuryOverrides)).toEqual(['INJURY_RESERVE']);
-    expect(chipOf(card).textContent).toBe('IR');
-    expect(chipOf(card).getAttribute('data-status')).toBe('out'); // same red styling hook
-    expect(chipOf(card).getAttribute('aria-label')).toBe('Injury status: NHL injured reserve'); // readable name kept outside the menu option
+    pick(card, 'Healthy');
+    expect(chipOf(card).textContent).toBe('Healthy');
+    expect(Object.values(box.state.injuryOverrides)).toEqual(['ACTIVE']);
+  });
+  it('the chip\'s ARIA label keeps the readable status name', () => {
+    mountRoster({ a: 'INJURY_RESERVE' });
+    expect(chipOf(openCard('Aaron Able')).getAttribute('aria-label')).toBe('Injury status: NHL injured reserve');
   });
 });

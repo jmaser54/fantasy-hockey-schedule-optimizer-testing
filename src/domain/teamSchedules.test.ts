@@ -98,6 +98,9 @@ describe('compact rostered-player list (2026-11-26, revised)', () => {
     expect(formatRosterList([{ id: 'a', name: 'Leo Carlsson', positions: ['C'], onIr: false }])).toBe('Leo Carlsson (C)');
     expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: false })).toBe('Player Name (C, RW)');
     expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: true })).toBe('Player Name (C, RW)');
+    // The NHL health tag follows the positions (not the fantasy IR slot); healthy players have none.
+    expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C', 'RW'], onIr: false, injuryStatus: 'INJURY_RESERVE' })).toBe('Player Name (C, RW [IR])');
+    expect(formatRosteredPlayer({ id: 'a', name: 'Player Name', positions: ['C'], onIr: true, injuryStatus: 'DAY_TO_DAY' })).toBe('Player Name (C [DTD])');
     expect(
       formatRosterList([
         { id: 'a', name: 'Lukas Dostal', positions: ['G'], onIr: false },

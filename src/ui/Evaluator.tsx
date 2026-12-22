@@ -36,7 +36,7 @@ import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goal
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, removalReason, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
 import { ConditionsField, FiltersPanel, TeamField, useSessionState, type FilterChip } from './FiltersPanel.tsx';
-import { PlayerName } from './PlayerCard.tsx';
+import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
 import { displayTeamName } from '../state/appState.ts';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
@@ -127,6 +127,20 @@ export function restoreScroll(m: ScrollMemo): void {
   const table = document.querySelector('.evaluator .sh-scroll');
   if (table) table.scrollLeft = m.tableLeft;
   if (window.scrollX !== m.x || window.scrollY !== m.y) window.scrollTo(m.x, m.y);
+}
+
+/**
+ * The information row under a player's name in the Stats Normalizer tables (owner request 2026-12-22): Team · Positions · health status, the order used elsewhere in the app. A missing team or
+ * positions part is left out with its separator, and the health badge (the app's shared `InjuryBadge`, nothing when healthy) is the last part.
+ */
+export function PlayerInfo({ team, positions, nhlId }: { team: string; positions: string; nhlId: number | undefined }) {
+  const parts = [team, positions].filter((x) => x !== '');
+  return (
+    <span className="ev-meta">
+      {parts.join(' · ')}
+      <InjuryBadge nhlId={nhlId} lead={parts.length > 0 ? ' · ' : ''} />
+    </span>
+  );
 }
 
 function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void }) {
@@ -1297,9 +1311,7 @@ function RosterPanel(props: {
         <span className="ev-name">
           <PlayerName nhlId={g.nhlId} name={g.name} />
         </span>
-        <span className="ev-meta">
-          G · {g.team}
-        </span>
+        <PlayerInfo team={g.team} positions="G" nhlId={g.nhlId} />
         <PinButton name={g.name} pinned={pinnedSet.has(g.nhlId)} onToggle={() => props.onTogglePin(g.nhlId)} />
       </th>
       {g.noGames ? (
@@ -1330,10 +1342,7 @@ function RosterPanel(props: {
           <span className="ev-name">
             <PlayerName nhlId={s.nhlId} name={s.name} />
           </span>
-          <span className="ev-meta">
-            {s.stats ? `${props.positionsOf(s.nhlId, s.stats.position).join(', ')} · ` : ''}
-            {props.teamOf(s.nhlId, s.stats)}
-          </span>
+          <PlayerInfo team={props.teamOf(s.nhlId, s.stats)} positions={s.stats ? props.positionsOf(s.nhlId, s.stats.position).join(', ') : ''} nhlId={s.nhlId} />
           {s.nhlId !== undefined && <PinButton name={s.name} pinned={isPinned(s)} onToggle={() => props.onTogglePin(s.nhlId!)} />}
         </th>
         {s.status === 'ok' && s.stats ? (
@@ -1684,9 +1693,7 @@ function GoalieRankings(props: { /** Stats group: GP always, goalie statistics u
         <span className="ev-name">
           <PlayerName nhlId={r.nhlId} name={r.name} />
         </span>
-        <span className="ev-meta">
-          G · {r.team}
-        </span>
+        <PlayerInfo team={r.team} positions="G" nhlId={r.nhlId} />
         {props.onTogglePin && <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin!(r.nhlId)} />}
       </th>
       {'noGames' in r && r.noGames ? (
@@ -2004,9 +2011,11 @@ function RankingsPanel(props: {
                         <span className="ev-name">
                           <PlayerName nhlId={r.nhlId} name={r.name} />
                         </span>
-                        <span className="ev-meta">
-                          {line ? `${props.positionsOf(r.nhlId, line.position).join(', ')} · ${props.teamOf(r.nhlId, line)}` : r.goalie ? `G · ${r.goalie.team}` : `${props.positionsOf(r.nhlId).join(', ')} · ${props.teamOf(r.nhlId)}`}
-                        </span>
+                        <PlayerInfo
+                          team={line ? props.teamOf(r.nhlId, line) : r.goalie ? r.goalie.team : props.teamOf(r.nhlId)}
+                          positions={line ? props.positionsOf(r.nhlId, line.position).join(', ') : r.goalie ? 'G' : props.positionsOf(r.nhlId).join(', ')}
+                          nhlId={r.nhlId}
+                        />
                         <PinButton name={r.name} pinned={pinnedSet.has(r.nhlId)} onToggle={() => props.onTogglePin(r.nhlId)} />
                       </th>
                       <td className="n">{r.gamesPlayed}</td>
