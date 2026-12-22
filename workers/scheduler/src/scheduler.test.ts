@@ -226,6 +226,16 @@ describe('configuration', () => {
     const wf = readFileSync('.github/workflows/refresh-data.yml', 'utf8');
     expect(wf).toContain(`cron: '${DISPATCH_CRON}'`);
   });
+  it('the freshness monitor has one clock, the Worker, and cannot start a refresh', () => {
+    const wf = readFileSync(`.github/workflows/${MONITOR_WORKFLOW}`, 'utf8');
+    const code = wf.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+    const on = code.slice(code.indexOf('on:'), code.indexOf('permissions:'));
+    expect(on.trim().split(/\s*\n\s*/)).toEqual(['on:', 'workflow_dispatch:']); // no cron of its own
+    expect(code).toMatch(/permissions:\s*\n\s*contents: read\s*\n\s*actions: read\s*\n/); // read-only: it can neither dispatch nor commit
+    expect(code).not.toMatch(/: write|secrets\.|uses: \.\/|gh workflow/);
+    // No workflow is chained to it.
+    for (const f of readdirSync('.github/workflows')) expect(readFileSync(`.github/workflows/${f}`, 'utf8'), f).not.toMatch(/^\s*workflow_run:/m);
+  });
   it('targets the Testing refresh workflow on main, with no secret in the file', () => {
     expect(toml).toContain('WORKFLOW_FILE = "refresh-data.yml"');
     expect(toml).toContain('GIT_REF = "main"');
