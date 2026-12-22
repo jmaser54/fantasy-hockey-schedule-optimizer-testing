@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, OPPONENT_TEAMS_MAX, reducer, serialize, type AppState } from '../state/appState.ts';
@@ -230,6 +232,34 @@ describe('Unified Teams page: My Team and the saved Opponent Teams in one select
     expect(box.toast).toHaveBeenLastCalledWith('Aaron Able is already on My Team');
     expect(box.state.opponents[0]!.roster).toEqual([]);
     expect(box.state.opponents[1]!.roster.map((e) => e.playerId)).toEqual(['z']);
+  });
+  it('an import that finds players already on another team says how many, in one line, and adds none of them (2026-12-22)', () => {
+    const { box } = mount();
+    createTeam('Alpha');
+    createTeam('Beta');
+    searchAdd('Zane'); // Beta
+    pickTeam('Alpha');
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste Roster' }));
+    fireEvent.change(screen.getByLabelText('Paste player names'), { target: { value: 'Zane Zed\nAaron Able' } }); // one on Beta, one on My Team
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
+    expect(screen.getByText(/2 players already on another team’s roster/)).toBeTruthy();
+    expect(box.state.opponents[0]!.roster).toEqual([]);
+    expect(screen.queryByText(/already on this team’s roster/)).toBeNull();
+  });
+  it('the My Team name field shows "My Team" as a gray placeholder over an empty field, like the Add Team field (2026-12-22)', () => {
+    const { box } = mount();
+    const field = screen.getByLabelText('Team Name') as HTMLInputElement;
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('My Team');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Team' }));
+    expect((screen.getByLabelText('New team') as HTMLInputElement).placeholder).toBe('Team Name');
+    // The placeholder keeps the browser's gray (no override to the text color).
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(css).not.toMatch(/\.team-name input::placeholder/);
+    // Typing a name saves it as before.
+    fireEvent.change(field, { target: { value: 'The Mighty' } });
+    fireEvent.blur(field);
+    expect(box.state.teamName).toBe('The Mighty');
   });
   it('deleting asks first: Cancel changes nothing, Delete removes only that team, keeps My Team and the others, and selects My Team again', () => {
     const { box } = mount();

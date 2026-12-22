@@ -1418,7 +1418,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .team-name { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .team-name label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }
 .team-name input { flex: 0 1 280px; min-width: 0; font-size: 16px; font-weight: 700; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.team-name input::placeholder { color: var(--text); opacity: 1; }
 .card-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.act-add { background: var(--good); border-color: var(--good); color: #fff; }
 .btn.act-add:hover { background: var(--good); filter: brightness(1.08); }
@@ -1672,3 +1671,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .hs-field { min-width: 0; overflow-wrap: anywhere; }
 .hs-label, .hs-value { font-weight: 400; color: inherit; }
 .hs-sep { color: var(--text); }
+
+/* Position multi-select (2026-12-22): a little more space between the buttons and a visible edge on each, so every one is a comfortable, separate target; the row stays compact. */
+.evaluator .segmented.pos-seg { gap: 6px; padding: 3px; }
+.evaluator .segmented.pos-seg button { min-width: 40px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.evaluator .segmented.pos-seg button[aria-pressed='true'] { border-color: var(--text); }
+@media (max-width: 600px) { .evaluator .segmented.pos-seg button { min-width: 38px; min-height: 40px; padding: 4px 8px; } }

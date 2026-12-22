@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONDITION_OPERATORS, filterMetrics, measureKey, newCondition, parseThreshold, unitLabel, type ConditionOperator, type FilterContext, type MetricGroup, type StatCondition } from '../domain/statFilters.ts';
 import type { Team } from '../domain/types.ts';
 
@@ -106,6 +106,21 @@ const GROUPS: MetricGroup[] = ['General', 'Skater categories', 'Goalie categorie
 export function ConditionsField({ conditions, ctx, onChange }: { conditions: readonly StatCondition[]; ctx: FilterContext; onChange: (c: StatCondition[]) => void }) {
   const key = measureKey(ctx.measure);
   const metrics = filterMetrics(ctx);
+  // A condition just added has no statistic yet: its statistic list opens at once, and the user chooses (nothing is preselected).
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  const pickRef = useRef<HTMLSelectElement | null>(null);
+  useEffect(() => {
+    if (!justAdded) return;
+    const el = pickRef.current;
+    if (!el) return; // the new row is not rendered yet: try again when the conditions arrive
+    setJustAdded(null);
+    el.focus();
+    try {
+      (el as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
+    } catch {
+      /* the browser may refuse to open it; the focused list is still one keypress away */
+    }
+  }, [justAdded, conditions]);
   const update = (id: string, patch: Partial<StatCondition>) => onChange(conditions.map((c) => (c.id === id ? { ...c, ...patch, measure: key } : c)));
   const unitText = (metric: string) => {
     const m = metrics.find((x) => x.id === metric);
@@ -119,7 +134,12 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
         const bad = c.value.trim() !== '' && parseThreshold(c.value) === null;
         return (
           <div key={c.id} className="cond-row">
-            <select className="cond-metric" aria-label={`Condition ${n}: statistic`} value={c.metric} onChange={(e) => update(c.id, { metric: e.target.value })}>
+            <select ref={c.id === justAdded ? pickRef : undefined} className="cond-metric" aria-label={`Condition ${n}: statistic`} value={c.metric} onChange={(e) => update(c.id, { metric: e.target.value })}>
+              {c.metric === '' && (
+                <option value="" disabled>
+                  Choose a Statistic
+                </option>
+              )}
               {GROUPS.filter((g) => metrics.some((m) => m.group === g)).map((g) => (
                 <optgroup key={g} label={g}>
                   {metrics.filter((m) => m.group === g).map((m) => (
@@ -148,7 +168,11 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
         );
       })}
       <div className="cond-foot">
-        <button type="button" className="btn small" onClick={() => onChange([...conditions, newCondition('gp', 'gte', '', key)])}>
+        <button type="button" className="btn small" onClick={() => {
+            const added = newCondition('', 'gte', '', key);
+            setJustAdded(added.id);
+            onChange([...conditions, added]);
+          }}>
           + Add Condition
         </button>
         {/* Warning only (the explanatory sentences about benchmarks and modes were removed 2026-12-22): without a benchmark the counting-stat conditions have nothing to compare. */}

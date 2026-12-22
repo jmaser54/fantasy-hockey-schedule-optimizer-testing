@@ -38,6 +38,7 @@ async function setMinGp(p, n) {
   while (await remove.count()) await remove.first().click();
   if (String(n) !== '0') {
     await p.getByRole('button', { name: '+ Add Condition' }).click();
+    await p.getByLabel('Condition 1: statistic').selectOption('gp'); // a new condition has no statistic until one is chosen (2026-12-22)
     await p.getByLabel('Condition 1: value').fill(String(n));
   }
 }

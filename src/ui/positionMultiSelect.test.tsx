@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkaterPositionCode, SkaterStatLine, SkaterStatsFile } from '../data/format.ts';
@@ -131,6 +133,18 @@ describe('Position multi-select', () => {
     expect(chips()).toEqual([]);
     expect(names()).toEqual(expect.arrayContaining([...SKATERS, ...GOALIES]));
     expect(loadEvaluatorPrefs().positions).toEqual([]);
+  });
+
+  it('the Position row uses the spaced, button-like style (2026-12-22) and stays a single labelled group of toggles', async () => {
+    mount();
+    await ready();
+    openFilters();
+    const group = screen.getByRole('group', { name: 'Position' });
+    expect(group.classList.contains('pos-seg')).toBe(true);
+    expect([...group.querySelectorAll('button')].every((b) => b.hasAttribute('aria-pressed'))).toBe(true);
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.segmented\.pos-seg \{[^}]*gap: 6px/);
+    expect(css).toMatch(/\.segmented\.pos-seg button \{[^}]*min-height: 36px[^}]*border: 1px solid/);
   });
 
   it('each selected position has its own chip, and removing a chip removes only that position', async () => {

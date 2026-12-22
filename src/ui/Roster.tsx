@@ -30,6 +30,8 @@ interface ReviewLine {
 interface ImportOutcome {
   added: number;
   alreadyOnRoster: number;
+  /** Recognized players who are on another team's roster (an Opponent Team's import); they are never added. */
+  onOtherTeam: number;
   review: ReviewLine[];
   unrecognized: string[];
   ignored: number;
@@ -126,6 +128,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
    */
   const importText = (text: string): ImportOutcome => {
     const r = extractRosterNames(text, index, teamIds);
+    const elsewhere = r.matched.filter((p) => !onRoster.has(p.id) && !!team?.persistent?.claimedElsewhere(p.id));
     const fresh = r.matched.filter((p) => !onRoster.has(p.id) && !team?.persistent?.claimedElsewhere(p.id));
     const fit = addImported(fresh.map((p) => p.id));
     const addedCount = fit.added;
@@ -135,7 +138,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     const open = r.review.filter((x) => !settled(x));
     const result: ImportOutcome = {
       added: addedCount,
-      alreadyOnRoster: r.matched.length - fresh.length + (r.review.length - open.length),
+      alreadyOnRoster: r.matched.length - fresh.length - elsewhere.length + (r.review.length - open.length),
+      onOtherTeam: elsewhere.length,
       review: open.map((x) => ({ raw: x.raw, name: x.name, teamHint: x.teamHint, result: x.result, choice: x.preselect ?? null })),
       unrecognized: r.unrecognized,
       ignored: r.ignored,
@@ -278,7 +282,7 @@ function PasteBox({ onImport }: { onImport: (text: string) => ImportOutcome }) {
           disabled={!text.trim()}
           onClick={() => {
             const r = onImport(text);
-            if (r.added || r.alreadyOnRoster || r.review.length) setText('');
+            if (r.added || r.alreadyOnRoster || r.onOtherTeam || r.review.length) setText('');
           }}
         >
           Add Players
@@ -364,7 +368,7 @@ function ImageBox({ onImport }: { onImport: (text: string) => ImportOutcome }) {
           disabled={!ready.length || reading > 0}
           onClick={() => {
             const r = onImport(ready.map((s) => s.text).join('\n'));
-            if (r.added || r.alreadyOnRoster || r.review.length) setShots([]);
+            if (r.added || r.alreadyOnRoster || r.onOtherTeam || r.review.length) setShots([]);
           }}
         >
           {reading ? `Reading ${reading} screenshot${reading === 1 ? '' : 's'}…` : 'Add Players'}
@@ -402,6 +406,7 @@ function ImportReview(props: {
   const summary = [
     o.added ? `${o.added} added` : '',
     o.alreadyOnRoster ? `${o.alreadyOnRoster} already on ${owner} roster` : '',
+    o.onOtherTeam ? `${o.onOtherTeam} ${o.onOtherTeam === 1 ? 'player' : 'players'} already on another team’s roster` : '',
     lines.length ? `${lines.length} to review` : '',
   ].filter(Boolean);
   const createForm = (key: string, name: string, teamHint?: string, onCreated?: (p: Player) => void) =>

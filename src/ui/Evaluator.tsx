@@ -1542,7 +1542,7 @@ function PositionField(props: { positions: readonly PositionCode[]; onPositions:
   return (
     <div className="field filters-field">
       <span className="small muted">Position</span>
-      <div className="segmented" role="group" aria-label="Position">
+      <div className="segmented pos-seg" role="group" aria-label="Position">
         {POSITION_FILTERS.filter((p) => p.id !== 'G' || props.showGoalies).map((p) => {
           const pressed = p.id === 'all' ? props.positions.length === 0 : props.positions.includes(p.id);
           return (

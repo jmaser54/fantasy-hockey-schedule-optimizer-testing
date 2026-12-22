@@ -174,6 +174,7 @@ describe('statistical conditions follow the selected season or window (2026-12-1
     await waitFor(() => expect(gpOf('Carl Cole')).toBe('8'));
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
+    fireEvent.change(screen.getByLabelText('Condition 1: statistic'), { target: { value: 'gp' } }); // chosen explicitly: a new condition starts with nothing selected
     fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '10' } });
     await waitFor(() => expect(screen.queryByText('Carl Cole')).toBeNull());
     expect(gpOf('Bruno Baker')).toBe('12');

@@ -125,6 +125,35 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(names()).toEqual(all);
     expect(chips()).toEqual([]);
   });
+  it('+ Add Condition opens the statistic list at once and preselects nothing (2026-12-22)', async () => {
+    const showPicker = vi.fn();
+    (HTMLSelectElement.prototype as unknown as { showPicker: () => void }).showPicker = showPicker;
+    try {
+      mount(page);
+      await ready();
+      const before = names();
+      open();
+      fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
+      const select = screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement;
+      expect(select.value).toBe(''); // not Games Played, not anything
+      expect(select.selectedOptions[0]!.textContent).toBe('Choose a Statistic');
+      expect(select.selectedOptions[0]!.disabled).toBe(true);
+      expect(document.activeElement).toBe(select);
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      expect(names()).toEqual(before); // nothing is filtered until a statistic and a number are chosen
+      expect(chips()).toEqual([]);
+      // Choosing explicitly works as before, and a second Add Condition opens its own list.
+      fireEvent.change(select, { target: { value: 'gp' } });
+      fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '10' } });
+      expect(chips()).toEqual(['GP ≥ 10']);
+      fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
+      expect((screen.getByLabelText('Condition 2: statistic') as HTMLSelectElement).value).toBe('');
+      expect(document.activeElement).toBe(screen.getByLabelText('Condition 2: statistic'));
+      expect(showPicker).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (HTMLSelectElement.prototype as unknown as { showPicker?: () => void }).showPicker;
+    }
+  });
   it('one Goals statistic, measured as Sort by measures it: totals under Regular, per game under Normalized (Per game benchmark)', async () => {
     const box: { toast?: ReturnType<typeof vi.fn> } = {};
     render(<Host initial={seeded()} box={box} teams={TEAMS}><EvaluatorView page={page} onGoRoster={() => {}} /></Host>);

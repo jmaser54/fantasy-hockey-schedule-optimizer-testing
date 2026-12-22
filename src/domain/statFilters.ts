@@ -251,7 +251,8 @@ export function reconcileConditions(conditions: readonly StatCondition[], ctx: F
   const removed: StatCondition[] = [];
   let changed = false;
   for (const c of conditions) {
-    if (conditionCompatible(c, ctx)) {
+    // A condition whose statistic is not chosen yet stays as it is (never re-pointed to GP); it applies to nothing until the user chooses.
+    if (c.metric === '' || conditionCompatible(c, ctx)) {
       kept.push(c);
       continue;
     }

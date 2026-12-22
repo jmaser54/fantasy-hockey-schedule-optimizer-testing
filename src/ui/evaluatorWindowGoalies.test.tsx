@@ -189,6 +189,7 @@ describe('goalies on Player Rankings in a window: GP condition, sorting, pinning
     goPosition('G');
     await waitFor(() => expect(rowOf('Gil Xeno')['GP']).toBe('1'));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
+    fireEvent.change(screen.getByLabelText('Condition 1: statistic'), { target: { value: 'gp' } }); // chosen explicitly: a new condition starts with nothing selected
     fireEvent.change(screen.getByLabelText('Condition 1: value'), { target: { value: '2' } });
     await waitFor(() => expect(screen.queryByText('Gil Xeno')).toBeNull());
     expect(rowOf('Gus Keeper')['GP']).toBe('3');
