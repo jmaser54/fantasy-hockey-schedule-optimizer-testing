@@ -112,6 +112,25 @@ describe('category breakdowns', () => {
     expect(breakdown().textContent).toMatch(/1\.00 × 2 = 2\.0/); // Aaron: 1 goal per game x 2 games to play
   });
 
+  it('each team\'s players are listed by projected total, independently of the other team (2026-12-22)', () => {
+    // Goals: Bruno (2.00) over Aaron (1.00) and Yuri over Xavier; Hits the other way round for the opponent only.
+    const hit = (r: [number, ...number[]], h: number) => r.map((v, i) => (i === 7 ? h : v)) as [number, ...number[]];
+    const was = { ...skaters };
+    Object.assign(skaters, { 1: hit(row(10, 10), 5), 2: hit(row(10, 20), 9), 11: hit(row(10, 10), 30), 12: hit(row(10, 20), 3) });
+    try {
+      simulate('2027-02-28');
+      const names = () => [...breakdown().querySelectorAll('.pp-side')].map((s) => [...s.querySelectorAll('.pp-name .name-link, .pp-name button')].map((n) => n.textContent));
+      click('Show how Goals is calculated');
+      const goals = names();
+      expect(goals.map((l) => l.length)).toEqual([2, 2]);
+      expect(goals[0]).toEqual(['Bruno Baker', 'Aaron Able']);
+      click('Show how Hits is calculated');
+      expect(names()).toEqual([['Bruno Baker', 'Aaron Able'], [...goals[1]!].reverse()]);
+    } finally {
+      Object.assign(skaters, was);
+    }
+  });
+
   it('selecting a label on the scoreboard selects it in the breakdown (aria-pressed on both)', () => {
     simulate('2027-02-28');
     const label = screen.getByRole('button', { name: 'Show how Assists is calculated' });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameLogFile, GameLogRow } from '../data/format.ts';
 import { expandSeats } from './optimizer.ts';
 import { teamDays, type TeamRoster } from './matchupLineup.ts';
-import { buildScoreboard, goalieParts, playerContributions, type TeamScoreInput } from './matchupScore.ts';
+import { buildScoreboard, byContribution, goalieParts, playerContributions, type TeamScoreInput } from './matchupScore.ts';
 import type { GoalieSample } from './productionRate.ts';
 import { player, sched, slots } from './testUtils.ts';
 
@@ -272,6 +272,49 @@ describe('playerContributions', () => {
     const me = team(roster(a), { logs: new Map(), rates: new Map() });
     const c = playerContributions(me, D1, ['g'])[0]!;
     expect(c.categories.g).toEqual({ toDate: null, remaining: null, final: null, rate: null });
+  });
+});
+
+describe('byContribution: the Category Breakdown order (2026-12-22)', () => {
+  const nm = (id: string) => ({ p1: 'Zed', p2: 'Moe', p3: 'Abe', p4: 'Cal', p5: 'Bob' })[id] ?? id;
+  const share = (final: number | null, rate = 0) => ({ toDate: 0, remaining: final, final, rate });
+  const pc = (id: string, remainingGames: number, categories: Record<string, ReturnType<typeof share>>, actualGames = 0) => ({ id, actualGames, remainingGames, categories });
+  const ids = (list: ReturnType<typeof pc>[], cat: string) => byContribution(list, cat, nm).map((p) => p.id);
+  it('most projected total first, in every counting category, whatever the per-game rate, name or source order', () => {
+    // p1 scores more per game (1.0) but plays once; p2 (0.5 x 4 = 2) contributes more. Hits order the other way round.
+    const list = [pc('p1', 1, { g: share(1, 1), hit: share(6, 6), pm: share(-2, -2) }), pc('p2', 4, { g: share(2, 0.5), hit: share(4, 1), pm: share(1, 0.25) }), pc('p3', 3, { g: share(1.5, 0.5), hit: share(0), pm: share(0) })];
+    expect(ids(list, 'g')).toEqual(['p2', 'p3', 'p1']);
+    expect(ids(list, 'hit')).toEqual(['p1', 'p2', 'p3']);
+    expect(ids(list, 'pm')).toEqual(['p2', 'p3', 'p1']); // a negative total is a real value, last
+  });
+  it('ATOI: total ice time over the period, not the per-game average', () => {
+    expect(ids([pc('p1', 1, { atoi: share(1500) }), pc('p2', 2, { atoi: share(900) }, 1)], 'atoi')).toEqual(['p2', 'p1']); // 2,700 s against 1,500 s
+  });
+  it('ties go by name then id; unavailable totals go last (below a real zero and a negative), whatever the input order; the input is not changed', () => {
+    const list = [pc('p1', 3, { g: share(null) }), pc('p2', 3, { g: share(0.1 * 3) }), pc('p3', 2, { g: share(null) }), pc('p4', 2, { g: share(0.15 * 2) }), pc('p5', 1, { g: share(-1) })];
+    const want = ['p4', 'p2', 'p5', 'p3', 'p1'];
+    expect(ids(list, 'g')).toEqual(want);
+    expect(ids([...list].reverse(), 'g')).toEqual(want);
+    expect(list.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(byContribution([pc('b', 1, { g: share(1) }), pc('a', 1, { g: share(1) })], 'g', () => 'Same').map((p) => p.id)).toEqual(['a', 'b']);
+    expect(ids(list, 'nope')).toHaveLength(5); // a category nobody has: no crash, nothing invented
+  });
+  it('the timeframe and the lineup change the order; the totals stay the same', () => {
+    // hot (1.0/game) plays only on D1; steady (0.6/game) plays every day.
+    const hot = player('hot', 'CCC', ['C']);
+    const steady = player('steady', 'AAA', ['C']);
+    const two = expandSeats(slots({ C: ['C'], F: ['C', 'LW', 'RW'] }));
+    const sch = sched([[D1, 'CCC', 'DDD'], ...dates.map((d) => [d, 'AAA', 'BBB'])] as [string, string, string][]);
+    const rates = new Map([['hot', rate(10, 12000)], ['steady', rate(6, 12000)]]);
+    const side = (ds: string[], overrides: Parameters<typeof teamDays>[1]['overrides'] = {}) => team(roster(hot, steady), { rates, days: teamDays(ds, { roster: roster(hot, steady), base: {}, overrides }, two, sch) });
+    const order = (t: TeamScoreInput) => byContribution(playerContributions(t, null, ['g']), 'g', (id) => id).map((p) => p.id);
+    expect(order(side([D1]))).toEqual(['hot', 'steady']); // 1.0 against 0.6
+    expect(order(side(dates))).toEqual(['steady', 'hot']); // 1.8 against 1.0
+    const benched = Object.fromEntries([D2, D3].map((d) => [d, { start: [], sit: [], lineup: { [two[0]!.key]: null, [two[1]!.key]: null } }]));
+    expect(order(side(dates, benched))).toEqual(['hot', 'steady']); // steady benched on D2 and D3: 0.6 again
+    const sb = buildScoreboard({ gamesThrough: null, skaterCategories: ['g'], goalieCategories: [], me: side(dates), opponent: side([D1]) });
+    expect(sb.skaters[0]!.me.final).toBeCloseTo(2.8, 9);
+    expect(sb.skaters[0]!.opponent.final).toBeCloseTo(1.6, 9);
   });
 });
 

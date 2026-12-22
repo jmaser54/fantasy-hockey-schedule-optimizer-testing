@@ -415,5 +415,21 @@ export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate 
   });
 }
 
+/**
+ * A team's players in the order the Category Breakdown lists them: the largest projected total contribution over the period first (actual to date + rate x lineup games left; for ATOI, an
+ * average, his total ice time behind it: average x games). Ordering only: no value is changed. A player whose total is unavailable goes last (never read as zero); ties go by name, then id.
+ */
+export function byContribution(list: readonly PlayerContribution[], category: string, nameOf: (id: string) => string): PlayerContribution[] {
+  const total = (p: PlayerContribution): number | null => {
+    const final = p.categories[category]?.final ?? null;
+    // Rounded so equal totals reached by different arithmetic (0.1 x 3, 0.15 x 2) are a tie.
+    return final === null ? null : Math.round(final * (categoryTraits(category)?.average ? p.actualGames + p.remainingGames : 1) * 1e6);
+  };
+  return list
+    .map((p) => ({ p, total: total(p), name: nameOf(p.id) }))
+    .sort((a, b) => (a.total === null || b.total === null ? Number(a.total === null) - Number(b.total === null) : b.total - a.total) || a.name.localeCompare(b.name) || (a.p.id < b.p.id ? -1 : 1))
+    .map((x) => x.p);
+}
+
 /** The dates of a period (inclusive), for the scoreboard. */
 export const matchupDates = (start: ISODate, end: ISODate): ISODate[] => eachDate(start, end);

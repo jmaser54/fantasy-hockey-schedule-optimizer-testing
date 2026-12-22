@@ -6,7 +6,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import { buildScoreboard, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
+import { buildScoreboard, byContribution, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
@@ -216,9 +216,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
   const col = row ? board.summary.columns.find((c) => c.id === row.id) : undefined;
   const side = (label: string, kind: 'in' | 'out', team: TeamCategory, list: PlayerContribution[]) => {
     const r = row!;
-    const lines = list
-      .filter((p) => p.categories[r.id])
-      .sort((a, b) => (b.categories[r.id]!.final ?? -Infinity) - (a.categories[r.id]!.final ?? -Infinity));
+    const lines = byContribution(list.filter((p) => p.categories[r.id]), r.id, (id) => resolve(id)?.name ?? id);
     return (
       <div className={`pp-side pp-${kind}`}>
         <div className="pp-total">
