@@ -25,7 +25,8 @@ export const INJURY_CHOICES: readonly { status: string; label: string }[] = [
   { status: 'SUSPENSION', label: 'Suspended' },
 ];
 
-const SHORT: Record<string, string> = { DAY_TO_DAY: 'DTD', OUT: 'Out', INJURY_RESERVE: 'NHL IR', SUSPENSION: 'Susp.' };
+/** The Player Card's compact status chip (owner decision 2026-12-22): O, IR, DTD, SSPD (the bracket-free forms of the row tags). */
+const SHORT: Record<string, string> = { DAY_TO_DAY: 'DTD', OUT: 'O', INJURY_RESERVE: 'IR', SUSPENSION: 'SSPD' };
 
 const pretty = (s: string) => s.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export const injuryLabel = (status: string | undefined): string => (!status || status === HEALTHY ? 'Healthy' : INJURY_CHOICES.find((c) => c.status === status)?.label ?? pretty(status));
@@ -36,7 +37,7 @@ export const injuryLabel = (status: string | undefined): string => (!status || s
  */
 const TAGS: Record<string, string> = { INJURY_RESERVE: '[IR]', DAY_TO_DAY: '[DTD]', SUSPENSION: '[SSPD]', OUT: '[O]', QUESTIONABLE: '[Q]' };
 export const injuryTag = (status: string | undefined): string => (!status || status === HEALTHY ? '' : TAGS[status] ?? injuryBadge(status));
-/** The compact form shown in the card chip (the editor; readable names, not brackets). */
+/** The compact form shown in the Player Card's status chip (no brackets). */
 export const injuryBadge = (status: string | undefined): string => (status ? SHORT[status] ?? pretty(status) : '');
 
 /**

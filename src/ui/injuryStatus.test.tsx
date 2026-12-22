@@ -58,7 +58,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     mountRoster();
     const card = openCard('Aaron Able');
     const chip = chipOf(card);
-    expect(chip.textContent).toBe('Out');
+    expect(chip.textContent).toBe('O');
     expect(card.querySelector('.card-sub')!.contains(chip)).toBe(true); // in the existing header line
     expect(card.querySelector('.card-injury')).toBeNull(); // no separate injury section
     expect(card.textContent).not.toMatch(SOURCE_TEXT); // explanations live inside the menu only
@@ -91,7 +91,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     pick(card, 'Healthy');
     fireEvent.click(within(menuOf(card)).getByRole('menuitem', { name: 'Reset' }));
     expect(box.state.injuryOverrides).toEqual({});
-    expect(chipOf(card).textContent).toBe('Out');
+    expect(chipOf(card).textContent).toBe('O');
     expect(menuOf(card).textContent).not.toMatch(SOURCE_TEXT);
   });
   it('a player ESPN reports healthy can be marked injured by hand and restored', () => {
@@ -123,7 +123,7 @@ describe('the Player Card is the one injury editor (a compact chip and menu)', (
     const rosters = () => JSON.stringify({ roster: box.state.roster, opponents: box.state.opponents, matchup: box.state.matchup, manual: box.state.manual });
     const before = rosters();
     const card = openCard('Aaron Able');
-    for (const v of ['NHL injured reserve', 'Suspended', 'Healthy', 'Out']) pick(card, v);
+    for (const v of ['IR', 'Suspended', 'Healthy', 'Out']) pick(card, v);
     expect(rosters()).toBe(before);
     expect(box.state.roster.every((e) => !e.onIr)).toBe(true);
   });
@@ -151,11 +151,11 @@ describe('the bracketed health tags on My Team rows (owner decision 2026-12-22)'
   it('a manual status on the Player Card wins over ESPN’s on the row, while the card editor keeps readable names', () => {
     mountRoster({ a: 'OUT' });
     const card = openCard('Aaron Able');
-    expect(chipOf(card).textContent).toBe('Out'); // the editor chip is not a bracketed badge
+    expect(chipOf(card).textContent).toBe('O'); // the editor chip is not a bracketed badge
     pick(card, 'Day-to-day');
     expect(chipOf(card).textContent).toBe('DTD');
     expect(tagOf('Aaron Able')!.textContent).toBe('[DTD]');
-    expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Healthy', 'Day-to-day', 'Out', 'NHL injured reserve', 'Suspended']);
+    expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Healthy', 'Day-to-day', 'Out', 'IR', 'Suspended']);
     pick(card, 'Healthy');
     expect(tagOf('Aaron Able')).toBeNull();
   });
@@ -231,5 +231,26 @@ describe('Matchup Planner: no "Injured Players" section (removed 2026-12-21)', (
     };
     render(<Host initial={stale} box={box} espn={{ a: 'OUT' }}><Probe /></Host>);
     expect(planner).toBe(false); // ESPN says out: the planner leaves him out, as Games Optimizer does
+  });
+});
+
+describe('Player Card compact status labels and menu (owner decision 2026-12-22)', () => {
+  it('the chip reads Healthy / O / IR / DTD / SSPD, and the menu offers IR instead of NHL injured reserve', () => {
+    for (const [espn, chip] of [['OUT', 'O'], ['INJURY_RESERVE', 'IR'], ['DAY_TO_DAY', 'DTD'], ['SUSPENSION', 'SSPD']] as const) {
+      mountRoster({ a: espn });
+      const card = openCard('Aaron Able');
+      expect(chipOf(card).textContent, espn).toBe(chip);
+      expect(within(menuOf(card)).getAllByRole('menuitemradio').map((b) => b.textContent), espn).toEqual(['Healthy', 'Day-to-day', 'Out', 'IR', 'Suspended']);
+      cleanup();
+    }
+  });
+  it('choosing IR sets the same status as before, and the readable name and colors elsewhere are unchanged', () => {
+    const box = mountRoster({ a: 'OUT' });
+    const card = openCard('Aaron Able');
+    pick(card, 'IR');
+    expect(Object.values(box.state.injuryOverrides)).toEqual(['INJURY_RESERVE']);
+    expect(chipOf(card).textContent).toBe('IR');
+    expect(chipOf(card).getAttribute('data-status')).toBe('out'); // same red styling hook
+    expect(chipOf(card).getAttribute('aria-label')).toBe('Injury status: NHL injured reserve'); // readable name kept outside the menu option
   });
 });

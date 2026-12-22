@@ -249,9 +249,12 @@ function FitText({ summary, totals: t, owner = 'your' }: { summary: { usable: nu
  * rendered in, so it reflects the selected team's working roster and lineup over the matchup's own dates.
  */
 export function FitSummary({ window: w, owner }: { window: Window; owner: string }) {
-  const { summarizeWindow, lineupPlayers, bookPlayers, rosterOn } = useApp();
+  const { summarizeWindow, lineupPlayers, bookPlayers, rosterOn, team } = useApp();
   const summary = summarizeWindow(w);
-  const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
+  // A team scope's roster is its own working roster. The root's roster book and roster events (`bookPlayers`, `rosterOn`) are the user's Games Optimizer roster and must not be read for a matchup team.
+  const t = team
+    ? lineupGroupTotals(summary.players, lineupPlayers, team.rosterOn ? summary.days : undefined)
+    : lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
   return (
     <section className="panel lu-summary" aria-label={`Scheduled games that fit ${owner} lineup`}>
       <FitText summary={summary} totals={t} owner={owner} />

@@ -424,7 +424,11 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
 .sg-name-in { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .sg-name-in .star { flex: none; width: 26px; height: 36px; }
 .sg-player { display: flex; flex-direction: column; min-width: 0; }
-.sg-pname { white-space: normal; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sg-pname { white-space: normal; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; line-height: 1.15; }
+/* Every name is exactly two lines (first name, then last name); a very long last name may wrap rather than be clipped. */
+.sg-pname .name-link { display: block; text-align: left; }
+.sg-first, .sg-last { display: block; }
+.sg-last:empty::before { content: '\00a0'; }
 .sg-meta { display: block; white-space: normal; margin-top: 1px; font-size: 11px; line-height: 14px; color: var(--muted); }
 .sg-meta .sg-pos { white-space: nowrap; }
 .sg-meta .inj-badge { margin-left: 0; } /* the space before it is the gap; on a narrow name column the badge drops under the positions instead of spilling out of the column */

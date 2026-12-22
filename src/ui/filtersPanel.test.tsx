@@ -125,7 +125,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(names()).toEqual(all);
     expect(chips()).toEqual([]);
   });
-  it('the statistic list: Games Played alone at the top with no heading, Average Time on Ice first under Skater categories, no General heading, Choose a Statistic until chosen (2026-12-22)', async () => {
+  it('the statistic list: Games Played alone at the top with no heading, Skater categories in the app\'s order with Average Time on Ice in its normal place, Goalie categories unchanged, no General heading (2026-12-22)', async () => {
     mount(page);
     await ready();
     open();
@@ -134,20 +134,18 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     const kids = [...select.children].map((c) => (c.tagName === 'OPTGROUP' ? `group:${(c as HTMLOptGroupElement).label}` : `option:${(c as HTMLOptionElement).textContent}`));
     expect(kids[0]).toBe('option:Choose a Statistic');
     expect(kids[1]).toBe('option:Games Played'); // top level, under no heading
-    expect(kids.filter((k) => k.startsWith('group:'))[0]).toBe('group:Skater categories');
-    expect(kids.some((k) => /General/.test(k))).toBe(false);
-    const skaters = select.querySelector('optgroup[label="Skater categories"]')!;
-    expect([...skaters.children][0]!.textContent).toBe('Average Time on Ice');
+    expect(kids.slice(2)).toEqual(['group:Skater categories', 'group:Goalie categories']);
     expect(select.querySelector('optgroup[label="Games"]')).toBeNull();
+    const labels = (g: string) => [...select.querySelector(`optgroup[label="${g}"]`)!.children].map((o) => o.textContent);
+    // The Stats Normalizer's All order for the default categories; Average Time on Ice (its last rate) follows them, never first.
+    expect(labels('Skater categories')).toEqual(['Goals', 'Assists', 'Power-Play Points', 'Short-Handed Points', 'Shots on Goal', 'Hits', 'Blocked Shots', 'Average Time on Ice']);
+    expect(labels('Goalie categories')[0]).toBe('Wins');
     expect(select.value).toBe(''); // still nothing selected
-    // Choosing Average Time on Ice still works as before.
     fireEvent.change(select, { target: { value: 'toiPerGame' } });
     expect(select.value).toBe('toiPerGame');
   });
   it('+ Add Condition opens the statistic list at once and preselects nothing (2026-12-22)', async () => {
-    const showPicker = vi.fn();
-    (HTMLSelectElement.prototype as unknown as { showPicker: () => void }).showPicker = showPicker;
-    try {
+    {
       mount(page);
       await ready();
       const before = names();
@@ -155,10 +153,12 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
       fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
       const select = screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement;
       expect(select.value).toBe(''); // not Games Played, not anything
-      expect(select.selectedOptions[0]!.textContent).toBe('Choose a Statistic');
-      expect(select.selectedOptions[0]!.disabled).toBe(true);
+      // The list is shown open (a listbox, which no browser needs permission to open); "Choose a Statistic" is only its disabled prompt row, never a value.
+      expect(select.size).toBeGreaterThan(1);
+      const prompt = [...select.options].find((o) => o.textContent === 'Choose a Statistic')!;
+      expect(prompt.disabled).toBe(true);
+      expect(prompt.value).toBe('');
       expect(document.activeElement).toBe(select);
-      expect(showPicker).toHaveBeenCalledTimes(1);
       expect(names()).toEqual(before); // nothing is filtered until a statistic and a number are chosen
       expect(chips()).toEqual([]);
       // Choosing explicitly works as before, and a second Add Condition opens its own list.
@@ -168,9 +168,8 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
       fireEvent.click(screen.getByRole('button', { name: '+ Add Condition' }));
       expect((screen.getByLabelText('Condition 2: statistic') as HTMLSelectElement).value).toBe('');
       expect(document.activeElement).toBe(screen.getByLabelText('Condition 2: statistic'));
-      expect(showPicker).toHaveBeenCalledTimes(2);
-    } finally {
-      delete (HTMLSelectElement.prototype as unknown as { showPicker?: () => void }).showPicker;
+      expect((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).size).toBe(0); // a chosen statistic is an ordinary closed select again
+      expect(chips()).toEqual(['GP ≥ 10']); // the empty second condition applies nothing
     }
   });
   it('one Goals statistic, measured as Sort by measures it: totals under Regular, per game under Normalized (Per game benchmark)', async () => {
@@ -234,9 +233,9 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     await ready();
     addCondition('gp', 'gte', '');
     const opts = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
-    expect(opts.slice(0, 2)).toEqual(['gp', 'toiPerGame']);
-    // The app's default categories: G, A, PPP, SHP, SOG, HIT, BLK; W, SV%, GAA, SO.
-    expect(opts.slice(2)).toEqual(['goals', 'assists', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'g:w', 'g:svpct', 'g:gaa', 'g:so']);
+    expect(opts[0]).toBe('gp');
+    // The app's default categories: G, A, PPP, SHP, SOG, HIT, BLK (Average Time on Ice after them); W, SV%, GAA, SO.
+    expect(opts.slice(1)).toEqual(['goals', 'assists', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'toiPerGame', 'g:w', 'g:svpct', 'g:gaa', 'g:so']);
     expect(opts.some((o) => o.includes('/'))).toBe(false);
   });
   it('League Settings decide the categories: a newly selected one is offered, a deselected one drops its condition (skaters and goalies), GP stays', async () => {
@@ -247,13 +246,13 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     addCondition('hits', 'gte', '1');
     addCondition('g:so', 'gte', '0');
     const opts = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
-    expect(opts).toEqual(['gp', 'toiPerGame', 'goals', 'hits', 'faceoffLosses', 'g:w', 'g:so']);
+    expect(opts).toEqual(['gp', 'goals', 'hits', 'faceoffLosses', 'toiPerGame', 'g:w', 'g:so']);
     act(() => box.dispatch!({ type: 'setScoring', scoring: { skater: ['g'], goalie: ['w'], confirmed: true } }));
     await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
     expect(box.toast).toHaveBeenCalledWith('Filter removed: HIT ≥ 1, SO ≥ 0. Hits and Shutouts are no longer enabled in League Settings.');
     expect(box.toast).not.toHaveBeenCalledWith(expect.stringContaining('measures stats differently'));
     const after = Array.from((screen.getByLabelText('Condition 1: statistic') as HTMLSelectElement).options).map((o) => o.value);
-    expect(after).toEqual(['gp', 'toiPerGame', 'goals', 'g:w']);
+    expect(after).toEqual(['gp', 'goals', 'toiPerGame', 'g:w']);
   });
   it('filters never change the benchmark, Sort by, Display or the table order', async () => {
     mount(page);

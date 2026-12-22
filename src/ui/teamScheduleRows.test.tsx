@@ -31,7 +31,11 @@ describe('Team Schedule player rows (owner request 2026-12-22)', () => {
       expect(r, name).toBeTruthy();
       const first = r.querySelector('.sg-pname')!;
       const meta = r.querySelector('.sg-meta')!;
-      expect(first.textContent, name).toBe(name); // nothing but the name on line one (no badge, no positions)
+      expect(first.textContent, name).toBe(name); // the name only (no badge, no positions); the link's text is still the full name
+      // Exactly two lines: the first name, then everything after the first space.
+      const [fn, ...rest] = name.split(' ');
+      expect(first.querySelector('.sg-first')!.textContent, name).toBe(fn);
+      expect(first.querySelector('.sg-last')!.textContent, name).toBe(rest.join(' '));
       expect(meta.textContent!.trim(), name).toBe(tag ? `${positions} ${tag}` : positions);
       expect(meta.querySelector('.sg-pos')!.textContent).toBe(positions);
       expect(meta.querySelector('.inj-badge')?.textContent ?? '').toBe(tag);
@@ -58,5 +62,14 @@ describe('Team Schedule player rows (owner request 2026-12-22)', () => {
     const sum = document.querySelector('.lu-summary')!;
     expect(sum.querySelector('h2')!.textContent!.replace(/\s+/g, ' ')).toMatch(/^\d+ of \d+ scheduled games fit your lineup$/);
     expect(sum.querySelector('.lu-facts')!.textContent).toMatch(/^Skaters \d+\/\d+ · Goalies \d+\/\d+$/);
+  });
+  it('names split first / last on every row, including compound and single-word names, and stay one link', () => {
+    mount();
+    for (const r of document.querySelectorAll('.sg-row')) {
+      const nm = r.querySelector('.sg-pname')!;
+      expect(nm.querySelectorAll('.sg-first').length).toBe(1);
+      expect(nm.querySelectorAll('.sg-last').length).toBe(1);
+      expect(nm.querySelectorAll('button.name-link').length).toBe(1);
+    }
   });
 });

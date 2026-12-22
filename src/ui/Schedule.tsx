@@ -23,6 +23,20 @@ import { StickyHeadTable } from './StickyHead.tsx';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const isGoalie = (p: LineupPlayer) => p.positions.length > 0 && p.positions.every((x) => x === 'G');
 
+/** Team Schedule shows every name on exactly two lines: the first name, then the rest (the last name). One word leaves the second line empty. */
+export function TwoLineName({ name }: { name: string }) {
+  const cut = name.indexOf(' ');
+  const first = cut < 0 ? name : name.slice(0, cut);
+  const last = cut < 0 ? '' : name.slice(cut + 1);
+  return (
+    <>
+      <span className="sg-first">{first}</span>
+      {' '}
+      <span className="sg-last">{last}</span>
+    </>
+  );
+}
+
 export function ScheduleGrid({
   window: w,
   active,
@@ -119,7 +133,7 @@ export function ScheduleGrid({
                       <span className="sg-name-in">
                         <PreferredToggle id={p.id} name={p.name} preferred={!!p.preferred} />
                         <span className="sg-player">
-                          <span className="sg-pname"><PlayerName nhlId={p.nhlId} name={p.name} /></span>
+                          <span className="sg-pname"><PlayerName nhlId={p.nhlId} name={p.name} label={<TwoLineName name={p.name} />} /></span>
                           {/* Second line: all positions as plain comma-separated text, then the NHL health badge (nothing when healthy). A fantasy IR slot has no marker (the IR group says it). */}
                           <span className="sg-meta">
                             <span className="sg-pos">{p.positions.join(', ')}</span>

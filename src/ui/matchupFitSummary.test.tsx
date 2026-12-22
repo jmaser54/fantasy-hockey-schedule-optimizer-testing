@@ -74,4 +74,28 @@ describe('Matchup Planner scheduled-games-fit summary', () => {
     click('My Team');
     expect(summary()).toEqual(sat);
   });
+  it('reads the shown team\'s own roster, not the Games Optimizer roster events (headline and Skaters / Goalies facts agree)', () => {
+    const box: Partial<HarnessBox> = {};
+    // The user's Games Optimizer roster has roster events (a timeline); the matchup's My Team is a separate working copy.
+    render(<Host initial={{ ...seeded(), rosterEvents: [{ playerId: 'a', date: null, status: 'active' }, { playerId: 'a', date: D1, status: 'ir' }] }} box={box}><MatchupView onGoSettings={vi.fn()} /></Host>);
+    addMine(box as HarnessBox, 'x', 'gx');
+    addOpp(box as HarnessBox, 'y');
+    click('Lineups');
+    click('My Team');
+    const mine = summary()!;
+    expect(mine.scheduled).toBe(mine.sk[1]! + mine.g[1]!);
+    expect(mine.usable).toBe(mine.sk[0]! + mine.g[0]!);
+    expect(mine.sk[1]).toBeGreaterThan(0);
+    click('Opponent');
+    expect(summary()!.owner).not.toBe('your');
+  });
+  it('an opponent with no players does not crash the Lineups stage, and My Team still shows its summary', () => {
+    const box = mount();
+    addMine(box, 'x');
+    click('Lineups');
+    click('Opponent');
+    expect(document.body.textContent!.length).toBeGreaterThan(0);
+    click('My Team');
+    expect(summary()!.owner).toBe('your');
+  });
 });

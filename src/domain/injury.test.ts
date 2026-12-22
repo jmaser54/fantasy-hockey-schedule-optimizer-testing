@@ -53,7 +53,9 @@ describe('injury status: ESPN and the user’s manual status', () => {
     for (const s of ['OUT', 'INJURY_RESERVE', 'SUSPENSION', 'FIFTEEN_DAY_DL']) expect(isOutStatus(s), s).toBe(true);
     for (const s of ['DAY_TO_DAY', 'QUESTIONABLE', 'SOMETHING_NEW', undefined, HEALTHY]) expect(isOutStatus(s), String(s)).toBe(false);
     expect(injuryLabel(undefined)).toBe('Healthy');
-    expect(injuryBadge('INJURY_RESERVE')).toBe('NHL IR'); // the Player Card chip keeps its readable names
+    expect(injuryBadge('INJURY_RESERVE')).toBe('IR'); // the Player Card chip: O / IR / DTD / SSPD
+    expect([injuryBadge('OUT'), injuryBadge('DAY_TO_DAY'), injuryBadge('SUSPENSION')]).toEqual(['O', 'DTD', 'SSPD']);
+    expect(injuryLabel('INJURY_RESERVE')).toBe('NHL injured reserve'); // the readable name elsewhere is unchanged
     expect(injuryLabel('SOMETHING_NEW')).toBe('Something new');
   });
 });

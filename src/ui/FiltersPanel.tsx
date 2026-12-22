@@ -107,7 +107,8 @@ const GROUPS: MetricGroup[] = ['Games', 'Skater categories', 'Goalie categories'
 export function ConditionsField({ conditions, ctx, onChange }: { conditions: readonly StatCondition[]; ctx: FilterContext; onChange: (c: StatCondition[]) => void }) {
   const key = measureKey(ctx.measure);
   const metrics = filterMetrics(ctx);
-  // A condition just added has no statistic yet: its statistic list opens at once, and the user chooses (nothing is preselected).
+  // A condition just added has no statistic yet: its statistic list is shown OPEN (a listbox, not a closed select), because a browser cannot be relied on to open a native dropdown from code
+  // (`showPicker` is refused without a fresh tap, and unsupported on iOS Safari), which left a row showing "Choose a Statistic" like a chosen value. Nothing is preselected or applied until the user picks.
   const [justAdded, setJustAdded] = useState<string | null>(null);
   const pickRef = useRef<HTMLSelectElement | null>(null);
   useEffect(() => {
@@ -116,11 +117,6 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
     if (!el) return; // the new row is not rendered yet: try again when the conditions arrive
     setJustAdded(null);
     el.focus();
-    try {
-      (el as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
-    } catch {
-      /* the browser may refuse to open it; the focused list is still one keypress away */
-    }
   }, [justAdded, conditions]);
   const update = (id: string, patch: Partial<StatCondition>) => onChange(conditions.map((c) => (c.id === id ? { ...c, ...patch, measure: key } : c)));
   const unitText = (metric: string) => {
@@ -135,7 +131,7 @@ export function ConditionsField({ conditions, ctx, onChange }: { conditions: rea
         const bad = c.value.trim() !== '' && parseThreshold(c.value) === null;
         return (
           <div key={c.id} className="cond-row">
-            <select ref={c.id === justAdded ? pickRef : undefined} className="cond-metric" aria-label={`Condition ${n}: statistic`} value={c.metric} onChange={(e) => update(c.id, { metric: e.target.value })}>
+            <select ref={c.id === justAdded ? pickRef : undefined} className={c.metric === '' ? 'cond-metric cond-metric-open' : 'cond-metric'} size={c.metric === '' ? Math.min(8, metrics.length + 3) : undefined} aria-label={`Condition ${n}: statistic`} value={c.metric} onChange={(e) => update(c.id, { metric: e.target.value })}>
               {c.metric === '' && (
                 <option value="" disabled>
                   Choose a Statistic

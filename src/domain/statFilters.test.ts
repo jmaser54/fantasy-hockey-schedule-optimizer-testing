@@ -53,14 +53,14 @@ describe('the table measurement a filter follows (owner requirement 2026-12-17)'
 describe('the statistics on offer', () => {
   it('each statistic once (no total / per-game duplicates), GP and TOI always, only the League Settings categories, no S% / FO%', () => {
     const ids = filterMetrics(ctx()).map((m) => m.id);
-    expect(ids).toEqual(['gp', 'toiPerGame', 'goals', 'assists', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'plusMinus', 'g:w', 'g:svpct', 'g:gaa', 'g:so']);
+    expect(ids).toEqual(['gp', 'goals', 'assists', 'ppPoints', 'shPoints', 'shots', 'hits', 'blockedShots', 'plusMinus', 'toiPerGame', 'g:w', 'g:svpct', 'g:gaa', 'g:so']);
     expect(ids.some((id) => id.includes('/'))).toBe(false);
     expect(new Set(ids).size).toBe(ids.length);
     expect(filterMetrics(ctx()).find((m) => m.id === 'goals')!.label).toBe('Goals');
   });
   it('skater categories follow League Settings: deselected ones are not offered, newly selected ones are; ATOI does not add a second TOI', () => {
     const ids = filterMetrics(ctx(ACTUAL, ['points', 'faceoffWins', 'faceoffLosses', 'toiPerGame'], [])).map((m) => m.id);
-    expect(ids).toEqual(['gp', 'toiPerGame', 'points', 'faceoffWins', 'faceoffLosses']);
+    expect(ids).toEqual(['gp', 'points', 'faceoffWins', 'faceoffLosses', 'toiPerGame']);
     expect(metricIn(ctx(ACTUAL, ['points']), 'goals')).toBeUndefined();
   });
   it('goalie categories follow League Settings, in League Settings order', () => {

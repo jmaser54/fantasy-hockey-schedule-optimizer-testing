@@ -161,9 +161,11 @@ const goalieMetric = (c: GoalieCategory): FilterMetric => {
  * column order; TOI is not repeated when ATOI is a category), then the selected goalie categories in League Settings order.
  */
 export function filterMetrics(ctx: Pick<FilterContext, 'skaterStats' | 'goalieCategories'>): FilterMetric[] {
-  const skaters = ctx.skaterStats.filter((k) => k !== 'gamesPlayed' && k !== 'toiPerGame').map(skaterMetric);
+  // Skater categories keep the app's own order (the Stats Normalizer's All columns, where Average Time on Ice is the last rate). TOI is always offered: in that slot when League Settings include it, else at the end.
+  const skaters = ctx.skaterStats.filter((k) => k !== 'gamesPlayed').map((k) => (k === 'toiPerGame' ? TOI : skaterMetric(k)));
+  if (!skaters.includes(TOI)) skaters.push(TOI);
   const goalies = GOALIE_CATEGORIES.map((c) => c.id).filter((c) => ctx.goalieCategories.includes(c)).map(goalieMetric);
-  return [GP, TOI, ...skaters, ...goalies];
+  return [GP, ...skaters, ...goalies];
 }
 const EVERY_METRIC = new Map(
   filterMetrics({ skaterStats: STAT_DEFINITIONS.map((d) => d.key), goalieCategories: GOALIE_CATEGORIES.map((c) => c.id) }).map((m) => [m.id, m]),
