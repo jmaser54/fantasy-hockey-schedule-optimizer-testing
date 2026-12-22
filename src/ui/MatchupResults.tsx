@@ -90,6 +90,7 @@ export function MatchupResults({ sim, pending, canSimulate, onSimulateAgain, nav
           <h2>Matchup Projections</h2>
         </div>
         {nav}
+        <div className="small muted" role="note">For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.</div>
         {pending && (
           <div className="tl-pending" role="status">
             <span>Your inputs have changed since this simulation. These are the previous results.</span>

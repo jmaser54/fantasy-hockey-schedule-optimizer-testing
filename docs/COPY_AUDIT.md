@@ -456,6 +456,7 @@ Smoke-test blast radius (smoke-test.mjs:2790-2955): buttons `Add New Opponent`, 
 | ID | Current wording | Where | Class | Rec | Reason / proposal |
 |---|---|---|---|---|---|
 | MR-01 | `Matchup Projections` (h2) | MatchupResults.tsx:90 | E | Keep | Asserted. |
+| MR-01a | `For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.` | MatchupResults.tsx | E | Keep | Owner wording 2026-12-22, asserted. |
 | MR-02 | `Your inputs have changed since this simulation. These are the previous results.` + `Simulate Again` | role="status", MatchupResults.tsx:95-96 | E | Keep | Trade Lab says `The trade has changed since this simulation. These are the previous results.` (TL-15) — parallel, good. |
 | MR-03 | `Projected Production Rate` (h3, holds the Season / Last season / Last X days / Custom range controls) followed immediately by `Projected Production` (h3) | MatchupResults.tsx:101, 105 | C | Rewrite | Two stacked headings, the first over the controls only. Merge or rename the first: `Production basis`. The same pair exists in Trade Lab (the controls sit in the `Projected Production` head). |
 | MR-04 | `Loading player statistics…` | role="status", MatchupResults.tsx:108; TradeImpact.tsx:284 | E | Keep | |

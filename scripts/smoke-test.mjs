@@ -2881,6 +2881,7 @@ try {
         const hs = await pg.locator('.tcs-section .tl-card-head h3').allInnerTexts();
         if (hs.join('|') !== 'Projected Production Rate|Projected Production') fail(`matchup ${w}px: results section headings ${hs}`);
         if (await pg.locator('.mp-results .tl-lead').count()) fail('the results still show the period / opponent summary line');
+        if (!(await pg.getByText('For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.', { exact: true }).isVisible())) fail('the results do not show the lineup disclaimer');
         const order = await pg.evaluate(() => { const t = [...document.querySelectorAll('.tcs-section .tl-card-head')]; const rate = t[0].querySelector('.impact-window'), tbl = document.querySelector('.tcs-section .tcs-table'); return { rateFirst: !!rate && t[0].getBoundingClientRect().top < t[1].getBoundingClientRect().top, tableBelow: !!tbl && t[1].getBoundingClientRect().bottom <= tbl.getBoundingClientRect().top + 1 }; });
         if (!order.rateFirst || !order.tableBelow) fail(`matchup ${w}px: the production sections are out of order ${JSON.stringify(order)}`);
       }

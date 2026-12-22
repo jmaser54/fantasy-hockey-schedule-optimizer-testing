@@ -52,6 +52,23 @@ const deltaOf = (cat: string) => document.querySelector(`.tcs-table tfoot td[dat
 const cats = () => [...document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num:not(.tcs-ref)')].map((th) => th.textContent!);
 const notes = () => [...document.querySelectorAll('.pp-note')].map((n) => n.textContent ?? '');
 
+describe('lineup disclaimer (owner request 2026-12-22)', () => {
+  it('sits under the Matchup Projections heading, before the results, and only on that stage', () => {
+    const text = 'For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.';
+    rater.current = file(season);
+    rater.last = file(season);
+    simulate();
+    expect(screen.queryByText(text)).toBeNull(); // Lineups
+    run();
+    const note = screen.getByText(text);
+    const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(screen.getByRole('heading', { name: 'Matchup Projections' }), note)).toBe(true);
+    expect(before(note, document.querySelector('.tcs-table')!)).toBe(true);
+    click('Rosters');
+    expect(screen.queryByText(text)).toBeNull();
+  });
+});
+
 describe('Last Season with players the data does not cover (regression)', () => {
   it('Season: both sides show real totals, nothing is marked or explained', () => {
     rater.current = file(season);
