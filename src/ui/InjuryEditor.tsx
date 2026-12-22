@@ -32,8 +32,7 @@ export function InjuryEditor({ player }: { player: Player }) {
   }, [open]);
   const manual = player.injurySource === 'manual';
   const status = player.injuryStatus;
-  // The Player Card's status menu calls NHL injured reserve just "IR" (owner decision 2026-12-22); the status itself and its readable name elsewhere are unchanged.
-  const choices = [...INJURY_CHOICES.map((c) => (c.status === 'INJURY_RESERVE' ? { ...c, label: 'IR' } : c)), ...(status && !INJURY_CHOICES.some((c) => c.status === status) ? [{ status, label: injuryLabel(status) }] : [])];
+  const choices = [...INJURY_CHOICES, ...(status && !INJURY_CHOICES.some((c) => c.status === status) ? [{ status, label: injuryLabel(status) }] : [])];
   const set = (overrides: typeof state.injuryOverrides) => {
     dispatch({ type: 'setInjuryOverrides', overrides });
     setOpen(false);

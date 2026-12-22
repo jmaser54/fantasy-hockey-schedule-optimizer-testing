@@ -1,5 +1,5 @@
 /** Things removed on purpose must stay removed (source-of-truth §G 31). A static check of the current source: add a line here whenever something is removed deliberately. */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -20,5 +20,13 @@ describe('removed controls stay removed', () => {
   it('the inline "already on" line says "your roster or in this trade" only in Trade Lab (2026-12-22)', () => {
     expect(src('src/ui/common.tsx')).not.toContain('or in this trade');
     expect(src('src/ui/Trades.tsx')).toContain('on your roster or in this trade');
+  });
+  it('no app string says "NHL injured reserve" or "NHL IR": the designation is IR everywhere (2026-12-22; code comments are fine)', () => {
+    for (const dir of ['src/ui', 'src/domain', 'src/state']) {
+      for (const f of readdirSync(new URL(`../../${dir}`, import.meta.url)).filter((n) => /\.tsx?$/.test(n) && !n.includes('.test.'))) {
+        const code = src(`${dir}/${f}`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
+        expect(code, `${dir}/${f}`).not.toMatch(/NHL injur(ed|y) reserve|NHL IR\b/i);
+      }
+    }
   });
 });

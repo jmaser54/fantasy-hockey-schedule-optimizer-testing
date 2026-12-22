@@ -72,6 +72,14 @@ describe('Reset Custom Player Health Statuses', () => {
     expect(rows[2]).toMatch(/Carl Cole.*Custom: Day-to-day.*Reported: Healthy/);
   });
 
+  it('calls the injured-reserve designation IR, as a custom and as a reported status (2026-12-22)', () => {
+    render(<Host initial={seeded((s) => reducer(s, { type: 'setInjuryOverrides', overrides: { a: 'INJURY_RESERVE', b: 'ACTIVE' } }))} box={{}} espn={{ b: 'INJURY_RESERVE' }}><LeagueSettingsPage leaveGuard={guard} /></Host>);
+    open();
+    const rows = [...document.querySelectorAll('.hs-row')].map((r) => r.textContent ?? '');
+    expect(rows[0]).toMatch(/Aaron Able.*Custom: IR.*Reported: Healthy/);
+    expect(rows[1]).toMatch(/Bruno Baker.*Custom: Healthy.*Reported: IR/);
+  });
+
   it('lists a single player, and leaves out a custom status that matches the reported one', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={seeded((s) => reducer(s, { type: 'setInjuryOverrides', overrides: { a: 'OUT', c: 'OUT' } }))} box={box} espn={{ c: 'OUT' }}><LeagueSettingsPage leaveGuard={guard} /></Host>);

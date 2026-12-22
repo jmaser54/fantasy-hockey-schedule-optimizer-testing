@@ -520,7 +520,7 @@ export function newIrPlayers(inputs: Pick<PlanInputs, 'log'>, req: TransactionRe
   const target = (req.opId ? tx?.ops.filter((o) => o.opId === req.opId) : tx?.ops)?.[0];
   return target && (req.patch.kind ?? target.kind) === 'toIr' && target.kind !== 'toIr' ? [target.playerId] : [];
 }
-const irEligibilityMessage = (name: string) => `${name} can't move to IR: only a player with an Out, NHL injured reserve or Suspended designation can.`;
+const irEligibilityMessage = (name: string) => `${name} can't move to IR: only a player with an Out, IR or Suspended designation can.`;
 
 export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request: TransactionRequest): TransactionPlan {
   const basis = basisOf(inputs);

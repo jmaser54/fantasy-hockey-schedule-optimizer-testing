@@ -114,7 +114,7 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     activate();
     const carl = within(row('Carl Cole')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement;
     expect(carl.disabled).toBe(true); // Day-to-day: not eligible
-    expect(carl.title).toMatch(/Out, NHL injured reserve or Suspended/);
+    expect(carl.title).toMatch(/Out, IR or Suspended/);
     pick('Aaron Able', 'Move to IR');
     expect((within(row('Gus Keeper')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement).disabled).toBe(true); // the one slot is taken
     expect((within(row('Gus Keeper')).getByRole('button', { name: 'Drop' }) as HTMLButtonElement).disabled).toBe(false);

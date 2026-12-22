@@ -33,6 +33,10 @@ describe('parseRosterText', () => {
     ]);
   });
 
+  it('still skips an "Injured Reserve" section heading and strips IR slot labels in pasted rosters', () => {
+    const names = parseRosterText('Bench\nBN Connor McDavid EDM C\nInjured Reserve\nIR Leon Draisaitl EDM C, LW\nIR+ Auston Matthews TOR C O', new Set(['EDM', 'TOR'])).map((l) => l.name);
+    expect(names).toEqual(['Connor McDavid', 'Leon Draisaitl', 'Auston Matthews']);
+  });
   it('handles comma lists and Last, First', () => {
     expect(parseRosterText('Connor McDavid, Mitch Marner, Jack Hughes', teams).map((p) => p.name)).toEqual([
       'Connor McDavid',

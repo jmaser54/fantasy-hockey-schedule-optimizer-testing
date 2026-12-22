@@ -58,7 +58,7 @@ describe('the planner (Opponent Team roster: side "team")', () => {
     const p = run(s === 'none' ? {} : { a: s });
     expect(p.valid).toBe(false);
     expect(code(p)).toEqual(['not-ir-eligible']);
-    expect(p.errors[0]!.message).toMatch(/Out, NHL injured reserve or Suspended/);
+    expect(p.errors[0]!.message).toMatch(/can't move to IR: only a player with an Out, IR or Suspended designation can\.$/);
     expect(p.effects.events).toEqual([]);
   });
   it('a manual qualifying status counts exactly like ESPN’s, even over a healthy report', () => {

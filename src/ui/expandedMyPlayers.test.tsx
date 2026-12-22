@@ -39,5 +39,15 @@ describe('expanded "your players" list', () => {
   it('a fantasy IR slot alone adds no marker', () => {
     const text = lists({}, (s) => reducer(s, { type: 'updateEntry', id: 'a', patch: { onIr: true } } as never));
     expect(text).not.toMatch(/\[IR\]/);
+    // In an IR slot with another NHL status, the tag is the NHL status, not the slot.
+    expect(lists({ a: 'DAY_TO_DAY' }, (s) => reducer(s, { type: 'updateEntry', id: 'a', patch: { onIr: true } } as never))).toMatch(/Aaron Able \(C \[DTD\]\)/);
+  });
+  it('[Q] shows for questionable', () => {
+    expect(lists({ a: 'QUESTIONABLE' })).toMatch(/Aaron Able \(C \[Q\]\)/);
+  });
+  it('a manual status wins over the reported one, in both directions', () => {
+    const manual = (status: string) => (s: ReturnType<typeof seeded>) => ({ ...s, injuryOverrides: { 'nhl-1': status } });
+    expect(lists({}, manual('INJURY_RESERVE'))).toMatch(/Aaron Able \(C \[IR\]\)/);
+    expect(lists({ a: 'INJURY_RESERVE' }, manual('ACTIVE'))).toMatch(/Aaron Able \(C\)/);
   });
 });

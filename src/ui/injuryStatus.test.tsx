@@ -260,8 +260,9 @@ describe('Player Card status labels (owner decision 2026-12-22)', () => {
     expect(chipOf(card).textContent).toBe('Healthy');
     expect(Object.values(box.state.injuryOverrides)).toEqual(['ACTIVE']);
   });
-  it('the chip\'s ARIA label keeps the readable status name', () => {
+  it('the chip\'s ARIA label and the row badge\'s tooltip say IR', () => {
     mountRoster({ a: 'INJURY_RESERVE' });
-    expect(chipOf(openCard('Aaron Able')).getAttribute('aria-label')).toBe('Injury status: NHL injured reserve');
+    expect(chipOf(openCard('Aaron Able')).getAttribute('aria-label')).toBe('Injury status: IR');
+    expect(document.querySelector('.rrow .inj-badge')!.getAttribute('title')).toBe('IR');
   });
 });

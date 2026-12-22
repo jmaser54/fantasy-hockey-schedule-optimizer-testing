@@ -21,7 +21,7 @@ export const INJURY_CHOICES: readonly { status: string; label: string }[] = [
   { status: HEALTHY, label: 'Healthy' },
   { status: 'DAY_TO_DAY', label: 'Day-to-day' },
   { status: 'OUT', label: 'Out' },
-  { status: 'INJURY_RESERVE', label: 'NHL injured reserve' },
+  { status: 'INJURY_RESERVE', label: 'IR' },
   { status: 'SUSPENSION', label: 'Suspended' },
 ];
 
@@ -93,4 +93,4 @@ export function loadInjuryOverrides(v: unknown): InjuryOverrides {
 export const IR_ELIGIBLE_STATUSES: readonly string[] = ['OUT', 'INJURY_RESERVE', 'SUSPENSION'];
 export const isIrEligibleStatus = (status: string | undefined): boolean => !!status && IR_ELIGIBLE_STATUSES.includes(status);
 export const irEligible = (p: Pick<Player, 'injuryStatus'> | undefined): boolean => isIrEligibleStatus(p?.injuryStatus);
-export const IR_INELIGIBLE_HINT = 'Only a player with an Out, NHL injured reserve or Suspended designation can move to IR.';
+export const IR_INELIGIBLE_HINT = 'Only a player with an Out, IR or Suspended designation can move to IR.';

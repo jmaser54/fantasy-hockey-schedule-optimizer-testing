@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEALTHY, applyInjuries, injuryBadge, injuryLabel, injuryTag, isOutStatus, loadInjuryOverrides, reportedStatusOf, setInjuryOverride, withInjury } from './injury.ts';
+import { HEALTHY, IR_INELIGIBLE_HINT, applyInjuries, injuryBadge, injuryLabel, injuryTag, isOutStatus, loadInjuryOverrides, reportedStatusOf, setInjuryOverride, withInjury } from './injury.ts';
 import { dailyGroupCounts, lineupGroupTotals } from './capacity.ts';
 import { expandSeats, optimizeDay, optimizeRange, startPlayer, type LineupPlayer } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
@@ -53,9 +53,10 @@ describe('injury status: ESPN and the user’s manual status', () => {
     for (const s of ['OUT', 'INJURY_RESERVE', 'SUSPENSION', 'FIFTEEN_DAY_DL']) expect(isOutStatus(s), s).toBe(true);
     for (const s of ['DAY_TO_DAY', 'QUESTIONABLE', 'SOMETHING_NEW', undefined, HEALTHY]) expect(isOutStatus(s), String(s)).toBe(false);
     expect(injuryLabel(undefined)).toBe('Healthy');
-    expect(injuryBadge('INJURY_RESERVE')).toBe('IR'); // the Player Card chip: O / IR / DTD / SSPD
+    expect(injuryBadge('INJURY_RESERVE')).toBe('IR'); // the Player Card chip
     expect([injuryBadge('OUT'), injuryBadge('DAY_TO_DAY'), injuryBadge('SUSPENSION')]).toEqual(['Out', 'Day-to-day', 'Suspended']);
-    expect(injuryLabel('INJURY_RESERVE')).toBe('NHL injured reserve'); // the readable name elsewhere is unchanged
+    expect(injuryLabel('INJURY_RESERVE')).toBe('IR'); // one word everywhere: menu, tooltip, ARIA label, health-reset preview (2026-12-22)
+    expect(IR_INELIGIBLE_HINT).toBe('Only a player with an Out, IR or Suspended designation can move to IR.');
     expect(injuryLabel('SOMETHING_NEW')).toBe('Something new');
   });
 });
