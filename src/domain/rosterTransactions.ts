@@ -9,8 +9,8 @@
  * Rules (all confirmed product decisions):
  *  - the roster on a date is a function of (book, events, date); a transaction is a dated event, never a deletion, and one dated in the future simply starts to apply on its date;
  *  - an operation governs [its date, the player's next event): lineup edits are confined to that span, so a later scheduled re-add is never overwritten by an earlier drop;
- *  - only exact lineups are edited. Today and future dates: seats held by a player who stops being active are emptied and refilled deterministically (★ first, then book order, fewest-accepting
- *    seats first, maximum matching) from the members who have a game and are not seated. Past dates are never refilled: the seat is emptied and flagged for review, and an automatic past day is first
+ *  - only exact lineups are edited. Today and future dates: seats held by a player who stops being active are emptied; on Games Optimizer's own roster (side 'me') they are then refilled
+ *    deterministically (★ first, then book order, fewest-accepting seats first, maximum matching) from the members who have a game and are not seated, and the Matchup Planner's teams leave them empty. Past dates are never refilled: the seat is emptied and flagged for review, and an automatic past day is first
  *    saved as an exact lineup so the correction does not rewrite it; a historical addition never inserts the player into a past lineup;
  *  - seats the user chose (`TxLog.userSet`) are never overwritten while reconstructing an edit or deletion; generated seats nobody touched are released and recomputed;
  *  - limits (active ≤ rosterSize, IR ≤ irSlots) are checked on the date and on every later event date, and block only a change that makes an over-limit date worse (a roster an import left
@@ -465,7 +465,8 @@ function applyOp(w: Work, inputs: PlanInputs, env: PlanEnv, seats: readonly Seat
         w.changes.push({ date, seat, kind: 'review', opId: op.opId, playerId: op.playerId, note: 'Past date: left empty for you to review.' });
       } else vacant.push(seat);
     }
-    if (vacant.length) {
+    // Games Optimizer's roster refills the seat; the Matchup Planner's teams leave it empty (owner request 2026-12-22).
+    if (vacant.length && inputs.side === 'me') {
       const members = lineupPlayers(final.book, final.events, date, env);
       const filled = fillVacantSeats(date, w.lineups[date]!.lineup!, vacant, members, seats, env.schedule);
       for (const [seat, id] of Object.entries(filled)) {

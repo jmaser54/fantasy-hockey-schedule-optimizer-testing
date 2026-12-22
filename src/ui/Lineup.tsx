@@ -896,7 +896,7 @@ export function FillSheet({ date, seatKey, onClose }: { date: ISODate; seatKey: 
             return (
               <button
                 key={playerId}
-                className={`option-btn ${option.gain ? 'gain' : ''}`}
+                className={`option-btn ${option.gain && !team ? 'gain' : ''}`}
                 onClick={() => {
                   save(date, option.next);
                   onClose();
@@ -906,7 +906,8 @@ export function FillSheet({ date, seatKey, onClose }: { date: ISODate; seatKey: 
                   {/* In a scoped context (Matchup Planner) the name opens the Player Card; Games Optimizer's fill list is unchanged. */}
                   <b>{team ? <PlayerName nhlId={p.nhlId} name={p.name} inButton /> : p.name}</b> <PosBadges positions={p.positions} /> <span className={`small ${m.game ? '' : 'muted'}`}>{m.text}</span>
                 </span>
-                <span className="small">{option.gain ? <span className="gain-text">Adds a game (+1)</span> : <span className="muted">No game: fills the slot only</span>}</span>
+                {/* The Matchup Planner shows no game gain (owner request 2026-12-22). */}
+                {!(team && option.gain) && <span className="small">{option.gain ? <span className="gain-text">Adds a game (+1)</span> : <span className="muted">No game: fills the slot only</span>}</span>}
               </button>
             );
           })}

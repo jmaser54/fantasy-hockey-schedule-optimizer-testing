@@ -362,6 +362,18 @@ describe('opponent isolation and New Matchup', () => {
     expect(big.errors.map((e) => e.code)).toContain('over-roster');
     expect(plan(s, { type: 'apply', ops: ['e', 'f'].map((id) => op('add', id, TODAY)), enforceLimits: false }, 'opponent').valid).toBe(true); // an import is warning-only
   });
+  it('the planner\'s teams leave a departed player\'s seat empty from the date on; Games Optimizer\'s roster still refills it (owner request 2026-12-22)', () => {
+    const s = opp(mk());
+    for (const kind of ['drop', 'toIr'] as const) {
+      injure('a');
+      const p = plan(s, apply(op(kind, 'a', TODAY)), 'opponent');
+      expect(p.errors).toEqual([]);
+      const next = commit(s, p);
+      for (const d of DAYS.filter((x) => x >= TODAY)) expect(next.matchup.opponent.overrides[d]!.lineup).toEqual({ ...BASE_LINEUP, [C0]: null });
+      expect(p.lineupChanges.filter((c) => c.kind === 'fill')).toEqual([]);
+      expect(seat(commit(s, plan(s, apply(op(kind, 'a', TODAY)))), TODAY, C0)).toBe('d');
+    }
+  });
   it('a user transaction never changes the opponent, and plans for one team are rejected on the other', () => {
     const s = opp(mk());
     const mine = plan(s, apply(op('drop', 'a', TODAY)));

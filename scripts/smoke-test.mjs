@@ -2816,6 +2816,13 @@ try {
         await sheet.waitFor({ state: 'detached', timeout: 10_000 });
         if ((await pg.locator('.lu-starters .lu-noone').count()) !== empties + 1) fail(`matchup ${w}px: moving ${who} to BE did not leave exactly one more empty position`);
         if (!(await pg.locator('.lu-bench .lu-main').filter({ hasText: who }).count())) fail(`matchup ${w}px: ${who} is not on the bench after BE`);
+        // Filling the empty spot shows no game gain (2026-12-22).
+        const fill = pg.getByRole('button', { name: /^Empty .+ slot: choose a bench player$/ }).first();
+        if (await fill.count()) {
+          await fill.click();
+          if (/Adds a game/.test(await sheet.innerText())) fail(`matchup ${w}px: the empty-spot list still says what a player adds`);
+          await sheet.getByRole('button', { name: 'Close' }).click();
+        }
         await pg.getByRole('button', { name: 'Reset to automatic', exact: true }).click();
       }
       await overflow('lineup stage');

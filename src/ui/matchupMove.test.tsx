@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { slots } from '../domain/testUtils.ts';
 import type { Player } from '../domain/types.ts';
 import { reducer, type Action, type AppState } from '../state/appState.ts';
-import { DayLineup, PlayerSheet } from './Lineup.tsx';
+import { DayLineup, FillSheet, PlayerSheet } from './Lineup.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { PlayerCardHost } from './PlayerCard.tsx';
-import { D1, D2, Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { D1, D2, Host, players, schedule, seeded, type HarnessBox } from './simHarness.tsx';
+import { planFor } from '../state/rosterRouting.ts';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -163,6 +164,62 @@ describe('Matchup Planner move list', () => {
   });
 });
 
+describe('a spot left by a departing or ineligible player stays empty (owner request 2026-12-22)', () => {
+  const emptyC = () => screen.getByRole('button', { name: 'Empty C slot: choose a bench player' });
+  const bench = () => within(screen.getByLabelText('Bench'));
+
+  it('removed from the roster: the seat is empty although a bench center has a game, and stays so', () => {
+    const box = mount();
+    act(() => box.dispatch({ type: 'matchupOpponentRoster', team: 'me', action: { type: 'removePlayer', id: 'cc' } }));
+    emptyC();
+    expect(bench().getByText('Ben Center')).toBeTruthy();
+    open('Ray Right');
+    pick('UTIL — Empty'); // a later edit saves the lineup as shown: the vacated seat is not refilled by it
+    expect(mine(box)).toEqual({ ...LINEUP, 'C#0': null, 'RW#0': null, 'UTIL#0': 'rw' });
+    emptyC();
+  });
+
+  it('the planner’s dated drop leaves it empty too, on every saved date from today', () => {
+    const box = mount();
+    const plan = planFor(box.state, 'mine', { today: D1, schedule, slots: box.state.league.slots, resolve: (id) => extra.find((p) => p.id === id) ?? players.find((p) => p.id === id) }, { type: 'apply', ops: [{ kind: 'drop', playerId: 'cc', date: D1 }] });
+    act(() => box.dispatch({ type: 'rosterTransaction', plan, today: D1 }));
+    for (const d of [D1, D2]) expect(mine(box, d)).toEqual({ ...LINEUP, 'C#0': null });
+    emptyC();
+  });
+
+  it('an NHL position change that makes the seat invalid leaves it empty', () => {
+    const changed = extra.map((p) => (p.id === 'cc' ? { ...p, positions: ['RW' as const] } : p));
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={world()} box={box} extra={changed}><MatchupView onGoSettings={() => {}} /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'My Team' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
+    emptyC();
+    expect(bench().getByText('Ben Center')).toBeTruthy();
+  });
+
+  it('an NHL status of Out keeps the player in a saved lineup: nobody is substituted and IR is not touched', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={world()} box={box} extra={extra} espn={{ cc: 'OUT' }}><MatchupView onGoSettings={() => {}} /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'My Team' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lineups' }));
+    expect(row('Cy Center').textContent).toMatch(/^C/);
+    expect(bench().getByText('Ben Center')).toBeTruthy();
+    expect(box.state!.matchup.me.roster!.find((e) => e.playerId === 'cc')!.onIr).toBe(false);
+  });
+
+  it('the fill list shows no game gain', () => {
+    const box = mount();
+    open('Cy Center');
+    pick('BE — Bench');
+    fireEvent.click(emptyC());
+    expect(sheet().textContent).toContain('Ben Center');
+    expect(sheet().textContent).not.toMatch(/Adds a game|\+1/);
+    expect(sheet().querySelector('.option-btn.gain')).toBeNull();
+    fireEvent.click(within(sheet()).getByRole('button', { name: /Ben Center/ }));
+    expect(mine(box)).toEqual({ ...LINEUP, 'C#0': 'bc' });
+  });
+});
+
 describe('Games Optimizer keeps its own sheet', () => {
   it('consequences, the confirmation and BN are unchanged there', () => {
     const box: Partial<HarnessBox> = {};
@@ -173,5 +230,11 @@ describe('Games Optimizer keeps its own sheet', () => {
     fireEvent.click(within(sheet()).getByRole('button', { name: /^Replace with Rob Bench/ }));
     expect(within(sheet()).getByRole('button', { name: 'Confirm' })).toBeTruthy();
     expect(row('Ben Center').textContent).toMatch(/^BN/);
+  });
+
+  it('its fill list still says what a player adds', () => {
+    const s = { ...world(), manual: { [D1]: { start: [], sit: [], lineup: { ...LINEUP, 'C#0': null } } } };
+    render(<Host initial={s} box={{}} extra={extra}><FillSheet date={D1} seatKey="C#0" onClose={() => {}} /></Host>);
+    expect(sheet().textContent).toContain('Adds a game (+1)');
   });
 });

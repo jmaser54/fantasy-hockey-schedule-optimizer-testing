@@ -30,32 +30,20 @@ describe('membership', () => {
 
 describe('repairVacancies', () => {
   const members = [a, b, c, d, idle];
-  const run = (lineup: Record<string, string | null>, vacated = [] as ReturnType<typeof rec>[], m = members) => repairVacancies(D, lineup, m, seats, schedule, vacated);
+  const run = (lineup: Record<string, string | null>, vacated = [] as ReturnType<typeof rec>[], m = members) => repairVacancies(D, lineup, m, seats, vacated);
 
-  it('fills an exact vacancy (a non-member) with the first eligible member who has a game, star first', () => {
+  it('a vacancy stays empty even with eligible players with a game on the bench, ★ or not (owner request 2026-12-22)', () => {
     const starred = { ...c, preferred: true };
-    const r = repairVacancies(D, { [C0]: 'gone', [C1]: 'a', [U0]: null }, [a, b, starred], seats, schedule);
-    expect(r.lineup[C0]).toBe('c');
-    expect(r.filled).toEqual([C0]);
-    expect(r.lineup[C1]).toBe('a'); // a valid assignment never moves
-    expect(r.lineup[U0]).toBeNull(); // an old unrecorded null is intentional
+    const r = repairVacancies(D, { [C0]: 'gone', [C1]: 'a', [U0]: null }, [a, b, starred], seats);
+    expect(r.lineup).toEqual({ [C0]: null, [C1]: 'a', [U0]: null });
     expect(r.changed).toEqual([C0]);
   });
-  it('treats IR, a seat the player cannot play, and a duplicate as vacancies', () => {
+  it('IR, a seat the player can no longer play (position change) and a duplicate leave empty seats', () => {
     const onIr = { ...b, onIr: true };
-    const r = repairVacancies(D, { [C0]: 'b', [C1]: 'd', [U0]: 'a' }, [a, onIr, c, d], seats, schedule);
-    expect(r.lineup[C0]).toBe('c'); // b on IR
-    expect(r.lineup[C1]).toBeNull(); // d (D) cannot play C, and no other player with a game is left for C
-    expect(r.lineup[U0]).toBe('a');
-    const dup = repairVacancies(D, { [C0]: 'a', [C1]: 'a', [U0]: null }, [a, b], seats, schedule);
-    expect(dup.lineup[C0]).toBe('a');
-    expect(dup.lineup[C1]).toBe('b');
-  });
-  it('only players with a game fill; with no candidate the seat stays empty', () => {
-    const r = repairVacancies(D, { [C0]: 'gone', [C1]: null, [U0]: null }, [idle], seats, schedule);
-    expect(r.lineup[C0]).toBeNull();
-    expect(r.filled).toEqual([]);
-    expect(r.changed).toEqual([C0]); // the invalid id is cleared, nothing replaces it
+    const r = repairVacancies(D, { [C0]: 'b', [C1]: 'd', [U0]: 'a' }, [a, onIr, c, d], seats);
+    expect(r.lineup).toEqual({ [C0]: null, [C1]: null, [U0]: 'a' }); // b on IR, d (D) cannot play C
+    const dup = repairVacancies(D, { [C0]: 'a', [C1]: 'a', [U0]: null }, [a, b], seats);
+    expect(dup.lineup).toEqual({ [C0]: 'a', [C1]: null, [U0]: null });
   });
   it('a null seat with a record restores the recorded player when valid', () => {
     const r = run({ [C0]: null, [C1]: 'b', [U0]: null }, [rec(C0, 'a')]);
@@ -67,27 +55,24 @@ describe('repairVacancies', () => {
     const r = run({ [C0]: null, [C1]: null, [U0]: null }, [rec(C0, 'idle')]);
     expect(r.lineup[C0]).toBe('idle');
   });
-  it('refills when the recorded player is not valid that day (not a member, on IR, seated elsewhere)', () => {
-    expect(run({ [C0]: null, [C1]: null, [U0]: null }, [rec(C0, 'zz')]).lineup[C0]).toBe('a');
+  it('a recorded player who is not valid that day (not a member, on IR, seated elsewhere) leaves the seat empty', () => {
+    expect(run({ [C0]: null, [C1]: null, [U0]: null }, [rec(C0, 'zz')]).lineup[C0]).toBeNull();
     const onIr = { ...a, onIr: true };
-    expect(repairVacancies(D, { [C0]: null, [C1]: null, [U0]: null }, [onIr, b], seats, schedule, [rec(C0, 'a')]).lineup[C0]).toBe('b');
+    expect(repairVacancies(D, { [C0]: null, [C1]: null, [U0]: null }, [onIr, b], seats, [rec(C0, 'a')]).lineup[C0]).toBeNull();
     const seatedElsewhere = run({ [C0]: null, [C1]: 'a', [U0]: null }, [rec(C0, 'a')]);
-    expect(seatedElsewhere.lineup[C1]).toBe('a');
-    expect(seatedElsewhere.lineup[C0]).toBe('b');
+    expect(seatedElsewhere.lineup).toEqual({ [C0]: null, [C1]: 'a', [U0]: null });
   });
   it('a record from another date or seat does nothing', () => {
     const r = run({ [C0]: null, [C1]: null, [U0]: null }, [rec(C0, 'a', D2), rec('nope', 'a')]);
     expect(r.changed).toEqual([]);
   });
-  it('fills several vacancies by a matching restricted to the vacant seats', () => {
-    // d is the only D and can only take U; c and b can take C seats.
-    const r = repairVacancies(D, { [C0]: 'x1', [C1]: 'x2', [U0]: 'x3' }, [b, c, d], seats, schedule);
-    expect(Object.values(r.lineup).sort()).toEqual(['b', 'c', 'd']);
-    expect(r.lineup[U0]).toBe('d');
+  it('several vacancies all stay empty', () => {
+    const r = repairVacancies(D, { [C0]: 'x1', [C1]: 'x2', [U0]: 'x3' }, [b, c, d], seats);
+    expect(r.lineup).toEqual({ [C0]: null, [C1]: null, [U0]: null });
   });
   it('a lineup that does not cover the league seats is returned as is', () => {
     const odd = { [C0]: 'gone' };
-    expect(repairVacancies(D, odd, [a], seats, schedule).lineup).toBe(odd);
+    expect(repairVacancies(D, odd, [a], seats).lineup).toBe(odd);
   });
 });
 
@@ -120,6 +105,12 @@ describe('teamDay', () => {
     expect(teamDay(D, { roster: team, base: {}, overrides: lineup }, seats, schedule).result.seats[0]?.playerId).toBe('c');
     const later = teamDay(D2, { roster: team, base: {}, overrides: lineup }, seats, schedule);
     expect(later.result.seats.find((s) => s.seat.key === C0)?.playerId).toBeUndefined(); // no member with a game on D2 can fill it (a is seated; b has no game)
+  });
+  it('an automatic day still fills open seats with players who have no game, after a departure too', () => {
+    const team: TeamRoster = { players: [a, idle], current: new Set(['idle']), intervals: [] };
+    const t = teamDay(D, { roster: team, base: {}, overrides: {} }, seats, schedule);
+    expect(t.source).toBe('automatic');
+    expect(t.result.seats.map((x) => x.playerId).filter(Boolean)).toEqual(['idle']);
   });
   it('start/sit overrides pass through to the optimizer', () => {
     const t = teamDay(D, { roster, base: {}, overrides: { [D]: { start: [], sit: ['a'] } } }, seats, schedule);

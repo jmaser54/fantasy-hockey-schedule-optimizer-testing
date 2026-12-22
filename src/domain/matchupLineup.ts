@@ -4,9 +4,8 @@
  * opponent: automatic) is replaced by the matchup's own lineup for the date when there is one; vacancies are repaired; then `optimizeDay` produces the day.
  * Repair is derived and never stored. Games Optimizer's own behavior is not changed by any of this.
  */
-import { maxBipartiteMatching } from './matching.ts';
-import { canPlaySeat, isEmptyOverride, isOutOn, optimizeDay, priorityOrder, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
-import { playerGameOn, type ScheduleIndex } from './schedule.ts';
+import { canPlaySeat, isEmptyOverride, optimizeDay, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
+import type { ScheduleIndex } from './schedule.ts';
 import type { ISODate } from './types.ts';
 import { intervalsContain, type MembershipInterval, type VacatedSeat } from '../state/matchupState.ts';
 
@@ -45,8 +44,6 @@ export interface RepairResult {
   changed: string[];
   /** Seats where a recorded player came back. */
   restored: string[];
-  /** Seats filled with another player. */
-  filled: string[];
 }
 
 /**
@@ -54,12 +51,11 @@ export interface RepairResult {
  *  - An id that is not a member that day, is on IR, cannot play the seat, or is a duplicate leaves an exact vacancy.
  *  - A null seat is a vacancy only if a provenance record (date, seat, playerId) exists for it; any other null is intentional and stays empty.
  *  - A vacancy with a record is restored to the recorded player when they are valid that day (member, not on IR, fit the seat, not seated elsewhere).
- *  - Remaining vacancies are filled from the members with a game who are not seated, in priority order (★ first, then roster order), by a matching restricted to the vacant seats; with no
- *    candidate the seat stays empty.
+ *  - Every other vacancy stays empty (owner request 2026-12-22): nobody from the bench is put in.
  * Valid assignments never move. A lineup that does not cover exactly the league's seats (the slots changed) is returned as is.
  */
-export function repairVacancies(date: ISODate, lineup: Lineup, members: readonly LineupPlayer[], seats: readonly Seat[], schedule: ScheduleIndex, vacated: readonly VacatedSeat[] = []): RepairResult {
-  const none: RepairResult = { lineup, changed: [], restored: [], filled: [] };
+export function repairVacancies(date: ISODate, lineup: Lineup, members: readonly LineupPlayer[], seats: readonly Seat[], vacated: readonly VacatedSeat[] = []): RepairResult {
+  const none: RepairResult = { lineup, changed: [], restored: [] };
   if (Object.keys(lineup).length !== seats.length || !seats.every((s) => s.key in lineup)) return none;
   const byId = new Map(members.map((p) => [p.id, p]));
   const out: Lineup = { ...lineup };
@@ -80,7 +76,6 @@ export function repairVacancies(date: ISODate, lineup: Lineup, members: readonly
   }
 
   const restored: string[] = [];
-  const stillVacant: Seat[] = [];
   for (const seat of vacant) {
     const back = recordsOf(seat.key)
       .map((r) => byId.get(r.playerId))
@@ -89,26 +84,11 @@ export function repairVacancies(date: ISODate, lineup: Lineup, members: readonly
       out[seat.key] = back.id;
       seated.add(back.id);
       restored.push(seat.key);
-    } else stillVacant.push(seat);
-  }
-
-  const filled: string[] = [];
-  if (stillVacant.length > 0) {
-    const candidates = priorityOrder(members.filter((p) => !p.onIr && !isOutOn(p, date) && !seated.has(p.id) && playerGameOn(schedule, p, date)));
-    const adjacency = candidates.map((p) =>
-      stillVacant.flatMap((s, i) => (canPlaySeat(p, s) ? [i] : [])).sort((a, b) => stillVacant[a]!.accepts.length - stillVacant[b]!.accepts.length),
-    );
-    const { leftToRight } = maxBipartiteMatching(candidates.length, stillVacant.length, adjacency);
-    candidates.forEach((p, i) => {
-      const s = leftToRight[i]!;
-      if (s === -1) return;
-      out[stillVacant[s]!.key] = p.id;
-      filled.push(stillVacant[s]!.key);
-    });
+    }
   }
 
   const changed = seats.map((s) => s.key).filter((k) => out[k] !== lineup[k]);
-  return changed.length === 0 ? none : { lineup: out, changed, restored, filled };
+  return changed.length === 0 ? none : { lineup: out, changed, restored };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +125,7 @@ export function teamDay(date: ISODate, team: TeamDayInput, seats: readonly Seat[
   const source: DaySource = !isEmptyOverride(own) ? 'matchup' : !isEmptyOverride(inherited) ? 'base' : 'automatic';
   const chosen = source === 'matchup' ? own : source === 'base' ? inherited : undefined;
   if (!chosen?.lineup) return { date, source, members, result: optimizeDay(date, members, seats, schedule, chosen), changed: [] };
-  const repaired = repairVacancies(date, chosen.lineup, members, seats, schedule, source === 'base' ? team.vacated : []);
+  const repaired = repairVacancies(date, chosen.lineup, members, seats, source === 'base' ? team.vacated : []);
   const exact: DayOverride = { start: [], sit: [], lineup: repaired.lineup };
   return { date, source, members, result: optimizeDay(date, members, seats, schedule, exact), changed: repaired.changed, effectiveLineup: repaired.lineup };
 }

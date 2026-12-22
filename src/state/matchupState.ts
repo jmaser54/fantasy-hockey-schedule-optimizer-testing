@@ -9,7 +9,7 @@
  *    null in the exact lineup both before and after an action.
  *  - `opponent`: the opponent's roster entries (same RosterEntry shape as the user's roster) plus the same intervals and overrides.
  *
- * Pure: no storage, no React. The reducer wiring is in appState.ts; the derivation (restore or refill) is in src/domain/matchup*.ts.
+ * Pure: no storage, no React. The reducer wiring is in appState.ts; the derivation (restore, else empty) is in src/domain/matchup*.ts.
  */
 import { addDays, easternToday, isValidISODate } from '../domain/dates.ts';
 import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
