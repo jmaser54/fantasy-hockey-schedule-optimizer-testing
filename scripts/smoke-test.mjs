@@ -17,6 +17,7 @@ import { addDays, easternToday, eachDate, nextWeek, thisWeek } from '../src/doma
 import { rateLeague } from '../src/domain/playerRater.ts';
 import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
 import { remainingFrom } from '../src/domain/tradeImpact.ts';
+import { thinRankingFilter } from './thinRanking.ts';
 
 /** The Stats Normalizer's Filters panel (2026-12-17) holds the player pool, season / window, position, team and the statistical conditions, collapsed by default: open it before using one. */
 async function openFilters(p) {
@@ -32,7 +33,7 @@ async function onlyPosition(p, name) {
   if (name !== 'All') await grp.getByRole('button', { name, exact: true }).click();
 }
 /** What Min GP n was before 2026-12-17: one "Games played ≥ n" condition (none for 0). */
-async function setMinGp(p, n) {
+async function setMinGp(p, n, toi = null) {
   await openFilters(p);
   const remove = p.getByRole('button', { name: /^Remove condition / });
   while (await remove.count()) await remove.first().click();
@@ -40,6 +41,11 @@ async function setMinGp(p, n) {
     await p.getByRole('button', { name: '+ Add Condition' }).click();
     await p.getByLabel('Condition 1: statistic').selectOption('gp'); // a new condition has no statistic until one is chosen (2026-12-22)
     await p.getByLabel('Condition 1: value').fill(String(n));
+  }
+  if (toi !== null) {
+    await p.getByRole('button', { name: '+ Add Condition' }).click();
+    await p.getByLabel('Condition 2: statistic').selectOption('toiPerGame');
+    await p.getByLabel('Condition 2: value').fill(String(toi));
   }
 }
 
@@ -1487,16 +1493,19 @@ try {
     if (await page.locator('.rank-table tbody.pinned-rows tr').count()) fail('Clear Pinned Players on Player Rankings did not clear');
     // A thin ranking (Min GP leaves fewer than 30 players): pinning must still not move the visible rows, whatever else the page renders (the hidden `.sh-cap` copy once made this fail with 10 ranked players, 2026-12-08).
     {
-      const thinGp = [...new Set(stats.map((x) => x.gamesPlayed))].sort((x, y) => x - y).find((g) => stats.filter((x) => x.gamesPlayed >= g).length <= 25);
-      if (thinGp === undefined || stats.filter((x) => x.gamesPlayed >= thinGp).length < 3 || thinGp <= cand.gamesPlayed) fail(`no thin Min GP for the pinning check (thin ${thinGp}, ${cand.name} ${cand.gamesPlayed} GP)`);
-      await setMinGp(page, String(thinGp));
-      await page.waitForFunction((n) => document.querySelectorAll('.rank-table:not([aria-hidden="true"]) tbody:not(.pinned-rows) tr').length === n, stats.filter((x) => x.gamesPlayed >= thinGp).length, { timeout: 10_000 }).catch(() => {});
+      // Many skaters can be tied at the highest GP, so Min GP alone is not always thin: thinRanking.ts then adds an ice-time condition (Refresh run 51017154007, 2026-12-22).
+      const thin = thinRankingFilter(stats, cand.gamesPlayed);
+      if (!thin) fail(`the snapshot has no thin ranking above ${cand.gamesPlayed} GP for the pinning check (${stats.length} skaters)`);
+      const thinName = `Min GP ${thin.minGp}${thin.minToi === null ? '' : `, ATOI ${thin.minToi}`}`;
+      await setMinGp(page, String(thin.minGp), thin.minToi);
+      await page.waitForFunction((n) => document.querySelectorAll('.rank-table:not([aria-hidden="true"]) tbody:not(.pinned-rows) tr').length === n, thin.count, { timeout: 10_000 }).catch(() => {});
       const thinBefore = await bodyRows();
-      if (thinBefore.length >= 30) fail(`Min GP ${thinGp} left ${thinBefore.length} ranked rows, not a thin ranking`);
+      if (thinBefore.length !== thin.count) fail(`${thinName} left ${thinBefore.length} ranked rows, the snapshot has ${thin.count} such skaters`);
+      if (thinBefore.some((r) => r.split('|')[1] === cand.name)) fail(`${thinName} did not leave out ${cand.name} (${cand.gamesPlayed} GP)`);
       await search(cand.name);
       await page.locator('.rank-table tbody.pinned-rows tr').first().waitFor({ timeout: 10_000 });
       const thinAfter = await bodyRows();
-      if (thinAfter.join() !== thinBefore.join()) fail(`pinning a compared player changed a thin ranking (Min GP ${thinGp}, ${thinBefore.length} rows): ${thinBefore.length} rows before, ${thinAfter.length} after`);
+      if (thinAfter.join() !== thinBefore.join()) fail(`pinning a compared player changed a thin ranking (${thinName}, ${thinBefore.length} rows): ${thinBefore.length} rows before, ${thinAfter.length} after`);
       await page.getByRole('button', { name: 'Clear Pinned Players' }).click();
       await setMinGp(page, '0'); // as the check above left it: later checks (goalies) need the unfiltered ranking
     }
