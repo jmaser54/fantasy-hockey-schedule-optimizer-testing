@@ -12,6 +12,7 @@ import {
   overrideFor,
   placeOptions,
   planIrChange,
+  destinationsOf,
   replaceOptions,
   summarizeDays,
   type DayChange,
@@ -19,7 +20,7 @@ import {
   type IrPlan,
   type Lineup,
 } from '../domain/lineupActions.ts';
-import { expandSeats, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
+import { canPlaySeat, expandSeats, type DayResult, type LineupPlayer } from '../domain/optimizer.ts';
 import { opponent } from '../domain/schedule.ts';
 import type { Game, ISODate } from '../domain/types.ts';
 import { lineupGroupTotals } from '../domain/capacity.ts';
@@ -493,7 +494,7 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
         </div>
         <h3 className="lu-sub">Bench</h3>
         <div className="lu-list lu-bench" aria-label="Bench">
-          {bench.length ? bench.map((p) => row(p, 'BN', 'bench')) : <div className="muted small">Everyone is in the lineup.</div>}
+          {bench.length ? bench.map((p) => row(p, team ? 'BE' : 'BN', 'bench')) : <div className="muted small">Everyone is in the lineup.</div>}
         </div>
         {ir.length > 0 && (
           <>
@@ -617,7 +618,38 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
     </>
   );
   let body: ReactNode;
-  if (pending) {
+  if (team) {
+    // Matchup Planner (owner request 2026-12-22): where the player can go and who is there. Choosing one saves it; no consequences, no confirmation. Games Optimizer keeps the list below.
+    const rows = destinationsOf(day, playerId, roster, seats);
+    body = (
+      <div className="stack">
+        <div className="lu-dests" role="group" aria-label="Lineup positions">
+          {rows.map((d) => {
+            const who = d.occupantId ? name(d.occupantId) : d.seatKey ? 'Empty' : 'Bench';
+            const cells = (
+              <>
+                <span className="lu-pos">{d.seatLabel}</span>
+                <span className={d.occupantId ? 'lu-name' : 'lu-empty'}>{who}</span>
+                {d.occupantId && <span className="lu-game muted">{matchupOf(day, d.occupantId).text}</span>}
+              </>
+            );
+            const { next } = d;
+            const key = `${d.seatKey ?? d.seatLabel}-${d.occupantId ?? ''}`;
+            return next ? (
+              <button key={key} type="button" className="lu-dest" aria-label={`${d.seatLabel} — ${who}`} onClick={() => save(date, next) && onClose()}>
+                {cells}
+              </button>
+            ) : (
+              <div key={key} className="lu-dest lu-dest-now" aria-current="true">
+                {cells}
+              </div>
+            );
+          })}
+        </div>
+        {!p.onIr && !seats.some((s) => canPlaySeat(p, s)) && <p className="small muted">No lineup slot in your league accepts {p.positions.join('/')}.</p>}
+      </div>
+    );
+  } else if (pending) {
     body = (
       <div className="stack">
         <p>
@@ -801,8 +833,7 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
             ),
           )}
           {/* IR action: in both the Set Lineup and the Team Schedule panel (Team Schedule since 2026-11-26). */}
-          {!team?.rosterLocked &&
-            (p.onIr ? (
+          {p.onIr ? (
             <button className="option-btn" onClick={() => setIrStep({ kind: 'confirm', toIr: false, plan: planIrChange(playerId, false, roster, selected.dates, seats, data.schedule, state.manual) })}>
               Move off IR
             </button>
@@ -818,7 +849,7 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
                 {irFull && <span className="small muted"> · your IR slots are full ({irCount} of {state.league.irSlots})</span>}
               </span>
             </button>
-          ))}
+          )}
         </div>
         {!seat && !p.onIr && day.players.find((x) => x.playerId === playerId)?.reason?.kind === 'injured' && (
           <p className="small muted">{p.name} is out of the default lineup because of an injury status (change it on the Player Card). You can still choose a spot above.</p>

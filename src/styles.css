@@ -479,6 +479,15 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
 .option-btn.gain { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
 .option-btn.lose { color: var(--bad); }
 .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Matchup Planner's move list (2026-12-22): position, who holds it, that player's game. The filled chip is where the player is now. */
+.lu-dests { display: flex; flex-direction: column; }
+.lu-dest { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; }
+.lu-dest:last-child { border-bottom: 0; }
+button.lu-dest { cursor: pointer; }
+button.lu-dest:hover { background: var(--surface-2); }
+button.lu-dest .lu-empty { font-style: normal; }
+.lu-dest-now { background: var(--accent-soft); }
+.lu-dest-now .lu-pos { background: var(--accent); color: var(--surface); }
 .sheet-day { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .trade-list, .change-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .trade-list .gain, .gain-text { color: var(--good); }

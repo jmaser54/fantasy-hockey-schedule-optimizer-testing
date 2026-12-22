@@ -2798,6 +2798,26 @@ try {
         if (was === 'true' ? now !== 0 : now !== 1) fail(`starring an opponent player did not change the opponent roster (${now} starred)`);
         await pg.getByLabel(starLabel, { exact: true }).first().click(); // back to how it was
       }
+      // The move list (2026-12-22): a player's position opens where they can go and who is there; one tap saves, with no game-loss text and no confirmation; the seat they left stays empty.
+      {
+        const row = pg.locator('.lu-starters .lu-main').first();
+        const [who, at] = [(await row.locator('.name-link').first().innerText()).trim(), (await row.locator('.lu-pos').innerText()).trim()];
+        const empties = await pg.locator('.lu-starters .lu-noone').count();
+        await row.locator('.lu-pos').click();
+        const sheet = pg.locator('.sheet');
+        await sheet.locator('.lu-dest').first().waitFor({ timeout: 10_000 });
+        const list = await sheet.locator('.lu-dests').innerText();
+        if (/Replace|Give up|Gain|instead|game\)/.test(list) || (await sheet.getByRole('button', { name: 'Confirm' }).count())) fail(`matchup ${w}px: the move list still shows consequences: ${JSON.stringify(list)}`);
+        if ((await sheet.locator('.lu-dest-now .lu-pos').innerText()).trim() !== at) fail(`matchup ${w}px: the move list does not mark ${who}'s current position ${at}`);
+        const wide = await sheet.evaluate((e) => e.scrollWidth - e.clientWidth);
+        if (wide > 0) fail(`matchup ${w}px: the move list scrolls sideways by ${wide}px`);
+        await overflow('move list');
+        await sheet.getByRole('button', { name: 'BE — Bench', exact: true }).click();
+        await sheet.waitFor({ state: 'detached', timeout: 10_000 });
+        if ((await pg.locator('.lu-starters .lu-noone').count()) !== empties + 1) fail(`matchup ${w}px: moving ${who} to BE did not leave exactly one more empty position`);
+        if (!(await pg.locator('.lu-bench .lu-main').filter({ hasText: who }).count())) fail(`matchup ${w}px: ${who} is not on the bench after BE`);
+        await pg.getByRole('button', { name: 'Reset to automatic', exact: true }).click();
+      }
       await overflow('lineup stage');
       // Four options on every stage; the My Team / Opponent switch is the same control in the same place on Rosters and Lineups and changes the team in place (2026-12-21). No detours out of the planner.
       if ((await pg.locator('.mp-nav button').allInnerTexts()).join('|') !== 'Rosters|Lineups|Matchup Projections' || (await pg.locator('.tl-top-head .mp-new').count()) !== 1) fail('the Matchup Planner navigation is not the three stages with New Matchup in the title row on the lineup stage');
