@@ -5,6 +5,7 @@
  *
  *   17 2,8,14,20 * * *  dispatch: POST workflow_dispatch (accepted is NOT completed)
  *   47 2,8,14,20 * * *  verify:   look for a run since the dispatch; none -> dispatch once more (recovery); a failed run -> error
+ *   7,37 * * * *        monitor:  POST workflow_dispatch for the read-only freshness monitor (2026-12-22). Independent of the refresh: it never dispatches or checks refresh-data.yml.
  *
  * Failures throw, so Cloudflare records the cron invocation as an error; every outcome is also logged as one JSON line.
  * No state is kept: duplicates are harmless because the workflow serializes in its concurrency group and publishes only a snapshot that
@@ -14,6 +15,9 @@ import { assessRuns, dispatchWorkflow, listRunsSince, type Fetcher, type Target 
 
 export const DISPATCH_CRON = '17 2,8,14,20 * * *';
 export const VERIFY_CRON = '47 2,8,14,20 * * *';
+export const MONITOR_CRON = '7,37 * * * *';
+/** Fixed here, not configurable: the monitor cron can only ever start this workflow. */
+export const MONITOR_WORKFLOW = 'freshness-monitor.yml';
 /** Runs created in the last 45 minutes count: the dispatch was 30 minutes before the check, with margin for a late start. */
 export const VERIFY_WINDOW_MS = 45 * 60 * 1000;
 
@@ -45,7 +49,8 @@ export async function runScheduled(controller: ScheduledController, env: Env, de
   const log = deps.log ?? ((line: string) => console.log(line));
   const now = deps.now ?? Date.now;
   const callOpts = { ...(deps.sleep ? { sleep: deps.sleep } : {}), now };
-  const t = targetOf(env);
+  const monitor = controller.cron === MONITOR_CRON;
+  const t: Target = monitor ? { ...targetOf(env), workflow: MONITOR_WORKFLOW } : targetOf(env);
   const emit = (event: string, detail: Record<string, unknown> = {}) => log(JSON.stringify({ event, workflow: t.workflow, repo: `${t.owner}/${t.repo}`, cron: controller.cron, ...detail }));
 
   if (!env.GITHUB_TOKEN) {
@@ -57,14 +62,14 @@ export async function runScheduled(controller: ScheduledController, env: Env, de
     const r = await dispatchWorkflow(fetcher, env.GITHUB_TOKEN, t, callOpts);
     if (r.ok) {
       // Accepted only. Completion is judged by the verify run below and by the workflow's own result.
-      emit('dispatch_accepted', { reason, attempts: r.attempts, note: 'accepted by GitHub; not a completed refresh' });
+      emit('dispatch_accepted', { reason, attempts: r.attempts, note: `accepted by GitHub; not a completed ${monitor ? 'check' : 'refresh'}` });
       return;
     }
     emit('dispatch_failed', { reason, kind: r.kind, status: r.status, attempts: r.attempts, message: r.message });
     throw new Error(`dispatch failed (${r.kind}): ${r.message}`);
   };
 
-  if (controller.cron === DISPATCH_CRON) return dispatch('scheduled');
+  if (monitor || controller.cron === DISPATCH_CRON) return dispatch('scheduled');
 
   if (controller.cron === VERIFY_CRON) {
     const runs = await listRunsSince(fetcher, env.GITHUB_TOKEN, t, now() - VERIFY_WINDOW_MS, callOpts);

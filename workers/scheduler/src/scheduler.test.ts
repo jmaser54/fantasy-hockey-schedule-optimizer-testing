@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notifyLive } from '../../../scripts/notify-live.ts';
 import { assessRuns, dispatchWorkflow, listRunsSince, type Fetcher, type RunInfo } from './github.ts';
-import { DISPATCH_CRON, runScheduled, VERIFY_CRON, type Env } from './index.ts';
+import { DISPATCH_CRON, MONITOR_CRON, MONITOR_WORKFLOW, runScheduled, VERIFY_CRON, type Env } from './index.ts';
 
 const TOKEN = 'ghp_SECRET_TOKEN_VALUE_123';
 const env: Env = { GITHUB_TOKEN: TOKEN, GITHUB_OWNER: 'o', GITHUB_REPO: 'r', WORKFLOW_FILE: 'refresh-data.yml', GIT_REF: 'main' };
@@ -185,6 +185,32 @@ describe('scheduled handler', () => {
     expect(JSON.parse(out[0]!).event).toBe('verify_unavailable');
   });
 
+  it('the monitor cron starts the freshness monitor on main and nothing else, never the refresh', async () => {
+    const { fetcher, calls } = scripted(res(204));
+    const { out, log } = lines();
+    await runScheduled(at(MONITOR_CRON), env, { fetcher, sleep: noSleep, log });
+    expect(calls.map((c) => [c.method, c.url, c.body])).toEqual([['POST', 'https://api.github.com/repos/o/r/actions/workflows/freshness-monitor.yml/dispatches', '{"ref":"main"}']]);
+    expect(JSON.parse(out[0]!)).toMatchObject({ event: 'dispatch_accepted', workflow: MONITOR_WORKFLOW, cron: MONITOR_CRON });
+    expect(out.join('\n')).not.toContain('refresh');
+  });
+
+  it('a failed monitor dispatch is an error, retries only the monitor and never falls back to a refresh', async () => {
+    for (const [status, tries] of [[503, 3], [401, 1]] as const) {
+      const { fetcher, calls } = scripted(res(status));
+      await expect(runScheduled(at(MONITOR_CRON), env, { fetcher, sleep: noSleep, log: () => {} })).rejects.toThrow(/dispatch failed/);
+      expect(calls).toHaveLength(tries);
+      expect(calls.every((c) => c.url.includes('/freshness-monitor.yml/'))).toBe(true);
+    }
+  });
+
+  it('the refresh crons still address only the refresh workflow', async () => {
+    for (const cron of [DISPATCH_CRON, VERIFY_CRON]) {
+      const { fetcher, calls } = cron === DISPATCH_CRON ? scripted(res(204)) : scripted(res(200, runsBody([])), res(204));
+      await runScheduled(at(cron), env, { fetcher, sleep: noSleep, log: () => {} });
+      expect(calls.every((c) => c.url.includes('/refresh-data.yml/'))).toBe(true);
+    }
+  });
+
   it('an unknown cron expression is an error', async () => {
     const { fetcher } = scripted(res(204));
     await expect(runScheduled(at('* * * * *'), env, { fetcher, sleep: noSleep, log: () => {} })).rejects.toThrow(/unexpected cron/);
@@ -195,7 +221,8 @@ describe('configuration', () => {
   const toml = readFileSync('workers/scheduler/wrangler.toml', 'utf8');
   it('wrangler.toml crons match the handler and the refresh workflow slots (UTC)', () => {
     const crons = [...(/crons\s*=\s*\[([^\]]*)\]/.exec(toml)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(crons).toEqual([DISPATCH_CRON, VERIFY_CRON]);
+    expect(crons).toEqual([DISPATCH_CRON, VERIFY_CRON, MONITOR_CRON]);
+    expect(new Set(crons).size).toBe(3); // the handler tells its jobs apart by the cron text
     const wf = readFileSync('.github/workflows/refresh-data.yml', 'utf8');
     expect(wf).toContain(`cron: '${DISPATCH_CRON}'`);
   });
