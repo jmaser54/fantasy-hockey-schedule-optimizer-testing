@@ -457,6 +457,8 @@ async function checkHistoricalSeasons(rosterSaved) {
   if (prefs.season !== last || prefs.historicalBasis !== 'per-game' || prefs.benchmark?.kind !== 'per-60') fail(`season preferences not saved: ${JSON.stringify(prefs)}`);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.eval-head', { hasText: `NHL ${seasonLabel(last)} regular season (final)` }).waitFor({ timeout: 30_000 });
+  // The header appears before the season's files arrive (2026-12-23): the controls and table the checks below read come with the rows, as showSeason waits for.
+  await page.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
   if ((await select.inputValue()) !== last || (await benchSelect.inputValue()) !== 'per-60') fail(`after reload: ${await select.inputValue()} / ${await benchSelect.inputValue()}`);
 
   console.log(`historical persistence OK: ${seasonLabel(last)} and Per 60 kept after reload, on Player Rankings`);
@@ -2311,6 +2313,8 @@ try {
         return played.length ? [played.length, played.reduce((t, r) => t + r[5], 0), played.reduce((t, r) => t + r[6], 0)] : null;
       };
       const checkA = async (label, x, side, idx, win) => {
+        // While a new production basis loads, the previous basis's table stays up (aria-busy): wait for it to be replaced (2026-12-23). The basis label changes first and is no sign of readiness.
+        await pg.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 30_000 });
         const r = (await rows(pg)).find((q) => q.cat === 'A');
         const g = await gamesOf(pg, x);
         // Production rows are [GP, G, A, ...]: the season row, last season's season row, or a Custom window summed from the player's game log up to the snapshot's latest night.
@@ -2691,6 +2695,8 @@ try {
       const before = await stage();
       const tap = async (name) => {
         const b = pg.getByRole('button', { name, exact: true });
+        // The previous choice scrolls the page a frame or more later (2026-12-23): measure only once that has stopped, or the click lands where the button was. The tap itself still scrolls nothing.
+        await pg.waitForFunction(() => new Promise((done) => { let last = scrollY, same = 0; const frame = () => { if (scrollY === last) { if (++same >= 6) return done(true); } else { same = 0; last = scrollY; } requestAnimationFrame(frame); }; requestAnimationFrame(frame); }), null, { timeout: 10_000 });
         const r = await b.evaluate((el) => { const x = el.getBoundingClientRect(); const hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return { x: x.left + x.width / 2, y: x.top + x.height / 2, vh: innerHeight, top: x.top, bottom: x.bottom, self: hit === el || el.contains(hit), hit: hit?.className?.toString() ?? hit?.tagName }; });
         if (r.bottom > r.vh || r.top < 0) { await b.evaluate((el) => el.scrollIntoView({ block: 'center' })); return tap(name); } // off screen: the user scrolls to it first, then taps
         if (!r.self) fail(`${name} at ${w}x${h} is covered by "${r.hit}" at its own coordinates`);
