@@ -10,6 +10,7 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
+import { matchupOwner, projectionEdit, setProjectionEdit } from './projectionEdits.ts';
 import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -207,6 +208,9 @@ export type Action =
   | { type: 'matchupSimulate'; sim: MatchupSim }
   | { type: 'matchupSetPeriod'; period: SavedPeriod }
   | { type: 'matchupNew' }
+  /** Manual projected-stat edits (PP-001, projectionEdits.ts). `matchupDraft` gives an unsaved matchup its identity (nothing if it has one). `matchupSetProjection` sets one player / game / category value, or removes it (null: the original projection), only when `owner` is still the working matchup. */
+  | { type: 'matchupDraft'; id: string }
+  | { type: 'matchupSetProjection'; owner: string; playerId: string; gameId: string; category: string; value: number | null }
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
@@ -620,6 +624,15 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, matchup: { ...state.matchup, sim: action.sim } };
     case 'matchupSetPeriod':
       return { ...state, matchup: { ...state.matchup, period: action.period } };
+    case 'matchupDraft':
+      return matchupOwner(state.matchup) || !action.id ? state : { ...state, matchup: { ...state.matchup, draftId: action.id } };
+    case 'matchupSetProjection': {
+      if (action.owner !== matchupOwner(state.matchup) || (action.value !== null && !Number.isFinite(action.value))) return state;
+      if (projectionEdit(state.matchup.projections, action.playerId, action.gameId, action.category) === (action.value ?? undefined)) return state;
+      const { projections: old, ...rest } = state.matchup;
+      const projections = setProjectionEdit(old, action.playerId, action.gameId, action.category, action.value);
+      return { ...state, matchup: projections ? { ...rest, projections } : rest };
+    }
     case 'matchupNew':
       return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };
     case 'matchupScenarioSaveNew': {
@@ -627,7 +640,8 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (!action.id || list.some((s) => s.id === action.id) || list.length >= SCENARIOS_MAX || scenarioNameIssue(list, action.name)) return state;
       if (blockedMatchupSide(state.matchup, state.league, easternToday())) return state; // a roster still over the league's limit is not saved
       const saved: MatchupScenario = { id: action.id, name: cleanScenarioName(action.name), savedAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
-      return { ...state, matchupScenarios: [...list, saved], matchup: { ...state.matchup, scenarioId: action.id } };
+      const { draftId: _draft, ...unsaved } = state.matchup; // the draft becomes the saved scenario, its edits with it
+      return { ...state, matchupScenarios: [...list, saved], matchup: { ...unsaved, scenarioId: action.id } };
     }
     case 'matchupScenarioSave': {
       const id = state.matchup.scenarioId;

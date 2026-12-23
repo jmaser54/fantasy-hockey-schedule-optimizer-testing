@@ -31,7 +31,7 @@ export interface MatchupScenario {
   name: string;
   /** When it was last saved (ISO timestamp, from the caller so the reducer stays pure). */
   savedAt: string;
-  /** The analysis, without `scenarioId` and with `me.vacated` empty. */
+  /** The analysis, without `scenarioId` or `draftId` and with `me.vacated` empty. */
   matchup: MatchupState;
   rate?: SavedRate;
 }
@@ -50,7 +50,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /** The part of the working matchup a scenario keeps: a deep copy without the link and with no vacancy records. */
 export function scenarioSnapshot(m: MatchupState): MatchupState {
-  const { scenarioId: _link, ...rest } = m;
+  const { scenarioId: _link, draftId: _draft, ...rest } = m;
   const copy = clone(rest);
   return { ...copy, me: { ...copy.me, vacated: [] } };
 }
@@ -92,7 +92,7 @@ export function scenarioChanged(working: MatchupState, rate: SavedRate | undefin
 
 /** Whether a working matchup holds anything worth keeping (an opponent, a lineup, a choice or a simulation): an empty one can be replaced without asking. */
 export function matchupHasWork(m: MatchupState): boolean {
-  return m.opponent.roster.length > 0 || !!m.opponent.name?.trim() || !!m.sim || Object.keys(m.opponent.overrides).length > 0 || Object.keys(m.me.overrides).length > 0 || (m.me.events?.length ?? 0) > 0 || m.me.intervals.length > 0;
+  return m.opponent.roster.length > 0 || !!m.opponent.name?.trim() || !!m.sim || !!m.projections || Object.keys(m.opponent.overrides).length > 0 || Object.keys(m.me.overrides).length > 0 || (m.me.events?.length ?? 0) > 0 || m.me.intervals.length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +120,7 @@ export function loadScenarios(raw: unknown, loadMatchup: (v: unknown) => Matchup
     const name = cleanScenarioName(x.name);
     if (!name || out.some((s) => s.id === x.id || s.name.toLowerCase() === name.toLowerCase())) continue;
     const m = loadMatchup(x.matchup);
-    const { scenarioId: _link, ...matchup } = m;
+    const { scenarioId: _link, draftId: _draft, ...matchup } = m;
     const rate = loadSavedRate(x.rate);
     out.push({ id: x.id, name, savedAt: typeof x.savedAt === 'string' ? x.savedAt : '', matchup: { ...matchup, me: { ...matchup.me, vacated: [] } }, ...(rate ? { rate } : {}) });
   }

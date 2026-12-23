@@ -2922,6 +2922,52 @@ try {
         if (kept.join() !== 'Last Season') fail(`matchup ${w}px: the production-rate choice was reset after leaving and returning: ${kept}`);
         await pg.locator('.impact-window button', { hasText: 'Season' }).first().click();
       }
+      // Manual projection edits (PP-001, 2026-12-23): a skater's breakdown row opens his projected games in three-column tiles; an edit recalculates this scenario's totals only, survives a reload, and Restore undoes it. The name still opens the Player Card.
+      {
+        const store = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), siteKey);
+        const rest = (v) => JSON.stringify({ ...v, matchup: { ...v.matchup, projections: 0 } });
+        const total = () => pg.locator('#mp-breakdown .pp-in .pp-total b').innerText();
+        await pg.locator('.tcs-table tr.tcs-head button.tcs-cat').first().waitFor({ timeout: 60_000 });
+        await pg.locator('#mp-breakdown .mp-cats button').first().click();
+        // Only a week with games still to play has projections (the real schedule decides).
+        if (!(await pg.locator('#mp-breakdown .pp-in .mp-open').count())) console.log(`matchup projections ${w}px: no projected games left in this period; the editor was not checked`);
+        else {
+          const line = pg.locator('#mp-breakdown .pp-in .mp-open-line').first();
+          await line.locator('.name-link').click();
+          await pg.locator('[role="dialog"]').waitFor({ timeout: 10_000 });
+          if (await pg.locator('.mpj').count()) fail(`matchup projections ${w}px: a player's name opened the projections instead of the Player Card`);
+          await pg.keyboard.press('Escape');
+          await pg.locator('[role="dialog"]').waitFor({ state: 'detached', timeout: 10_000 });
+          const before = await store(), was = await total();
+          await line.locator('.mp-open').click();
+          await pg.locator('.mpj-game.open .mpj-tile').first().waitFor({ timeout: 30_000 });
+          const g = await pg.evaluate(() => { const t = [...document.querySelectorAll('.mpj-game.open .mpj-tile')], r = t.map((e) => e.getBoundingClientRect()); return { open: document.querySelectorAll('.mpj-game.open').length, first: document.querySelector('.mpj-game').classList.contains('open'), tiles: t.length, cols: new Set(r.map((x) => Math.round(x.left))).size, widths: Math.max(...r.map((x) => x.width)) - Math.min(...r.map((x) => x.width)), clipped: t.filter((e) => e.scrollWidth > e.clientWidth + 1).length, inputs: document.querySelectorAll('.mpj input').length }; });
+          if (g.open !== 1 || !g.first || g.tiles !== before.scoring.skater.length || g.cols !== 3 || g.widths > 1 || g.clipped || g.inputs) fail(`matchup projections ${w}px: the tile grid is wrong ${JSON.stringify(g)}`);
+          await overflow('matchup projections');
+          const tile = pg.locator('.mpj-game.open .mpj-tile').first();
+          await tile.locator('.mpj-open').click();
+          await tile.locator('input').fill('40.25');
+          await overflow('matchup projections, editing');
+          await tile.getByRole('button', { name: 'Save', exact: true }).click();
+          if ((await tile.locator('.mpj-value').innerText()) !== '40.25') fail(`matchup projections ${w}px: the saved value is not shown`);
+          await pg.locator('.mpj-back').click();
+          await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
+          const now = await total();
+          if (!(Number(now) > Number(was) + 30)) fail(`matchup projections ${w}px: the team total did not follow the edit (${was} → ${now})`);
+          await until(async () => !!(await store()).matchup.projections, `matchup projections ${w}px: the edit was not saved`);
+          if (rest(await store()) !== rest(before)) fail(`matchup projections ${w}px: an edit changed something other than the working scenario's projections`);
+          await pg.reload({ waitUntil: 'domcontentloaded' });
+          await pg.locator('#mp-breakdown .pp-in .mp-open').first().waitFor({ timeout: 60_000 });
+          if ((await total()) !== now) fail(`matchup projections ${w}px: the edit was not kept after a reload`);
+          await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
+          await pg.locator('.mpj-restore').first().click();
+          await pg.locator('.mpj-back').click();
+          await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
+          if ((await total()) !== was) fail(`matchup projections ${w}px: Restore did not bring the original total back`);
+          await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
+          console.log(`matchup projections ${w}px OK: ${g.tiles} tiles in three columns, edit ${was} → ${now}, kept after reload, restored; saved scenarios and everything else unchanged`);
+        }
+      }
       // Leaving and returning (and a refresh) lands on the same results; editing keeps them, flagged, until simulated again.
       await pg.goto(`${base}#rankings`, { waitUntil: 'domcontentloaded' });
       await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });

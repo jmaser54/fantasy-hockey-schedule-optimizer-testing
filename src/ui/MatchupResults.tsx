@@ -3,18 +3,21 @@
  * and a Projection Breakdown that shows each skater's own share of a category from the games he is actually in the lineup for. Everything is calculated from the saved simulation
  * (`state.matchup.sim`: the exact lineups of both teams), never from the inputs being edited, so the page stays the simulated result until the user simulates again.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { formatShort } from '../domain/dates.ts';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatRange, formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import { buildScoreboard, byContribution, goalieParts, playerContributions, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
+import { buildScoreboard, byContribution, goalieParts, playerContributions, projectedGames, type CategoryShare, type GoalieLine, type PlayerContribution, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import type { TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
+import { teamOnDate } from '../domain/schedule.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
+import { matchupOwner, projectionEdit } from '../state/projectionEdits.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
 import { goalieLabel, goalieText, goalieReferenceColumns, GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE } from './goalieReference.tsx';
+import { MatchupProjections } from './MatchupProjections.tsx';
 import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
 import { useRateInfo } from './useRateInfo.ts';
@@ -40,7 +43,7 @@ export interface MatchupResultsProps {
 }
 
 export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateAgain, nav, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
-  const { state, data, resolve } = useApp();
+  const { state, dispatch, data, resolve } = useApp();
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
   const meDays = useMemo(() => simTeamDays(sim.me, seats, data.schedule, resolve), [sim.me, seats, data.schedule, resolve]);
   const oppDays = useMemo(() => simTeamDays(sim.opponent, seats, data.schedule, resolve), [sim.opponent, seats, data.schedule, resolve]);
@@ -63,6 +66,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
   const logs = useGameLogs(nhlIds);
   const loaded = rater.ready && logs.ready && rate.ready;
 
+  // The working matchup's own manual projection edits (PP-001): they belong to this scenario instance and are read nowhere else in the app.
+  const edits = state.matchup.projections;
   const input = (days: TeamDay[]): TeamScoreInput => ({
     days,
     logs: new Map(ids.map((id) => [id, nhlOf(id) !== undefined ? logs.logOf(nhlOf(id)!) : undefined])),
@@ -70,6 +75,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
     goalieRates: new Map(ids.map((id) => [id, goalieOf(nhlOf(id))])),
     isDefenseman: (id) => isDefenseman(nhlOf(id)),
     isGoalie: (id) => resolve(id)?.positions.every((p) => p === 'G') ?? false,
+    ...(edits ? { edited: (id: string, gameId: string, category: string) => projectionEdit(edits, id, gameId, category) } : {}),
   });
   const calc = useMemo(() => {
     if (!loaded) return null;
@@ -80,10 +86,52 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
       out: new Set(board.skaters.filter((r) => r.opponent.missing.length > 0 && r.opponent.final !== null).map((r) => r.id)),
       in: new Set(board.skaters.filter((r) => r.me.missing.length > 0 && r.me.final !== null).map((r) => r.id)),
     };
-    return { board, partial, notes: coverageNotes(board, partial, (id) => (resolve(id)?.positions.every((p) => p === 'G') ? goalieOf(nhlOf(id)) : rateOf(nhlOf(id))) !== undefined, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
-  }, [loaded, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { me, opponent, board, partial, notes: coverageNotes(board, partial, (id) => (resolve(id)?.positions.every((p) => p === 'G') ? goalieOf(nhlOf(id)) : rateOf(nhlOf(id))) !== undefined, (id) => resolve(id)?.name ?? id), mine: playerContributions(me, gamesThrough, state.scoring.skater), theirs: playerContributions(opponent, gamesThrough, state.scoring.skater) };
+  }, [loaded, edits, gamesThrough, meDays, oppDays, state.scoring, logs, rate.basis, rate.customDays, rate.from, rate.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const oppName = sim.opponentName?.trim() || 'Opponent';
+
+  // The skater whose projected games are open, with the scenario instance they were opened from: every edit is sent with that owner, and the view closes if the working matchup becomes another one.
+  const owner = matchupOwner(state.matchup);
+  const [editing, setEditing] = useState<{ owner: string; id: string; side: 'in' | 'out'; scrollY: number } | null>(null);
+  const editor = editing && editing.owner === owner ? editing : null;
+  const returning = useRef<typeof editing>(null);
+  const openProjections = (id: string, side: 'in' | 'out') => {
+    const draft = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    if (!owner) dispatch({ type: 'matchupDraft', id: draft }); // an unsaved matchup gets its own identity first
+    setEditing({ owner: owner ?? matchupOwner({ draftId: draft })!, id, side, scrollY: window.scrollY });
+  };
+  useEffect(() => {
+    if (editing && !editor) setEditing(null);
+  }, [editing, editor]);
+  useEffect(() => {
+    const from = returning.current;
+    if (editor || !from) return;
+    returning.current = null;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = from.scrollY;
+    [...document.querySelectorAll<HTMLElement>(`#mp-breakdown .pp-${from.side} [data-projections]`)].find((e) => e.dataset.projections === from.id)?.focus({ preventScroll: true });
+  }, [editor]);
+  if (editor) {
+    const pl = resolve(editor.id);
+    const saved = state.matchup.scenarioId ? state.matchupScenarios.find((x) => x.id === state.matchup.scenarioId)?.name : undefined;
+    return (
+      <div className="stack mp-results">
+        <MatchupProjections
+          key={`${editor.owner}|${editor.side}|${editor.id}`}
+          player={pl?.name ?? editor.id}
+          context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${editor.side === 'in' ? `You vs ${oppName}` : `${oppName} vs You`}`}
+          scenario={`${formatRange(sim.period.start, sim.period.end)} · ${saved ?? 'Unsaved matchup'}`}
+          games={calc && projectedGames(editor.side === 'in' ? calc.me : calc.opponent, gamesThrough, state.scoring.skater, editor.id)}
+          opponentOf={(g) => (pl && teamOnDate(pl, g.date) === g.game.away ? `@ ${g.game.home}` : `vs ${g.game.away}`)}
+          onSave={(gameId, category, value) => dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, category, value })}
+          onBack={() => {
+            returning.current = editor;
+            setEditing(null);
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div className="stack trade-lab tl-results mp-results">
       {periodBar}
@@ -134,7 +182,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
@@ -188,6 +236,12 @@ function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | unde
   if (kind === 'average') return `${fmt(id, kind, c.final)} per game`;
   const f = (x: number | null) => fmt(id, kind, x);
   if (p.remainingGames === 0) return f(c.toDate);
+  if (c.edited) {
+    // Edited games count their own values; the rest keep the rate.
+    const rest = c.rate === null ? 0 : p.remainingGames - c.edited.games;
+    const parts = [...(p.actualGames === 0 && c.toDate === 0 ? [] : [f(c.toDate)]), ...(rest > 0 ? [`${formatValue(id, c.rate!, 'rate')} × ${rest}`] : []), formatValue(id, c.edited.sum, 'rate')];
+    return parts.length === 1 ? f(c.final) : `${parts.join(' + ')} = ${f(c.final)}`;
+  }
   if (c.rate === null || c.remaining === null) return 'n/a';
   const part = `${formatValue(id, c.rate, 'rate')} × ${p.remainingGames}`;
   return p.actualGames === 0 && c.toDate === 0 ? `${part} = ${f(c.final)}` : `${f(c.toDate)} + ${part} = ${f(c.final)}`;
@@ -213,7 +267,7 @@ function goalieCalc(g: Scoreboard['goalies'][number], line: GoalieLine, basis: '
  * Category Breakdown: pick a category (from the scoreboard's labels or here), then see each team's players in it. Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
@@ -234,11 +288,18 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, s
             {lines.map((p) => {
               const pl = resolve(p.id);
               return (
-                <li key={p.id} className="pp-line">
+                <li key={p.id} className={`pp-line${p.remainingGames > 0 ? ' mp-open-line' : ''}`}>
                   <span className="pp-name">
                     <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> <span className="small muted">{gamesText(p)}</span>
                   </span>
-                  <span className={`pp-calc${p.categories[r.id]!.final === null ? ' muted' : ''}`}>{calcText(r.id, r.kind, p.categories[r.id], p)}</span>
+                  <span className={`pp-calc${p.categories[r.id]!.final === null ? ' muted' : ''}${p.categories[r.id]!.edited ? ' mp-edited' : ''}`}>
+                    {p.remainingGames > 0 ? (
+                      // The button's hit area is the whole row (styles.css `.mp-open`), under the name's own button.
+                      <button type="button" className="mp-open" data-projections={p.id} aria-label={`Projected games for ${pl?.name ?? p.id}`} onClick={() => onOpenPlayer(p.id, kind)}>{calcText(r.id, r.kind, p.categories[r.id], p)}</button>
+                    ) : (
+                      calcText(r.id, r.kind, p.categories[r.id], p)
+                    )}
+                  </span>
                 </li>
               );
             })}

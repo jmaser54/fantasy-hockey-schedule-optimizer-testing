@@ -17,7 +17,7 @@ import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCatego
 import type { TeamDay } from './matchupLineup.ts';
 import type { GoalieSample } from './productionRate.ts';
 import { windowedGoalieLine } from './windowStats.ts';
-import type { ISODate } from './types.ts';
+import type { Game, ISODate } from './types.ts';
 
 type N = number | null;
 const addN = (a: N, b: N): N => (a === null || b === null ? null : a + b);
@@ -32,6 +32,8 @@ export interface TeamScoreInput {
   goalieRates: ReadonlyMap<string, GoalieSample | undefined>;
   isDefenseman: (id: string) => boolean;
   isGoalie: (id: string) => boolean;
+  /** The scenario's manual value for one projected game (PP-001), in place of the rate for that game and category only. Absent, or undefined: the rate. */
+  edited?: (playerId: string, gameId: string, category: string) => number | undefined;
 }
 
 export interface ScoreInput {
@@ -59,6 +61,8 @@ interface PlayerAcc {
   comps: Comps | null; // null: a night of his was unavailable
   actualGames: number;
   remainingGames: number;
+  /** The games behind `remainingGames`, in date order. */
+  remaining: { date: ISODate; game: Game }[];
 }
 
 /** A skater's actual components over the covered nights, and his remaining seated games. */
@@ -67,7 +71,7 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
   const get = (id: string) => {
     let a = acc.get(id);
     // Every component starts at a real 0, hat tricks included (2026-12-18): a skater with no played game yet has scored no hat trick, so his actual part is 0, never "unavailable".
-    if (!a) acc.set(id, (a = { comps: { ...Object.fromEntries(GAMELOG_SKATER_VALUES.map((k) => [k, 0])), hat: 0 }, actualGames: 0, remainingGames: 0 }));
+    if (!a) acc.set(id, (a = { comps: { ...Object.fromEntries(GAMELOG_SKATER_VALUES.map((k) => [k, 0])), hat: 0 }, actualGames: 0, remainingGames: 0, remaining: [] }));
     return a;
   };
   for (const day of team.days) {
@@ -78,6 +82,7 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
       const a = get(playerId);
       if (through === null || day.date > through) {
         a.remainingGames++;
+        a.remaining.push({ date: day.date, game: status.game });
         continue;
       }
       const log = team.logs.get(playerId);
@@ -102,6 +107,18 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
     }
   }
   return acc;
+}
+
+/**
+ * One skater's projected part of a category: his rate for every remaining game, except the games the user has edited, which count their edited value. `games` is how many of them have a value
+ * (all, unless he has no rate); `sum` is null when none has. Without edits this is exactly rate x remaining games.
+ */
+function projectedPart(team: TeamScoreInput, pid: string, a: PlayerAcc, id: string, per: N): { sum: N; games: number; edited: { games: number; sum: number } | null } {
+  const values = team.edited ? a.remaining.flatMap((r) => team.edited!(pid, r.game.id, id) ?? []) : [];
+  if (values.length === 0) return per === null ? { sum: null, games: 0, edited: null } : { sum: per * a.remainingGames, games: a.remainingGames, edited: null };
+  const sum = values.reduce((t, v) => t + v, 0);
+  const rest = a.remainingGames - values.length;
+  return { sum: per === null || rest === 0 ? sum : per * rest + sum, games: per === null ? values.length : a.remainingGames, edited: { games: values.length, sum } };
 }
 
 /**
@@ -132,9 +149,10 @@ function skaterCategory(id: string, team: TeamScoreInput, acc: Map<string, Playe
     if (a.remainingGames > 0) {
       remainingAsked++;
       const per = perGameValue(id, team.rates.get(pid), d);
-      if (per === null) gap = true;
-      else {
-        remaining += per * a.remainingGames;
+      const p = projectedPart(team, pid, a, id, per);
+      if (p.games < a.remainingGames) gap = true;
+      if (p.sum !== null) {
+        remaining += p.sum;
         remainingHave++;
       }
     }
@@ -162,10 +180,11 @@ function atoiCategory(team: TeamScoreInput, acc: Map<string, PlayerAcc>): TeamCa
     }
     if (a.remainingGames > 0) {
       const per = perGameValue('atoi', team.rates.get(pid), team.isDefenseman(pid));
-      if (per === null) gap = true;
-      else {
-        remainingSec += per * a.remainingGames;
-        remainingGames += a.remainingGames;
+      const p = projectedPart(team, pid, a, 'atoi', per);
+      if (p.games < a.remainingGames) gap = true;
+      if (p.sum !== null) {
+        remainingSec += p.sum;
+        remainingGames += p.games;
       }
     }
     if (gap) missing.push(pid);
@@ -378,6 +397,8 @@ export interface CategoryShare {
   final: N;
   /** Per-game rate behind `remaining` (ATOI: seconds per game, in which case toDate and final are his own average). */
   rate: N;
+  /** The remaining games whose value the user edited, and their sum (inside `remaining`). Absent: none. */
+  edited?: { games: number; sum: number };
 }
 export interface PlayerContribution {
   id: string;
@@ -402,17 +423,33 @@ export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate 
       const rate = perGameValue(cat, team.rates.get(id), d);
       if (traits.average) {
         const toDate = a.comps === null ? null : a.actualGames > 0 ? (a.comps.toi ?? 0) / a.actualGames : null;
-        const total = a.comps === null || (a.remainingGames > 0 && rate === null) ? null : (a.comps.toi ?? 0) + (rate ?? 0) * a.remainingGames;
-        const games = a.actualGames + a.remainingGames;
-        categories[cat] = { toDate, remaining: a.remainingGames > 0 ? rate : null, final: total === null || games === 0 ? null : total / games, rate };
+        const p = projectedPart(team, id, a, cat, rate);
+        const total = a.comps === null || (a.remainingGames > 0 && p.sum === null) ? null : (a.comps.toi ?? 0) + (p.sum ?? 0);
+        const games = a.actualGames + p.games;
+        categories[cat] = { toDate, remaining: a.remainingGames === 0 ? null : p.edited ? p.sum! / p.games : rate, final: total === null || games === 0 ? null : total / games, rate, ...(p.edited ? { edited: p.edited } : {}) };
         continue;
       }
       const toDate = a.comps === null ? null : categoryTotal(cat, a.comps, d);
-      const remaining = a.remainingGames === 0 ? 0 : rate === null ? null : rate * a.remainingGames;
-      categories[cat] = { toDate, remaining, final: addN(toDate, remaining), rate };
+      const p = projectedPart(team, id, a, cat, rate);
+      const remaining = a.remainingGames === 0 ? 0 : p.sum;
+      categories[cat] = { toDate, remaining, final: addN(toDate, remaining), rate, ...(p.edited ? { edited: p.edited } : {}) };
     }
     return { id, actualGames: a.actualGames, remainingGames: a.remainingGames, categories };
   });
+}
+
+/** One projected game of a skater: the original projection of each category (his rate; null when he has none) and the user's edited value where there is one. */
+export interface ProjectedGame {
+  date: ISODate;
+  game: Game;
+  categories: { id: string; original: N; edited: number | undefined }[];
+}
+
+/** The games behind a skater's projection, in date order: the ones he is in the lineup for after `gamesThrough`, by the same attribution as `playerContributions`. Played games are never here. */
+export function projectedGames(team: TeamScoreInput, gamesThrough: ISODate | null, skaterCategories: readonly string[], playerId: string): ProjectedGame[] {
+  const d = team.isDefenseman(playerId);
+  const original = skaterCategories.filter((id) => categoryTraits(id)).map((id) => ({ id, original: perGameValue(id, team.rates.get(playerId), d) }));
+  return (accumulate(team, gamesThrough).get(playerId)?.remaining ?? []).map(({ date, game }) => ({ date, game, categories: original.map((c) => ({ ...c, edited: team.edited?.(playerId, game.id, c.id) })) }));
 }
 
 /**

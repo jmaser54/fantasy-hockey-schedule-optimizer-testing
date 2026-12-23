@@ -1393,6 +1393,60 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
 
+/* Manual projection edits (PP-001, 2026-12-23). A skater's breakdown row opens his projected games: the calculation is the button and its ::after covers the row; the name stays above it (Player Card). */
+.mp-open-line { position: relative; padding: 4px 18px 4px 6px; margin: 0 -6px; border-radius: 6px; }
+.mp-open-line .name-link { position: relative; z-index: 1; }
+.mp-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: inherit; }
+.mp-open::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.mp-open:focus-visible { outline: none; }
+.mp-open:focus-visible::after { outline: 2px solid var(--accent); }
+.mp-open-line::after { content: '›'; position: absolute; right: 6px; top: 50%; transform: translateY(-54%); color: var(--muted); font-size: 15px; line-height: 1; pointer-events: none; }
+@media (hover: hover) { .mp-open-line:hover { background: var(--surface-2); } }
+@media (hover: none) { .mp-open-line { padding-top: 8px; padding-bottom: 8px; } }
+.mp-edited { color: var(--accent); }
+
+/* Matchup Projections: one skater's projected games, each a section of three-column statistic tiles. Its own look on the site's palette; every rule is scoped to .mpj. */
+.mpj { width: 100%; max-width: 640px; margin: 0 auto; display: grid; gap: 10px; scroll-margin-top: 56px; }
+.mpj button { font: inherit; }
+.mpj-back { justify-self: start; border: 0; background: none; padding: 8px 10px 8px 0; color: var(--accent); font-weight: 600; }
+.mpj-head { padding-bottom: 6px; }
+.mpj-head h2 { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); outline: none; }
+.mpj-player { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; margin-bottom: 4px; }
+.mpj-context { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.mpj-game { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.mpj-game h3 { margin: 0; font-size: inherit; }
+.mpj .mpj-game-head { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 48px; padding: 13px 14px; border: 0; background: none; text-align: left; font-weight: 400; }
+.mpj-date { font-weight: 650; font-size: 15px; }
+.mpj-opp { color: var(--muted); font-size: 14px; }
+.mpj-count { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--accent); }
+.mpj-chev { align-self: center; flex: none; margin-left: auto; color: var(--muted); transition: transform 0.16s ease; }
+.mpj-count + .mpj-chev { margin-left: 0; }
+.mpj-game.open .mpj-chev { transform: rotate(180deg); }
+.mpj-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 10px 10px; }
+.mpj-grid[hidden] { display: none; }
+.mpj-tile { position: relative; min-width: 0; min-height: 76px; border-radius: 10px; background: var(--bg); }
+.mpj .mpj-open { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; width: 100%; height: 100%; padding: 9px 10px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+.mpj-name { font-size: 11.5px; line-height: 1.25; font-weight: 500; color: var(--muted); overflow-wrap: break-word; }
+.mpj-value { font-size: 23px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.mpj-value > span { border-bottom: 1.5px dotted color-mix(in srgb, var(--muted) 45%, transparent); } /* the one sign that a number can be edited */
+.mpj-value.none { color: var(--muted); font-size: 17px; font-weight: 500; }
+@media (hover: hover) { .mpj-open:hover { background: var(--accent-soft) !important; } .mpj-open:hover .mpj-value > span { border-bottom-color: var(--accent); } }
+.mpj :is(.mpj-open, .mpj-game-head, .mpj-restore, .mpj-back, .mpj-save, .mpj-cancel):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mpj-tile.edited { background: var(--accent-soft); }
+.mpj-tile.edited .mpj-value { color: var(--accent); }
+.mpj .mpj-restore { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 34px; height: 36px; padding: 0; border: 0; background: none; color: var(--accent); border-radius: 10px; }
+.mpj-tile.editing { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; padding: 9px 7px 7px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.mpj-tile.editing .mpj-name { padding: 0 3px; }
+.mpj-tile input { width: 100%; min-width: 0; height: 32px; padding: 0 3px; border: 0; border-bottom: 1.5px solid var(--accent); border-radius: 0; background: none; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; outline: none; }
+.mpj-tile input[aria-invalid] { border-bottom-color: var(--bad); }
+.mpj-actions { display: flex; gap: 4px; }
+.mpj-actions button { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 4px; border: 0; border-radius: 7px; font-size: 12px !important; font-weight: 600 !important; }
+.mpj-save { background: var(--accent); color: #fff; }
+.mpj-save:disabled { opacity: 0.45; cursor: default; }
+.mpj-cancel { background: none; color: var(--muted); }
+@media (min-width: 640px) { .mpj-grid { gap: 8px; padding: 0 14px 14px; } .mpj .mpj-open { padding: 11px 13px 10px; } .mpj-tile { min-height: 84px; } .mpj .mpj-game-head { padding-left: 18px; padding-right: 18px; } .mpj-name { font-size: 12.5px; } .mpj-value { font-size: 26px; } }
+@media (prefers-reduced-motion: reduce) { .mpj-chev { transition: none; } }
+
 /* Stats Normalizer windows (2026-12-10): the Last X days / Custom range inputs sit beside the Season select. */
 .bench-window { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .bench-window input[type='number'] { width: 72px; box-sizing: border-box; height: 32px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
