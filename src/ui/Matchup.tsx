@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { easternToday } from '../domain/dates.ts';
+import { STORAGE_KEY } from '../state/appState.ts';
 import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
 import { blockedMatchupSide, correctFirstText, overLimit } from '../domain/rosterResolve.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
@@ -34,6 +35,25 @@ const STAGES: { id: Stage; label: string }[] = [
   { id: 'results', label: 'Matchup Projections' },
 ];
 
+/** The stage a browser refresh returns to (2026-12-23): view state for this browser tab only, never part of the saved matchup or a scenario. Storage may be refused; the default stage then opens. */
+const STAGE_KEY = `${STORAGE_KEY}:matchup-stage`;
+function rememberedStage(): Stage | undefined {
+  try {
+    const v = globalThis.sessionStorage?.getItem(STAGE_KEY);
+    return STAGES.find((s) => s.id === v)?.id;
+  } catch {
+    return undefined;
+  }
+}
+function rememberStage(stage: Stage | null) {
+  try {
+    if (stage) globalThis.sessionStorage?.setItem(STAGE_KEY, stage);
+    else globalThis.sessionStorage?.removeItem(STAGE_KEY);
+  } catch {
+    /* not remembered */
+  }
+}
+
 /**
  * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
  * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
@@ -42,11 +62,17 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
-  // Opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
-  const [stageRaw, setStage] = useState<Stage>(() => (sim ? 'results' : 'roster'));
+  // A refresh returns to the stage the user was on; otherwise opens on the last simulated matchup (2026-12-10), else on the opponent's roster.
+  const [stageRaw, setStage] = useState<Stage>(() => {
+    const kept = rememberedStage();
+    return kept && (kept !== 'results' || sim) ? kept : sim ? 'results' : 'roster';
+  });
   // A working roster left over the league's limit by an import (2026-12-22) keeps the user on Rosters, on that team, until Drop / Move to IR make it fit: no Lineups, Results or other team (also after a reload).
   const lock = blockedMatchupSide(state.matchup, state.league, easternToday());
   const stage: Stage = lock ? 'roster' : stageRaw;
+  useEffect(() => rememberStage(stage), [stage]);
+  // Leaving the planner inside the app forgets it (a refresh does not run this), so coming back opens the default.
+  useEffect(() => () => rememberStage(null), []);
   // The team shown on Rosters and Lineups (one switch for both pages, so the choice carries across them); each side's edits live in `state.matchup`, so switching loses nothing.
   const [sideRaw, setSide] = useState<TeamKey>('opponent');
   const side: TeamKey = lock ?? sideRaw;
