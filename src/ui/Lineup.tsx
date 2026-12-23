@@ -271,11 +271,13 @@ export function FitSummary({ window: w, owner }: { window: Window; owner: string
  * your-changes bar; shown once above both views) or, with part="calendar", the day calendar (Set Lineup's day picker).
  */
 export function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: Window; date?: ISODate; onDate: (d: ISODate) => void; part: 'summary' | 'calendar'; switcher?: ReactNode }) {
-  const { days, summarizeWindow, lineupPlayers, bookPlayers, rosterOn, dispatch } = useApp();
+  const { days, summarizeWindow, lineupPlayers, bookPlayers, rosterOn, dispatch, team } = useApp();
   const seats = useSeats();
   const summary = summarizeWindow(w);
   const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
-  const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), rosterOn ?? lineupPlayers, seats), [w.dates, days, lineupPlayers, rosterOn, seats]);
+  // A matchup team's days are read with that team's own roster (2026-12-23): the saved My Team's `rosterOn` may lack a player of the working roster shown.
+  const dayRoster = team?.rosterOn ?? rosterOn ?? lineupPlayers;
+  const perDay = useMemo(() => summarizeDays(w.dates.map((d) => days.get(d)!).filter(Boolean), dayRoster, seats), [w.dates, days, dayRoster, seats]);
   const byDate = new Map(perDay.map((d) => [d.date, d]));
   const manualDates = perDay.filter((d) => d.manual).map((d) => d.date);
   // Calendar rows Monday–Sunday covering the period; dates outside it stay blank (e.g. gaps between rounds).
