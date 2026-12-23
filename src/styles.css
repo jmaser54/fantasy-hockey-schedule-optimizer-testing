@@ -479,7 +479,7 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
 .option-btn.gain { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
 .option-btn.lose { color: var(--bad); }
 .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-/* Matchup Planner's move list (2026-12-22): position, who holds it, that player's game. The filled chip is where the player is now. */
+/* Matchup Planner's move list (2026-12-22): position, who holds it, that player's game. The tinted chip is where the player is now. */
 .lu-dests { display: flex; flex-direction: column; }
 .lu-dest { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; }
 .lu-dest:last-child { border-bottom: 0; }
@@ -488,6 +488,21 @@ button.lu-dest:hover { background: var(--surface-2); }
 button.lu-dest .lu-empty { font-style: normal; }
 .lu-dest-now { background: var(--accent-soft); }
 .lu-dest-now .lu-pos { background: var(--accent); color: var(--surface); }
+/* Matchup Planner position controls (owner direction 2026-12-23): compact, slightly raised buttons. Looks only: the row is still the button, and the name inside it opens the Player Card. Games Optimizer keeps
+   its flat chips. A slot nobody on the roster can fill is not a control, so it is a flat gray chip. The column takes 2px from the gap, so names keep their width on phones. */
+.mp { --pos-edge: color-mix(in srgb, var(--muted) 78%, var(--surface)); }
+.mp .lu-main { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 6px; }
+.mp .lu-row.lu-noone { grid-template-columns: 44px minmax(0, 1fr); column-gap: 6px; }
+.mp div.lu-noone .lu-pos { min-width: 44px; background: var(--surface-2); color: var(--muted); }
+.mp :is(.lu-main, .lu-fill, .lu-dest) .lu-pos {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 44px; min-height: 26px; padding: 0 2px; line-height: 1;
+  border: 1px solid var(--pos-edge); background: var(--surface-2); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgb(15 23 42 / 18%);
+}
+.mp :is(.lu-main, .lu-fill) .lu-pos::after { content: ''; flex: none; width: 4px; height: 4px; margin-top: -2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+@media (hover: hover) { .mp :is(.lu-main, .lu-fill, button.lu-dest):hover .lu-pos { border-color: var(--muted); } }
+.mp :is(.lu-main:not(:has(.name-link:active)), .lu-fill, button.lu-dest):active .lu-pos { border-color: var(--text); background: color-mix(in srgb, var(--muted) 28%, var(--surface)); box-shadow: inset 0 1px 2px rgb(15 23 42 / 25%); transform: translateY(1px); }
+/* Where the player is now: a stronger border and a light tint, not raised (it is not a choice). */
+.mp .lu-dest-now .lu-pos { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); box-shadow: none; }
 .sheet-day { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .trade-list, .change-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .trade-list .gain, .gain-text { color: var(--good); }
