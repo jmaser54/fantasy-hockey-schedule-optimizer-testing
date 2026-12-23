@@ -3,14 +3,14 @@
  *
  * An edit is one number for one player, in one projected game, in one skater category. Edits live only inside the `MatchupState` they were made in (`matchup.projections`), never in a shared or
  * global place: a saved scenario holds its own deep copy (matchupScenarios.ts), so two scenarios can never share one. Only the edited number is stored; the original projection is always
- * calculated (rate x one game), so removing an edit restores it. Only a statistic that is an input of the league can be given one (`editPlan`, derivedStats.ts); an edit left from other League Settings stays stored without effect. ATOI is stored in seconds, like the projection.
+ * calculated (rate x one game), so removing an edit restores it. Only a statistic that is an input of the league can be given one (`editPlan`, derivedStats.ts); see `settleProjections` for one left from other League Settings. ATOI is stored in seconds, like the projection.
  *
  * Every edit names the scenario instance it was made in (`matchupOwner`); the reducer refuses one whose owner is not the working matchup's.
  *
  * Pure: no storage, no React.
  */
 
-import { isEditableCategory } from '../domain/derivedStats.ts';
+import { editPlan, isEditableCategory, SPLIT } from '../domain/derivedStats.ts';
 
 /** player id → NHL game id → category id → the edited per-game value. Never holds an empty object, so "no edits" always compares equal. */
 export type ProjectionEdits = Record<string, Record<string, Record<string, number>>>;
@@ -35,6 +35,32 @@ export function setProjectionEdit(edits: ProjectionEdits | undefined, playerId: 
   return Object.keys(next).length ? next : undefined;
 }
 
+/** The archive key of an edit that was replaced: the number is kept in the save but is never read, shown or applied again. */
+const archived = (category: string) => `old:${category}`;
+
+/**
+ * Goals (or Assists) and its even-strength, power-play and short-handed parts are two ways of setting the same thing, so a game keeps at most one of them. A stored total is archived when the league
+ * calculates it from its parts, or when the game has an edit of one of them: it can never come back by itself when League Settings change again. Part edits are left as they are. The same object
+ * when there is nothing to do. Run on every saved scenario and the working matchup when the scoring categories change and on load.
+ */
+export function settleProjections(edits: ProjectionEdits | undefined, scored: readonly string[]): ProjectionEdits | undefined {
+  const { split } = editPlan(scored, true);
+  let out = edits;
+  for (const [player, games] of Object.entries(edits ?? {})) {
+    for (const [game, cats] of Object.entries(games)) {
+      for (const total of ['g', 'a'] as const) if (split[total] || SPLIT[total]!.some((p) => Object.hasOwn(cats, p))) out = archive(out, player, game, total);
+    }
+  }
+  return out;
+}
+function archive(edits: ProjectionEdits | undefined, player: string, game: string, category: string): ProjectionEdits | undefined {
+  const value = projectionEdit(edits, player, game, category);
+  return value === undefined ? edits : setProjectionEdit(setProjectionEdit(edits, player, game, category, null), player, game, archived(category), value);
+}
+/** The user sets a total: part edits left in that game from other League Settings are replaced by it, so they are archived. */
+export const replaceParts = (edits: ProjectionEdits | undefined, player: string, game: string, category: string): ProjectionEdits | undefined =>
+  category === 'g' || category === 'a' ? SPLIT[category]!.reduce((e, p) => archive(e, player, game, p), edits) : edits;
+
 /** One player id rewritten. If both ids have an edit for the same value, the one already under the new id is kept. */
 export function renameProjectionPlayer(edits: ProjectionEdits, from: string, to: string): ProjectionEdits {
   const moved = own(edits, from);
@@ -53,7 +79,7 @@ export function loadProjectionEdits(v: unknown): ProjectionEdits | undefined {
     if (!player || !isObj(games)) continue;
     for (const [game, cats] of Object.entries(games)) {
       if (!game || !isObj(cats)) continue;
-      for (const [cat, x] of Object.entries(cats)) if (isEditableCategory(cat) && typeof x === 'number' && Number.isFinite(x)) out = setProjectionEdit(out, player, game, cat, x);
+      for (const [cat, x] of Object.entries(cats)) if (isEditableCategory(cat.replace(/^old:/, '')) && typeof x === 'number' && Number.isFinite(x)) out = setProjectionEdit(out, player, game, cat, x);
     }
   }
   return out;

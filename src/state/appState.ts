@@ -11,7 +11,7 @@ import {
   type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { editPlan } from '../domain/derivedStats.ts';
-import { matchupOwner, projectionEdit, setProjectionEdit } from './projectionEdits.ts';
+import { matchupOwner, projectionEdit, replaceParts, setProjectionEdit, settleProjections } from './projectionEdits.ts';
 import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -364,7 +364,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       // Roster and lineups are kept; conflicts are reported for the user to resolve.
       return { ...state, league: action.league };
     case 'setScoring':
-      return { ...state, scoring: action.scoring };
+      return settleEdits({ ...state, scoring: action.scoring });
     case 'setEligibility':
       return { ...state, eligibility: action.eligibility };
     case 'setInjuryOverrides':
@@ -631,7 +631,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (action.owner !== matchupOwner(state.matchup) || (action.value !== null && (!Number.isFinite(action.value) || !editPlan(state.scoring.skater, true).inputs.has(action.category)))) return state;
       if (projectionEdit(state.matchup.projections, action.playerId, action.gameId, action.category) === (action.value ?? undefined)) return state;
       const { projections: old, ...rest } = state.matchup;
-      const projections = setProjectionEdit(old, action.playerId, action.gameId, action.category, action.value);
+      const projections = setProjectionEdit(action.value === null ? old : replaceParts(old, action.playerId, action.gameId, action.category), action.playerId, action.gameId, action.category, action.value);
       return { ...state, matchup: projections ? { ...rest, projections } : rest };
     }
     case 'matchupNew':
@@ -689,6 +689,15 @@ export function baseReducer(state: AppState, action: Action): AppState {
  * saved-state test helper written before Batch 2; it is treated as an import. `Action`, and so every UI dispatch, requires `source: 'import'` (checked by `rosterEventSources.test.ts` and `tsc`).
  */
 export type UntaggedAddPlayers = { type: 'addPlayers'; ids: string[]; date?: ISODate; source?: undefined };
+
+/** Every matchup's manual projection edits brought in line with the league's scoring categories (projectionEdits.ts `settleProjections`). */
+function settleEdits(state: AppState): AppState {
+  const settle = (m: MatchupState): MatchupState => {
+    const projections = settleProjections(m.projections, state.scoring.skater);
+    return projections === m.projections ? m : { ...m, projections };
+  };
+  return { ...state, matchup: settle(state.matchup), matchupScenarios: state.matchupScenarios.map((s) => { const matchup = settle(s.matchup); return matchup === s.matchup ? s : { ...s, matchup }; }) };
+}
 
 export function reducer(state: AppState, input: Action | UntaggedAddPlayers): AppState {
   const action = input as Action;
@@ -884,6 +893,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // The saved scenarios (2026-12-23): a versioned collection `{ v, items }`; an older save has none, and a bare array (an unversioned draft) is read as the same items.
   state.matchupScenarios = loadScenarios(data.matchupScenarios, (v) => loadMatchup(v, { roster: loadRoster, manual: loadManual }, {}));
+  Object.assign(state, settleEdits(state));
   // A link to a scenario that is not there (deleted in another tab, or dropped as unreadable) is removed: the working matchup is then simply not saved.
   if (state.matchup.scenarioId && !state.matchupScenarios.some((s) => s.id === state.matchup.scenarioId)) {
     const { scenarioId: _link, ...matchup } = state.matchup;

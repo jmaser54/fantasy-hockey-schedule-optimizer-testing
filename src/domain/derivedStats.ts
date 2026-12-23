@@ -23,7 +23,7 @@ const DERIVED: Readonly<Record<string, readonly string[]>> = {
   def: ['g', 'a'], // a defenseman's points; always 0 for a forward
 };
 /** Goals and Assists by game situation. EVG and EVA exist only here: they are not league categories. */
-const SPLIT: Readonly<Record<string, readonly string[]>> = { g: ['evg', 'ppg', 'shg'], a: ['eva', 'ppa', 'sha'] };
+export const SPLIT: Readonly<Record<string, readonly string[]>> = { g: ['evg', 'ppg', 'shg'], a: ['eva', 'ppa', 'sha'] };
 const PARTS = [...SPLIT.g!, ...SPLIT.a!];
 
 /** The categories one is always the sum of; null when it can be an input. */
@@ -94,11 +94,14 @@ export function evenStrength(total: number | null, pp: number | null, sh: number
 
 /**
  * One game's value of any statistic with the user's edits applied, or undefined when they do not change it. `original` is the unedited projection (EVG / EVA included); `edited` the stored value.
- * A stored value counts only while it is an input of this league: one left from other League Settings is kept but has no effect, so a total and its parts can never both be set.
+ * A stored value counts when it belongs to the league's model: Goals (Assists) itself, or its parts, never both. That includes a part the league does not show (EVG in a league that scores only PPP):
+ * the total behind the GWG / HAT limits is always the sum of the parts as edited.
  */
 export function gameValue(id: string, plan: EditPlan, original: (id: string) => number | null, edited: (id: string) => number | undefined, defenseman: boolean): number | undefined {
-  if (!plan.inputs.has(id) && partsOf(id)) return derivedValue(id, original, (p) => gameValue(p, plan, original, edited, defenseman), defenseman);
-  const own = plan.inputs.has(id) ? edited(id) : undefined;
+  const split = id === 'g' || id === 'a' ? plan.split[id] : false;
+  if (split || derivedParts(id)) return derivedValue(id, original, (p) => gameValue(p, plan, original, edited, defenseman), defenseman);
+  const outside = (!plan.split.g && SPLIT.g!.includes(id)) || (!plan.split.a && SPLIT.a!.includes(id));
+  const own = outside ? undefined : edited(id);
   if (id !== 'gwg' && id !== 'hat') return own;
   const goals = gameValue('g', plan, original, edited, defenseman);
   const v = own ?? original(id);

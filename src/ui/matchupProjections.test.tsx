@@ -403,6 +403,7 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
     click(AARON);
     return m;
   };
+  const score = (s: AppState, ...skater: string[]) => run(s, { type: 'setScoring', scoring: { ...s.scoring, skater: skater as Cats } });
   const shown = () => [...games()[0]!.querySelectorAll<HTMLElement>('.mpj-tile')].map((t) => `${t.dataset.cat}${t.querySelector('.mpj-open') ? '*' : ''}`).join(' ');
   const set = (cat: string, text: string, game = 0) => { type(cat, text, game); saveTile(cat, game); };
   const vals = (...cats: string[]) => cats.map((c) => valueOf(c)).join(' ');
@@ -460,22 +461,101 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
     expect(box.state!.matchup.projections).toBeUndefined();
   });
 
-  it('a total and its parts are never both inputs: the reducer refuses the other, and an edit left from other settings has no effect until they return', () => {
+  it('a total and its parts are never both inputs: the reducer refuses the other', () => {
     const plain = edit(run(base(), draft('d1')), 5);
-    for (const c of ['evg', 'ppg', 'ppp', 'gwg']) expect(edit(plain, 1, G1, c)).toBe(plain);
-    const special = { ...plain, scoring: { ...plain.scoring, skater: ['g', 'a', 'ppp'] as Cats } };
+    for (const c of ['evg', 'ppg', 'ppp', 'gwg', 'old:g']) expect(edit(plain, 1, G1, c)).toBe(plain);
+    const special = score(plain, 'g', 'a', 'ppp');
     expect(edit(special, 9)).toBe(special);
     expect(edit(special, 9, G1, 'a')).toBe(special);
-    expect(edit(special, 1, G1, 'ppg').matchup.projections!.a![G1]).toEqual({ g: 5, ppg: 1 });
-    mount(special);
-    expect(totalOf('G')).toBe('6.0'); // Aaron 1 x 2, not the stored 5
-    click(AARON);
-    expect(vals('g')).toBe('1.00');
-    expect(document.querySelector('.mpj-count')).toBeNull();
-    cleanup();
-    sessionStorage.clear();
-    mount({ ...special, scoring: plain.scoring });
-    expect(totalOf('G')).toBe('10.0');
+  });
+
+  describe('changing the scoring categories (owner 2026-12-23)', () => {
+    it('a Goals or Assists edit the league now calculates is archived in every scenario and never comes back by itself', () => {
+      let s = run(edit(edit(run(base(), draft('d1')), 5), 4, G1, 'a'), save('A'), { type: 'matchupNew' });
+      s = score(run(s, open('A')), 'g', 'a', 'ppp');
+      const kept = { a: { [G1]: { 'old:g': 5, 'old:a': 4 } } }; // the numbers are not discarded
+      expect([s.matchup.projections, of(s, 'A')]).toEqual([kept, kept]);
+      expect(scenarioChanged(s.matchup, undefined, s.matchupScenarios[0]!)).toBe(false);
+      s = deserialize(serialize(s)).state;
+      expect(s.matchup.projections).toEqual(kept);
+      for (const cats of [['g', 'a', 'ppp'], ['g', 'a', 'sog'], ['g', 'ppg'], ['g', 'a', 'sog']]) {
+        s = score(s, ...cats);
+        cleanup();
+        sessionStorage.clear();
+        mount(s);
+        expect(totalOf('G')).toBe('6.0'); // Aaron 1 x 2 + Bruno 2 x 2: the original projection
+        click(AARON);
+        expect(vals('g')).toBe('1.00');
+        expect(document.querySelector('.mpj-count')).toBeNull();
+      }
+      expect(edit(s, 2).matchup.projections!.a![G1]).toEqual({ 'old:g': 5, 'old:a': 4, g: 2 }); // a new edit works as usual
+    });
+
+    it('part edits stay intact through any change and apply again when the parts are used', () => {
+      const parts = { evg: 0, ppg: 1.3, sha: 1.2 };
+      let s = score(run(base(), draft('d1')), 'g', 'a', 'ppp', 'shp');
+      for (const [c, v] of Object.entries(parts)) s = edit(s, v, G1, c);
+      s = run(s, save('A'));
+      for (const cats of [['g', 'a'], ['sog'], ['g', 'ppg'], ['g', 'a', 'ppp', 'shp']]) {
+        s = deserialize(serialize(score(s, ...cats))).state;
+        expect([s.matchup.projections!.a![G1], of(s, 'A')!.a![G1]]).toEqual([parts, parts]);
+      }
+      mount(s);
+      click(AARON);
+      expect(vals('evg', 'ppg', 'shg', 'g', 'a', 'ppp', 'shp')).toBe('0.00 1.30 0.10 1.40 2.50 1.80 1.30');
+    });
+
+    it('while Goals is edited directly, part edits do not count; setting Goals replaces them for that game only', () => {
+      let s = score(run(base(), draft('d1')), 'g', 'ppp');
+      s = score(edit(edit(s, 3, G1, 'ppg'), 2, G2, 'ppg'), 'g', 'a');
+      mount(s);
+      expect(totalOf('G')).toBe('6.0');
+      s = edit(s, 0.5);
+      expect(s.matchup.projections).toEqual({ a: { [G1]: { 'old:ppg': 3, g: 0.5 }, [G2]: { ppg: 2 } } });
+      s = score(s, 'g', 'ppp');
+      expect(s.matchup.projections).toEqual({ a: { [G1]: { 'old:ppg': 3, 'old:g': 0.5 }, [G2]: { ppg: 2 } } });
+    });
+
+    it('a save from before this rule, holding both, keeps the parts and archives the total', () => {
+      const raw = JSON.parse(serialize(edit(run(base(), draft('d1')), 5)));
+      raw.matchup.projections.a[G1].ppg = 1;
+      expect(deserialize(JSON.stringify(raw)).state.matchup.projections).toEqual({ a: { [G1]: { ppg: 1, 'old:g': 5 } } });
+      delete raw.matchup.projections.a[G1].ppg;
+      raw.scoring.skater = ['g', 'ppp'];
+      expect(deserialize(JSON.stringify(raw)).state.matchup.projections).toEqual({ a: { [G1]: { 'old:g': 5 } } });
+    });
+  });
+
+  describe('a league that scores Power-Play Points but not Goals', () => {
+    it('shows GWG and Hat Tricks only when scored, limited by the hidden Goals: even-strength + edited power-play + short-handed', () => {
+      openLeague('ppp');
+      expect(shown()).toBe('ppg* ppa* ppp');
+      cleanup();
+      sessionStorage.clear();
+      openLeague('ppp', 'gwg', 'hat');
+      expect(shown()).toBe('ppg* ppa* ppp gwg* hat*');
+      const max = (cat: string) => {
+        fireEvent.click(tile(cat).querySelector('.mpj-open')!);
+        const text = tile(cat).querySelector('.mpj-max')!.textContent;
+        fireEvent.click(within(tile(cat)).getByRole('button', { name: 'Cancel' }));
+        return text;
+      };
+      expect([max('gwg'), max('hat')]).toEqual(['Max 1', 'Max 0.33']); // 0.6 + 0.3 + 0.1 = 1.0
+      set('ppg', '1.4');
+      set('ppa', '1');
+      expect(vals('ppp')).toBe('2.40');
+      expect([max('gwg'), max('hat')]).toEqual(['Max 1', 'Max 0.7']); // 0.6 + 1.4 + 0.1 = 2.1
+      set('ppg', '0');
+      expect([max('gwg'), max('hat')]).toEqual(['Max 0.7', 'Max 0.23']); // 0.6 + 0 + 0.1 = 0.7, not the original 1.0
+    });
+
+    it('a part edited while Goals was scored still counts in the hidden Goals after Goals is no longer scored', () => {
+      let s = score(run(base(), draft('d1')), 'g', 'ppp', 'gwg');
+      s = score(edit(edit(s, 0, G1, 'evg'), 0.05, G1, 'ppg'), 'ppp', 'gwg');
+      mount(s);
+      click(AARON);
+      expect(vals('gwg')).toBe('0.15'); // 0 + 0.05 + 0.1; original 0.2
+    });
   });
 
   it('missing special-teams data is never guessed: the parts are not offered and the known total stands', () => {
