@@ -156,3 +156,103 @@ describe('Matchup Planner tab after a browser refresh', () => {
     expect(box.state.matchup.me.overrides[D1]!.lineup).toEqual({ 'C#0': 'b' });
   });
 });
+
+/** The team shown (owner request 2026-12-23): remembered with the tab. Matchup Projections shows both teams and has no switch, so there it is the team Rosters and Lineups open on afterwards. */
+describe('Matchup Planner team after a browser refresh', () => {
+  const [MINE, OPP] = ['My Team', 'Rivals FC'] as const;
+  const teamGroup = () => within(screen.getByRole('group', { name: 'Team' }));
+  const pickTeam = (name: string) => fireEvent.click(teamGroup().getByRole('button', { name }));
+  const team = () => [...document.querySelectorAll('.mp-side button[aria-pressed="true"]')].map((b) => b.textContent).join('|');
+  const combos = [MINE, OPP].flatMap((t) => [ROSTERS, LINEUPS].map((p) => [t, p] as const));
+  /** The page itself shows that team's players, not only the pressed button. */
+  const expectShown = (t: string, page: string) => {
+    expect([team(), tab()]).toEqual([t, page]);
+    const text = document.querySelector(page === LINEUPS ? '.lu-starters' : '.mp')!.textContent!;
+    expect(text).toContain(t === MINE ? 'Bruno Baker' : 'Yuri Young');
+    expect(text).not.toContain(t === MINE ? 'Yuri Young' : 'Bruno Baker');
+  };
+
+  it.each(combos)('%s on %s returns to the same team and tab, also a second time', (t, page) => {
+    let box = simulated();
+    go(page);
+    pickTeam(t);
+    box = refresh(box);
+    expectShown(t, page);
+    refresh(box);
+    expectShown(t, page);
+  });
+
+  it.each([MINE, OPP])('%s, then Matchup Projections: a refresh returns to the projections, and Rosters and Lineups open on that team', (t) => {
+    let box = simulated();
+    go(LINEUPS);
+    pickTeam(t);
+    go(RESULTS);
+    box = refresh(box);
+    expect(tab()).toBe(RESULTS);
+    go(LINEUPS);
+    expectShown(t, LINEUPS);
+    go(ROSTERS);
+    expectShown(t, ROSTERS);
+  });
+
+  it('switching teams and tabs keeps working after a refresh, and the last choice is the one restored', () => {
+    let box = simulated();
+    go(LINEUPS);
+    pickTeam(MINE);
+    box = refresh(box);
+    pickTeam(OPP);
+    expectShown(OPP, LINEUPS);
+    go(ROSTERS);
+    pickTeam(MINE);
+    expectShown(MINE, ROSTERS);
+    go(LINEUPS);
+    expectShown(MINE, LINEUPS);
+    pickTeam(OPP);
+    refresh(box);
+    expectShown(OPP, LINEUPS);
+  });
+
+  it('with nothing remembered, after leaving the planner inside the app, and after New Matchup, the default team is the opponent', () => {
+    const box: Partial<HarnessBox> = {};
+    const initial = world();
+    const page = (show: boolean) => <Host initial={initial} box={box} show={show}>{view}</Host>;
+    const r = render(page(true));
+    expect(team()).toBe(OPP);
+    pickTeam(MINE);
+    r.rerender(page(false));
+    r.rerender(page(true));
+    expect(team()).toBe(OPP);
+    pickTeam(MINE);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    refresh(box as HarnessBox);
+    expect(team()).not.toBe(MINE);
+    expect(tab()).toBe(ROSTERS);
+  });
+
+  it('an unknown remembered team opens the default', () => {
+    open(world());
+    pickTeam(MINE);
+    const key = Object.keys(sessionStorage).find((k) => sessionStorage.getItem(k) === 'me')!;
+    cleanup();
+    sessionStorage.setItem(key, 'nonsense');
+    open(world());
+    expect(team()).toBe(OPP);
+  });
+
+  it.each(combos)('an open saved scenario: %s on %s comes back with the whole save unchanged', (t, page) => {
+    let box = simulated();
+    const bar = () => within(screen.getByRole('region', { name: 'Saved scenarios' }));
+    fireEvent.click(bar().getByRole('button', { name: 'Save Scenario' }));
+    fireEvent.change(bar().getByLabelText('Scenario name'), { target: { value: 'Plan A' } });
+    fireEvent.click(bar().getByRole('button', { name: 'Save' }));
+    const saved = serialize(box.state);
+    go(page);
+    pickTeam(t);
+    expect(serialize(box.state)).toBe(saved); // choosing a team or tab writes nothing to the save
+    box = refresh(box);
+    expectShown(t, page);
+    expect(JSON.parse(serialize(box.state))).toEqual(JSON.parse(saved)); // scenarios, saved teams, working copies, opponent and lineups
+    expect(bar().queryByText('Unsaved changes')).toBeNull();
+  });
+});
