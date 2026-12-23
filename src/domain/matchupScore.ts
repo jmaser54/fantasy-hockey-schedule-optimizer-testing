@@ -14,6 +14,9 @@ import { GAMELOG_SKATER_VALUES } from '../data/format.ts';
 import { eachDate } from './dates.ts';
 import { categorySummary, categoryTotal, categoryTraits, perGameValue, type CategorySummary, type Comps, type PlayerLine, type ProjectedRow, type Sample } from './tradeImpact.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
+import { derivedValue, isEditableCategory } from './derivedStats.ts';
+import type { LineupPlayer } from './optimizer.ts';
+import { playerGameOn, type ScheduleIndex } from './schedule.ts';
 import type { TeamDay } from './matchupLineup.ts';
 import type { GoalieSample } from './productionRate.ts';
 import { windowedGoalieLine } from './windowStats.ts';
@@ -32,7 +35,7 @@ export interface TeamScoreInput {
   goalieRates: ReadonlyMap<string, GoalieSample | undefined>;
   isDefenseman: (id: string) => boolean;
   isGoalie: (id: string) => boolean;
-  /** The scenario's manual value for one projected game (PP-001), in place of the rate for that game and category only. Absent, or undefined: the rate. */
+  /** The scenario's manual value for one projected game (PP-001), in place of the rate for that game and category only. Absent, or undefined: the rate. Derived categories follow (`gameEdit`). */
   edited?: (playerId: string, gameId: string, category: string) => number | undefined;
 }
 
@@ -109,12 +112,20 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
   return acc;
 }
 
+/** One projected game's value of a category when the user's edits change it (his own edit, or for a derived category the sum of its edited parts); undefined: the rate stands. */
+function gameEdit(team: TeamScoreInput, pid: string, gameId: string, id: string): number | undefined {
+  if (!team.edited) return undefined;
+  if (isEditableCategory(id)) return team.edited(pid, gameId, id);
+  const d = team.isDefenseman(pid);
+  return derivedValue(id, (part) => perGameValue(part, team.rates.get(pid), d), (part) => team.edited!(pid, gameId, part), d);
+}
+
 /**
  * One skater's projected part of a category: his rate for every remaining game, except the games the user has edited, which count their edited value. `games` is how many of them have a value
  * (all, unless he has no rate); `sum` is null when none has. Without edits this is exactly rate x remaining games.
  */
 function projectedPart(team: TeamScoreInput, pid: string, a: PlayerAcc, id: string, per: N): { sum: N; games: number; edited: { games: number; sum: number } | null } {
-  const values = team.edited ? a.remaining.flatMap((r) => team.edited!(pid, r.game.id, id) ?? []) : [];
+  const values = team.edited ? a.remaining.flatMap((r) => gameEdit(team, pid, r.game.id, id) ?? []) : [];
   if (values.length === 0) return per === null ? { sum: null, games: 0, edited: null } : { sum: per * a.remainingGames, games: a.remainingGames, edited: null };
   const sum = values.reduce((t, v) => t + v, 0);
   const rest = a.remainingGames - values.length;
@@ -397,7 +408,7 @@ export interface CategoryShare {
   final: N;
   /** Per-game rate behind `remaining` (ATOI: seconds per game, in which case toDate and final are his own average). */
   rate: N;
-  /** The remaining games whose value the user edited, and their sum (inside `remaining`). Absent: none. */
+  /** The remaining games whose value the user's edits change, and their sum (inside `remaining`). Absent: none. */
   edited?: { games: number; sum: number };
 }
 export interface PlayerContribution {
@@ -438,18 +449,50 @@ export function playerContributions(team: TeamScoreInput, gamesThrough: ISODate 
   });
 }
 
-/** One projected game of a skater: the original projection of each category (his rate; null when he has none) and the user's edited value where there is one. */
-export interface ProjectedGame {
+/** Where a skater is for one projected game: in the simulated lineup (the only games the totals count), on the bench, or on the team's fantasy IR. */
+export type GameSpot = 'lineup' | 'bench' | 'ir';
+export interface RosterGame {
   date: ISODate;
   game: Game;
-  categories: { id: string; original: N; edited: number | undefined }[];
+  spot: GameSpot;
 }
 
-/** The games behind a skater's projection, in date order: the ones he is in the lineup for after `gamesThrough`, by the same attribution as `playerContributions`. Played games are never here. */
-export function projectedGames(team: TeamScoreInput, gamesThrough: ISODate | null, skaterCategories: readonly string[], playerId: string): ProjectedGame[] {
+/**
+ * Every skater's projected games in the matchup, by player id, in date order: the simulated lineup games still to play, plus his team's other games on dates he is on the roster (`membersOn`: the
+ * scenario's working roster), whatever his lineup or IR status. Reading only: which games count toward the totals stays `accumulate`'s, so nothing here changes a total. Goalies are never listed.
+ */
+export function rosterProjectedGames(team: TeamScoreInput, gamesThrough: ISODate | null, membersOn: (date: ISODate) => readonly LineupPlayer[], schedule: ScheduleIndex): Map<string, RosterGame[]> {
+  const out = new Map<string, RosterGame[]>();
+  for (const [id, a] of accumulate(team, gamesThrough)) if (a.remaining.length > 0) out.set(id, a.remaining.map((r) => ({ ...r, spot: 'lineup' })));
+  for (const { date } of team.days) {
+    if (gamesThrough !== null && date <= gamesThrough) continue;
+    for (const m of membersOn(date)) {
+      if (team.isGoalie(m.id) || out.get(m.id)?.some((g) => g.date === date)) continue;
+      const game = playerGameOn(schedule, m, date);
+      if (game) out.set(m.id, [...(out.get(m.id) ?? []), { date, game, spot: m.onIr ? 'ir' : 'bench' }]);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return out;
+}
+
+/** One category of one projected game. `original`: his rate (null when he has none). `value`: what is projected now. `edited`: the user's own value. `derived`: calculated from others, never edited. */
+export interface ProjectedStat {
+  id: string;
+  original: N;
+  value: N;
+  edited: number | undefined;
+  derived: boolean;
+}
+export interface ProjectedGame extends RosterGame {
+  categories: ProjectedStat[];
+}
+
+/** The statistics of a skater's projected games (`rosterProjectedGames`), with the scenario's edits and the derived categories that follow them. */
+export function projectedGames(team: TeamScoreInput, skaterCategories: readonly string[], playerId: string, games: readonly RosterGame[]): ProjectedGame[] {
   const d = team.isDefenseman(playerId);
-  const original = skaterCategories.filter((id) => categoryTraits(id)).map((id) => ({ id, original: perGameValue(id, team.rates.get(playerId), d) }));
-  return (accumulate(team, gamesThrough).get(playerId)?.remaining ?? []).map(({ date, game }) => ({ date, game, categories: original.map((c) => ({ ...c, edited: team.edited?.(playerId, game.id, c.id) })) }));
+  const original = skaterCategories.filter((id) => categoryTraits(id)).map((id) => ({ id, original: perGameValue(id, team.rates.get(playerId), d), derived: !isEditableCategory(id) }));
+  return games.map((g) => ({ ...g, categories: original.map((c) => ({ ...c, value: gameEdit(team, playerId, g.game.id, c.id) ?? c.original, edited: c.derived ? undefined : team.edited?.(playerId, g.game.id, c.id) })) }));
 }
 
 /**

@@ -2944,6 +2944,9 @@ try {
           const g = await pg.evaluate(() => { const t = [...document.querySelectorAll('.mpj-game.open .mpj-tile')], r = t.map((e) => e.getBoundingClientRect()); return { open: document.querySelectorAll('.mpj-game.open').length, first: document.querySelector('.mpj-game').classList.contains('open'), tiles: t.length, cols: new Set(r.map((x) => Math.round(x.left))).size, widths: Math.max(...r.map((x) => x.width)) - Math.min(...r.map((x) => x.width)), clipped: t.filter((e) => e.scrollWidth > e.clientWidth + 1).length, inputs: document.querySelectorAll('.mpj input').length }; });
           if (g.open !== 1 || !g.first || g.tiles !== before.scoring.skater.length || g.cols !== 3 || g.widths > 1 || g.clipped || g.inputs) fail(`matchup projections ${w}px: the tile grid is wrong ${JSON.stringify(g)}`);
           await overflow('matchup projections');
+          // 2026-12-24: statistics calculated from others (points, power-play points, ...) are shown but never open; every other tile does.
+          const der = await pg.evaluate(() => { const calc = new Set(['pts', 'ppp', 'shp', 'stpg', 'stpa', 'stp', 'def']); return [...document.querySelectorAll('.mpj-game.open .mpj-tile')].filter((t) => calc.has(t.dataset.cat) === !!t.querySelector('button')).map((t) => t.dataset.cat); });
+          if (der.length) fail(`matchup projections ${w}px: wrong tiles can be edited: ${der}`);
           const tile = pg.locator('.mpj-game.open .mpj-tile').first();
           await tile.locator('.mpj-open').click();
           await tile.locator('input').fill('40.25');
@@ -2965,7 +2968,25 @@ try {
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
           if ((await total()) !== was) fail(`matchup projections ${w}px: Restore did not bring the original total back`);
           await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
-          console.log(`matchup projections ${w}px OK: ${g.tiles} tiles in three columns, edit ${was} → ${now}, kept after reload, restored; saved scenarios and everything else unchanged`);
+          // 2026-12-24: a rostered skater outside the lineup (bench or IR) can be edited too; it is not counted and moves nobody.
+          const bench = pg.locator('#mp-breakdown .mp-off .mp-open');
+          const others = await bench.count();
+          if (others) {
+            await bench.first().click();
+            const t = pg.locator('.mpj-game.open .mpj-tile').first();
+            await t.locator('.mpj-open').click();
+            await t.locator('input').fill('30.5');
+            await t.getByRole('button', { name: 'Save', exact: true }).click();
+            await pg.locator('.mpj-back').click();
+            await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
+            await until(async () => !!(await store()).matchup.projections, `matchup projections ${w}px: a bench player's edit was not saved`);
+            if ((await total()) !== was || rest(await store()) !== rest(before)) fail(`matchup projections ${w}px: editing a player outside the lineup changed a total, a lineup or a roster`);
+            await bench.first().click();
+            await pg.locator('.mpj-restore').first().click();
+            await pg.locator('.mpj-back').click();
+            await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
+          }
+          console.log(`matchup projections ${w}px OK: ${others} skaters outside the lineup listed; ${g.tiles} tiles in three columns, edit ${was} → ${now}, kept after reload, restored; saved scenarios and everything else unchanged`);
         }
       }
       // Leaving and returning (and a refresh) lands on the same results; editing keeps them, flagged, until simulated again.

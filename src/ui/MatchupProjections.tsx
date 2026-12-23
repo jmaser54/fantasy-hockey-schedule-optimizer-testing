@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
+import { derivedParts } from '../domain/derivedStats.ts';
 import type { ProjectedGame } from '../domain/matchupScore.ts';
 import { SKATER_CATEGORIES } from '../domain/scoring.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
@@ -120,6 +121,18 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
   );
 }
 
+/** A statistic calculated from others: shown, never edited (no button, no underline). It follows its parts' edits. */
+function DerivedTile({ id, original, value }: { id: string; original: number | null; value: number | null }) {
+  return (
+    <div className={`mpj-tile derived${value !== original ? ' changed' : ''}`} data-cat={id} title={`Calculated from ${derivedParts(id)!.map(nameOf).join(' + ')}`}>
+      <span className="mpj-name">{nameOf(id)}</span>
+      <span className={`mpj-value${value === null ? ' none' : ''}`}>{show(id, value)}</span>
+    </div>
+  );
+}
+
+const SPOT = { lineup: null, bench: 'Bench', ir: 'IR' } as const;
+
 export interface MatchupProjectionsProps {
   player: string;
   /** Where he plays and for which side: "C, EDM · You vs Rivals". */
@@ -166,12 +179,13 @@ export function MatchupProjections({ player, context, scenario, games, opponentO
                 <button type="button" className="mpj-game-head" aria-expanded={open} aria-controls={body} onClick={() => setToggled((t) => ({ ...t, [g.game.id]: !open }))}>
                   <span className="mpj-date">{weekday(g.date)}, {formatShort(g.date)}</span>
                   <span className="mpj-opp">{opponentOf(g)}</span>
+                  {SPOT[g.spot] && <span className="mpj-spot">{SPOT[g.spot]}</span>}
                   {edits > 0 && <span className="mpj-count">{edits} edited</span>}
                   <Chevron />
                 </button>
               </h3>
               <div id={body} className="mpj-grid" hidden={!open}>
-                {g.categories.map((c) => <Tile key={c.id} id={c.id} original={c.original} edited={c.edited} onSave={(v) => onSave(g.game.id, c.id, v)} />)}
+                {g.categories.map((c) => c.derived ? <DerivedTile key={c.id} id={c.id} original={c.original} value={c.value} /> : <Tile key={c.id} id={c.id} original={c.original} edited={c.edited} onSave={(v) => onSave(g.game.id, c.id, v)} />)}
               </div>
             </section>
           );

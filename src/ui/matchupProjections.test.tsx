@@ -13,7 +13,7 @@ import { PlayerCardHost } from './PlayerCard.tsx';
 
 // gp g a pts ppp shp sog hit blk pim pm fow toi ppg shg gwg fol hat: Aaron scores 1 a game, Bruno and Xavier 2.
 const row = (g: number): [number, ...number[]] => [10, g, 5, g + 5, 0, 0, 30, 0, 0, 0, 0, 0, 12000, 0, 0, 0, 0, 0];
-const FILE = { gamesThrough: '2027-02-28', skaters: { 'nhl-1': { pos: 'F', s: row(10) }, 'nhl-2': { pos: 'F', s: row(20) }, 'nhl-11': { pos: 'F', s: row(20) } }, goalies: {} } as unknown as PlayerRaterFile;
+const FILE = { gamesThrough: '2027-02-28', skaters: { 'nhl-1': { pos: 'F', s: row(10) }, 'nhl-2': { pos: 'F', s: row(20) }, 'nhl-3': { pos: 'F', s: row(30) }, 'nhl-4': { pos: 'F', s: row(40) }, 'nhl-11': { pos: 'F', s: row(20) }, 'nhl-12': { pos: 'F', s: row(10) }, 'nhl-13': { pos: 'F', s: row(10) }, 'nhl-14': { pos: 'F', s: row(10) } }, goalies: {} } as unknown as PlayerRaterFile;
 const LAST = { ...FILE, skaters: { 'nhl-1': { pos: 'F', s: row(50) }, 'nhl-2': { pos: 'F', s: row(20) }, 'nhl-11': { pos: 'F', s: row(20) } } } as unknown as PlayerRaterFile;
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -130,6 +130,15 @@ describe('ownership: an edit belongs to one scenario instance', () => {
     const back = edit(changed, null);
     expect(back.matchup.projections).toBeUndefined();
     expect(scenarioChanged(back.matchup, undefined, back.matchupScenarios[0]!)).toBe(false);
+  });
+
+  it('refuses a manual value for a derived or goalie category, and drops one saved before they were read-only', () => {
+    const s = edit(run(base(), draft('d1')), 1.25);
+    for (const c of ['pts', 'ppp', 'shp', 'stpg', 'stpa', 'stp', 'def', 'w', 'svpct', 'gaa', 'so', 'nope']) expect(edit(s, 3, G1, c)).toBe(s);
+    const raw = JSON.parse(serialize(s));
+    raw.matchup.projections.a[G1].pts = 9;
+    raw.matchup.projections.a[G2] = { ppp: 4 };
+    expect(deserialize(JSON.stringify(raw)).state.matchup.projections).toEqual(only(1.25));
   });
 
   it('survives a reload with its owner, tolerates malformed data, and follows a player id change in each scenario separately', () => {
@@ -314,5 +323,103 @@ describe('the Matchup Projections view', () => {
     mount();
     fireEvent.click(bd().querySelector<HTMLElement>('.mp-cats button:last-child')!);
     expect(bd().querySelector('.mp-open')).toBeNull();
+  });
+});
+
+describe('players outside the lineup', () => {
+  /** Carl (c) is on my bench, Dmitri (d) on my fantasy IR; the opponent has Walt (w) on the bench and Zane (z) on IR. Two C seats a team. */
+  const full = () => {
+    const s = seeded((x) => run(x, { type: 'addPlayers', source: 'import', ids: ['d'] }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w', 'z', 'gx'] } }));
+    const ir = (id: string) => (e: AppState['roster'][number]) => (e.playerId === id ? { ...e, onIr: true } : e);
+    return run({ ...s, roster: s.roster.map(ir('d')), matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: s.matchup.opponent.roster.map(ir('z')) } } }, { type: 'matchupCopyMyTeam' });
+  };
+  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.mp-open')!.textContent}`);
+  /** Everything the matchup holds except the edits and the draft identity: rosters, IR, lineups, period, simulation. */
+  const rest = (s: AppState) => {
+    const { projections: _edits, draftId: _draft, ...matchup } = s.matchup;
+    return JSON.stringify({ ...s, matchup });
+  };
+
+  it('lists each team\'s bench and IR skaters with projected games, apart from the lineup, and no goalie', () => {
+    mount(full());
+    expect(off('in')).toEqual(['Carl Cole: Bench', 'Dmitri Dale: IR']);
+    expect(off('out')).toEqual(['Walt West: Bench', 'Zane Zed: IR']);
+    expect(total('in')).toBe('6.0'); // Aaron and Bruno only, as before
+    expect(bd().querySelector('[data-projections="gk"], [data-projections="gx"]')).toBeNull();
+  });
+
+  it.each([['Carl Cole', 'c', 'Bench', '3.00'], ['Dmitri Dale', 'd', 'IR', '4.00']])('%s: every projected game can be edited; no total, lineup, roster or IR placement changes', (name, id, tag, rate) => {
+    const { box } = mount(full());
+    const before = rest(box.state!);
+    click(`Projected games for ${name}`);
+    expect(games()).toHaveLength(2);
+    expect([...document.querySelectorAll('.mpj-spot')].map((e) => e.textContent)).toEqual([tag, tag]);
+    expect(valueOf('g')).toBe(rate);
+    type('g', '7.5');
+    saveTile('g');
+    expect(valueOf('g')).toBe('7.50');
+    expect(Object.keys(box.state!.matchup.projections!)).toEqual([id]);
+    expect(rest(box.state!)).toBe(before);
+    click(/Back/);
+    expect(total('in')).toBe('6.0');
+    expect(screen.getByRole('button', { name: `Projected games for ${name}` }).textContent).toBe(tag);
+  });
+
+  it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {
+    const { box } = mount(full());
+    click('Projected games for Carl Cole');
+    type('g', '7.5');
+    saveTile('g');
+    click(/Back/);
+    act(() => box.dispatch!({ type: 'matchupSetOverride', team: 'me', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'c', 'C#1': 'b', 'G#0': 'gk' } } }));
+    expect(total('in')).toBe('6.0');
+    click('Simulate Again');
+    expect(total('in')).toBe('12.5'); // Mar 1: 7.5 + 2; Mar 2: 1 + 2
+    click('Projected games for Aaron Able'); // in the lineup for one game, on the bench for the other: both are listed
+    expect([...document.querySelectorAll('.mpj-game-head')].map((h) => h.querySelector('.mpj-spot')?.textContent ?? 'lineup')).toEqual(['Bench', 'lineup']);
+  });
+
+  it('bench and IR edits stay in their own saved, copied and unsaved scenarios', () => {
+    let s = run(edit(edit(run(full(), draft('d1')), 7.5, G1, 'g', 'c'), 2, G1, 'g', 'd'), save('A'), save('B'));
+    s = run(edit(s, 1, G1, 'g', 'd'), resave);
+    expect([of(s, 'A')!.d![G1]!.g, of(s, 'B')!.d![G1]!.g, of(s, 'A')!.c, of(s, 'B')!.c]).toEqual([2, 1, { [G1]: { g: 7.5 } }, { [G1]: { g: 7.5 } }]);
+    expect(run(s, { type: 'matchupNew' }).matchup.projections).toBeUndefined();
+  });
+});
+
+describe('derived statistics', () => {
+  const DERIVED = ['pts', 'ppp', 'shp', 'stp'];
+  const scored = () => {
+    const s = base();
+    return { ...s, scoring: { ...s.scoring, skater: ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shp', 'stp', 'sog'] as AppState['scoring']['skater'] } };
+  };
+  it('are shown without any way to edit them, and follow an edit of a part in the tile, the totals and the scoreboard', () => {
+    const { box } = mount(scored());
+    expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')].map((x) => x!.slice(0, 3))).toEqual(['6.0', '8.0', '0.0']); // points: Aaron (1 + 0.5) x 2 + Bruno (2 + 0.5) x 2
+    click(AARON);
+    for (const c of DERIVED) {
+      expect(tile(c).classList.contains('derived')).toBe(true);
+      expect(tile(c).querySelector('button')).toBeNull();
+      fireEvent.click(tile(c));
+      fireEvent.click(tile(c).querySelector('.mpj-value')!);
+      expect(tile(c).querySelector('input')).toBeNull();
+    }
+    expect(document.querySelectorAll('.mpj-game.open .mpj-open')).toHaveLength(5); // G, A, PPG, PPA, SOG
+    type('g', '2.5');
+    saveTile('g');
+    expect([valueOf('pts'), valueOf('pts', 1), valueOf('a')]).toEqual(['3.00', '1.50', '0.50']);
+    type('ppg', '1');
+    saveTile('ppg');
+    expect([valueOf('ppp'), valueOf('stp'), valueOf('ppa'), valueOf('shp')]).toEqual(['1.00', '1.00', '0.00', '0.00']);
+    expect(games()[0]!.querySelector('.mpj-count')!.textContent).toBe('2 edited'); // only what the user edited
+    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { g: 2.5, ppg: 1 } } });
+    click(/Back/);
+    expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')].map((x) => x!.slice(0, 3))).toEqual(['7.5', '9.5', '1.0']);
+    click('Show how Points is calculated');
+    expect(total('in')).toBe('9.5');
+    expect(bd().textContent).toContain('1.50 × 1 + 3.00 = 4.5');
+    click(AARON);
+    click('Restore Goals to 1.00');
+    expect(valueOf('pts')).toBe('1.50');
   });
 });

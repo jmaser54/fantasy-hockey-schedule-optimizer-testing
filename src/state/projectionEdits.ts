@@ -3,12 +3,14 @@
  *
  * An edit is one number for one player, in one projected game, in one skater category. Edits live only inside the `MatchupState` they were made in (`matchup.projections`), never in a shared or
  * global place: a saved scenario holds its own deep copy (matchupScenarios.ts), so two scenarios can never share one. Only the edited number is stored; the original projection is always
- * calculated (rate x one game), so removing an edit restores it. ATOI is stored in seconds, like the projection.
+ * calculated (rate x one game), so removing an edit restores it. Only independently projected skater categories can hold one (`isEditableCategory`, derivedStats.ts). ATOI is stored in seconds, like the projection.
  *
  * Every edit names the scenario instance it was made in (`matchupOwner`); the reducer refuses one whose owner is not the working matchup's.
  *
  * Pure: no storage, no React.
  */
+
+import { isEditableCategory } from '../domain/derivedStats.ts';
 
 /** player id → NHL game id → category id → the edited per-game value. Never holds an empty object, so "no edits" always compares equal. */
 export type ProjectionEdits = Record<string, Record<string, Record<string, number>>>;
@@ -43,7 +45,7 @@ export function renameProjectionPlayer(edits: ProjectionEdits, from: string, to:
   return { ...rest, [to]: games };
 }
 
-/** Tolerant load: anything that is not a finite number under three string keys is dropped. */
+/** Tolerant load: anything that is not a finite number for an editable category is dropped (an edit of a derived category, possible for one day on Testing, included). */
 export function loadProjectionEdits(v: unknown): ProjectionEdits | undefined {
   let out: ProjectionEdits | undefined;
   if (!isObj(v)) return out;
@@ -51,7 +53,7 @@ export function loadProjectionEdits(v: unknown): ProjectionEdits | undefined {
     if (!player || !isObj(games)) continue;
     for (const [game, cats] of Object.entries(games)) {
       if (!game || !isObj(cats)) continue;
-      for (const [cat, x] of Object.entries(cats)) if (cat && typeof x === 'number' && Number.isFinite(x)) out = setProjectionEdit(out, player, game, cat, x);
+      for (const [cat, x] of Object.entries(cats)) if (isEditableCategory(cat) && typeof x === 'number' && Number.isFinite(x)) out = setProjectionEdit(out, player, game, cat, x);
     }
   }
   return out;
