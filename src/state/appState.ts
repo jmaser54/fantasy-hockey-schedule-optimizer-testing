@@ -10,7 +10,7 @@ import {
   clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, withVacated,
   type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
-import { isEditableCategory } from '../domain/derivedStats.ts';
+import { editPlan } from '../domain/derivedStats.ts';
 import { matchupOwner, projectionEdit, setProjectionEdit } from './projectionEdits.ts';
 import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
@@ -628,7 +628,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'matchupDraft':
       return matchupOwner(state.matchup) || !action.id ? state : { ...state, matchup: { ...state.matchup, draftId: action.id } };
     case 'matchupSetProjection': {
-      if (action.owner !== matchupOwner(state.matchup) || (action.value !== null && (!Number.isFinite(action.value) || !isEditableCategory(action.category)))) return state;
+      if (action.owner !== matchupOwner(state.matchup) || (action.value !== null && (!Number.isFinite(action.value) || !editPlan(state.scoring.skater, true).inputs.has(action.category)))) return state;
       if (projectionEdit(state.matchup.projections, action.playerId, action.gameId, action.category) === (action.value ?? undefined)) return state;
       const { projections: old, ...rest } = state.matchup;
       const projections = setProjectionEdit(old, action.playerId, action.gameId, action.category, action.value);

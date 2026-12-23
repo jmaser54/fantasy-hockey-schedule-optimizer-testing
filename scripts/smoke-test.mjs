@@ -2941,11 +2941,11 @@ try {
           const before = await store(), was = await total();
           await line.locator('.mp-open').click();
           await pg.locator('.mpj-game.open .mpj-tile').first().waitFor({ timeout: 30_000 });
-          const g = await pg.evaluate(() => { const t = [...document.querySelectorAll('.mpj-game.open .mpj-tile')], r = t.map((e) => e.getBoundingClientRect()); return { open: document.querySelectorAll('.mpj-game.open').length, first: document.querySelector('.mpj-game').classList.contains('open'), tiles: t.length, cols: new Set(r.map((x) => Math.round(x.left))).size, widths: Math.max(...r.map((x) => x.width)) - Math.min(...r.map((x) => x.width)), clipped: t.filter((e) => e.scrollWidth > e.clientWidth + 1).length, inputs: document.querySelectorAll('.mpj input').length }; });
-          if (g.open !== 1 || !g.first || g.tiles !== before.scoring.skater.length || g.cols !== 3 || g.widths > 1 || g.clipped || g.inputs) fail(`matchup projections ${w}px: the tile grid is wrong ${JSON.stringify(g)}`);
+          const g = await pg.evaluate((scored) => { const t = [...document.querySelectorAll('.mpj-game.open .mpj-tile')], r = t.map((e) => e.getBoundingClientRect()); return { open: document.querySelectorAll('.mpj-game.open').length, first: document.querySelector('.mpj-game').classList.contains('open'), tiles: t.length, missing: scored.filter((c) => !t.some((e) => e.dataset.cat === c)), cols: new Set(r.map((x) => Math.round(x.left))).size, widths: Math.max(...r.map((x) => x.width)) - Math.min(...r.map((x) => x.width)), clipped: t.filter((e) => e.scrollWidth > e.clientWidth + 1).length, inputs: document.querySelectorAll('.mpj input').length }; }, before.scoring.skater);
+          if (g.open !== 1 || !g.first || g.missing.length || g.tiles > before.scoring.skater.length + 6 || g.cols !== 3 || g.widths > 1 || g.clipped || g.inputs) fail(`matchup projections ${w}px: the tile grid is wrong ${JSON.stringify(g)}`);
           await overflow('matchup projections');
-          // 2026-12-24: statistics calculated from others (points, power-play points, ...) are shown but never open; every other tile does.
-          const der = await pg.evaluate(() => { const calc = new Set(['pts', 'ppp', 'shp', 'stpg', 'stpa', 'stp', 'def']); return [...document.querySelectorAll('.mpj-game.open .mpj-tile')].filter((t) => calc.has(t.dataset.cat) === !!t.querySelector('button')).map((t) => t.dataset.cat); });
+          // 2026-12-23: statistics calculated from others (points, power-play points, and Goals / Assists when the league needs their even-strength, power-play and short-handed parts) are shown but never open; every other tile does.
+          const der = await pg.evaluate(() => { const calc = new Set(['pts', 'ppp', 'shp', 'stpg', 'stpa', 'stp', 'def']); for (const [total, part] of [['g', 'evg'], ['a', 'eva']]) if (document.querySelector(`.mpj-game.open .mpj-tile[data-cat="${part}"]`)) calc.add(total); return [...document.querySelectorAll('.mpj-game.open .mpj-tile')].filter((t) => calc.has(t.dataset.cat) === !!t.querySelector('button')).map((t) => t.dataset.cat); });
           if (der.length) fail(`matchup projections ${w}px: wrong tiles can be edited: ${der}`);
           const tile = pg.locator('.mpj-game.open .mpj-tile').first();
           await tile.locator('.mpj-open').click();
@@ -2968,7 +2968,7 @@ try {
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
           if ((await total()) !== was) fail(`matchup projections ${w}px: Restore did not bring the original total back`);
           await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
-          // 2026-12-24: a rostered skater outside the lineup (bench or IR) can be edited too; it is not counted and moves nobody.
+          // 2026-12-23: a rostered skater outside the lineup (bench or IR) can be edited too; it is not counted and moves nobody.
           const bench = pg.locator('#mp-breakdown .mp-off .mp-open');
           const others = await bench.count();
           if (others) {

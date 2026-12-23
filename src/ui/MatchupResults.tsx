@@ -6,13 +6,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatRange, formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import { buildScoreboard, byContribution, goalieParts, playerContributions, projectedGames, rosterProjectedGames, type CategoryShare, type GoalieLine, type PlayerContribution, type RosterGame, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
+import { buildScoreboard, byContribution, goalieParts, playerContributions, projectedGames, projectionWrites, rosterProjectedGames, type CategoryShare, type GoalieLine, type PlayerContribution, type RosterGame, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import { membersOn, type TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { teamOnDate } from '../domain/schedule.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
-import { matchupOwner, projectionEdit, type ProjectionEdits } from '../state/projectionEdits.ts';
+import { matchupOwner, projectionEdit } from '../state/projectionEdits.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
@@ -82,6 +82,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
     isDefenseman: (id) => isDefenseman(nhlOf(id)),
     isGoalie: (id) => resolve(id)?.positions.every((p) => p === 'G') ?? false,
     ...(edits ? { edited: (id: string, gameId: string, category: string) => projectionEdit(edits, id, gameId, category) } : {}),
+    scored: state.scoring.skater,
   });
   const calc = useMemo(() => {
     if (!loaded) return null;
@@ -128,9 +129,13 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           player={pl?.name ?? editor.id}
           context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${editor.side === 'in' ? `You vs ${oppName}` : `${oppName} vs You`}`}
           scenario={`${formatRange(sim.period.start, sim.period.end)} · ${saved ?? 'Unsaved matchup'}`}
-          games={calc && projectedGames(editor.side === 'in' ? calc.me : calc.opponent, state.scoring.skater, editor.id, calc.gamesOf[editor.side].get(editor.id) ?? [])}
+          games={calc && projectedGames(editor.side === 'in' ? calc.me : calc.opponent, editor.id, calc.gamesOf[editor.side].get(editor.id) ?? [])}
           opponentOf={(g) => (pl && teamOnDate(pl, g.date) === g.game.away ? `@ ${g.game.home}` : `vs ${g.game.away}`)}
-          onSave={(gameId, category, value) => dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, category, value })}
+          onSave={(gameId, category, value) => {
+            // One save can write more than one value: lowering Goals also lowers the game's GWG and hat tricks that no longer fit.
+            const writes = calc ? projectionWrites(editor.side === 'in' ? calc.me : calc.opponent, editor.id, gameId, category, value) : [];
+            for (const w of writes) dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, ...w });
+          }}
           onBack={() => {
             returning.current = editor;
             setEditing(null);
@@ -189,7 +194,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} gamesOf={calc.gamesOf} edits={edits} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {calc && calc.board.skaters.length > 0 && <Breakdown board={calc.board} mine={calc.mine} theirs={calc.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} gamesOf={calc.gamesOf} hasEdit={(id, kind) => !!edits && projectedGames(kind === 'in' ? calc.me : calc.opponent, id, calc.gamesOf[kind].get(id) ?? []).some((g) => g.categories.some((c) => c.edited !== undefined))} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
@@ -274,7 +279,7 @@ function goalieCalc(g: Scoreboard['goalies'][number], line: GoalieLine, basis: '
  * Category Breakdown: pick a category (from the scoreboard's labels or here), then see each team's players in it. Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, gamesOf, edits, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; edits: ProjectionEdits | undefined; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, gamesOf, hasEdit, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; hasEdit: (id: string, kind: 'in' | 'out') => boolean; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
@@ -324,7 +329,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
                   <span className="pp-name">
                     <PlayerName nhlId={resolve(o.id)?.nhlId} name={o.name} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> <span className="small muted">{o.games.length} to play</span>
                   </span>
-                  <span className={`pp-calc${edits?.[o.id] && o.games.some((g) => edits[o.id]![g.game.id]) ? ' mp-edited' : ''}`}>
+                  <span className={`pp-calc${hasEdit(o.id, kind) ? ' mp-edited' : ''}`}>
                     <button type="button" className="mp-open" data-projections={o.id} aria-label={`Projected games for ${o.name}`} onClick={() => onOpenPlayer(o.id, kind)}>{o.games.some((g) => g.spot === 'ir') ? 'IR' : 'Bench'}</button>
                   </span>
                 </li>

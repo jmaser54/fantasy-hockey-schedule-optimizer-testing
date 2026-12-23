@@ -14,7 +14,7 @@ import { GAMELOG_SKATER_VALUES } from '../data/format.ts';
 import { eachDate } from './dates.ts';
 import { categorySummary, categoryTotal, categoryTraits, perGameValue, type CategorySummary, type Comps, type PlayerLine, type ProjectedRow, type Sample } from './tradeImpact.ts';
 import { CATEGORY_SHORT, GOALIE_CATEGORIES, SKATER_CATEGORIES, type GoalieCategory } from './scoring.ts';
-import { derivedValue, isEditableCategory } from './derivedStats.ts';
+import { editPlan, EPS, evenStrength, GOAL_CAPPED, goalCap, gameValue } from './derivedStats.ts';
 import type { LineupPlayer } from './optimizer.ts';
 import { playerGameOn, type ScheduleIndex } from './schedule.ts';
 import type { TeamDay } from './matchupLineup.ts';
@@ -37,6 +37,8 @@ export interface TeamScoreInput {
   isGoalie: (id: string) => boolean;
   /** The scenario's manual value for one projected game (PP-001), in place of the rate for that game and category only. Absent, or undefined: the rate. Derived categories follow (`gameEdit`). */
   edited?: (playerId: string, gameId: string, category: string) => number | undefined;
+  /** The league's scored skater categories: they decide which stored edits apply (`editPlan`). Needed with `edited`. */
+  scored?: readonly string[];
 }
 
 export interface ScoreInput {
@@ -112,12 +114,17 @@ function accumulate(team: TeamScoreInput, through: ISODate | null): Map<string, 
   return acc;
 }
 
-/** One projected game's value of a category when the user's edits change it (his own edit, or for a derived category the sum of its edited parts); undefined: the rate stands. */
+/** One game's unedited projection of a statistic, even-strength goals and assists included. */
+function originalOf(team: TeamScoreInput, pid: string, id: string): N {
+  const per = (x: string) => perGameValue(x, team.rates.get(pid), team.isDefenseman(pid));
+  return id === 'evg' ? evenStrength(per('g'), per('ppg'), per('shg')) : id === 'eva' ? evenStrength(per('a'), per('ppa'), per('sha')) : per(id);
+}
+
+/** One projected game's value of a category when the scenario's edits change it (its own edit, a changed part, or a cap by Goals); undefined: the rate stands. */
 function gameEdit(team: TeamScoreInput, pid: string, gameId: string, id: string): number | undefined {
   if (!team.edited) return undefined;
-  if (isEditableCategory(id)) return team.edited(pid, gameId, id);
   const d = team.isDefenseman(pid);
-  return derivedValue(id, (part) => perGameValue(part, team.rates.get(pid), d), (part) => team.edited!(pid, gameId, part), d);
+  return gameValue(id, editPlan(team.scored ?? [], d), (x) => originalOf(team, pid, x), (x) => team.edited!(pid, gameId, x), d);
 }
 
 /**
@@ -476,23 +483,64 @@ export function rosterProjectedGames(team: TeamScoreInput, gamesThrough: ISODate
   return out;
 }
 
-/** One category of one projected game. `original`: his rate (null when he has none). `value`: what is projected now. `edited`: the user's own value. `derived`: calculated from others, never edited. */
+/**
+ * One statistic of one projected game. `original`: his rate (null when he has none). `value`: what is projected now. `edited`: the stored value of an input. `input`: takes a manual value in this
+ * league; otherwise it is calculated (or, for a part whose total is known but whose split is not, not available). `max`: the most this game's Goals allow (GWG, HAT). `restored`: what removing the
+ * edit gives, which is the original unless Goals caps it.
+ */
 export interface ProjectedStat {
   id: string;
   original: N;
   value: N;
   edited: number | undefined;
-  derived: boolean;
+  input: boolean;
+  max?: number;
+  restored: N;
 }
 export interface ProjectedGame extends RosterGame {
   categories: ProjectedStat[];
 }
 
-/** The statistics of a skater's projected games (`rosterProjectedGames`), with the scenario's edits and the derived categories that follow them. */
-export function projectedGames(team: TeamScoreInput, skaterCategories: readonly string[], playerId: string, games: readonly RosterGame[]): ProjectedGame[] {
+/** The statistics of a skater's projected games (`rosterProjectedGames`): the ones the league scores and the parts it takes to edit them, with the scenario's edits applied. */
+export function projectedGames(team: TeamScoreInput, playerId: string, games: readonly RosterGame[]): ProjectedGame[] {
   const d = team.isDefenseman(playerId);
-  const original = skaterCategories.filter((id) => categoryTraits(id)).map((id) => ({ id, original: perGameValue(id, team.rates.get(playerId), d), derived: !isEditableCategory(id) }));
-  return games.map((g) => ({ ...g, categories: original.map((c) => ({ ...c, value: gameEdit(team, playerId, g.game.id, c.id) ?? c.original, edited: c.derived ? undefined : team.edited?.(playerId, g.game.id, c.id) })) }));
+  const plan = editPlan(team.scored ?? [], d);
+  const total: Record<string, string> = { evg: 'g', ppg: 'g', shg: 'g', eva: 'a', ppa: 'a', sha: 'a' };
+  const original = plan.shown.filter((id) => id === 'evg' || id === 'eva' || categoryTraits(id)).map((id) => ({ id, original: originalOf(team, playerId, id) }));
+  return games.map((g) => {
+    const valueOf = (id: string) => gameEdit(team, playerId, g.game.id, id) ?? originalOf(team, playerId, id);
+    return {
+      ...g,
+      categories: original.map((c) => {
+        const max = goalCap(c.id, valueOf('g'));
+        const input = plan.inputs.has(c.id) && !(c.original === null && total[c.id] !== undefined && originalOf(team, playerId, total[c.id]!) !== null);
+        return { ...c, value: valueOf(c.id), edited: input ? team.edited?.(playerId, g.game.id, c.id) : undefined, input, ...(max === undefined ? {} : { max }), restored: max !== undefined && c.original !== null && c.original > max + EPS ? max : c.original };
+      }),
+    };
+  });
+}
+
+/**
+ * What saving one value (null: restoring the original) writes. A change of Goals also writes the game's scored GWG and HAT when they no longer fit: lowered to the new limit as an edit of their own, so
+ * the reduction is visible and can be restored, and never undone by raising Goals again. They are never raised.
+ */
+export function projectionWrites(team: TeamScoreInput, playerId: string, gameId: string, category: string, value: number | null): { category: string; value: number | null }[] {
+  const out = [{ category, value }];
+  const d = team.isDefenseman(playerId);
+  const plan = editPlan(team.scored ?? [], d);
+  if (!plan.inputs.has(category) || !['g', 'evg', 'ppg', 'shg'].includes(category)) return out;
+  const edited = (id: string) => team.edited?.(playerId, gameId, id);
+  const original = (id: string) => originalOf(team, playerId, id);
+  const goals = gameValue('g', plan, original, (id) => (id === category ? value ?? undefined : edited(id)), d) ?? original('g');
+  for (const id of GOAL_CAPPED) {
+    if (!plan.inputs.has(id)) continue;
+    const own = edited(id) ?? original(id);
+    const before = gameValue(id, plan, original, edited, d) ?? original(id);
+    if (own === null || before === null) continue;
+    const next = Math.min(before, goalCap(id, goals)!);
+    if (next < own - EPS) out.push({ category: id, value: next });
+  }
+  return out;
 }
 
 /**

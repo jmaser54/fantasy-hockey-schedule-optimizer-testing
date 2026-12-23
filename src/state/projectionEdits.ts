@@ -3,7 +3,7 @@
  *
  * An edit is one number for one player, in one projected game, in one skater category. Edits live only inside the `MatchupState` they were made in (`matchup.projections`), never in a shared or
  * global place: a saved scenario holds its own deep copy (matchupScenarios.ts), so two scenarios can never share one. Only the edited number is stored; the original projection is always
- * calculated (rate x one game), so removing an edit restores it. Only independently projected skater categories can hold one (`isEditableCategory`, derivedStats.ts). ATOI is stored in seconds, like the projection.
+ * calculated (rate x one game), so removing an edit restores it. Only a statistic that is an input of the league can be given one (`editPlan`, derivedStats.ts); an edit left from other League Settings stays stored without effect. ATOI is stored in seconds, like the projection.
  *
  * Every edit names the scenario instance it was made in (`matchupOwner`); the reducer refuses one whose owner is not the working matchup's.
  *

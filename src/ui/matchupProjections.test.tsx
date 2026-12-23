@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Manual projection edits (PP-001; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Manual projection edits"): exact scenario ownership, calculation, and the Matchup Projections view.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
 import { deserialize, reducer, serialize, type Action, type AppState } from '../state/appState.ts';
 import { scenarioChanged } from '../state/matchupScenarios.ts';
@@ -36,7 +36,9 @@ const resave: Action = { type: 'matchupScenarioSave', savedAt: at };
 const open = (id: string): Action => ({ type: 'matchupScenarioOpen', id });
 /** An edit made from the working matchup as it is now. */
 const edit = (s: AppState, value: number | null, gameId = G1, category = 'g', playerId = 'a') => run(s, { type: 'matchupSetProjection', owner: matchupOwner(s.matchup)!, playerId, gameId, category, value });
-const base = () => seeded((s) => run(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupCopyMyTeam' }));
+/** A league without special-teams categories: Goals and Assists are edited directly. */
+const PLAIN = ['g', 'a', 'sog', 'hit', 'blk'] as AppState['scoring']['skater'];
+const base = (skater = PLAIN) => seeded((s) => run({ ...s, scoring: { ...s.scoring, skater } }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupCopyMyTeam' }));
 const of = (s: AppState, id: string) => s.matchupScenarios.find((x) => x.id === id)!.matchup.projections;
 const only = (v: number): ProjectionEdits => ({ a: { [G1]: { g: v } } });
 /** Everything in the app but the working matchup and the saved scenarios. */
@@ -329,7 +331,7 @@ describe('the Matchup Projections view', () => {
 describe('players outside the lineup', () => {
   /** Carl (c) is on my bench, Dmitri (d) on my fantasy IR; the opponent has Walt (w) on the bench and Zane (z) on IR. Two C seats a team. */
   const full = () => {
-    const s = seeded((x) => run(x, { type: 'addPlayers', source: 'import', ids: ['d'] }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w', 'z', 'gx'] } }));
+    const s = seeded((x) => run({ ...x, scoring: { ...x.scoring, skater: PLAIN } }, { type: 'addPlayers', source: 'import', ids: ['d'] }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w', 'z', 'gx'] } }));
     const ir = (id: string) => (e: AppState['roster'][number]) => (e.playerId === id ? { ...e, onIr: true } : e);
     return run({ ...s, roster: s.roster.map(ir('d')), matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: s.matchup.opponent.roster.map(ir('z')) } } }, { type: 'matchupCopyMyTeam' });
   };
@@ -387,8 +389,232 @@ describe('players outside the lineup', () => {
   });
 });
 
+describe('the league decides what is edited (owner decisions 2026-12-23)', () => {
+  type Cats = AppState['scoring']['skater'];
+  /** gp 10 a player-game rate: Aaron G 1.0 = EV 0.6 + PP 0.3 + SH 0.1; A 1.5 = EV 0.8 + PP 0.5 + SH 0.2; GWG 0.2; HAT 0.1. */
+  const SPLIT_ROW = [10, 10, 15, 25, 8, 3, 30, 0, 0, 0, 0, 0, 12000, 3, 1, 2, 0, 1];
+  const rows = FILE.skaters as Record<string, { pos: string; s: number[] }>;
+  const aaron = rows['nhl-1']!.s;
+  beforeEach(() => { rows['nhl-1']!.s = SPLIT_ROW; });
+  afterEach(() => { rows['nhl-1']!.s = aaron; });
+
+  const openLeague = (...skater: string[]) => {
+    const m = mount(base(skater as Cats));
+    click(AARON);
+    return m;
+  };
+  const shown = () => [...games()[0]!.querySelectorAll<HTMLElement>('.mpj-tile')].map((t) => `${t.dataset.cat}${t.querySelector('.mpj-open') ? '*' : ''}`).join(' ');
+  const set = (cat: string, text: string, game = 0) => { type(cat, text, game); saveTile(cat, game); };
+  const vals = (...cats: string[]) => cats.map((c) => valueOf(c)).join(' ');
+  const stored = (b: Partial<HarnessBox>) => b.state!.matchup.projections?.a?.[G1];
+  const totalOf = (cat: string) => cell('in', cat)!.match(/^-?[\d.]+/)![0];
+  const saveOff = (cat: string) => (within(tile(cat)).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled;
+
+  it.each([
+    [['g', 'sog'], 'g* sog*'],
+    [['g', 'ppg'], 'evg* ppg* shg* g ppg*'],
+    [['g', 'ppg', 'shg'], 'evg* ppg* shg* g'],
+    [['a', 'sog'], 'a* sog*'],
+    [['a', 'ppa', 'sha'], 'eva* ppa* sha* a'],
+    [['g', 'a', 'pts'], 'g* a* pts'],
+    [['pts'], 'g* a* pts'], // Points alone: its parts are what is edited
+    [['g', 'a', 'ppp', 'shp', 'sog'], 'evg* ppg* shg* eva* ppa* sha* g a ppp shp sog*'],
+    [['g', 'a', 'ppp'], 'evg* ppg* shg* eva* ppa* sha* g a ppp'],
+    [['ppp'], 'ppg* ppa* ppp'], // nothing scored needs the rest
+    [['shp'], 'shg* sha* shp'],
+    [['g', 'a', 'stpg'], 'evg* ppg* shg* g a* stpg'], // Assists has no scored part: edited directly
+    [['g', 'a', 'stpa'], 'eva* ppa* sha* g* a stpa'],
+    [['stp'], 'ppg* shg* ppa* sha* stp'],
+    [['g', 'gwg', 'hat'], 'g* gwg* hat*'],
+    [['def', 'sog'], 'def sog*'], // a forward's DEF is always 0
+  ])('scoring %j shows %s (* editable)', (cats, want) => {
+    openLeague(...cats);
+    const w = want.split(' ');
+    expect(shown().split(' ')).toEqual(w.filter((x, i) => w.indexOf(x) === i));
+    fireEvent.click(tile(cats[0]!));
+    expect(document.querySelector('.mpj input')).toBeNull();
+  });
+
+  it('default scoring: a part moves its total, every statistic that counts it, the scoreboard and nothing else', () => {
+    const { box } = openLeague('g', 'a', 'pts', 'ppp', 'shp', 'stpg', 'stp', 'sog');
+    expect(vals('evg', 'ppg', 'shg', 'g')).toBe('0.60 0.30 0.10 1.00');
+    expect(vals('eva', 'ppa', 'sha', 'a')).toBe('0.80 0.50 0.20 1.50');
+    expect(vals('pts', 'ppp', 'shp', 'stpg', 'stp')).toBe('2.50 0.80 0.30 0.40 1.10');
+    set('ppg', '1.3');
+    expect(vals('evg', 'ppg', 'shg', 'g', 'a', 'pts', 'ppp', 'shp', 'stpg', 'stp')).toBe('0.60 1.30 0.10 2.00 1.50 3.50 1.80 0.30 1.40 2.10');
+    set('sha', '1.2');
+    expect(vals('g', 'a', 'pts', 'ppp', 'shp', 'stp')).toBe('2.00 2.50 4.50 1.80 1.30 3.10');
+    set('evg', '0');
+    expect(vals('g', 'pts', 'ppp', 'stpg')).toBe('1.40 3.90 1.80 1.40');
+    expect(vals('sog')).toBe('3.00');
+    expect(valueOf('g', 1)).toBe('1.00'); // the other game
+    expect(stored(box)).toEqual({ ppg: 1.3, sha: 1.2, evg: 0 });
+    expect(games()[0]!.querySelector('.mpj-count')!.textContent).toBe('3 edited');
+    expect(tile('g').getAttribute('title')).toBe('Calculated from Even-Strength Goals + Power-Play Goals + Short-Handed Goals');
+    click(/Back/);
+    // Aaron (edited game + original game) + Bruno (2 G, 0.5 A a game, none on special teams)
+    expect(['G', 'A', 'PTS', 'PPP', 'SHP'].map(totalOf)).toEqual(['6.4', '5.0', '11.4', '2.6', '1.6']);
+    click(AARON);
+    for (const c of ['evg', 'ppg', 'shg', 'eva', 'ppa', 'sha']) if (tile(c).querySelector('.mpj-restore')) fireEvent.click(tile(c).querySelector('.mpj-restore')!);
+    expect(vals('g', 'a', 'pts', 'ppp', 'shp', 'stp')).toBe('1.00 1.50 2.50 0.80 0.30 1.10');
+    expect(box.state!.matchup.projections).toBeUndefined();
+  });
+
+  it('a total and its parts are never both inputs: the reducer refuses the other, and an edit left from other settings has no effect until they return', () => {
+    const plain = edit(run(base(), draft('d1')), 5);
+    for (const c of ['evg', 'ppg', 'ppp', 'gwg']) expect(edit(plain, 1, G1, c)).toBe(plain);
+    const special = { ...plain, scoring: { ...plain.scoring, skater: ['g', 'a', 'ppp'] as Cats } };
+    expect(edit(special, 9)).toBe(special);
+    expect(edit(special, 9, G1, 'a')).toBe(special);
+    expect(edit(special, 1, G1, 'ppg').matchup.projections!.a![G1]).toEqual({ g: 5, ppg: 1 });
+    mount(special);
+    expect(totalOf('G')).toBe('6.0'); // Aaron 1 x 2, not the stored 5
+    click(AARON);
+    expect(vals('g')).toBe('1.00');
+    expect(document.querySelector('.mpj-count')).toBeNull();
+    cleanup();
+    sessionStorage.clear();
+    mount({ ...special, scoring: plain.scoring });
+    expect(totalOf('G')).toBe('10.0');
+  });
+
+  it('missing special-teams data is never guessed: the parts are not offered and the known total stands', () => {
+    rows['nhl-1']!.s = SPLIT_ROW.map((v, i) => (i === 13 || i === 14 ? null : v)) as number[];
+    openLeague('g', 'a', 'ppp');
+    expect(shown()).toBe('evg ppg shg eva ppa sha g a ppp');
+    expect(vals('evg', 'ppg', 'g', 'ppp')).toBe('n/a n/a 1.00 0.80');
+  });
+
+  it('decimals and repeated edits do not drift, and Cancel keeps the last saved value', () => {
+    const { box } = openLeague('g', 'ppg', 'shg');
+    for (const v of ['0.1', '0.7', '0.123456', '0.1', '0.2']) { set('evg', v); set('ppg', v); }
+    set('evg', '0.1');
+    type('evg', '9');
+    fireEvent.click(within(tile('evg')).getByRole('button', { name: 'Cancel' }));
+    expect(stored(box)).toEqual({ evg: 0.1, ppg: 0.2 });
+    click('Restore Even-Strength Goals to 0.60');
+    click('Restore Power-Play Goals to 0.30');
+    expect(vals('evg', 'ppg', 'shg', 'g')).toBe('0.60 0.30 0.10 1.00');
+    expect(tile('g').classList.contains('changed')).toBe(false);
+    click(/Back/);
+    expect(totalOf('G')).toBe('6.0');
+  });
+
+  describe('Game-Winning Goals and Hat Tricks: capped by the goals of the same game', () => {
+    it('Goals set to zero lowers both to zero at once, visibly, as edits of their own; raising Goals again raises neither', () => {
+      const { box } = openLeague('g', 'gwg', 'hat');
+      expect(vals('gwg', 'hat')).toBe('0.20 0.10');
+      set('g', '0');
+      expect(vals('g', 'gwg', 'hat')).toBe('0.00 0.00 0.00');
+      expect(tile('gwg').classList.contains('edited')).toBe(true);
+      expect(stored(box)).toEqual({ g: 0, gwg: 0, hat: 0 });
+      expect(tile('gwg').querySelector('.mpj-restore')).toBeNull(); // nothing to restore to while Goals is 0
+      expect([valueOf('gwg', 1), valueOf('hat', 1)]).toEqual(['0.20', '0.10']);
+      set('g', '4');
+      expect(vals('g', 'gwg', 'hat')).toBe('4.00 0.00 0.00');
+      click('Restore Goals to 1.00');
+      expect(vals('g', 'gwg', 'hat')).toBe('1.00 0.00 0.00');
+      click('Restore Game-Winning Goals to 0.20');
+      click('Restore Hat Tricks to 0.10');
+      expect(vals('gwg', 'hat')).toBe('0.20 0.10');
+      expect(box.state!.matchup.projections).toBeUndefined();
+    });
+
+    it('only a value over the new limit is lowered, and only to the limit; a higher Goals changes neither', () => {
+      const { box } = openLeague('g', 'gwg', 'hat');
+      set('g', '0.5'); // GWG 0.2 and HAT 0.1 still fit
+      expect(stored(box)).toEqual({ g: 0.5 });
+      set('g', '0.27'); // HAT limit 0.09
+      expect(vals('gwg', 'hat')).toBe('0.20 0.09');
+      set('g', '0.15');
+      expect(vals('gwg', 'hat')).toBe('0.15 0.05');
+      set('g', '3.5');
+      expect(vals('gwg', 'hat')).toBe('0.15 0.05');
+      click('Restore Hat Tricks to 0.10');
+      expect(vals('hat')).toBe('0.10');
+    });
+
+    it.each([['2.7', '0.9', '0.91', '1', '1.01'], ['3', '1', '1.01', '1', '1.01'], ['5', '1', '1.2', '1', '2'], ['0.6', '0.2', '0.21', '0.6', '0.61'], ['0.3', '0.1', '0.11', '0.3', '0.31']])(
+      '%s goals: hat tricks up to %s (not %s), game-winning goals up to %s (not %s)', (g, hat, overHat, gwg, overGwg) => {
+        const { box } = openLeague('g', 'gwg', 'hat');
+        set('g', g);
+        for (const [cat, ok, over] of [['hat', hat, overHat], ['gwg', gwg, overGwg]] as const) {
+          type(cat, over);
+          expect(tile(cat).querySelector('.mpj-max')!.textContent).toBe(`Max ${ok}`);
+          expect(saveOff(cat)).toBe(true);
+          fireEvent.submit(tile(cat));
+          expect(stored(box)![cat]).toBeUndefined();
+          fireEvent.change(tile(cat).querySelector('input')!, { target: { value: ok } });
+          saveTile(cat);
+          expect(valueOf(cat)).toBe(Number(ok).toFixed(2));
+          expect(stored(box)![cat] ?? 0.1).toBe(Number(ok)); // 0.1 is the original hat-trick rate: no edit
+        }
+        expect(valueOf('g')).toBe(Number(g).toFixed(2)); // neither moves Goals
+      });
+
+    it('a lowered part of Goals lowers them the same way', () => {
+      const { box } = openLeague('g', 'ppp', 'gwg', 'hat');
+      set('evg', '0');
+      set('shg', '0');
+      expect(vals('g', 'gwg', 'hat')).toBe('0.30 0.20 0.10');
+      set('ppg', '0.12');
+      expect(vals('g', 'gwg', 'hat')).toBe('0.12 0.12 0.04');
+      expect(stored(box)!.gwg).toBeCloseTo(0.12, 10);
+    });
+
+    it('each game has its own limit, and the matchup counts the sum of the games', () => {
+      openLeague('g', 'gwg', 'hat');
+      fireEvent.click(document.querySelectorAll('.mpj-game-head')[1]!);
+      set('g', '6'); // one hat trick at most, not two
+      set('g', '0.9', 1);
+      type('hat', '1.5');
+      expect(saveOff('hat')).toBe(true);
+      fireEvent.change(tile('hat').querySelector('input')!, { target: { value: '1' } });
+      saveTile('hat');
+      set('gwg', '1');
+      type('hat', '0.5', 1); // total Goals 6.9 would allow it; this game does not
+      expect((within(tile('hat', 1)).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(tile('hat', 1).querySelector('input')!, { target: { value: '0.3' } });
+      saveTile('hat', 1);
+      set('gwg', '0.9', 1);
+      click(/Back/);
+      expect(['G', 'GWG', 'HAT'].map(totalOf)).toEqual(['10.9', '1.9', '1.3']); // Bruno adds 4 goals only
+    });
+
+    it('a new production rate cannot leave a value over the limit, and Goals raised later does not lift it', () => {
+      const { box } = openLeague('g', 'gwg');
+      set('g', '0.2');
+      expect(stored(box)).toEqual({ g: 0.2 });
+      rows['nhl-1']!.s = SPLIT_ROW.map((v, i) => (i === 15 ? 6 : v)); // GWG 0.6 a game after a refresh
+      click(/Back/);
+      act(() => box.dispatch!(save('A')));
+      act(() => box.dispatch!({ type: 'matchupSetProjection', owner: 'scenario:A', playerId: 'a', gameId: G2, category: 'g', value: 0.9 }));
+      click(AARON);
+      expect(vals('gwg')).toBe('0.20');
+      expect(tile('gwg').classList.contains('edited')).toBe(true); // shown as changed, without an edit to restore
+      expect(tile('gwg').querySelector('.mpj-restore')).toBeNull();
+      set('g', '0.8');
+      expect(vals('gwg')).toBe('0.20');
+      expect(stored(box)).toEqual({ g: 0.8, gwg: 0.2 });
+    });
+
+    it('an automatic reduction stays in the scenario it was made in', () => {
+      const { box } = mount(base(['g', 'gwg', 'hat'] as Cats));
+      act(() => box.dispatch!(save('A')));
+      act(() => box.dispatch!(save('B')));
+      click(AARON);
+      set('g', '0');
+      act(() => box.dispatch!(resave));
+      expect(of(box.state!, 'B')).toEqual({ a: { [G1]: { g: 0, gwg: 0, hat: 0 } } });
+      expect(of(box.state!, 'A')).toBeUndefined();
+      act(() => box.dispatch!(open('A')));
+      expect(['G', 'GWG', 'HAT'].map(totalOf)).toEqual(['6.0', '0.4', '0.2']);
+    });
+  });
+});
+
 describe('derived statistics', () => {
-  const DERIVED = ['pts', 'ppp', 'shp', 'stp'];
+  const DERIVED = ['g', 'a', 'pts', 'ppp', 'shp', 'stp'];
   const scored = () => {
     const s = base();
     return { ...s, scoring: { ...s.scoring, skater: ['g', 'a', 'pts', 'ppg', 'ppa', 'ppp', 'shp', 'stp', 'sog'] as AppState['scoring']['skater'] } };
@@ -404,22 +630,23 @@ describe('derived statistics', () => {
       fireEvent.click(tile(c).querySelector('.mpj-value')!);
       expect(tile(c).querySelector('input')).toBeNull();
     }
-    expect(document.querySelectorAll('.mpj-game.open .mpj-open')).toHaveLength(5); // G, A, PPG, PPA, SOG
-    type('g', '2.5');
-    saveTile('g');
+    expect(document.querySelectorAll('.mpj-game.open .mpj-open')).toHaveLength(7); // EV, PP and SH goals and assists, SOG
+    type('evg', '2.5');
+    saveTile('evg');
     expect([valueOf('pts'), valueOf('pts', 1), valueOf('a')]).toEqual(['3.00', '1.50', '0.50']);
     type('ppg', '1');
     saveTile('ppg');
+    expect([valueOf('g'), valueOf('pts')]).toEqual(['3.50', '4.00']); // a power-play goal is a goal
     expect([valueOf('ppp'), valueOf('stp'), valueOf('ppa'), valueOf('shp')]).toEqual(['1.00', '1.00', '0.00', '0.00']);
     expect(games()[0]!.querySelector('.mpj-count')!.textContent).toBe('2 edited'); // only what the user edited
-    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { g: 2.5, ppg: 1 } } });
+    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { evg: 2.5, ppg: 1 } } });
     click(/Back/);
-    expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')].map((x) => x!.slice(0, 3))).toEqual(['7.5', '9.5', '1.0']);
+    expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')].map((x) => x!.slice(0, 3))).toEqual(['8.5', '10.', '1.0']);
     click('Show how Points is calculated');
-    expect(total('in')).toBe('9.5');
-    expect(bd().textContent).toContain('1.50 × 1 + 3.00 = 4.5');
+    expect(total('in')).toBe('10.5');
+    expect(bd().textContent).toContain('1.50 × 1 + 4.00 = 5.5');
     click(AARON);
-    click('Restore Goals to 1.00');
-    expect(valueOf('pts')).toBe('1.50');
+    click('Restore Even-Strength Goals to 1.00');
+    expect(valueOf('pts')).toBe('2.50');
   });
 });

@@ -4,21 +4,21 @@
  *
  * It opens from the Category Breakdown and replaces the results until Back. It is not the Player Card and shares nothing with it. Presentational: the games and `onSave` come from MatchupResults.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { formatShort, weekday } from '../domain/dates.ts';
-import { derivedParts } from '../domain/derivedStats.ts';
-import type { ProjectedGame } from '../domain/matchupScore.ts';
+import { EPS, partsOf } from '../domain/derivedStats.ts';
+import type { ProjectedGame, ProjectedStat } from '../domain/matchupScore.ts';
 import { SKATER_CATEGORIES } from '../domain/scoring.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
 
 /** The category's name on a tile: the League Settings label without its parenthetical; one game's ice time is not an average. */
-const NAMES = new Map<string, string>(SKATER_CATEGORIES.map((c) => [c.id, c.id === 'atoi' ? 'Time on Ice' : c.label.replace(/ \(.*\)$/, '')]));
+const NAMES = new Map<string, string>([...SKATER_CATEGORIES.map((c): [string, string] => [c.id, c.id === 'atoi' ? 'Time on Ice' : c.label.replace(/ \(.*\)$/, '')]), ['evg', 'Even-Strength Goals'], ['eva', 'Even-Strength Assists']]);
 const nameOf = (id: string) => NAMES.get(id) ?? id;
 const show = (id: string, v: number | null | undefined) => (v === null || v === undefined ? 'n/a' : formatValue(id, v, 'rate'));
 
 /** The field's starting text: the full number of an edit, else the projection as shown. ATOI is minutes:seconds. */
-const draftOf = (id: string, original: number | null, edited: number | undefined) =>
-  edited !== undefined && id !== 'atoi' ? String(edited) : edited === undefined && original === null ? '' : show(id, edited ?? original).replace(/^\+/, '').replace('−', '-');
+const draftOf = ({ id, value, edited }: ProjectedStat) =>
+  value === null ? '' : edited !== undefined && id !== 'atoi' ? String(Number(value.toFixed(8))) : show(id, value).replace(/^\+/, '').replace('−', '-');
 
 /** A typed value, or null when it is not one: any decimal (a comma works as the point); ATOI as m:ss or decimal minutes, in seconds. Only Plus/Minus may be negative. */
 export function parseProjection(id: string, text: string): number | null {
@@ -40,10 +40,12 @@ const Restore = () => (
   <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v3.5h3.5M3.3 6.5A5.2 5.2 0 1 1 2.8 9" /></svg>
 );
 
-function Tile({ id, original, edited, onSave }: { id: string; original: number | null; edited: number | undefined; onSave: (value: number | null) => void }) {
+function Tile({ stat, onSave }: { stat: ProjectedStat; onSave: (value: number | null) => void }) {
+  const { id, original, value: now, edited, max, restored } = stat;
   const [draft, setDraft] = useState<string | null>(null);
   const value = useRef<HTMLButtonElement | null>(null);
   const refocus = useRef(false);
+  const field = useId();
   useEffect(() => {
     if (draft === null && refocus.current) {
       refocus.current = false;
@@ -57,8 +59,9 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
   };
 
   if (draft !== null) {
-    const start = draftOf(id, original, edited);
-    const typed = parseProjection(id, draft);
+    const start = draftOf(stat);
+    const parsed = parseProjection(id, draft);
+    const typed = parsed !== null && max !== undefined && parsed > max + EPS ? null : parsed; // more than this game's Goals allow
     return (
       <form
         className="mpj-tile editing"
@@ -79,6 +82,7 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
           autoFocus
           maxLength={8}
           aria-label={`${name} projection`}
+          aria-describedby={max === undefined ? undefined : `${field}-max`}
           aria-invalid={typed === null && draft !== start ? true : undefined}
           value={draft}
           onFocus={(e) => e.currentTarget.select()}
@@ -89,6 +93,7 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
             close();
           }}
         />
+        {max !== undefined && <span id={`${field}-max`} className="mpj-max">Max {Math.floor(max * 100 + 1e-6) / 100}</span>}
         <span className="mpj-actions">
           <button type="submit" className="mpj-save" disabled={typed === null && draft !== start}>Save</button>
           <button type="button" className="mpj-cancel" onClick={close}>Cancel</button>
@@ -96,19 +101,20 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
       </form>
     );
   }
-  const text = show(id, edited ?? original);
+  const text = show(id, now);
+  const changed = edited !== undefined || now !== original; // edited, or lowered to what Goals allow
   return (
-    <div className={`mpj-tile${edited !== undefined ? ' edited' : ''}`} data-cat={id}>
-      <button ref={value} type="button" className="mpj-open" aria-label={`Edit ${name}: ${text}${edited !== undefined ? `, edited, originally ${show(id, original)}` : ''}`} onClick={() => setDraft(draftOf(id, original, edited))}>
+    <div className={`mpj-tile${changed ? ' edited' : ''}`} data-cat={id}>
+      <button ref={value} type="button" className="mpj-open" aria-label={`Edit ${name}: ${text}${changed ? `, edited, originally ${show(id, original)}` : ''}`} onClick={() => setDraft(draftOf(stat))}>
         <span className="mpj-name">{name}</span>
-        <span className={`mpj-value${edited === undefined && original === null ? ' none' : ''}`}><span>{text}</span></span>
+        <span className={`mpj-value${now === null ? ' none' : ''}`}><span>{text}</span></span>
       </button>
-      {edited !== undefined && (
+      {edited !== undefined && now !== restored && (
         <button
           type="button"
           className="mpj-restore"
-          aria-label={`Restore ${name} to ${show(id, original)}`}
-          title={`Restore ${show(id, original)}`}
+          aria-label={`Restore ${name} to ${show(id, restored)}`}
+          title={`Restore ${show(id, restored)}`}
           onClick={() => {
             onSave(null);
             value.current?.focus({ preventScroll: true });
@@ -122,9 +128,10 @@ function Tile({ id, original, edited, onSave }: { id: string; original: number |
 }
 
 /** A statistic calculated from others: shown, never edited (no button, no underline). It follows its parts' edits. */
-function DerivedTile({ id, original, value }: { id: string; original: number | null; value: number | null }) {
+function DerivedTile({ stat: { id, original, value } }: { stat: ProjectedStat }) {
+  const parts = partsOf(id);
   return (
-    <div className={`mpj-tile derived${value !== original ? ' changed' : ''}`} data-cat={id} title={`Calculated from ${derivedParts(id)!.map(nameOf).join(' + ')}`}>
+    <div className={`mpj-tile derived${value !== original ? ' changed' : ''}`} data-cat={id} title={parts ? `Calculated from ${parts.map(nameOf).join(' + ')}` : undefined}>
       <span className="mpj-name">{nameOf(id)}</span>
       <span className={`mpj-value${value === null ? ' none' : ''}`}>{show(id, value)}</span>
     </div>
@@ -185,7 +192,7 @@ export function MatchupProjections({ player, context, scenario, games, opponentO
                 </button>
               </h3>
               <div id={body} className="mpj-grid" hidden={!open}>
-                {g.categories.map((c) => c.derived ? <DerivedTile key={c.id} id={c.id} original={c.original} value={c.value} /> : <Tile key={c.id} id={c.id} original={c.original} edited={c.edited} onSave={(v) => onSave(g.game.id, c.id, v)} />)}
+                {g.categories.map((c) => !c.input ? <DerivedTile key={c.id} stat={c} /> : <Tile key={c.id} stat={c} onSave={(v) => onSave(g.game.id, c.id, v)} />)}
               </div>
             </section>
           );

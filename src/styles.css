@@ -1445,6 +1445,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-tile.editing { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; padding: 9px 7px 7px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .mpj-tile.editing .mpj-name { padding: 0 3px; }
 .mpj-tile input { width: 100%; min-width: 0; height: 32px; padding: 0 3px; border: 0; border-bottom: 1.5px solid var(--accent); border-radius: 0; background: none; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; outline: none; }
+.mpj-max { padding: 0 3px; font-size: 11px; line-height: 1.2; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mpj-tile input[aria-invalid] ~ .mpj-max { color: var(--bad); }
 .mpj-tile input[aria-invalid] { border-bottom-color: var(--bad); }
 .mpj-actions { display: flex; gap: 4px; }
 .mpj-actions button { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 4px; border: 0; border-radius: 7px; font-size: 12px !important; font-weight: 600 !important; }
