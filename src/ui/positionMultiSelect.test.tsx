@@ -192,13 +192,13 @@ describe('Stats Normalizer filters survive a browser refresh (2026-12-22)', () =
   it('the mode the conditions were written under comes back with them: Normalized stays Normalized, so the condition is not discarded', async () => {
     const r = mount();
     await ready();
-    fireEvent.click(screen.getByRole('button', { name: /^Sort columns by/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sort and Filter by/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Normalized Stats$/ }));
     await waitFor(() => expect(loadEvaluatorPrefs().sortBasis).toBe('normalized'));
     const again = refresh(r);
     await ready();
     expect(loadEvaluatorPrefs().sortBasis).toBe('normalized');
-    expect(screen.getByRole('button', { name: /^Sort columns by/ }).textContent).toMatch(/Normalized/);
+    expect(screen.getByRole('button', { name: /^Sort and Filter by/ }).textContent).toMatch(/Normalized/);
     again.unmount();
   });
 

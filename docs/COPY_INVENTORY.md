@@ -231,7 +231,7 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | tab | My Players | player-rankings | OK |  |
 | tab | Player Rankings | player-rankings | OK |  |
 | button | Filters | player-rankings | OK |  |
-| button | Regular + Normalized Stats | player-rankings | OK |  |
+| button | Normalized + Regular Stats | player-rankings | OK |  |
 | tooltip | Which values the stat cells show | player-rankings | OK |  |
 | button | Regular Stats | player-rankings | OK |  |
 | tooltip | Which values the column headers sort by | player-rankings | OK |  |
@@ -313,7 +313,7 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | text | Reset filters | player-rankings | OK |  |
 | button | Regular Stats Only | player-rankings | OK |  |
 | button | Normalized Stats Only | player-rankings | OK |  |
-| button | ✓Regular + Normalized Stats | player-rankings | OK |  |
+| button | ✓Normalized + Regular Stats | player-rankings | OK |  |
 | aria-label | Stat display | player-rankings | Not Title Case (screen-reader label) | Stat Display |
 
 ### Stats Normalizer › Player Rankings

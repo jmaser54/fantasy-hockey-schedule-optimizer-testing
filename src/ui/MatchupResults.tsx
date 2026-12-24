@@ -12,7 +12,7 @@ import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { teamOnDate } from '../domain/schedule.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
-import { matchupOwner, projectionEdit } from '../state/projectionEdits.ts';
+import { hasProjectionEdits, matchupOwner, projectionEdit } from '../state/projectionEdits.ts';
 import type { SavedRate } from '../state/matchupScenarios.ts';
 import { playerRate } from '../state/playerRates.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
@@ -170,6 +170,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             const writes = calc ? projectionWrites(editor.side === 'in' ? calc.me : calc.opponent, editor.id, gameId, category, value) : [];
             for (const w of writes) dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, ...w });
           }}
+          onResetAll={hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner: editor.owner }) : null}
           onBack={() => {
             returning.current = editor;
             setEditing(null);

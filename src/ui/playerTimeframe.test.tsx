@@ -205,6 +205,26 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
   });
 
+  it('Reset All returns every edit to the timeframe in use: his own where he has one, the matchup\'s for the rest, and keeps both choices', async () => {
+    const { box } = await mount();
+    await pick('Aaron Able', 'Last Season');
+    await click('Last X Days', top());
+    const clean = [line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu'), total('in'), total('out'), cell('in', 'PTS')];
+    expect(clean.slice(0, 3)).toEqual(['5.00 × 2 = 10.0', '4.00 × 2 = 8.0', '4.00 × 2 = 8.0']);
+    for (const n of ['Aaron Able', 'Bruno Baker', 'Xavier Xu']) await editor(n, () => set('g', '9', 1));
+    expect(total('in')).not.toBe(clean[3]);
+    await editor('Bruno Baker', async () => {
+      await click('Reset All');
+      await click('Reset All', screen.getByRole('alertdialog'));
+      expect(vals('g')).toEqual(['4.00', '4.00']);
+    });
+    await editor('Aaron Able', () => expect(vals('g')).toEqual(['5.00', '5.00']));
+    expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu'), total('in'), total('out'), cell('in', 'PTS')]).toEqual(clean);
+    expect(box.state!.matchup.projections).toBeUndefined();
+    expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
+    expect(trend('Bruno Baker').getAttribute('aria-label')).toMatch(/: Last 30 Days$|: Last X Days/);
+  });
+
   it('choosing the timeframe the matchup already has is still his own; Use Matchup Timeframe gives it back', async () => {
     const { box } = await mount();
     fireEvent.click(trend('Aaron Able'));

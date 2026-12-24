@@ -213,6 +213,8 @@ export type Action =
   /** Manual projected-stat edits (PP-001, projectionEdits.ts). `matchupDraft` gives an unsaved matchup its identity (nothing if it has one). `matchupSetProjection` sets one player / game / category value, or removes it (null: the original projection), only when `owner` is still the working matchup. */
   | { type: 'matchupDraft'; id: string }
   | { type: 'matchupSetProjection'; owner: string; playerId: string; gameId: string; category: string; value: number | null }
+  /** `matchupResetProjections` removes every manual projection edit of the working matchup (both teams), same ownership rule; everything else in it stays. */
+  | { type: 'matchupResetProjections'; owner: string }
   /** One player's own production timeframe in the working matchup (PP-002, playerRates.ts), or null to inherit the matchup's again. Same ownership rule; never touches a projection edit. */
   | { type: 'matchupSetPlayerRate'; owner: string; team: TeamKey; playerId: string; rate: SavedRate | null }
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
@@ -636,6 +638,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const { projections: old, ...rest } = state.matchup;
       const projections = setProjectionEdit(action.value === null ? old : replaceParts(old, action.playerId, action.gameId, action.category), action.playerId, action.gameId, action.category, action.value);
       return { ...state, matchup: projections ? { ...rest, projections } : rest };
+    }
+    case 'matchupResetProjections': {
+      if (action.owner !== matchupOwner(state.matchup) || !state.matchup.projections) return state;
+      const { projections: _all, ...matchup } = state.matchup;
+      return { ...state, matchup };
     }
     case 'matchupSetPlayerRate': {
       const rate = action.rate && (loadSavedRate(action.rate) ?? null);

@@ -1017,9 +1017,21 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .sort-basis-item:hover { background: var(--surface-2); }
 .sort-basis-item[aria-checked='true'] { color: var(--accent); font-weight: 700; }
 .sort-basis-check { display: inline-block; width: 12px; text-align: center; }
-/* Stat Display sits directly above Sort by (2026-11-30); the two labels share a width so the dropdowns line up. */
+/* Stat Display sits directly above Sort and Filter by (2026-11-30); on desktop the two labels share a width so the dropdowns line up. */
 .ev-menus { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.ev-menus .sort-basis-label { min-width: 54px; }
+.ev-menus .sort-basis-label { min-width: 104px; }
+.ev-display { display: flex; align-items: center; gap: 10px; max-width: 100%; }
+.ev-key { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
+.ev-key > span { white-space: nowrap; }
+/* Phones: the Display button's text wraps to two lines (within its touch height) so the key, also two lines, fits beside it at 360px in any font. */
+@media (max-width: 600px) {
+  .ev-menus { max-width: 100%; }
+  .ev-menus .sort-basis-label { min-width: 0; flex: none; }
+  .ev-display { gap: 8px; }
+  .ev-display .sort-basis, .ev-display .sort-basis-btn { min-width: 0; }
+  .ev-display .sort-basis-btn { padding-top: 3px; padding-bottom: 3px; line-height: 1.15; white-space: normal; text-align: left; }
+  .ev-key { flex: none; width: min-content; font-size: 10.5px; }
+}
 .ev-legend { margin: 0; }
 .rank-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; border-bottom: 1px solid var(--border); }
 .rank-controls .field { gap: 2px; }
@@ -1424,6 +1436,11 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-back { justify-self: start; border: 0; background: none; padding: 8px 10px 8px 0; color: var(--accent); font-weight: 600; }
 .mpj-head { padding-bottom: 6px; }
 .mpj-head h2 { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); outline: none; }
+/* Reset All (every manual correction in the matchup) shares the small heading's line, on the right, as a quiet secondary button. */
+.mpj-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.mpj-top h2 { margin: 0; }
+.mpj .mpj-reset { flex: none; min-height: 32px; font-size: 13px; white-space: nowrap; color: var(--muted); background: none; }
+@media (hover: none) { .mpj .mpj-reset { min-height: 40px; padding: 0 12px; } }
 .mpj-player { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; margin-bottom: 4px; }
 .mpj-context { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .mpj-game { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }

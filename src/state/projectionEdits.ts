@@ -35,8 +35,13 @@ export function setProjectionEdit(edits: ProjectionEdits | undefined, playerId: 
   return Object.keys(next).length ? next : undefined;
 }
 
+const ARCHIVE = 'old:';
+/** Whether any manual value is in effect or could apply again (an archived number never can). */
+export const hasProjectionEdits = (edits: ProjectionEdits | undefined): boolean =>
+  Object.values(edits ?? {}).some((games) => Object.values(games).some((cats) => Object.keys(cats).some((c) => !c.startsWith(ARCHIVE))));
+
 /** The archive key of an edit that was replaced: the number is kept in the save but is never read, shown or applied again. */
-const archived = (category: string) => `old:${category}`;
+const archived = (category: string) => `${ARCHIVE}${category}`;
 
 /**
  * Goals (or Assists) and its even-strength, power-play and short-handed parts are two ways of setting the same thing, so a game keeps at most one of them. A stored total is archived when the league

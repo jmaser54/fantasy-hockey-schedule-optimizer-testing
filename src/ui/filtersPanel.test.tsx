@@ -56,7 +56,7 @@ const addCondition = (metric: string, op: string, value: string) => {
   fireEvent.change(screen.getByLabelText(`Condition ${n}: comparison`), { target: { value: op } });
   fireEvent.change(screen.getByLabelText(`Condition ${n}: value`), { target: { value } });
 };
-/** Picks an item from a compact menu (Stat display, Sort columns by). */
+/** Picks an item from a compact menu (Stat display, Sort and Filter by). */
 const pick = (menu: RegExp, item: string) => {
   fireEvent.click(screen.getByRole('button', { name: menu }));
   fireEvent.click(screen.getByRole('menuitemradio', { name: new RegExp(`${item.replace(/[+]/g, '\\+')}$`) }));
@@ -99,7 +99,7 @@ describe('Filters panel state (2026-12-17)', () => {
     await ready();
     expect(screen.getByLabelText('Benchmark').closest('[hidden]')).toBeNull();
     expect(screen.getByRole('button', { name: /^Stat display/ }).closest('[hidden]')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Sort columns by/ }).closest('[hidden]')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Sort and Filter by/ }).closest('[hidden]')).toBeNull();
     // Season / Last X days / Custom range is a primary control beside Benchmark, never inside Filters (owner decision 2026-12-17).
     expect(screen.getByLabelText('Season').closest('#filters-rankings')).toBeNull();
     expect(screen.getByLabelText('Season').closest('[hidden]')).toBeNull();
@@ -185,11 +185,11 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(screen.queryByText(/Every condition must match|Counting stats filter on/)).toBeNull();
     // Regular Stats Only keeps Sort by on Regular (already there), and Both leaves it alone: the condition is untouched.
     pick(/^Stat display/, 'Regular Stats Only');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(chips()).toEqual(['G ≥ 8']);
     // Sort by Normalized: the threshold of 8 goals would now be read as 8 goals per game, so the condition is removed, and the user is told.
     addCondition('gp', 'gte', '1');
-    pick(/^Sort columns by/, 'Normalized Stats');
+    pick(/^Sort and Filter by/, 'Normalized Stats');
     await waitFor(() => expect(chips()).toEqual(['GP ≥ 1']));
     expect(box.toast).toHaveBeenCalledWith(expect.stringMatching(/^Filter removed: G ≥ 8\./));
     expect(names()).toEqual(['Aaron Able', 'Bruno Baker', 'Carl Cole', ...(page === 'rankings' ? ['Dmitri Dale'] : [])]);
@@ -200,8 +200,8 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(chips()).toEqual(['GP ≥ 1', 'G/GP > 0.4']);
     const unit = screen.getByLabelText('Condition 2: value').parentElement!.textContent;
     expect(unit).toContain('/GP');
-    // Regular + Normalized Stats leaves Sort by (and the condition) alone.
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    // Normalized + Regular Stats leaves Sort by (and the condition) alone.
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(chips()).toEqual(['GP ≥ 1', 'G/GP > 0.4']);
     expect(names()).toEqual(['Aaron Able', 'Carl Cole']);
     // A typed value that is not a number is shown but not applied.
@@ -212,7 +212,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
   it('a benchmark change under Sort by Normalized clears per-game conditions only; GP and team stay', async () => {
     mount(page);
     await ready();
-    pick(/^Sort columns by/, 'Normalized Stats');
+    pick(/^Sort and Filter by/, 'Normalized Stats');
     open();
     fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
     addCondition('gp', 'gte', '1');
@@ -225,7 +225,7 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
     expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1', 'G ≥ 15 (30 GP)']);
     expect(names()).toEqual(['Aaron Able']);
     // Back to Sort by Regular: normalized-to-30 conditions go; GP and the team stay.
-    pick(/^Sort columns by/, 'Regular Stats');
+    pick(/^Sort and Filter by/, 'Regular Stats');
     await waitFor(() => expect(chips()).toEqual(['Alpha Aces', 'GP ≥ 1']));
   });
   it('the statistic menu offers each statistic once, from League Settings, plus GP and TOI', async () => {
@@ -257,10 +257,10 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
   it('filters never change the benchmark, Sort by, Display or the table order', async () => {
     mount(page);
     await ready();
-    pick(/^Sort columns by/, 'Normalized Stats');
+    pick(/^Sort and Filter by/, 'Normalized Stats');
     const order = () => [...document.querySelectorAll<HTMLElement>('.sh-scroll table > tbody:not(.pinned-rows) tr .ev-name')].map((e) => e.textContent!);
     const before = order();
-    const settings = () => [(screen.getByLabelText('Benchmark') as HTMLSelectElement).value, screen.getByRole('button', { name: /^Sort columns by/ }).getAttribute('aria-label'), screen.getByRole('button', { name: /^Stat display/ }).getAttribute('aria-label')];
+    const settings = () => [(screen.getByLabelText('Benchmark') as HTMLSelectElement).value, screen.getByRole('button', { name: /^Sort and Filter by/ }).getAttribute('aria-label'), screen.getByRole('button', { name: /^Stat display/ }).getAttribute('aria-label')];
     const was = settings();
     addCondition('gp', 'gte', '0');
     addCondition('goals', 'gte', '0');
@@ -317,10 +317,10 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('statistical conditions and
 // Stat Display and Sort by (owner decision 2026-12-17): Regular Only sets Sort by Regular, Normalized Only sets Sort by Normalized, Both leaves Sort by alone;
 // Sort by stays user-controlled; conditions are reconciled only when the effective measurement changes (Per game benchmark here: Regular = totals, Normalized = per game).
 describe.each<EvaluatorPage>(['rankings', 'roster'])('Stat Display and Sort by on %s', (page) => {
-  const sortBy = () => screen.getByRole('button', { name: /^Sort columns by/ }).getAttribute('aria-label');
+  const sortBy = () => screen.getByRole('button', { name: /^Sort and Filter by/ }).getAttribute('aria-label');
   const display = () => screen.getByRole('button', { name: /^Stat display/ }).getAttribute('aria-label');
-  const REGULAR = 'Sort columns by: Regular Stats';
-  const NORMALIZED = 'Sort columns by: Normalized Stats';
+  const REGULAR = 'Sort and Filter by: Regular Stats';
+  const NORMALIZED = 'Sort and Filter by: Normalized Stats';
   const position = (p: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Position' })).getByRole('button', { name: p }));
   const pressed = (p: string) => within(screen.getByRole('group', { name: 'Position' })).getByRole('button', { name: p }).getAttribute('aria-pressed');
   const setup = async () => {
@@ -340,28 +340,43 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('Stat Display and Sort by o
     pick(/^Stat display/, 'Normalized Stats Only');
     expect(sortBy()).toBe(NORMALIZED);
     // Back to Both: Sort by stays Normalized (no revert to Regular).
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(sortBy()).toBe(NORMALIZED);
-    expect(display()).toBe('Stat display: Regular + Normalized Stats');
+    expect(display()).toBe('Stat display: Normalized + Regular Stats');
     // Both from Regular stays Regular.
-    pick(/^Sort columns by/, 'Regular Stats');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Sort and Filter by/, 'Regular Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(sortBy()).toBe(REGULAR);
+  });
+
+  it('names the menus, and explains bold and unbolded beside Display only while both values show', async () => {
+    await setup();
+    const key = () => document.querySelector('.ev-display .ev-key')?.textContent ?? null;
+    expect([...document.querySelectorAll('.ev-menus .sort-basis-label')].map((e) => e.textContent)).toEqual(['Display:', 'Sort and Filter by:']);
+    expect(key()).toBe('Bold = Normalized · Unbolded = Actual');
+    expect(document.querySelectorAll('.eval-table .ev-cell b + .ev-actual').length).toBeGreaterThan(0); // what it describes
+    for (const one of ['Regular Stats Only', 'Normalized Stats Only']) {
+      pick(/^Stat display/, one);
+      expect(key()).toBeNull();
+      expect(document.querySelector('.eval-table .ev-actual')).toBeNull();
+      pick(/^Stat display/, 'Normalized + Regular Stats');
+      expect(key()).toBe('Bold = Normalized · Unbolded = Actual');
+    }
   });
 
   it('Sort by can be overridden by hand afterwards, even to a basis that is not displayed, and Both keeps the override', async () => {
     await setup();
     pick(/^Stat display/, 'Regular Stats Only');
-    pick(/^Sort columns by/, 'Normalized Stats');
+    pick(/^Sort and Filter by/, 'Normalized Stats');
     expect(sortBy()).toBe(NORMALIZED);
     expect(display()).toBe('Stat display: Regular Stats Only');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(sortBy()).toBe(NORMALIZED);
     pick(/^Stat display/, 'Normalized Stats Only');
-    pick(/^Sort columns by/, 'Regular Stats');
+    pick(/^Sort and Filter by/, 'Regular Stats');
     expect(sortBy()).toBe(REGULAR);
     expect(display()).toBe('Stat display: Normalized Stats Only');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(sortBy()).toBe(REGULAR);
   });
 
@@ -376,17 +391,17 @@ describe.each<EvaluatorPage>(['rankings', 'roster'])('Stat Display and Sort by o
     const withPos = (c: string[]) => (page === 'rankings' ? ['C', ...c] : c);
     expect(chips()).toEqual(withPos(kept));
     pick(/^Stat display/, 'Regular Stats Only');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     pick(/^Stat display/, 'Regular Stats Only');
     expect(chips()).toEqual(withPos(kept));
     expect(names()).toEqual(['Aaron Able', 'Dmitri Dale'].filter((n) => page === 'rankings' || n !== 'Dmitri Dale'));
     // Under Normalized, Normalized Only and Both change nothing either.
-    pick(/^Sort columns by/, 'Normalized Stats');
+    pick(/^Sort and Filter by/, 'Normalized Stats');
     await waitFor(() => expect(chips()).toEqual(withPos(['Alpha Aces', 'GP ≥ 1'])));
     (box.toast as ReturnType<typeof vi.fn>).mockClear();
     addCondition('goals', 'gte', '0.2');
     pick(/^Stat display/, 'Normalized Stats Only');
-    pick(/^Stat display/, 'Regular + Normalized Stats');
+    pick(/^Stat display/, 'Normalized + Regular Stats');
     expect(chips()).toEqual(withPos(['Alpha Aces', 'GP ≥ 1', 'G/GP ≥ 0.2']));
     expect(box.toast).not.toHaveBeenCalled();
   });

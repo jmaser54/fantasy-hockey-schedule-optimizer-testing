@@ -148,7 +148,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02).
   // Stat Display and Sort by (owner decision 2026-12-17, Confirmed): Regular Stats Only sets Sort by to Regular Stats, Normalized Stats Only to Normalized Stats, and
-  // Regular + Normalized Stats leaves Sort by as it is. Sort by stays user-controlled afterwards (any basis, shown or not). Presentation is separate: the cells always show the
+  // Normalized + Regular Stats leaves Sort by as it is. Sort by stays user-controlled afterwards (any basis, shown or not). Presentation is separate: the cells always show the
   // normalized value on top. Filters reconcile only when the measurement actually changes (setting the same basis again changes nothing).
   // Persisted with the filters (2026-12-22, Confirmed): a condition is written under one Sort by, so the filters and the mode they were made under come back together after a browser refresh.
   const sortBasis: SortBasis = prefs.sortBasis;
@@ -1087,7 +1087,7 @@ type StatDisplay = 'both' | 'normalized' | 'actual';
 const STAT_DISPLAYS: { id: StatDisplay; label: string }[] = [
   { id: 'actual', label: 'Regular Stats Only' },
   { id: 'normalized', label: 'Normalized Stats Only' },
-  { id: 'both', label: 'Regular + Normalized Stats' },
+  { id: 'both', label: 'Normalized + Regular Stats' },
 ];
 
 /** Compact labelled dropdown (checked menu), shared by Stat Display and Sort by. */
@@ -1160,8 +1160,11 @@ function CompactMenu<T extends string>(props: { label: string; ariaName: string;
 function EvalMenus(props: { statDisplay: StatDisplay; onStatDisplay: (v: StatDisplay) => void; sortBasis: SortBasis; onSortBasis: (v: SortBasis) => void }) {
   return (
     <div className="ev-menus">
-      <CompactMenu label="Display:" ariaName="Stat display" title="Which values the stat cells show" options={STAT_DISPLAYS} value={props.statDisplay} onChange={props.onStatDisplay} />
-      <CompactMenu label="Sort by:" ariaName="Sort columns by" title="Which values the column headers sort by" options={SORT_BASES} value={props.sortBasis} onChange={props.onSortBasis} />
+      <div className="ev-display">
+        <CompactMenu label="Display:" ariaName="Stat display" title="Which values the stat cells show" options={STAT_DISPLAYS} value={props.statDisplay} onChange={props.onStatDisplay} />
+        {props.statDisplay === 'both' && <span className="ev-key"><span>Bold = Normalized ·</span>{' '}<span>Unbolded = Actual</span></span>}
+      </div>
+      <CompactMenu label="Sort and Filter by:" ariaName="Sort and Filter by" title="Which values the column headers sort by" options={SORT_BASES} value={props.sortBasis} onChange={props.onSortBasis} />
     </div>
   );
 }

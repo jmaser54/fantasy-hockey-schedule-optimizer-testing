@@ -429,7 +429,7 @@ async function checkHistoricalSeasons(rosterSaved) {
     // The visit starts sorted by the regular stats (2026-12-02): under Per Game the first row is the goals (total) leader; Sort by Normalized Stats gives the per-game leader.
     const regularTop = await firstRowName();
     if (!hasRater && !leaders(file.skaters, (x) => x.goals).has(regularTop)) fail(`${h.season} Per Game, default Regular Stats sort: ${regularTop} is not the season's goals leader in the snapshot`);
-    await page.getByRole('button', { name: /^Sort columns by/ }).click();
+    await page.getByRole('button', { name: /^Sort and Filter by/ }).click();
     await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
     await page.waitForTimeout(300);
     const perGameTop = await firstRowName();
@@ -439,7 +439,7 @@ async function checkHistoricalSeasons(rosterSaved) {
     // Normalized counts show at most three decimals under Per Game, with no meaningless trailing zero (0.900 reads 0.9, 1.000 reads 1).
     if (!/^\d+(\.\d{0,2}[1-9])?$/.test(cell)) fail(`${h.season} Per Game: normalized cell "${cell}"`);
     await checkHistoricalRater(h, 'per-game');
-    await page.getByRole('button', { name: /^Sort columns by/ }).click();
+    await page.getByRole('button', { name: /^Sort and Filter by/ }).click();
     await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
     // Per 60 (2026-12-07): offered, saved as the same choice the current season uses, and computed from this season's snapshot.
     await benchSelect.selectOption('per-60');
@@ -916,7 +916,7 @@ try {
   // 2026-11-30: Stat Display sits directly above Sort by; Player Rankings has the position filter, the Filters panel and Compare a player.
   if ((await page.getByRole('button', { name: /^Filters/ }).getAttribute('aria-expanded')) !== 'false') fail('Player Rankings Filters panel does not start collapsed');
   const menuLabels = (await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|');
-  if (menuLabels !== 'Display:|Sort by:') fail(`Stat Display / Sort by menus: ${menuLabels}`);
+  if (menuLabels !== 'Display:|Sort and Filter by:') fail(`Stat Display / Sort by menus: ${menuLabels}`);
   if ((await (await openFilters(page)).locator('.filters-body [aria-label=\"Position\"] button').allInnerTexts()).join(',') !== 'All,C,LW,RW,D,G') fail('Player Rankings position filters are not All, C, LW, RW, D, G');
   // Min GP was replaced by statistical conditions (2026-12-17): none by default, so the whole roster shows; the Filters panel starts collapsed.
   if (await page.getByLabel(/^Condition \d+: value$/).count()) fail('Player Rankings has a statistical condition by default (every player should show)');
@@ -926,23 +926,34 @@ try {
     await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
   };
   const secondary = () => page.locator('.eval-table tbody .ev-actual').count();
-  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1) fail('Stat Display does not default to Regular + Normalized Stats');
-  if ((await secondary()) === 0) fail('Regular + Normalized Stats shows no actual values');
+  if ((await page.getByRole('button', { name: 'Stat display: Normalized + Regular Stats' }).count()) !== 1) fail('Stat Display does not default to Normalized + Regular Stats');
+  if ((await secondary()) === 0) fail('Normalized + Regular Stats shows no actual values');
+  // 2026-12-24: the key sits right of the Display menu on its row, only while both values show, and never widens the page.
+  const key = page.locator('.ev-menus .ev-key');
+  const deskSize = page.viewportSize();
+  for (const width of [deskSize.width, 390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    const k = await page.evaluate(() => { const e = document.querySelector('.ev-key'), r = e.getBoundingClientRect(), b = document.querySelector('.ev-display .sort-basis-btn').getBoundingClientRect(), c = document.querySelectorAll('.ev-menus .sort-basis-btn')[1].getBoundingClientRect(); return { text: e.textContent, right: r.left >= b.right, row: r.top >= b.top - 2 && r.bottom <= b.bottom + 2, short: b.height <= 40, fits: r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1, next: c.top >= b.bottom, wide: document.documentElement.scrollWidth - innerWidth }; });
+    if (k.text !== 'Bold = Normalized · Unbolded = Actual' || !k.right || !k.row || !k.short || !k.fits || !k.next || k.wide > 1) fail(`the bold / unbolded key is misplaced at ${width}px: ${JSON.stringify(k)}`);
+  }
+  await page.setViewportSize(deskSize);
   const rost = () => page.locator('.eval-table thead th', { hasText: '%ROST' }).count();
   await pickDisplay('Normalized Stats Only');
   if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-cell b').count()) === 0) fail('Normalized Stats Only still shows actual values');
   if ((await rost()) === 0) fail('%ROST is not shown with Normalized Stats Only');
+  if (await key.count()) fail('the bold / unbolded key shows with Normalized Stats Only');
   await pickDisplay('Regular Stats Only');
   if ((await secondary()) !== 0 || (await page.locator('.eval-table tbody .ev-raw b').count()) === 0) fail('Regular Stats Only does not show the actual values alone');
   if ((await rost()) === 0) fail('%ROST is not shown with Regular Stats Only');
-  await pickDisplay('Regular + Normalized Stats');
-  if ((await rost()) === 0) fail('%ROST is not shown with Regular + Normalized Stats');
+  if (await key.count()) fail('the bold / unbolded key shows with Regular Stats Only');
+  await pickDisplay('Normalized + Regular Stats');
+  if ((await rost()) === 0) fail('%ROST is not shown with Normalized + Regular Stats');
   // The info tip that was beside "Normalized to N GP" was removed (2026-11-30): the Stat Display labels explain themselves.
   if (await page.getByRole('button', { name: 'About normalized stats and the Player Rater' }).count()) fail('the removed Normalized info tip is back');
   if (await page.locator('.bench .info-btn').count()) fail('an info tip is shown in the benchmark bar');
   await page.locator('.rank-table tbody tr.roster-row', { hasText: 'Connor McDavid' }).first().waitFor({ timeout: 30_000 });
   if ((await page.evaluate((k) => localStorage.getItem(k), siteKey)) !== rosterSaved) fail('Player Rankings changed the saved roster');
-  if ((await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|') !== 'Display:|Sort by:') fail('Player Rankings lost Stat Display / Sort by');
+  if ((await page.locator('.ev-menus .sort-basis-label').allInnerTexts()).join('|') !== 'Display:|Sort and Filter by:') fail('Player Rankings lost Stat Display / Sort by');
   console.log(`evaluator OK: "${bench.trim()}"; Player Rankings lists the roster player, shaded`);
   // Player Rater (2026-11-29): the Research group shows PR7, PR15, PR30, PR, POS RK (2026-12-02), %ROST in that order, with
   // ratings for the roster player, and the G filter lists goalies with a PR.
@@ -963,12 +974,12 @@ try {
   // Normalized Only first: Regular Only then returns Sort by to Regular, and Both keeps it (owner decision 2026-12-17), so the defaults below still hold.
   const normalizedR = await mcRaterCells('Normalized Stats Only');
   const regularR = await mcRaterCells('Regular Stats Only');
-  const bothR = await mcRaterCells('Regular + Normalized Stats');
+  const bothR = await mcRaterCells('Normalized + Regular Stats');
   const ratingAt = ['PR7', 'PR15', 'PR30', 'PR'].map((h) => raterHeads.indexOf(h) - 1); // the Player cell is a th, so td index = header index - 1
   const num = /^-?\d+\.\d\d$/;
   if (!ratingAt.every((i) => i >= 0 && num.test(regularR[i]) && num.test(normalizedR[i]))) fail(`PR7/PR15/PR30/PR are not single numbers in Regular / Normalized Stats Only: ${regularR} | ${normalizedR}`);
   if (ratingAt.every((i) => regularR[i] === normalizedR[i])) fail('the normalized Player Rater values equal the regular ones');
-  if (!ratingAt.every((i) => bothR[i] === `${normalizedR[i]} ${regularR[i]}`)) fail(`Regular + Normalized Stats is not normalized over regular: ${bothR}`);
+  if (!ratingAt.every((i) => bothR[i] === `${normalizedR[i]} ${regularR[i]}`)) fail(`Normalized + Regular Stats is not normalized over regular: ${bothR}`);
   const rostAt = raterHeads.indexOf('%ROST') - 1;
   if (![regularR, normalizedR, bothR].every((c) => /%$/.test(c[rostAt]))) fail('%ROST is missing in a Stat Display mode');
   console.log(`normalized player rater OK: McDavid regular ${ratingAt.map((i) => regularR[i]).join(' / ')}, normalized ${ratingAt.map((i) => normalizedR[i]).join(' / ')} (PR7 / PR15 / PR30 / PR); %ROST in all modes`);
@@ -997,9 +1008,9 @@ try {
     return v;
   };
   const monotone = (v, dir) => v.every((x, i) => i === 0 || (dir === 'desc' ? v[i - 1] >= x : v[i - 1] <= x));
-  // Defaults (2026-12-02, owner request): Display is Regular + Normalized Stats and Sort by is REGULAR Stats, so the default order of every table is the regular PR; the cells still show the normalized value bold on top.
+  // Defaults (2026-12-02, owner request): Display is Normalized + Regular Stats and Sort by is REGULAR Stats, so the default order of every table is the regular PR; the cells still show the normalized value bold on top.
   // Display only changes the order in one case, Normalized Stats Only (checked below); presentation never depends on the sort.
-  if ((await page.getByRole('button', { name: 'Stat display: Regular + Normalized Stats' }).count()) !== 1 || (await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1) fail('Player Rankings does not default to Display: Regular + Normalized Stats and Sort by: Regular Stats');
+  if ((await page.getByRole('button', { name: 'Stat display: Normalized + Regular Stats' }).count()) !== 1 || (await page.getByRole('button', { name: 'Sort and Filter by: Regular Stats' }).count()) !== 1) fail('Player Rankings does not default to Display: Normalized + Regular Stats and Sort by: Regular Stats');
   const prAt = (await page.locator('.rank-table .sh-under th').allTextContents()).map((t) => t.replace(/[↓↑\s]/g, '')).indexOf('PR') - 1;
   const topNames = () => page.locator('.rank-table tbody:not(.pinned-rows) tr th .ev-name > span:first-child').evaluateAll((e) => e.slice(0, 12).map((x) => x.textContent).join('|'));
   const prCells = () => page.locator('.rank-table tbody:not(.pinned-rows) tr').evaluateAll((trs, i) => trs.slice(0, 12).map((tr) => { const td = tr.querySelectorAll('td')[i]; return [parseFloat((td.querySelector('b') ?? td).textContent), parseFloat((td.querySelector('span') ?? td).textContent)]; }), prAt);
@@ -1174,39 +1185,39 @@ try {
   await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
   if ((await topNames()) !== defaultNames) fail('changing Stat Display changed the order');
   await page.getByRole('button', { name: /^Stat display/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
-  await page.getByRole('button', { name: /^Sort columns by/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Normalized + Regular Stats', exact: true }).click();
+  await page.getByRole('button', { name: /^Sort and Filter by/ }).click();
   await page.getByRole('menuitemradio', { name: 'Normalized Stats', exact: true }).click();
   if ((await topNames()) === defaultNames) fail('switching Sort by to Normalized Stats did not change the default order');
-  await page.getByRole('button', { name: /^Sort columns by/ }).click();
+  await page.getByRole('button', { name: /^Sort and Filter by/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats', exact: true }).click();
   if ((await topNames()) !== defaultNames) fail('returning Sort by to Regular Stats did not restore the default order');
-  // Display and Sort by (owner decision 2026-12-17): Normalized Stats Only sets Sort by to Normalized Stats, Regular + Normalized Stats keeps it, Regular Stats Only sets Regular.
+  // Display and Sort by (owner decision 2026-12-17): Normalized Stats Only sets Sort by to Normalized Stats, Normalized + Regular Stats keeps it, Regular Stats Only sets Regular.
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Normalized Stats Only', exact: true }).click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Normalized Stats Only did not switch Sort by to Normalized Stats');
+  if ((await page.getByRole('button', { name: 'Sort and Filter by: Normalized Stats' }).count()) !== 1) fail('Normalized Stats Only did not switch Sort by to Normalized Stats');
   const normOnly = await prOrder();
   if (normOnly.length < 5 || !normOnly.every((x, i) => Number.isFinite(x) && (i === 0 || normOnly[i - 1] >= x))) fail(`Normalized Stats Only is not ordered by the normalized PR: ${normOnly}`);
   await page.getByRole('button', { name: /^Stat display/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Normalized + Regular Stats', exact: true }).click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Sort columns by: Normalized Stats' }).count()) !== 1) fail('Regular + Normalized Stats did not keep Sort by on Normalized Stats');
+  if ((await page.getByRole('button', { name: 'Sort and Filter by: Normalized Stats' }).count()) !== 1) fail('Normalized + Regular Stats did not keep Sort by on Normalized Stats');
   await page.getByRole('button', { name: /^Stat display/ }).click();
   await page.getByRole('menuitemradio', { name: 'Regular Stats Only', exact: true }).click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Regular Stats Only did not return Sort by to Regular Stats and the regular default order');
+  if ((await page.getByRole('button', { name: 'Sort and Filter by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Regular Stats Only did not return Sort by to Regular Stats and the regular default order');
   await page.getByRole('button', { name: /^Stat display/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Regular + Normalized Stats', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Normalized + Regular Stats', exact: true }).click();
   await page.waitForTimeout(300);
-  if ((await page.getByRole('button', { name: 'Sort columns by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Regular + Normalized Stats changed Sort by or the order');
-  console.log('default sort OK: Sort by starts on Regular Stats (regular PR order, normalized bold on top); Normalized Stats Only sorts by the normalized PR, Regular + Normalized Stats keeps the basis, Regular Stats Only returns to the regular order');
+  if ((await page.getByRole('button', { name: 'Sort and Filter by: Regular Stats' }).count()) !== 1 || (await topNames()) !== defaultNames) fail('Normalized + Regular Stats changed Sort by or the order');
+  console.log('default sort OK: Sort by starts on Regular Stats (regular PR order, normalized bold on top); Normalized Stats Only sorts by the normalized PR, Normalized + Regular Stats keeps the basis, Regular Stats Only returns to the regular order');
   const checkSorts = async (heads, scope) => {
   for (const head of heads) {
     const orders = {};
     for (const [basis, label] of [['normalized', 'Normalized Stats'], ['regular', 'Regular Stats']]) {
       for (const dir of ['desc', 'asc']) {
-        await pickMenu('Sort columns by', label);
+        await pickMenu('Sort and Filter by', label);
         await pickMenu('Stat display', `${label} Only`);
         const v = await sortedBy(head, dir);
         if (!monotone(v, dir)) fail(`${scope} ${head} under Sort by ${label} is not sorted by the ${basis} rating (${dir}): ${v.join(', ')}`);
@@ -1224,8 +1235,8 @@ try {
   await onlyPosition(page, 'All');
   console.log('player rater sorting OK: PR7, PR15, PR30 and PR header sorts follow Sort by (Regular / Normalized), both directions');
   // Back to the defaults, and the All table's default order (choosing a position resets the sort), for the steps that follow.
-  await pickMenu('Sort columns by', 'Regular Stats');
-  await pickMenu('Stat display', 'Regular + Normalized Stats');
+  await pickMenu('Sort and Filter by', 'Regular Stats');
+  await pickMenu('Stat display', 'Normalized + Regular Stats');
   await onlyPosition(page, 'G');
   await onlyPosition(page, 'All');
   console.log(`player rater OK: ${researchHead.join(', ')}; McDavid ${mcCells.slice(2).join(' / ').replace(/\s+/g, ' ')}; goalies listed`);
@@ -2970,6 +2981,33 @@ try {
           await pg.locator('#mp-breakdown .pp-in .mp-open').first().waitFor({ timeout: 60_000 });
           if ((await total()) !== now) fail(`matchup projections ${w}px: the edit was not kept after a reload`);
           await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
+          // Reset All (2026-12-24): top right of the header, asks first; Cancel keeps the edit, confirming removes every edit and is then off.
+          {
+            const all = pg.locator('.mpj-head').getByRole('button', { name: 'Reset All', exact: true });
+            await all.waitFor({ timeout: 30_000 });
+            const at = await all.evaluate((b) => { const r = b.getBoundingClientRect(), h = b.closest('.mpj-head').getBoundingClientRect(), t = document.getElementById('mpj-title').getBoundingClientRect(); return { right: Math.abs(h.right - r.right), sameRow: t.top < r.bottom && t.bottom > r.top && t.right <= r.left, high: r.top - h.top }; });
+            if (at.right > 1 || !at.sameRow || at.high > 1) fail(`matchup projections ${w}px: Reset All is not at the top right of the header ${JSON.stringify(at)}`);
+            const ask = pg.getByRole('alertdialog', { name: 'Reset All Manual Corrections?' });
+            const edited = JSON.stringify((await store()).matchup.projections);
+            // A reload may store the same data in another key order, so this comparison ignores the order.
+            const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : Array.isArray(v) ? v.map(sorted) : v);
+            const others = (v) => JSON.stringify(sorted({ ...v, matchup: { ...v.matchup, projections: 0 } }));
+            const prior = others(await store());
+            await all.click();
+            await ask.waitFor({ timeout: 10_000 });
+            await overflow('the Reset All confirmation');
+            await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await ask.waitFor({ state: 'detached', timeout: 10_000 });
+            if (JSON.stringify((await store()).matchup.projections) !== edited || !(await pg.locator('.mpj-restore').count())) fail(`matchup projections ${w}px: Cancel did not keep the edits`);
+            await all.click();
+            await ask.getByRole('button', { name: 'Reset All', exact: true }).click();
+            await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: Reset All left edits saved`);
+            if (!(await all.isDisabled()) || (await pg.locator('.mpj-restore').count())) fail(`matchup projections ${w}px: Reset All left an edit on screen`);
+            if (others(await store()) !== prior) fail(`matchup projections ${w}px: Reset All changed something other than the edits`);
+            await tile.locator('.mpj-open').click(); // edit again, for the single Restore below
+            await tile.locator('input').fill('40.25');
+            await tile.getByRole('button', { name: 'Save', exact: true }).click();
+          }
           await pg.locator('.mpj-restore').first().click();
           await pg.locator('.mpj-back').click();
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
@@ -3206,7 +3244,7 @@ try {
     await pg.waitForTimeout(500);
     rows = await bodyKeys('.rank-table', 'RW', 1);
     if (!monotone(rows, 'asc')) fail(`the RW view under Normalized Stats Only is not in normalized-rank order: ${JSON.stringify(rows.slice(0, 8))}`);
-    await pickDisplayOn(pg, 'Regular + Normalized Stats');
+    await pickDisplayOn(pg, 'Normalized + Regular Stats');
     // Player Rankings on All: the column is sortable (My Players, which showed the same ranks, was removed 2026-12-22).
     await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
     await pg.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
@@ -4328,7 +4366,7 @@ try {
       await sp.locator('.sh-strip th.sortable').nth(3).evaluate((e) => e.click());
       await sp.waitForTimeout(300);
       if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: sorting reset the rows shown (${shown} -> ${await rowCount()})`);
-      await sp.getByRole('button', { name: /Sort columns by/ }).click();
+      await sp.getByRole('button', { name: /Sort and Filter by/ }).click();
       await sp.getByRole('menuitemradio').filter({ hasText: /Normalized/ }).first().click();
       await sp.waitForTimeout(400);
       if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: the Sort by menu reset the rows shown`);

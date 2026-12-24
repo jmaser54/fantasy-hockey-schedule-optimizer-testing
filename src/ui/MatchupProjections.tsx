@@ -5,6 +5,7 @@
  * It opens from the Category Breakdown and replaces the results until Back. It is not the Player Card and shares nothing with it. Presentational: the games and `onSave` come from MatchupResults.
  */
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { EPS, partsOf } from '../domain/derivedStats.ts';
 import type { ProjectedGame, ProjectedStat } from '../domain/matchupScore.ts';
@@ -151,10 +152,49 @@ export interface MatchupProjectionsProps {
   /** "vs VGK" / "@ VGK" for one of his games. */
   opponentOf: (g: ProjectedGame) => string;
   onSave: (gameId: string, category: string, value: number | null) => void;
+  /** Removes every manual correction in the matchup, not only this player's; null while there is none. */
+  onResetAll: (() => void) | null;
   onBack: () => void;
 }
 
-export function MatchupProjections({ player, context, scenario, games, opponentOf, onSave, onBack }: MatchupProjectionsProps) {
+/** The confirmation before Reset All. Cancel has the initial focus; Escape and the backdrop cancel; Tab stays on the two buttons. */
+function ResetAllDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const cancelBtn = useRef<HTMLButtonElement>(null);
+  const confirmBtn = useRef<HTMLButtonElement>(null);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useEffect(() => {
+    cancelBtn.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'Tab') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') cancel.current();
+      else (document.activeElement === cancelBtn.current ? confirmBtn : cancelBtn).current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  return createPortal(
+    <div className="backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="panel modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="mpj-reset-title" aria-describedby="mpj-reset-msg">
+        <h2 id="mpj-reset-title" className="confirm-title">Reset All Manual Corrections?</h2>
+        <p id="mpj-reset-msg" className="confirm-msg">This will restore all manually adjusted player projections in the current matchup to their applicable baseline projections. Your roster, lineup, and timeframe selections will remain unchanged.</p>
+        <div className="confirm-actions">
+          <button type="button" className="btn" ref={cancelBtn} onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn danger" ref={confirmBtn} onClick={onConfirm}>Reset All</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export function MatchupProjections({ player, context, scenario, games, opponentOf, onSave, onResetAll, onBack }: MatchupProjectionsProps) {
+  const [asking, setAsking] = useState(false);
+  // Counts the resets, so a value still being typed is closed with them.
+  const [resets, setResets] = useState(0);
+  const resetBtn = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -166,7 +206,10 @@ export function MatchupProjections({ player, context, scenario, games, opponentO
     <section className="mpj" aria-labelledby="mpj-title">
       <button type="button" className="mpj-back" onClick={onBack}><span aria-hidden="true">‹</span> Back</button>
       <header className="mpj-head">
-        <h2 id="mpj-title" ref={heading} tabIndex={-1}>Matchup Projections</h2>
+        <div className="mpj-top">
+          <h2 id="mpj-title" ref={heading} tabIndex={-1}>Matchup Projections</h2>
+          <button ref={resetBtn} type="button" className="btn small mpj-reset" aria-haspopup="dialog" disabled={!onResetAll} title={onResetAll ? 'Reset every manual correction in this matchup' : 'No manual corrections in this matchup'} onClick={() => setAsking(true)}>Reset All</button>
+        </div>
         <div className="mpj-player">{player}</div>
         <div className="mpj-context">{context}</div>
         <div className="mpj-context">{scenario}</div>
@@ -191,12 +234,26 @@ export function MatchupProjections({ player, context, scenario, games, opponentO
                   <Chevron />
                 </button>
               </h3>
-              <div id={body} className="mpj-grid" hidden={!open}>
+              <div key={resets} id={body} className="mpj-grid" hidden={!open}>
                 {g.categories.map((c) => !c.input ? <DerivedTile key={c.id} stat={c} /> : <Tile key={c.id} stat={c} onSave={(v) => onSave(g.game.id, c.id, v)} />)}
               </div>
             </section>
           );
         })
+      )}
+      {asking && (
+        <ResetAllDialog
+          onCancel={() => {
+            setAsking(false);
+            resetBtn.current?.focus({ preventScroll: true });
+          }}
+          onConfirm={() => {
+            onResetAll?.();
+            setAsking(false);
+            setResets((n) => n + 1);
+            heading.current?.focus({ preventScroll: true }); // the button is off once nothing is left to reset
+          }}
+        />
       )}
     </section>
   );

@@ -38,7 +38,7 @@ const open = (id: string): Action => ({ type: 'matchupScenarioOpen', id });
 const edit = (s: AppState, value: number | null, gameId = G1, category = 'g', playerId = 'a') => run(s, { type: 'matchupSetProjection', owner: matchupOwner(s.matchup)!, playerId, gameId, category, value });
 /** A league without special-teams categories: Goals and Assists are edited directly. */
 const PLAIN = ['g', 'a', 'sog', 'hit', 'blk'] as AppState['scoring']['skater'];
-const base = (skater = PLAIN) => seeded((s) => run({ ...s, scoring: { ...s.scoring, skater } }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupCopyMyTeam' }));
+const base = (skater: AppState['scoring']['skater'] = PLAIN) => seeded((s) => run({ ...s, scoring: { ...s.scoring, skater } }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x'] } }, { type: 'matchupCopyMyTeam' }));
 const of = (s: AppState, id: string) => s.matchupScenarios.find((x) => x.id === id)!.matchup.projections;
 const only = (v: number): ProjectionEdits => ({ a: { [G1]: { g: v } } });
 /** Everything in the app but the working matchup and the saved scenarios. */
@@ -328,13 +328,14 @@ describe('the Matchup Projections view', () => {
   });
 });
 
+/** Carl (c) is on my bench, Dmitri (d) on my fantasy IR; the opponent has Walt (w) on the bench and Zane (z) on IR. Two C seats a team. */
+const full = () => {
+  const s = seeded((x) => run({ ...x, scoring: { ...x.scoring, skater: PLAIN } }, { type: 'addPlayers', source: 'import', ids: ['d'] }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w', 'z', 'gx'] } }));
+  const ir = (id: string) => (e: AppState['roster'][number]) => (e.playerId === id ? { ...e, onIr: true } : e);
+  return run({ ...s, roster: s.roster.map(ir('d')), matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: s.matchup.opponent.roster.map(ir('z')) } } }, { type: 'matchupCopyMyTeam' });
+};
+
 describe('players outside the lineup', () => {
-  /** Carl (c) is on my bench, Dmitri (d) on my fantasy IR; the opponent has Walt (w) on the bench and Zane (z) on IR. Two C seats a team. */
-  const full = () => {
-    const s = seeded((x) => run({ ...x, scoring: { ...x.scoring, skater: PLAIN } }, { type: 'addPlayers', source: 'import', ids: ['d'] }, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y', 'w', 'z', 'gx'] } }));
-    const ir = (id: string) => (e: AppState['roster'][number]) => (e.playerId === id ? { ...e, onIr: true } : e);
-    return run({ ...s, roster: s.roster.map(ir('d')), matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: s.matchup.opponent.roster.map(ir('z')) } } }, { type: 'matchupCopyMyTeam' });
-  };
   const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')!.textContent}`);
   /** Everything the matchup holds except the edits and the draft identity: rosters, IR, lineups, period, simulation. */
   const rest = (s: AppState) => {
@@ -386,6 +387,115 @@ describe('players outside the lineup', () => {
     s = run(edit(s, 1, G1, 'g', 'd'), resave);
     expect([of(s, 'A')!.d![G1]!.g, of(s, 'B')!.d![G1]!.g, of(s, 'A')!.c, of(s, 'B')!.c]).toEqual([2, 1, { [G1]: { g: 7.5 } }, { [G1]: { g: 7.5 } }]);
     expect(run(s, { type: 'matchupNew' }).matchup.projections).toBeUndefined();
+  });
+});
+
+describe('Reset All (owner 2026-12-24)', () => {
+  const reset = (s: AppState) => run(s, { type: 'matchupResetProjections', owner: matchupOwner(s.matchup)! });
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Reset All' });
+  const dialog = () => screen.queryByRole('alertdialog');
+  const without = (s: AppState) => {
+    const { projections: _edits, ...matchup } = s.matchup;
+    return JSON.stringify({ ...s, matchup });
+  };
+  /** Edits for my lineup, bench and IR and the opponent's lineup, bench and IR. */
+  const everyone = (s: AppState) => ['a', 'c', 'd', 'x', 'w', 'z'].reduce((n, id) => edit(edit(n, 7, G1, 'g', id), 3, G2, 'a', id), s);
+
+  it('removes every edit of both teams, lineup, bench and IR, and nothing else', () => {
+    const start = run(full(), draft('d1'), { type: 'matchupSetPlayerRate', owner: 'draft:d1', team: 'me', playerId: 'a', rate: { basis: 'last-season', customDays: 30 } }, { type: 'matchupSetOverride', team: 'me', date: '2027-03-01', override: { start: [], sit: [], lineup: { 'C#0': 'c' } } });
+    const s = everyone(start);
+    expect(Object.keys(s.matchup.projections!)).toHaveLength(6);
+    const after = reset(s);
+    expect(after.matchup).toEqual(start.matchup);
+    expect(without(after)).toBe(without(s));
+  });
+
+  it('is refused for another scenario and changes nothing without edits', () => {
+    const s = everyone(run(full(), draft('d1')));
+    for (const owner of ['draft:other', 'scenario:d1', '']) expect(run(s, { type: 'matchupResetProjections', owner })).toBe(s);
+    const none = run(full(), draft('d1'));
+    expect(reset(none)).toBe(none);
+  });
+
+  it('stays in its own scenario: the saved one keeps its edits until Save, copies always do, and both survive a reload and reopening', () => {
+    let s = run(everyone(run(full(), draft('d1'))), save('A'), save('B'));
+    const edits = of(s, 'A');
+    s = reset(s); // B is open
+    expect([of(s, 'A'), of(s, 'B')]).toEqual([edits, edits]);
+    expect(scenarioChanged(s.matchup, undefined, s.matchupScenarios.find((x) => x.id === 'B')!)).toBe(true);
+    expect(run(s, open('B')).matchup.projections).toEqual(edits); // reopened without saving
+    s = deserialize(serialize(run(s, resave))).state;
+    expect(s.matchup.projections).toBeUndefined();
+    expect([of(s, 'A'), of(s, 'B')]).toEqual([edits, undefined]);
+    expect(run(s, open('A')).matchup.projections).toEqual(edits);
+    expect(run(s, open('A'), open('B')).matchup.projections).toBeUndefined();
+  });
+
+  it('asks first: Cancel, Escape and the backdrop change nothing; confirming restores both teams from one player\'s view', () => {
+    const { box } = mount(everyone(run(full(), draft('d1'))));
+    const edited = [total('in'), total('out')];
+    click(AARON);
+    const s = box.state!;
+    for (const leave of [() => click('Cancel'), () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }), () => fireEvent.mouseDown(document.querySelector('.confirm-backdrop')!)]) {
+      fireEvent.click(button());
+      expect(within(dialog()!).getByRole('heading').textContent).toBe('Reset All Manual Corrections?');
+      expect(dialog()!.textContent).toContain('This will restore all manually adjusted player projections in the current matchup to their applicable baseline projections. Your roster, lineup, and timeframe selections will remain unchanged.');
+      expect(document.activeElement!.textContent).toBe('Cancel');
+      leave();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(button());
+      expect(box.state).toBe(s);
+    }
+    expect(valueOf('g')).toBe('7.00');
+    type('g', '9'); // left unsaved
+    fireEvent.click(button());
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Reset All' }));
+    expect(dialog()).toBeNull();
+    expect(box.state!.matchup.projections).toBeUndefined();
+    expect(without(box.state!)).toBe(without(s));
+    expect(document.querySelector('.mpj input, .mpj-restore, .mpj-count, .mpj-tile.edited')).toBeNull();
+    expect([valueOf('g'), valueOf('a', 1)]).toEqual(['1.00', '0.50']);
+    expect(button().disabled).toBe(true);
+    click(/Back/);
+    expect([total('in'), total('out')]).not.toEqual(edited);
+    expect(total('in')).toBe('6.0');
+    for (const n of ['Carl Cole', 'Dmitri Dale', 'Walt West', 'Zane Zed']) {
+      click(`Projected games for ${n}`);
+      expect(document.querySelector('.mpj-tile.edited, .mpj-count')).toBeNull();
+      click(/Back/);
+    }
+  });
+
+  it('is off while there is nothing to reset, including when only archived numbers are left', () => {
+    mount(full());
+    click(AARON);
+    expect(button().disabled).toBe(true);
+    fireEvent.click(button());
+    expect(dialog()).toBeNull();
+    cleanup();
+    const s = run(base(), draft('d1'));
+    mount({ ...s, matchup: { ...s.matchup, projections: { a: { [G1]: { 'old:g': 5 } } } } });
+    click(AARON);
+    expect(button().disabled).toBe(true);
+  });
+
+  it('direct and calculated statistics return together', () => {
+    const s = base(['g', 'a', 'pts', 'ppg', 'ppp', 'gwg', 'sog'] as AppState['scoring']['skater']);
+    mount(s);
+    const was = [cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')];
+    click(AARON);
+    const tiles = () => [...document.querySelectorAll('.mpj-value')].map((v) => v.textContent);
+    const before = tiles();
+    for (const [c, v] of [['evg', '3'], ['ppg', '2'], ['sog', '9']] as const) {
+      type(c, v);
+      saveTile(c);
+    }
+    expect([valueOf('g'), valueOf('pts'), valueOf('ppp')]).toEqual(['5.00', '5.50', '2.00']);
+    fireEvent.click(button());
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Reset All' }));
+    expect(tiles()).toEqual(before);
+    click(/Back/);
+    expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')]).toEqual(was);
   });
 });
 
