@@ -12,7 +12,8 @@ import {
 } from './matchupState.ts';
 import { editPlan } from '../domain/derivedStats.ts';
 import { matchupOwner, projectionEdit, replaceParts, setProjectionEdit, settleProjections } from './projectionEdits.ts';
-import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
+import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, loadSavedRate, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
+import { playerRate, setPlayerRate } from './playerRates.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
@@ -212,6 +213,8 @@ export type Action =
   /** Manual projected-stat edits (PP-001, projectionEdits.ts). `matchupDraft` gives an unsaved matchup its identity (nothing if it has one). `matchupSetProjection` sets one player / game / category value, or removes it (null: the original projection), only when `owner` is still the working matchup. */
   | { type: 'matchupDraft'; id: string }
   | { type: 'matchupSetProjection'; owner: string; playerId: string; gameId: string; category: string; value: number | null }
+  /** One player's own production timeframe in the working matchup (PP-002, playerRates.ts), or null to inherit the matchup's again. Same ownership rule; never touches a projection edit. */
+  | { type: 'matchupSetPlayerRate'; owner: string; team: TeamKey; playerId: string; rate: SavedRate | null }
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
@@ -633,6 +636,14 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const { projections: old, ...rest } = state.matchup;
       const projections = setProjectionEdit(action.value === null ? old : replaceParts(old, action.playerId, action.gameId, action.category), action.playerId, action.gameId, action.category, action.value);
       return { ...state, matchup: projections ? { ...rest, projections } : rest };
+    }
+    case 'matchupSetPlayerRate': {
+      const rate = action.rate && (loadSavedRate(action.rate) ?? null);
+      if (action.owner !== matchupOwner(state.matchup) || !action.playerId || (action.rate && !rate?.basis)) return state;
+      const { playerRates: old, ...rest } = state.matchup;
+      if (JSON.stringify(playerRate(old, action.team, action.playerId) ?? null) === JSON.stringify(rate)) return state;
+      const playerRates = setPlayerRate(old, action.team, action.playerId, rate);
+      return { ...state, matchup: playerRates ? { ...rest, playerRates } : rest };
     }
     case 'matchupNew':
       return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };

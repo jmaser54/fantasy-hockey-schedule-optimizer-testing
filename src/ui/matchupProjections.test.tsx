@@ -335,7 +335,7 @@ describe('players outside the lineup', () => {
     const ir = (id: string) => (e: AppState['roster'][number]) => (e.playerId === id ? { ...e, onIr: true } : e);
     return run({ ...s, roster: s.roster.map(ir('d')), matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: s.matchup.opponent.roster.map(ir('z')) } } }, { type: 'matchupCopyMyTeam' });
   };
-  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.mp-open')!.textContent}`);
+  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')!.textContent}`);
   /** Everything the matchup holds except the edits and the draft identity: rosters, IR, lineups, period, simulation. */
   const rest = (s: AppState) => {
     const { projections: _edits, draftId: _draft, ...matchup } = s.matchup;
@@ -364,7 +364,7 @@ describe('players outside the lineup', () => {
     expect(rest(box.state!)).toBe(before);
     click(/Back/);
     expect(total('in')).toBe('6.0');
-    expect(screen.getByRole('button', { name: `Projected games for ${name}` }).textContent).toBe(tag);
+    expect(screen.getByRole('button', { name: `Projected games for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent).toBe(tag);
   });
 
   it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {

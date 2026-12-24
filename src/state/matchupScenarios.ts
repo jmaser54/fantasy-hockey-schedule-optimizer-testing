@@ -92,7 +92,7 @@ export function scenarioChanged(working: MatchupState, rate: SavedRate | undefin
 
 /** Whether a working matchup holds anything worth keeping (an opponent, a lineup, a choice or a simulation): an empty one can be replaced without asking. */
 export function matchupHasWork(m: MatchupState): boolean {
-  return m.opponent.roster.length > 0 || !!m.opponent.name?.trim() || !!m.sim || !!m.projections || Object.keys(m.opponent.overrides).length > 0 || Object.keys(m.me.overrides).length > 0 || (m.me.events?.length ?? 0) > 0 || m.me.intervals.length > 0;
+  return m.opponent.roster.length > 0 || !!m.opponent.name?.trim() || !!m.sim || !!m.projections || !!m.playerRates || Object.keys(m.opponent.overrides).length > 0 || Object.keys(m.me.overrides).length > 0 || (m.me.events?.length ?? 0) > 0 || m.me.intervals.length > 0;
 }
 
 // ---------------------------------------------------------------------------

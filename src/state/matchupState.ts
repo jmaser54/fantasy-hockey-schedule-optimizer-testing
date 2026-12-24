@@ -17,6 +17,8 @@ import type { ISODate, RosterEntry } from '../domain/types.ts';
 import { entriesOn, loadEvents, renameEventPlayer, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { emptyTxLog, loadTxLog, renameLogPlayer, type TxLog } from '../domain/txLog.ts';
 import { loadProjectionEdits, renameProjectionPlayer, type ProjectionEdits } from './projectionEdits.ts';
+import { loadSavedRate } from './matchupScenarios.ts';
+import { loadPlayerRates, ratePlayerIds, renameRatePlayer, type PlayerRates } from './playerRates.ts';
 import { loadMatchupSim, loadSavedPeriod, type MatchupSim, type SavedPeriod, type SimTeam } from './simSnapshot.ts';
 
 export type TeamKey = 'me' | 'opponent';
@@ -83,6 +85,8 @@ export interface MatchupState {
   scenarioId?: string;
   /** Manual projected-stat edits (PP-001), belonging to this scenario instance only. Absent: none. */
   projections?: ProjectionEdits;
+  /** Players' own production timeframes (PP-002), belonging to this scenario instance only. A player without one inherits the matchup's. */
+  playerRates?: PlayerRates;
   /** An unsaved matchup's own identity, set when its projections are first opened (projectionEdits.ts `matchupOwner`). Never part of a saved scenario; replaced by `scenarioId` on saving. */
   draftId?: string;
 }
@@ -182,7 +186,7 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
   const uses =
     m.me.intervals.some((i) => i.playerId === from) || m.opponent.intervals.some((i) => i.playerId === from) || m.me.vacated.some((v) => v.playerId === from) ||
     m.opponent.roster.some((e) => e.playerId === from) || (m.me.roster ?? []).some((e) => e.playerId === from) || (m.me.events ?? []).some((e) => e.playerId === from) || (!!m.me.txLog && JSON.stringify(m.me.txLog).includes(JSON.stringify(from))) || (m.opponent.events ?? []).some((e) => e.playerId === from) || (!!m.opponent.txLog && JSON.stringify(m.opponent.txLog).includes(JSON.stringify(from))) || Object.values({ ...m.me.overrides, ...m.opponent.overrides }).some((o) => JSON.stringify(o).includes(JSON.stringify(from))) ||
-    (!!m.sim && JSON.stringify([m.sim.me, m.sim.opponent]).includes(JSON.stringify(from))) || (!!m.projections && Object.hasOwn(m.projections, from));
+    (!!m.sim && JSON.stringify([m.sim.me, m.sim.opponent]).includes(JSON.stringify(from))) || (!!m.projections && Object.hasOwn(m.projections, from)) || ratePlayerIds(m.playerRates).includes(from);
   if (!uses) return m;
   const mapIntervals = (l: MembershipInterval[]) => normalizeIntervals(l.map((i) => (i.playerId === from ? { ...i, playerId: to } : i)));
   const roster = dedupeEntries(m.opponent.roster, from, to);
@@ -199,6 +203,7 @@ export function migrateMatchupId(m: MatchupState, from: string, to: string): Mat
   return {
     ...m,
     ...(m.projections ? { projections: renameProjectionPlayer(m.projections, from, to) } : {}),
+    ...(m.playerRates ? { playerRates: renameRatePlayer(m.playerRates, from, to) } : {}),
     ...(m.sim ? { sim: { ...m.sim, me: simTeam(m.sim.me), opponent: simTeam(m.sim.opponent) } } : {}),
     me: {
       ...m.me,
@@ -229,7 +234,7 @@ export function matchupPlayerIds(m: MatchupState): string[] {
   for (const e of m.opponent.events ?? []) ids.add(e.playerId);
   for (const e of m.me.roster ?? []) ids.add(e.playerId);
   for (const e of m.me.events ?? []) ids.add(e.playerId);
-  for (const id of Object.keys(m.projections ?? {})) ids.add(id);
+  for (const id of [...Object.keys(m.projections ?? {}), ...ratePlayerIds(m.playerRates)]) ids.add(id);
   for (const t of m.sim ? [m.sim.me, m.sim.opponent] : []) {
     for (const e of t.entries) ids.add(e.playerId);
     for (const l of Object.values(t.days)) for (const id of Object.values(l)) if (id) ids.add(id);
@@ -337,12 +342,14 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
   const period = loadSavedPeriod(v.period);
   const sim = loadMatchupSim(v.sim, loaders.roster);
   const projections = loadProjectionEdits(v.projections);
+  const playerRates = loadPlayerRates(v.playerRates, loadSavedRate);
   return {
     ...(period ? { period } : {}),
     ...(sim ? { sim } : {}),
     ...(typeof v.scenarioId === 'string' && v.scenarioId ? { scenarioId: v.scenarioId } : {}),
     ...(typeof v.draftId === 'string' && v.draftId ? { draftId: v.draftId } : {}),
     ...(projections ? { projections } : {}),
+    ...(playerRates ? { playerRates } : {}),
     me: {
       intervals: loadIntervals(me.intervals),
       overrides: loaders.manual(me.overrides),

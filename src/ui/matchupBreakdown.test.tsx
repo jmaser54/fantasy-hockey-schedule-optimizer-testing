@@ -119,7 +119,7 @@ describe('category breakdowns', () => {
     Object.assign(skaters, { 1: hit(row(10, 10), 5), 2: hit(row(10, 20), 9), 11: hit(row(10, 10), 30), 12: hit(row(10, 20), 3) });
     try {
       simulate('2027-02-28');
-      const names = () => [...breakdown().querySelectorAll('.pp-side')].map((s) => [...s.querySelectorAll('.pp-name .name-link, .pp-name button')].map((n) => n.textContent));
+      const names = () => [...breakdown().querySelectorAll('.pp-side')].map((s) => [...s.querySelectorAll('.pp-name .name-link')].map((n) => n.textContent));
       click('Show how Goals is calculated');
       const goals = names();
       expect(goals.map((l) => l.length)).toEqual([2, 2]);
