@@ -17,7 +17,7 @@ export function timeframeLabel(rate: RateInfo): string {
 }
 
 const Icon = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+  <svg viewBox="2.5 2.5 19 19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );
 
 /** The two controls at the far right of a skater's row: the only ways into his timeframe and his projected games. */
@@ -43,11 +43,15 @@ export interface PlayerTimeframeProps {
   hasRate: boolean;
   /** One part of the choice changed by the user; the caller completes it from the timeframe in use. */
   onChange: (part: Partial<RateChoice>) => void;
-  onInherit: () => void;
+  /** Back to the matchup's timeframe, at once. */
+  onReset: () => void;
+  /** Keep the choice shown, and close. */
+  onSave: () => void;
+  /** Close without keeping an unsaved choice. */
   onClose: () => void;
 }
 
-export function PlayerTimeframe({ name, rate, own, matchup, hasRate, onChange, onInherit, onClose }: PlayerTimeframeProps) {
+export function PlayerTimeframe({ name, rate, own, matchup, hasRate, onChange, onReset, onSave, onClose }: PlayerTimeframeProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -83,8 +87,8 @@ export function PlayerTimeframe({ name, rate, own, matchup, hasRate, onChange, o
           {!rate.ready ? ' Loading player statistics…' : issue ? ` ${issue}` : !hasRate ? ' This player has no games in this timeframe, so there is no projection.' : ''}
         </p>
         <div className="modal-actions">
-          {own && <button type="button" className="btn" onClick={() => { onInherit(); setResets((n) => n + 1); dialog.current?.focus({ preventScroll: true }); }}>Use Matchup Timeframe</button>}
-          <button type="button" className="btn primary" onClick={onClose}>Done</button>
+          {own && <button type="button" className="btn" onClick={() => { onReset(); setResets((n) => n + 1); dialog.current?.focus({ preventScroll: true }); }}>Reset</button>}
+          <button type="button" className="btn primary" onClick={onSave}>Save</button>
         </div>
       </div>
     </div>,

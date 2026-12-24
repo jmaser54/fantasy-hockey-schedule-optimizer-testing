@@ -1404,25 +1404,30 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
 
-/* Category Breakdown rows: the original row, with Trend and the pencil laid over a reserved strip at its far right, so they never change its height, wrapping or type (2026-12-24). */
+/* Category Breakdown rows: the original row, with Trend and the pencil laid over a reserved strip at its far right, so they never change its height, wrapping or type (2026-12-24).
+   Each target fills all the room there is: the row's full pitch (touching the rows above and below, never overlapping) and the strip out to the box's edge. The icons are sized apart from the targets. */
 .pp-lines:has(.mp-tools) > .pp-line { position: relative; padding-right: 50px; }
-.mp-tools { position: absolute; top: -1px; bottom: -1px; right: -5px; display: flex; }
-.mp-tool { display: flex; align-items: center; justify-content: center; width: 26px; height: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.mp-tools { position: absolute; top: -1px; bottom: -1px; right: -10px; display: flex; }
+.mp-tool { display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; width: 28px; height: 100%; padding: 0 5px 0 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.mp-tool.mp-open { width: 31px; padding-right: 10px; } /* the pencil ends where the team's total does */
+.mp-tool svg { flex: none; width: 16px; height: 16px; }
 .mp-tool.own { color: var(--accent); } /* a timeframe of his own */
-.mp-tool.own svg { stroke-width: 2.6; }
+.mp-tool.own svg { stroke-width: 2.4; }
 .mp-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) { .mp-tool:hover { color: var(--accent); } }
-@media (hover: none) { .mp-tool { width: 36px; } .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } }
-@media (max-width: 480px) { .mp-tool { width: 36px; } .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } } /* two-line rows: a taller, wider target */
-/* A scoreboard number leads to its own team's calculation, a label to both teams'. The number looks as it always did; its whole cell is the target. */
-.tcs-val { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; font-variant-numeric: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+@media (hover: none) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tool { width: 34px; padding-right: 9px; } .mp-tool.mp-open { width: 38px; } }
+@media (max-width: 480px) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } .mp-tool, .mp-tool.mp-open { width: 36px; padding-right: 9px; } .mp-tool svg { width: 19px; height: 19px; } } /* two-line rows: taller targets, room for a larger icon */
+/* Touch: the pencil's target also takes the blank margin just outside the box (invisible, nothing else is there). */
+@media (hover: none), (max-width: 480px) { .mp-tool.mp-open { position: relative; } .mp-tool.mp-open::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; right: -8px; } }
+/* A scoreboard number leads to its own team's calculation, a label to both teams'. No underline (owner 2026-12-24): a medium weight says it, and the cell tints under the pointer. The whole cell is the target. */
+.tcs-val { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; letter-spacing: inherit; font-variant-numeric: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 .tcs-val::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
 .tcs-val:focus-visible { outline: none; }
 .tcs-val:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (hover: hover) { .tcs-val:hover { text-decoration: underline dotted; text-underline-offset: 3px; } }
+@media (hover: hover) { .tcs-val:hover::after { background: color-mix(in srgb, var(--accent) 8%, transparent); } }
+.tcs-val:active::after { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #mp-breakdown [data-breakdown] { scroll-margin: 64px 0 16px; }
-#mp-breakdown [data-breakdown]:focus:not(.mp-target) { outline: none; }
-#mp-breakdown .mp-target { outline: 3px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+#mp-breakdown [data-breakdown]:focus { outline: none; } /* focus lands here so the keyboard and screen readers carry on from the calculation; no outline (owner 2026-12-24) */
 .mp-timeframe { width: min(600px, 100%); display: grid; gap: 10px; padding: 18px; border-radius: 14px; }
 .mp-timeframe:focus { outline: none; }
 .mp-timeframe h2 { margin: 0; font-size: 18px; }
@@ -1515,9 +1520,11 @@ html.card-open, html.card-open body { overflow: hidden; }
 .tcs-flag { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; font-style: normal; color: var(--muted); line-height: 1; }
 /* The marker's room is as small as it can be: a wider reserve made the table need scrolling on windows up to ~950px (it needs ~800px of its own). */
 @media (min-width: 601px) { .tcs-table.tcs-flags tbody td.tcs-num { padding-left: 2px; padding-right: 14px; } .tcs-flag { right: 1px; font-size: 10px; } }
-.tcs-cat { border: 0; background: none; font: inherit; letter-spacing: inherit; color: inherit; padding: 6px 4px; min-height: 32px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; border-radius: 6px; }
-.tcs-cat:hover { color: var(--text); background: var(--surface-2); }
-.tcs-cat[aria-pressed='true'] { color: var(--accent); text-decoration-style: solid; }
+.tcs-cat { border: 0; background: none; font: inherit; letter-spacing: inherit; color: var(--text); font-weight: 600; padding: 6px 4px; min-height: 32px; cursor: pointer; border-radius: 6px; }
+.tcs-ref .tcs-cat { color: inherit; }
+@media (hover: hover) { .tcs-cat:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); } }
+.tcs-cat:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tcs-cat[aria-pressed='true'] { color: var(--accent); }
 .mp-hint { margin: 0; }
 .pp-missing em { font-style: italic; }
 .pp-combined { border-top: 1px dashed var(--border); padding-top: 4px; }

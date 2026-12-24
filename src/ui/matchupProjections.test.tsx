@@ -376,7 +376,8 @@ describe('players outside the lineup', () => {
     expect(rest(box.state!)).toBe(before);
     click(/Back/);
     expect(total('in')).toBe('6.0');
-    expect(screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent).toBe(tag);
+    const shown = screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!;
+    expect([shown.textContent, shown.className]).toEqual([tag, 'pp-calc']); // looks like everyone else's: the edited colour is for figures only
   });
 
   it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {

@@ -137,11 +137,10 @@ describe('category breakdowns', () => {
     fireEvent.click(label);
     expect(label.getAttribute('aria-pressed')).toBe('true');
     expect(breakdown().querySelector('.pp-cat')!.textContent).toBe('Assists');
-    const lit = document.querySelector<HTMLElement>('.mp-target')!;
-    expect([lit.dataset.breakdown, document.activeElement]).toEqual(['a', lit]); // both teams' calculation
+    expect((document.activeElement as HTMLElement).dataset.breakdown).toBe('a'); // both teams' calculation
   });
 
-  it('every number leads to its own team and category, brought into view, focused and outlined alone; equal totals are never confused', () => {
+  it('every number leads to its own team and category, brought into view and focused; equal totals are never confused', () => {
     const was = { ...skaters };
     Object.assign(skaters, { 1: row(10, 10), 2: row(10, 20), 11: row(10, 10), 12: row(10, 20) }); // the two teams project the same goals
     const seen: (string | undefined)[] = [];
@@ -160,23 +159,19 @@ describe('category breakdowns', () => {
           const text = number(side, i).textContent;
           seen.length = 0;
           fireEvent.click(number(side, i));
-          const lit = [...document.querySelectorAll<HTMLElement>('.mp-target')];
-          expect(lit).toHaveLength(1);
-          expect(document.activeElement).toBe(lit[0]);
-          expect(lit[0]!.classList.contains(`pp-${side}`)).toBe(true);
-          expect(lit[0]!.closest('.pp-row')!.querySelector('.pp-cat')!.textContent!.replace('*', '')).toBe(title);
-          expect(lit[0]!.querySelector('.pp-total b')!.textContent).toBe(text);
-          expect(seen).toEqual([lit[0]!.dataset.breakdown]);
-          expect(lit[0]!.dataset.breakdown!.startsWith(`${side}:`)).toBe(true);
+          const at = document.activeElement as HTMLElement;
+          expect(at.classList.contains(`pp-${side}`)).toBe(true);
+          expect(at.closest('.pp-row')!.querySelector('.pp-cat')!.textContent!.replace('*', '')).toBe(title);
+          expect(at.querySelector('.pp-total b')!.textContent).toBe(text);
+          expect(seen).toEqual([at.dataset.breakdown]);
+          expect(at.dataset.breakdown!.startsWith(`${side}:`)).toBe(true);
           expect(document.querySelector('.mpj, [role="dialog"]')).toBeNull();
         }
       });
-      fireEvent.click(number('in', goals)); // the same one twice in a row still works, and leaving it takes the outline away
+      fireEvent.click(number('in', goals)); // the same one twice in a row still works
       seen.length = 0;
       fireEvent.click(number('in', goals));
       expect(seen).toEqual(['in:g']);
-      act(() => document.querySelector<HTMLElement>('.tcs-head button.tcs-cat')!.focus());
-      expect(document.querySelector('.mp-target')).toBeNull();
     } finally {
       Object.assign(skaters, was);
       if (had) proto.scrollIntoView = had;

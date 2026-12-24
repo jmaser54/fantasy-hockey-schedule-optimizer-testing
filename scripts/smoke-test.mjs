@@ -2952,10 +2952,10 @@ try {
           const b = pg.locator(side ? `.tcs-table tr[data-side="${side}"] td.tcs-num button` : '.tcs-table tr.tcs-head button.tcs-cat').first();
           const text = side ? await b.innerText() : '';
           await b.click();
-          const at = () => pg.evaluate(() => { const e = document.querySelectorAll('.mp-target'), t = e[0], r = t?.getBoundingClientRect(); return { n: e.length, key: t?.dataset.breakdown, focused: document.activeElement === t, line: t && getComputedStyle(t).outlineStyle, total: t?.querySelector('.pp-total b')?.textContent, seen: !!r && r.top < innerHeight - 40 && r.bottom > 60 }; });
+          const at = () => pg.evaluate(() => { const t = document.activeElement?.closest('[data-breakdown]'), r = t?.getBoundingClientRect(); return { key: t?.dataset.breakdown, line: t && getComputedStyle(t).outlineStyle, total: t?.querySelector('.pp-total b')?.textContent, seen: !!r && r.top < innerHeight - 40 && r.bottom > 60 }; });
           let k;
           for (let i = 0; i < 20 && !(k = await at()).seen; i++) await pg.waitForTimeout(150);
-          if (k.n !== 1 || !k.focused || !k.seen || k.line !== 'solid' || (side ? !k.key.startsWith(`${side}:`) || k.total !== text : k.key.includes(':'))) fail(`matchup ${w}px: selecting ${side ? `the ${side} number ${text}` : 'a label'} led to the wrong place ${JSON.stringify(k)}`);
+          if (!k.key || !k.seen || k.line !== 'none' || (side ? !k.key.startsWith(`${side}:`) || k.total !== text : k.key.includes(':'))) fail(`matchup ${w}px: selecting ${side ? `the ${side} number ${text}` : 'a label'} led to the wrong place ${JSON.stringify(k)}`);
         }
         // Only a week with games still to play has projections (the real schedule decides).
         if (!(await pg.locator('#mp-breakdown .pp-in .mp-open').count())) console.log(`matchup projections ${w}px: no projected games left in this period; the editor was not checked`);
@@ -3028,7 +3028,7 @@ try {
           // Player timeframes (PP-002, 2026-12-24): Trend and the pencil are separate targets; a skater's own timeframe is stored for him alone, survives a reload and a change of the matchup's, and goes back to inheriting.
           {
             const first = () => pg.locator('#mp-breakdown .pp-in .mp-skater').first();
-            const box = await first().evaluate((li) => { const r = (q) => li.querySelector(q).getBoundingClientRect(); const [t, p, n] = ['.mp-trend', '.mp-tool.mp-open', '.name-link'].map(r); const hit = (x) => document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button')?.className ?? ''; li.scrollIntoView({ block: 'center' }); const [t2, p2] = ['.mp-trend', '.mp-tool.mp-open'].map(r); return { apart: t.right <= p.left + 0.5, small: Math.min(t.width, p.width) < 26 || Math.min(t.height, p.height) < (innerWidth <= 480 ? 34 : 18), afterName: t.left >= n.right && t.left >= li.querySelector('.pp-calc').getBoundingClientRect().left && li.closest('.pp-side').getBoundingClientRect().right - p.right <= 6, height: li.getBoundingClientRect().height, hits: [hit(t2), hit(p2)] }; });
+            const box = await first().evaluate((li) => { const r = (q) => li.querySelector(q).getBoundingClientRect(); const [t, p, n] = ['.mp-trend', '.mp-tool.mp-open', '.name-link'].map(r); const hit = (x) => document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button')?.className ?? ''; li.scrollIntoView({ block: 'center' }); const [t2, p2] = ['.mp-trend', '.mp-tool.mp-open'].map(r); return { apart: t.right <= p.left + 0.5, small: Math.min(t.width, p.width) < 28 || li.querySelector('.mp-trend svg').getBoundingClientRect().width < (innerWidth <= 480 ? 19 : 16) || Math.min(t.height, p.height) < (innerWidth <= 480 ? 34 : 18), afterName: t.left >= n.right && t.left >= li.querySelector('.pp-calc').getBoundingClientRect().left && li.closest('.pp-side').getBoundingClientRect().right - p.right <= 1, height: li.getBoundingClientRect().height, hits: [hit(t2), hit(p2)] }; });
             if (box.height > (w <= 480 ? 38 : 20) || !box.apart || box.small || !box.afterName || !box.hits[0].includes('mp-trend') || !box.hits[1].includes('mp-open')) fail(`player timeframe ${w}px: the two controls are wrong ${JSON.stringify(box)}`);
             const id = await first().locator('.mp-trend').getAttribute('data-timeframe');
             const mine = () => pg.locator(`#mp-breakdown .pp-in [data-timeframe="${id}"]`);
@@ -3045,8 +3045,9 @@ try {
               const out = await dlg.evaluate((d) => { const b = d.getBoundingClientRect(); return [...d.querySelectorAll('button, input')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.bottom > b.bottom; }).length; });
               if (out) fail(`player timeframe ${w}px: ${out} controls do not fit the dialog (${option})`);
             }
+            if ((await store()).matchup.playerRates) fail(`player timeframe ${w}px: a choice was kept before Save`);
+            await dlg.getByRole('button', { name: 'Save', exact: true }).click();
             await until(async () => (await store()).matchup.playerRates?.me?.[id]?.basis === 'last-season', `player timeframe ${w}px: the choice was not saved`);
-            await dlg.getByRole('button', { name: 'Done' }).click();
             await until(async () => (await pg.locator('#mp-breakdown').count()) === 1 && !(await pg.locator('.mp-hint[role="status"]').count()), `player timeframe ${w}px: the statistics never loaded`);
             if ((await others()) !== were) fail(`player timeframe ${w}px: another player's projection changed`);
             const strip = (v) => JSON.stringify({ ...v, matchup: { ...v.matchup, playerRates: 0, projections: 0 } });
@@ -3055,8 +3056,8 @@ try {
             await mine().waitFor({ timeout: 60_000 });
             if (!/: Last Season \(This Player Only\)$/.test(await mine().getAttribute('aria-label'))) fail(`player timeframe ${w}px: it was not kept after a reload`);
             await mine().click();
-            await dlg.getByRole('button', { name: 'Use Matchup Timeframe' }).click();
-            await dlg.getByRole('button', { name: 'Done' }).click();
+            await dlg.getByRole('button', { name: 'Reset', exact: true }).click();
+            await dlg.getByRole('button', { name: 'Save', exact: true }).click();
             await until(async () => !(await store()).matchup.playerRates, `player timeframe ${w}px: returning to the matchup's timeframe left a record`);
             if ((await total()) !== was || (await others()) !== were) fail(`player timeframe ${w}px: the matchup's figures did not come back`);
             console.log(`player timeframe ${w}px OK: four options, one player only, kept after reload, returned to the matchup's`);
