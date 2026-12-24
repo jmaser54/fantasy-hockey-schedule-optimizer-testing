@@ -47,6 +47,9 @@ export function InjuryBadge({ nhlId, lead = '' }: { nhlId: number | undefined; /
   );
 }
 
+/** The same badge for a fantasy IR spot (Category Breakdown): it says where the player is in this matchup, whatever his health status. */
+export const IrBadge = () => <span className="inj-badge" data-out="true" title="IR">{injuryTag('INJURY_RESERVE')}</span>;
+
 /** A player's name: opens the Player Card. Without an NHL id (an ESPN-only or custom player) it is plain text. */
 export function PlayerName({ nhlId, name, label, inButton = false, className, team, readOnly = false }: { nhlId: number | undefined; name: string; /** What to show in place of the plain name (the name's own link behaviour is unchanged); Team Schedule shows first and last name on two lines. */ label?: ReactNode; /** The name sits inside another button (a Lineup row): a span, so no button nests in a button. */ inButton?: boolean; className?: string; /** The team this name belongs to, when the call site names one (Matchup Results). Default: the surrounding Matchup Planner view's team, else the user's. */ team?: CardTeam; /** The card opened from here never offers roster changes (Matchup Results, Trade Lab). */ readOnly?: boolean }) {
   const open = useContext(CardCtx);

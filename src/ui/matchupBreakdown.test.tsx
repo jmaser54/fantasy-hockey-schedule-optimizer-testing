@@ -468,6 +468,6 @@ describe('Matchup Projections sections (2026-12-21)', () => {
   it('the breakdown says each skater is counted for the games in the selected lineup, with the period name', () => {
     simulate(D1);
     click('Show how Goals is calculated');
-    expect(breakdown().textContent).toMatch(/Counts only the games each skater is in the selected lineup for \(This Week\)\./);
+    expect(breakdown().textContent).toMatch(/Counts only the games each skater is in the selected lineup for This Week\./);
   });
 });

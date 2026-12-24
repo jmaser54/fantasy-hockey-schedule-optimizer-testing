@@ -178,11 +178,6 @@ function Side({ label, total, row, lines }: { label: string; total: number | nul
  * row of their own below. The inputs' slot keeps its size whichever basis is chosen, so switching bases never moves the page (2026-12-10).
  */
 export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void }) {
-  // What was typed in the day-count box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Last X days returns.
-  const [draft, setDraft] = useState(String(rate.customDays));
-  const draftValid = parseCustomDays(draft) !== null;
-  const rangeBad = rate.basis === 'range' && rate.window && !rate.window.ok ? rate.window.issue : null;
-  const anchor = rate.anchor ?? undefined;
   return (
     <div className="impact-controls">
       <div className="impact-window" role="group" aria-label="Production basis">
@@ -192,41 +187,53 @@ export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { r
           </button>
         ))}
       </div>
-      <div className="impact-slot">
-        {rate.basis === 'days' && (
-          <label className="impact-days small">
-            <span>Last</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="Last X Days: number of days"
-              aria-invalid={!draftValid}
-              title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
-              value={draft}
-              maxLength={3}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                const n = parseCustomDays(e.target.value);
-                if (n !== null) onCustomDays(n);
-              }}
-              onBlur={() => setDraft(String(rate.customDays))}
-            />
-            <span>days</span>
+      <RateInputs rate={rate} onCustomDays={onCustomDays} onRange={onRange} />
+    </div>
+  );
+}
+
+/** The day count (Last X Days) or the two dates (Custom Range) of the chosen timeframe; empty for the others. Part of `ProductionControls`, and of a player's row in Individual Player Adjustments. */
+export function RateInputs({ rate, onCustomDays, onRange }: { rate: RateInfo; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void }) {
+  // What was typed in the day-count box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Last X days returns.
+  const [draft, setDraft] = useState(String(rate.customDays));
+  const draftValid = parseCustomDays(draft) !== null;
+  const rangeBad = rate.basis === 'range' && rate.window && !rate.window.ok ? rate.window.issue : null;
+  const anchor = rate.anchor ?? undefined;
+  return (
+    <div className="impact-slot">
+      {rate.basis === 'days' && (
+        <label className="impact-days small">
+          <span>Last</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Last X Days: number of days"
+            aria-invalid={!draftValid}
+            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
+            value={draft}
+            maxLength={3}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const n = parseCustomDays(e.target.value);
+              if (n !== null) onCustomDays(n);
+            }}
+            onBlur={() => setDraft(String(rate.customDays))}
+          />
+          <span>days</span>
+        </label>
+      )}
+      {rate.basis === 'range' && (
+        <div className="impact-range small">
+          <label>
+            <span>From</span>
+            <input type="date" aria-label="Custom Range: from date" aria-invalid={!!rangeBad} max={anchor} value={rate.from} onChange={(e) => onRange(e.target.value, rate.to)} />
           </label>
-        )}
-        {rate.basis === 'range' && (
-          <div className="impact-range small">
-            <label>
-              <span>From</span>
-              <input type="date" aria-label="Custom Range: from date" aria-invalid={!!rangeBad} max={anchor} value={rate.from} onChange={(e) => onRange(e.target.value, rate.to)} />
-            </label>
-            <label>
-              <span>To</span>
-              <input type="date" aria-label="Custom Range: to date" aria-invalid={!!rangeBad} max={anchor} value={rate.to} onChange={(e) => onRange(rate.from, e.target.value)} />
-            </label>
-          </div>
-        )}
-      </div>
+          <label>
+            <span>To</span>
+            <input type="date" aria-label="Custom Range: to date" aria-invalid={!!rangeBad} max={anchor} value={rate.to} onChange={(e) => onRange(rate.from, e.target.value)} />
+          </label>
+        </div>
+      )}
     </div>
   );
 }

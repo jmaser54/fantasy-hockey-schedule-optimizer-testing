@@ -11,6 +11,7 @@ import type { PlayerRates } from '../state/playerRates.ts';
 import { useState } from 'react';
 import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
+import type { LeaveGuard } from './PlayerAdjustments.tsx';
 import type { RateChoice } from './TradeImpact.tsx';
 
 // gp g a pts ppp shp sog hit blk pim pm fow toi ppg shg gwg fol hat, over 10 games.
@@ -133,9 +134,9 @@ describe('state: a timeframe belongs to one player of one scenario', () => {
 // ---------------------------------------------------------------------------
 // The view
 
-function App({ initial, box }: { initial: AppState; box: Partial<HarnessBox> }) {
+function App({ initial, box, leaveGuard }: { initial: AppState; box: Partial<HarnessBox>; leaveGuard?: LeaveGuard }) {
   const [choice, setChoice] = useState<RateChoice>({ basis: null, customDays: 30 }); // held by the app, as in App.tsx
-  return <Host initial={initial} box={box}><MatchupView onGoSettings={() => {}} rateChoice={choice} onRateChoice={setChoice} /></Host>;
+  return <Host initial={initial} box={box}><MatchupView onGoSettings={() => {}} rateChoice={choice} onRateChoice={setChoice} leaveGuard={leaveGuard} /></Host>;
 }
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const click = async (name: string | RegExp, within_: HTMLElement = document.body) => {
@@ -155,14 +156,31 @@ async function mount(initial = base()) {
 const bd = () => document.getElementById('mp-breakdown')!;
 const total = (side: 'in' | 'out') => bd().querySelector(`.pp-${side} .pp-total b`)!.textContent;
 const cell = (side: 'in' | 'out', cat: string) => document.querySelector(`.tcs-table tbody tr[data-side="${side}"] td[data-cat="${cat}"]`)!.textContent;
-const line = (name: string) => within(bd()).getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent;
-const trend = (name: string) => within(bd()).getByRole('button', { name: new RegExp(`^Production Timeframe for ${name}:`) });
-const dialog = () => screen.getByRole('dialog');
+const line_ = (name: string) => within(bd()).getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!;
+const line = (name: string) => line_(name).querySelector('.pp-calc')!.textContent;
 const top = () => document.querySelector<HTMLElement>('.tcs-section')!;
+const page = () => document.querySelector<HTMLElement>('.ipa')!;
+const adjust = () => click('Individual Player Adjustments', top());
+const rowOf = (name: string) => within(page()).getByRole('group', { name });
+const choice = (name: string) => within(rowOf(name)).getByRole<HTMLSelectElement>('combobox', { name: `Production Timeframe for ${name}` });
+const shown = (name: string) => choice(name).selectedOptions[0]!.textContent;
+const stage = (name: string, option: string) => {
+  fireEvent.change(choice(name), { target: { value: [...choice(name).options].find((o) => o.textContent === option)!.value } });
+};
+const back = () => click('Back', page());
+const savePage = () => click('Save', page());
 const pick = async (name: string, option: string) => {
-  fireEvent.click(trend(name));
-  await click(option, dialog());
-  await click('Save', dialog());
+  await adjust();
+  stage(name, option);
+  await savePage();
+  await back();
+};
+const DEFAULT = 'Matchup default';
+const RESET = 'Reset Player Production Rates';
+const ask = () => screen.queryByRole('alertdialog');
+const resetAll = async () => {
+  await click(RESET, page());
+  await click('Reset', ask()!);
 };
 const tile = (cat: string, game: number) => document.querySelectorAll<HTMLElement>('.mpj-game')[game]!.querySelector<HTMLElement>(`.mpj-tile[data-cat="${cat}"]`)!;
 const vals = (cat: string) => [0, 1].map((g) => tile(cat, g).querySelector('.mpj-value')!.textContent);
@@ -186,7 +204,8 @@ describe('the player timeframe in Matchup Projections', () => {
     expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu')]).toEqual(['1.00 × 2 = 2.0', '2.00 × 2 = 4.0', '2.00 × 2 = 4.0']);
     await click('Last Season', top());
     expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu')]).toEqual(['5.00 × 2 = 10.0', '1.00 × 2 = 2.0', '4.00 × 2 = 8.0']);
-    expect(trend('Aaron Able').getAttribute('aria-label')).toBe('Production Timeframe for Aaron Able: Last Season');
+    await adjust();
+    for (const n of ['Aaron Able', 'Bruno Baker', 'Xavier Xu']) expect([shown(n), choice(n).className]).toEqual([DEFAULT, '']);
     expect(box.state!.matchup.playerRates).toBeUndefined();
   });
 
@@ -198,8 +217,9 @@ describe('the player timeframe in Matchup Projections', () => {
     expect([cell('out', 'G'), cell('out', 'PTS')]).toEqual(opponent);
     expect(cell('in', 'G')).toContain('14.0');
     expect(cell('in', 'PTS')).toContain('16.0'); // goals 10 + 4, assists 1 + 1
-    expect(trend('Aaron Able').className).toContain('own');
-    expect(trend('Bruno Baker').className).not.toContain('own');
+    await adjust();
+    expect([shown('Aaron Able'), choice('Aaron Able').className, shown('Bruno Baker'), choice('Bruno Baker').className]).toEqual(['Last Season', 'own', DEFAULT, '']);
+    await back();
     await click('Last X Days', top());
     expect([line('Aaron Able'), line('Bruno Baker')]).toEqual(['5.00 × 2 = 10.0', '4.00 × 2 = 8.0']);
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
@@ -222,54 +242,17 @@ describe('the player timeframe in Matchup Projections', () => {
     expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu'), total('in'), total('out'), cell('in', 'PTS')]).toEqual(clean);
     expect(box.state!.matchup.projections).toBeUndefined();
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
-    expect(trend('Bruno Baker').getAttribute('aria-label')).toMatch(/: Last 30 Days$|: Last X Days/);
   });
 
-  it('choosing the timeframe the matchup already has is still his own; Reset gives it back', async () => {
+  it('choosing the timeframe the matchup already has is still his own; Matchup default gives it back', async () => {
     const { box } = await mount();
-    fireEvent.click(trend('Aaron Able'));
-    expect(dialog().textContent).toContain('Same as the matchup: Season.');
-    expect(within(dialog()).queryByRole('button', { name: 'Reset' })).toBeNull();
-    await click('Season', dialog());
-    expect(dialog().textContent).toContain('Set for this player only. The matchup uses Season.');
-    expect(box.state!.matchup.playerRates).toBeUndefined(); // written by Save, not before
-    await click('Save', dialog());
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await pick('Aaron Able', 'Season');
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: SEASON } });
     await click('Last Season', top());
     expect([line('Aaron Able'), line('Bruno Baker')]).toEqual(['1.00 × 2 = 2.0', '1.00 × 2 = 2.0']);
-    fireEvent.click(trend('Aaron Able'));
-    await click('Reset', dialog());
-    expect(within(dialog()).getByRole('button', { name: 'Last Season' }).getAttribute('aria-pressed')).toBe('true');
-    await click('Save', dialog());
+    await pick('Aaron Able', DEFAULT);
     expect(line('Aaron Able')).toBe('5.00 × 2 = 10.0');
     expect(box.state!.matchup.playerRates).toBeUndefined();
-  });
-
-  it('Save writes only what was chosen, Reset only removes, and closing any other way keeps what was saved', async () => {
-    const { box } = await mount();
-    const rates = () => box.state!.matchup.playerRates;
-    const pressed = () => [...dialog().querySelectorAll('.impact-window [aria-pressed="true"]')].map((b) => b.textContent);
-    fireEvent.click(trend('Aaron Able'));
-    await click('Save', dialog()); // nothing chosen: still inheriting
-    expect(rates()).toBeUndefined();
-    fireEvent.click(trend('Aaron Able'));
-    await click('Last Season', dialog());
-    fireEvent.keyDown(window, { key: 'Escape' }); // not saved
-    expect([rates(), line('Aaron Able')]).toEqual([undefined, '1.00 × 2 = 2.0']);
-    await pick('Aaron Able', 'Last Season');
-    fireEvent.click(trend('Aaron Able'));
-    await click('Season', dialog());
-    fireEvent.mouseDown(document.querySelector('.confirm-backdrop')!);
-    expect(rates()).toEqual({ me: { a: LAST_SEASON } });
-    fireEvent.click(trend('Aaron Able'));
-    expect(pressed()).toEqual(['Last Season']);
-    await click('Last X Days', dialog()); // an unsaved choice on top of a saved one: Reset drops both
-    await click('Reset', dialog());
-    expect([rates(), pressed()]).toEqual([undefined, ['Season']]);
-    expect(within(dialog()).queryByRole('button', { name: 'Reset' })).toBeNull();
-    await click('Save', dialog());
-    expect([rates(), line('Aaron Able')]).toEqual([undefined, '1.00 × 2 = 2.0']);
   });
 
   it('an opponent\'s player works the same and leaves the user\'s team alone', async () => {
@@ -295,11 +278,11 @@ describe('the player timeframe in Matchup Projections', () => {
     const matchup = line('Aaron Able');
     cleanup();
     const { box } = await mount();
-    fireEvent.click(trend('Aaron Able'));
-    await click(option, dialog());
-    await more(dialog());
-    await settle();
-    await click('Save', dialog());
+    await adjust();
+    stage('Aaron Able', option);
+    await more(rowOf('Aaron Able'));
+    await savePage();
+    await back();
     expect([matchup, line('Aaron Able')]).toEqual([want, want]);
     expect(line('Bruno Baker')).toBe('2.00 × 2 = 4.0');
     expect(Object.keys(box.state!.matchup.playerRates!.me!)).toEqual(['a']);
@@ -310,19 +293,18 @@ describe('the player timeframe in Matchup Projections', () => {
 
   it('a custom period keeps the matchup selector\'s rules: an unusable count is not taken, an unusable range projects nothing and says why', async () => {
     const { box } = await mount();
-    fireEvent.click(trend('Aaron Able'));
-    await click('Last X Days', dialog());
-    fireEvent.change(within(dialog()).getByLabelText('Last X Days: number of days'), { target: { value: '0' } });
-    await click('Save', dialog());
+    await adjust();
+    stage('Aaron Able', 'Last X Days');
+    fireEvent.change(within(rowOf('Aaron Able')).getByLabelText('Last X Days: number of days'), { target: { value: '0' } });
+    await savePage();
     expect(box.state!.matchup.playerRates!.me!.a!.customDays).toBe(30);
-    fireEvent.click(trend('Aaron Able'));
-    await click('Custom Range', dialog());
-    expect((within(dialog()).getByLabelText('Custom Range: from date') as HTMLInputElement).value).toBe('2027-01-30');
-    fireEvent.change(within(dialog()).getByLabelText('Custom Range: from date'), { target: { value: '2027-02-28' } });
-    fireEvent.change(within(dialog()).getByLabelText('Custom Range: to date'), { target: { value: '2027-02-01' } });
-    await settle();
-    expect(dialog().textContent).toContain('From is after To.');
-    await click('Save', dialog());
+    stage('Aaron Able', 'Custom Range');
+    expect((within(rowOf('Aaron Able')).getByLabelText('Custom Range: from date') as HTMLInputElement).value).toBe('2027-01-30');
+    fireEvent.change(within(rowOf('Aaron Able')).getByLabelText('Custom Range: from date'), { target: { value: '2027-02-28' } });
+    fireEvent.change(within(rowOf('Aaron Able')).getByLabelText('Custom Range: to date'), { target: { value: '2027-02-01' } });
+    expect(rowOf('Aaron Able').textContent).toContain('From is after To.');
+    await savePage();
+    await back();
     expect(line('Aaron Able')).toBe('n/a');
     expect(document.querySelector('.pp-missing')!.textContent).toContain('(Aaron Able');
   });
@@ -339,9 +321,9 @@ describe('the player timeframe in Matchup Projections', () => {
     await pick('Aaron Able', 'Season');
     await pick('Aaron Able', 'Last Season');
     expect(JSON.stringify(box.state!.matchup.projections)).toBe(edits);
-    fireEvent.click(trend('Aaron Able'));
-    await click('Reset', dialog());
-    await click('Save', dialog());
+    await adjust();
+    await resetAll();
+    await back();
     expect(line('Aaron Able')).toBe('1.50 × 1 + 1.20 = 2.7'); // inheriting Last 30 Days again, the edit kept
     expect(JSON.stringify(box.state!.matchup.projections)).toBe(edits);
     await pick('Aaron Able', 'Last Season');
@@ -370,42 +352,41 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { hat: 0.9 } } });
   });
 
-  it('Trend and the pencil never open one another, and the row and name keep their own', async () => {
+  it('the pencil is the only control on a row and opens his corrections, not the adjustments', async () => {
     await mount();
-    fireEvent.click(trend('Aaron Able'));
-    expect(dialog().textContent).toContain('Aaron Able');
-    expect(document.querySelector('.mpj')).toBeNull();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(trend('Aaron Able'));
+    expect([...line_('Aaron Able').querySelectorAll('button')].map((b) => b.className)).toEqual(['name-link', 'mp-open']);
+    expect(document.querySelector('.mp-trend, [data-timeframe]')).toBeNull();
     await click('Edit Projections for Aaron Able');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(page()).toBeNull();
     expect(document.querySelector('.mpj-player')!.textContent).toBe('Aaron Able');
   });
 
-  it('goalies have neither control, and a stored goalie timeframe would change nothing', async () => {
+  it('goalies have neither a pencil nor an adjustment, and a stored goalie timeframe would change nothing', async () => {
     const { box } = await mount();
-    expect(bd().querySelector('[data-timeframe="gk"], [data-timeframe="gx"], [data-projections="gk"]')).toBeNull();
+    expect(bd().querySelector('[data-projections="gk"]')).toBeNull();
+    await adjust();
+    expect(page().querySelector('[data-player="gk"], [data-player="gx"]')).toBeNull();
+    await back();
     const table = document.querySelector('.tcs-table')!.textContent;
     act(() => box.dispatch!(save('A')));
     act(() => box.dispatch!({ type: 'matchupSetPlayerRate', owner: 'scenario:A', team: 'me', playerId: 'gk', rate: LAST_SEASON }));
     await settle();
     expect(document.querySelector('.tcs-table')!.textContent).toBe(table);
     fireEvent.click(document.querySelector<HTMLElement>('.tcs-ref button.tcs-cat')!);
-    expect(bd().querySelector('.mp-trend, .mp-open')).toBeNull();
+    expect(bd().querySelector('.mp-open')).toBeNull();
   });
 
-  it('reads back after a reload, belongs to its scenario, and the dialog closes when another one opens', async () => {
+  it('reads back after a reload, belongs to its scenario, and the page closes when another one opens', async () => {
     const { box, view } = await mount();
     await pick('Aaron Able', 'Last Season');
     act(() => box.dispatch!(save('A')));
     act(() => box.dispatch!(save('B')));
-    fireEvent.click(trend('Aaron Able'));
-    await click('Reset', dialog());
+    await adjust();
+    await resetAll();
     act(() => box.dispatch!(resave));
     act(() => box.dispatch!(open('A')));
     await settle();
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(page()).toBeNull();
     expect(total('in')).toBe('14.0');
     act(() => box.dispatch!(open('B')));
     await settle();
@@ -416,23 +397,151 @@ describe('the player timeframe in Matchup Projections', () => {
     sessionStorage.clear();
     await mount(state);
     expect(total('in')).toBe('14.0');
-    expect(trend('Aaron Able').getAttribute('aria-label')).toBe('Production Timeframe for Aaron Able: Last Season (This Player Only)');
+    await adjust();
+    expect([shown('Aaron Able'), shown('Bruno Baker')]).toEqual(['Last Season', DEFAULT]);
   });
 
   it('while the new timeframe loads the page keeps its place and says so', async () => {
     let go = () => {};
     await mount();
     h.hold = new Promise((done) => (go = done));
-    fireEvent.click(trend('Aaron Able'));
-    await click('Last X Days', dialog());
+    await pick('Aaron Able', 'Last X Days');
     expect(bd()).toBeTruthy();
     expect(document.querySelector('.mp-hint')!.textContent).toBe('Loading player statistics…');
-    expect(dialog().textContent).toContain('Loading player statistics…');
-    await click('Save', dialog()); // saved while loading
-    expect(bd()).toBeTruthy();
     go();
     await settle();
     expect(line('Aaron Able')).toBe('1.50 × 2 = 3.0');
     expect(document.querySelector('.mp-hint')!.textContent).toContain('Select a category');
+  });
+});
+
+describe('Individual Player Adjustments', () => {
+  const save_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: 'Save' });
+  const start = () => run(base(), { type: 'matchupDraft', id: 'd1' });
+  const reset_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: RESET });
+
+  it('opens from one button directly under the matchup\'s selector, with nothing else added there, and is a page of its own', async () => {
+    await mount();
+    const rate = document.querySelector('.mp-rate')!;
+    expect([...rate.children].map((e) => e.className)).toEqual(['impact-controls', 'btn mp-adjust']);
+    expect(top().textContent).not.toMatch(/Choose a production rate|Reset Player|Adjust Players/);
+    await adjust();
+    expect([bd(), document.querySelector('.tcs-table'), screen.queryByRole('dialog')]).toEqual([null, null, null]);
+    // The action row: the reference page's Back, then the reset directly left of Save. Title and description under it.
+    expect([...page().querySelector('.ipa-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset'], ['Save', 'btn small primary ipa-save']]);
+    expect(page().querySelector('.ipa-head')!.textContent).toBe('Individual Player AdjustmentsChoose a production rate timeframe to apply to all projected statistics for the selected player.');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Individual Player Adjustments' }));
+    expect([...page().querySelectorAll('.ipa-team h3')].map((h) => h.textContent)).toEqual(['You', 'Opponent']);
+    const ids = (side: string) => [...page().querySelectorAll<HTMLElement>(`.ipa-team[data-side="${side}"] [data-player]`)].map((e) => e.dataset.player);
+    for (const side of ['in', 'out']) expect(new Set(ids(side)).size).toBe(ids(side).length);
+    expect(ids('in')).toEqual(expect.arrayContaining(['a', 'b']));
+    expect(ids('out')).toContain('x');
+    expect([...choice('Aaron Able').options].map((o) => o.textContent)).toEqual([DEFAULT, 'Season', 'Last Season', 'Last X Days', 'Custom Range']);
+  });
+
+  it('changes are staged until Save, which writes them all, for both teams, and nothing else', async () => {
+    const { box } = await mount();
+    await editor('Aaron Able', () => set('g', '1.2', 1));
+    const before = box.state!;
+    await adjust();
+    expect([save_().disabled, reset_().disabled]).toEqual([true, true]);
+    stage('Aaron Able', 'Last Season');
+    stage('Xavier Xu', 'Season');
+    expect([save_().disabled, box.state!.matchup.playerRates]).toEqual([false, undefined]);
+    await savePage();
+    expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON }, opponent: { x: SEASON } });
+    const { playerRates: _r, ...rest } = box.state!.matchup;
+    expect(rest).toEqual(before.matchup); // the manual correction included
+    expect(box.state!.matchupScenarios).toBe(before.matchupScenarios);
+    expect(save_().disabled).toBe(true);
+    stage('Aaron Able', 'Season');
+    stage('Aaron Able', 'Last Season'); // back to what is saved: nothing to save
+    expect(save_().disabled).toBe(true);
+    await back(); // and Back does not ask
+    expect([ask(), page()]).toEqual([null, null]);
+    expect(line('Aaron Able')).toBe('5.00 × 1 + 1.20 = 6.2');
+  });
+
+  it('Back asks only with unsaved changes: Cancel stays, Discard writes nothing, Save writes and leaves', async () => {
+    const { box } = await mount();
+    await adjust();
+    await back();
+    expect(document.activeElement).toBe(within(top()).getByRole('button', { name: 'Individual Player Adjustments' }));
+    await adjust();
+    stage('Aaron Able', 'Last Season');
+    await back();
+    expect([...ask()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Discard', 'Save']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect([ask(), shown('Aaron Able')]).toEqual([null, 'Last Season']);
+    await back();
+    await click('Discard', ask()!);
+    expect([page(), box.state!.matchup.playerRates, line('Aaron Able')]).toEqual([null, undefined, '1.00 × 2 = 2.0']);
+    await adjust();
+    expect(shown('Aaron Able')).toBe(DEFAULT);
+    stage('Aaron Able', 'Last Season');
+    await back();
+    await click('Save', ask()!);
+    expect([page(), line('Aaron Able')]).toEqual([null, '5.00 × 2 = 10.0']);
+  });
+
+  it('leaving some other way asks too, but only while something is unsaved', async () => {
+    const guard: { current: (() => boolean) | null } = { current: null };
+    render(<App initial={base()} box={{}} leaveGuard={guard} />);
+    await settle();
+    await click('Lineups');
+    await click('Simulate Matchup');
+    await adjust();
+    expect(guard.current).toBeNull();
+    stage('Aaron Able', 'Last Season');
+    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+    expect(guard.current!()).toBe(false);
+    expect(confirm).toHaveBeenCalledWith('Discard your unsaved player timeframe changes?');
+    confirm.mockRestore();
+    await savePage();
+    expect(guard.current).toBeNull();
+  });
+
+  it('Reset asks first; Cancel changes nothing; confirming clears every player of this matchup only, staged choices too, and leaves the other two layers and scenarios alone', async () => {
+    const { box } = await mount();
+    await click('Last Season', top());
+    await editor('Aaron Able', () => set('g', '1.2', 1));
+    await pick('Aaron Able', 'Season');
+    await pick('Xavier Xu', 'Season');
+    act(() => box.dispatch!(save('A')));
+    act(() => box.dispatch!(save('B')));
+    const before = box.state!;
+    await adjust();
+    stage('Bruno Baker', 'Season');
+    await click(RESET, page());
+    expect(ask()!.textContent).toContain('All individual player production rate timeframes in the current matchup, including any unsaved changes, will be reset to Matchup default.');
+    expect(box.state).toBe(before);
+    await click('Cancel', ask()!);
+    expect([box.state === before, shown('Aaron Able'), shown('Bruno Baker')]).toEqual([true, 'Season', 'Season']);
+    await resetAll();
+    expect(['Aaron Able', 'Bruno Baker', 'Xavier Xu'].map(shown)).toEqual([DEFAULT, DEFAULT, DEFAULT]);
+    expect([save_().disabled, reset_().disabled]).toEqual([true, true]);
+    const { playerRates: _r, ...rest } = before.matchup;
+    expect(box.state!.matchup).toEqual(rest);
+    expect(box.state!.matchupScenarios).toBe(before.matchupScenarios);
+    expect(of(box.state!, 'A').playerRates).toEqual({ me: { a: SEASON }, opponent: { x: SEASON } });
+    stage('Bruno Baker', 'Season'); // a choice after the reset saves alone
+    await savePage();
+    expect(box.state!.matchup.playerRates).toEqual({ me: { b: SEASON } });
+    await back();
+    expect(within(top()).getByRole('button', { name: 'Last Season' }).getAttribute('aria-pressed')).toBe('true');
+    expect(line('Aaron Able')).toBe('5.00 × 1 + 1.20 = 6.2');
+  });
+
+  it('Reset with only an unsaved choice drops it; the reducer refuses another scenario\'s owner and an empty reset', async () => {
+    const { box } = await mount();
+    await adjust();
+    stage('Aaron Able', 'Last Season');
+    await resetAll();
+    expect([shown('Aaron Able'), save_().disabled, box.state!.matchup.playerRates]).toEqual([DEFAULT, true, undefined]);
+    const s = rate(start(), 'a', LAST_SEASON);
+    expect(run(s, { type: 'matchupResetPlayerRates', owner: 'draft:other' })).toBe(s);
+    const clean = run(s, { type: 'matchupResetPlayerRates', owner: matchupOwner(s.matchup)! });
+    expect(clean.matchup).toEqual(start().matchup);
+    expect(run(clean, { type: 'matchupResetPlayerRates', owner: matchupOwner(clean.matchup)! })).toBe(clean);
   });
 });

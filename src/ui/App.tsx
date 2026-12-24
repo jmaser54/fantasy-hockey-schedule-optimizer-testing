@@ -151,7 +151,7 @@ export function App() {
     document.title = pageTitle(about ? 'About' : ALL_TABS.find((t) => t.id === tab)!.label);
   }, [about, tab]);
 
-  // League Settings registers a check here while it has unsaved edits; leaving asks first.
+  // League Settings and Individual Player Adjustments register a check here while they have unsaved edits; leaving asks first.
   const leaveGuard = useRef<(() => boolean) | null>(null);
   // An import that left a roster over the league's limit: the roster page cannot be left until the ordinary Drop / Move to IR controls make it fit (`src/domain/rosterResolve.ts`).
   const lockRef = useRef<Blocked | null>(null);
@@ -175,8 +175,8 @@ export function App() {
         history.replaceState(null, '', `#${lockRef.current.tab}`);
         return;
       }
-      if (tabNow.current === 'league-settings' && leaveGuard.current && !leaveGuard.current()) {
-        history.replaceState(null, '', '#league-settings');
+      if (leaveGuard.current && !leaveGuard.current()) {
+        history.replaceState(null, '', `#${tabNow.current}`);
         return;
       }
       if (isAboutHash()) return setAbout(true);
@@ -200,7 +200,7 @@ export function App() {
   lastTab.current[area] = tab;
   const go = (id: TabId) => {
     if (lockedAway(id)) return;
-    if (tab === 'league-settings' && id !== tab && leaveGuard.current && !leaveGuard.current()) return;
+    if (id !== tab && leaveGuard.current && !leaveGuard.current()) return;
     history.replaceState(null, '', `#${id}`);
     setTab(id);
     setAbout(false);
@@ -337,7 +337,7 @@ export function App() {
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
             {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
-            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} rateChoice={mpRate} onRateChoice={setMpRate} />}
+            {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} rateChoice={mpRate} onRateChoice={setMpRate} leaveGuard={leaveGuard} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page="rankings" onGoRoster={() => go('roster')} />}
           </Ready>

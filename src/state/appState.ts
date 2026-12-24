@@ -217,6 +217,8 @@ export type Action =
   | { type: 'matchupResetProjections'; owner: string }
   /** One player's own production timeframe in the working matchup (PP-002, playerRates.ts), or null to inherit the matchup's again. Same ownership rule; never touches a projection edit. */
   | { type: 'matchupSetPlayerRate'; owner: string; team: TeamKey; playerId: string; rate: SavedRate | null }
+  /** Every player's own timeframe in the working matchup removed (both teams), same ownership rule: all inherit the matchup's again. Everything else in it stays. */
+  | { type: 'matchupResetPlayerRates'; owner: string }
   /** Matchup Planner (2026-12-09). Each touches only `matchup`. */
   | { type: 'matchupSetIntervals'; team: TeamKey; playerId: string; intervals: Omit<MembershipInterval, 'playerId'>[] }
   | { type: 'matchupClearIntervals'; team: TeamKey }
@@ -651,6 +653,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (JSON.stringify(playerRate(old, action.team, action.playerId) ?? null) === JSON.stringify(rate)) return state;
       const playerRates = setPlayerRate(old, action.team, action.playerId, rate);
       return { ...state, matchup: playerRates ? { ...rest, playerRates } : rest };
+    }
+    case 'matchupResetPlayerRates': {
+      if (action.owner !== matchupOwner(state.matchup) || !state.matchup.playerRates) return state;
+      const { playerRates: _all, ...matchup } = state.matchup;
+      return { ...state, matchup };
     }
     case 'matchupNew':
       return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };

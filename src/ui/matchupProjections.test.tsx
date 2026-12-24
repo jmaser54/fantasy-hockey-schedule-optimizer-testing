@@ -347,7 +347,7 @@ const full = () => {
 };
 
 describe('players outside the lineup', () => {
-  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')!.textContent}`);
+  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')?.textContent ?? li.querySelector('.inj-badge')!.textContent}`);
   /** Everything the matchup holds except the edits and the draft identity: rosters, IR, lineups, period, simulation. */
   const rest = (s: AppState) => {
     const { projections: _edits, draftId: _draft, ...matchup } = s.matchup;
@@ -356,8 +356,11 @@ describe('players outside the lineup', () => {
 
   it('lists each team\'s bench and IR skaters with projected games, apart from the lineup, and no goalie', () => {
     mount(full());
-    expect(off('in')).toEqual(['Carl Cole: Bench', 'Dmitri Dale: IR']);
-    expect(off('out')).toEqual(['Walt West: Bench', 'Zane Zed: IR']);
+    expect(off('in')).toEqual(['Carl Cole: Bench', 'Dmitri Dale: [IR]']);
+    expect(off('out')).toEqual(['Walt West: Bench', 'Zane Zed: [IR]']);
+    // IR is the site's standard badge between the name and the games, with no header over the list (2026-12-24).
+    expect([...bd().querySelectorAll('.mp-off li .pp-name')].filter((n) => n.querySelector('.inj-badge')).map((n) => n.textContent)).toEqual(['Dmitri Dale[IR] 2 to play', 'Zane Zed[IR] 2 to play']);
+    expect(bd().textContent).not.toContain('Not in the lineup');
     expect(total('in')).toBe('6.0'); // Aaron and Bruno only, as before
     expect(bd().querySelector('[data-projections="gk"], [data-projections="gx"]')).toBeNull();
   });
@@ -376,8 +379,8 @@ describe('players outside the lineup', () => {
     expect(rest(box.state!)).toBe(before);
     click(/Back/);
     expect(total('in')).toBe('6.0');
-    const shown = screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!;
-    expect([shown.textContent, shown.className]).toEqual([tag, 'pp-calc']); // looks like everyone else's: the edited colour is for figures only
+    const shown = screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc, .inj-badge')!;
+    expect([shown.textContent, shown.className]).toEqual(tag === 'IR' ? ['[IR]', 'inj-badge'] : [tag, 'pp-calc']); // looks like everyone else's: the edited colour is for figures only
   });
 
   it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {

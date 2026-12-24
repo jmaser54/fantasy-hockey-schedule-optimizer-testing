@@ -24,6 +24,7 @@ import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, FitSummary, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
+import type { LeaveGuard } from './PlayerAdjustments.tsx';
 import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';
@@ -59,7 +60,7 @@ function remember(key: string, value: string | null) {
  * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
  * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
  */
-export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void }) {
+export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard }: { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void; leaveGuard?: LeaveGuard }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
@@ -178,7 +179,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     </>
   );
   if (stage === 'results' && sim) {
-    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} blocked={blocked} onSimulateAgain={simulate} nav={nav} newButton={newButton} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
+    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} blocked={blocked} onSimulateAgain={simulate} nav={nav} newButton={newButton} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} leaveGuard={leaveGuard} />;
   }
 
   const oppName = oppLabel;

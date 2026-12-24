@@ -1,0 +1,84 @@
+# Approved UI Design Patterns
+
+A reference for page-by-page design reviews. Internal only: never linked from or shipped with the website.
+
+Last reviewed: 2026-12-24.
+
+**Status labels**
+- **Approved**: the owner said so explicitly. Follow it.
+- **Observed**: how the reference page is built today, measured in the browser. A fact, not a site-wide rule. Ask the owner before applying it elsewhere as a requirement.
+- **Unreviewed**: built from this reference, not yet reviewed by the owner.
+
+## Approved (owner, 2026-12-24)
+
+1. **The Player Stat Corrections page is the first visual and interaction reference** for new pages of its kind.
+2. **Its Back button** is the pattern to keep. Do not replace it with a generic browser-style control or redesign it independently.
+3. The Player Stat Corrections page itself is not to be redesigned or otherwise changed as part of using it as a reference.
+
+Nothing else below is approved as a standard.
+
+## Reference page: Player Stat Corrections (Observed)
+
+- **Component:** `src/ui/MatchupProjections.tsx` (`MatchupProjections`), opened by the pencil on a skater's row in the Category Breakdown (`src/ui/MatchupResults.tsx`, its only consumer). On screen its eyebrow reads "Matchup Projections".
+- **Styles:** `src/styles.css`, the `.mpj*` rules. **Dialog:** `src/ui/ConfirmDialog.tsx` with the site's `.confirm-*` rules.
+- Measured on the deployed Testing site at 1280, 1024, 820, 390 and 360px (Chromium, emulated devices).
+
+### Back button (`.mpj-back`; the pattern itself is Approved, the figures are what it is today)
+
+| | |
+|---|---|
+| Content | `‹` (hidden from screen readers) and "Back" |
+| Look | Plain text: `--accent` (#0b6bcb), 14px, regular weight as rendered; no border, background or underline |
+| Size | 52 x 36px (minimum height 36px); padding 8px 10px 8px 0, so the text starts on the page's left edge |
+| Place | First thing on the page, at its left edge, in a row of its own; 10px above the header |
+| Behavior | Replaces the page with the one it was opened from, at the same scroll position, with focus on the control that opened it |
+| Focus | 2px `--accent` outline, offset -2px |
+| Hover, pressed | No change besides the pointer |
+
+The stylesheet asks for weight 600, but `.mpj button { font: inherit }` wins, so it renders as 400. Left as it is.
+
+### Page and header
+
+- Replaces the whole results view (not a dialog). One centered column, at most 640px wide, 10px between blocks: 640px wide on desktop and tablet, the full width less 12px a side on phones.
+- On opening it scrolls to its top, 56px clear of the sticky navigation, and focuses the heading.
+- Header (`.mpj-head`): eyebrow at the left and **Reset All** at the right (`.mpj-top`), then the player's name, then two context lines.
+
+| Text | Style |
+|---|---|
+| Eyebrow (`h2`) | 11.5px, 700, uppercase, letter-spacing .12em, `--accent` |
+| Name (`.mpj-player`) | 26px, 700, letter-spacing -.02em, line height 1.15 |
+| Context (`.mpj-context`) | 13px, `--muted` |
+| Card heading (`.mpj-date`) | 15px, 650 |
+
+### Cards, buttons, inputs
+
+- **Card** (`.mpj-game`): `--surface`, no border, radius 14px, `--shadow`; page background `--bg`. Header at least 48px high, padding 13px 14px, or 13px 18px from 640px.
+- **Small button** (`.btn.small.mpj-reset`): 32px high with a mouse, 40px on touch; 13px, `--muted` text, `--border` outline, no fill. Disabled: 50% opacity.
+- **Primary button** (`.btn.primary`): `--accent` with white text. **Danger button** (`.btn.danger`): the confirming action of a reset.
+- **Inputs:** text controls are 16px on touch devices, so iPhones do not zoom in on focus.
+- **Dropdowns:** the page has none. The site's nearest one is `.filters-field select`: 34px high, `--border`, radius 8px, 14px.
+- **Edited value:** `--accent` text on `--accent-soft`.
+
+### Confirmation dialog
+
+- Centered over a dimmed page: 18px bold title, 14.5px muted message, buttons at the right (at least 42 x 110px; equal widths on phones).
+- Cancel comes first and has the initial focus. Escape and a click outside also cancel. Tab stays on the buttons. Focus returns to the button that opened it.
+
+### Screen sizes
+
+- The layout is one column at every width; only the side padding, touch heights and tiles per row change. No horizontal scrolling at any measured width.
+
+## Pages built from this reference (Unreviewed)
+
+### Individual Player Adjustments (2026-12-24)
+
+`src/ui/PlayerAdjustments.tsx`, `.ipa*` in `src/styles.css`. The page's content and behavior follow the owner's specification (`PROJECT_SOURCE_OF_TRUTH.md`, "Player timeframes"); its look awaits review.
+
+- **Reused as they are:** page width and spacing, Back, the small reset button, name and context text styles, cards, the confirmation dialog.
+- **New here:**
+  - One action row: Back at the left; the reset and then Save (small, primary) at the right.
+  - A player's row: name, then a 156px dropdown (174px on touch); 41px high with a mouse, 49px on touch.
+  - A player with his own timeframe has an `--accent` outline and text on his dropdown; one on Matchup default is muted.
+  - Day count or dates appear on a second line of that player's row only.
+  - Three buttons in the unsaved-changes dialog: Cancel, Discard, Save.
+- **The button that opens it** (`.mp-adjust`, under the matchup's timeframe selector): exactly as wide as the selector.

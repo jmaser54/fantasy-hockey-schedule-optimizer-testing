@@ -3025,42 +3025,67 @@ try {
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
           if ((await total()) !== was) fail(`matchup projections ${w}px: Restore did not bring the original total back`);
           await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
-          // Player timeframes (PP-002, 2026-12-24): Trend and the pencil are separate targets; a skater's own timeframe is stored for him alone, survives a reload and a change of the matchup's, and goes back to inheriting.
+          // Individual Player Adjustments (PP-002, 2026-12-24): one button as wide as the timeframe selector opens a page of its own; choices are staged until Save, stored for that player alone, kept after a reload, and reset after a confirmation.
           {
             const first = () => pg.locator('#mp-breakdown .pp-in .mp-skater').first();
-            const box = await first().evaluate((li) => { const r = (q) => li.querySelector(q).getBoundingClientRect(); const [t, p, n] = ['.mp-trend', '.mp-tool.mp-open', '.name-link'].map(r); const hit = (x) => document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button')?.className ?? ''; li.scrollIntoView({ block: 'center' }); const [t2, p2] = ['.mp-trend', '.mp-tool.mp-open'].map(r); return { apart: t.right <= p.left + 0.5, small: Math.min(t.width, p.width) < 28 || li.querySelector('.mp-trend svg').getBoundingClientRect().width < (innerWidth <= 480 ? 19 : 16) || Math.min(t.height, p.height) < (innerWidth <= 480 ? 34 : 18), afterName: t.left >= n.right && t.left >= li.querySelector('.pp-calc').getBoundingClientRect().left && li.closest('.pp-side').getBoundingClientRect().right - p.right <= 1, height: li.getBoundingClientRect().height, hits: [hit(t2), hit(p2)] }; });
-            if (box.height > (w <= 480 ? 38 : 20) || !box.apart || box.small || !box.afterName || !box.hits[0].includes('mp-trend') || !box.hits[1].includes('mp-open')) fail(`player timeframe ${w}px: the two controls are wrong ${JSON.stringify(box)}`);
-            const id = await first().locator('.mp-trend').getAttribute('data-timeframe');
-            const mine = () => pg.locator(`#mp-breakdown .pp-in [data-timeframe="${id}"]`);
-            const others = () => pg.locator('#mp-breakdown .mp-skater').evaluateAll((l, x) => l.filter((li) => li.querySelector('.mp-trend').dataset.timeframe !== x).map((li) => li.textContent).sort().join('|'), id);
-            const dlg = pg.locator('.mp-timeframe');
+            const box = await first().evaluate((li) => { li.scrollIntoView({ block: 'center' }); const p = li.querySelector('.mp-open').getBoundingClientRect(); return { height: li.getBoundingClientRect().height, target: [p.width, p.height], icon: li.querySelector('.mp-open svg').getBoundingClientRect().width, hit: !!document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2)?.closest('.mp-open') }; });
+            const phone = w <= 480;
+            if (box.height > (phone ? 38 : 20) || box.target[0] < (phone ? 44 : 34) || box.target[1] < (phone ? 34 : 18) || box.icon < (phone ? 19 : 16) || !box.hit) fail(`player adjustments ${w}px: the pencil is wrong ${JSON.stringify(box)}`);
+            if (await pg.locator('.mp-trend').count()) fail(`player adjustments ${w}px: the Trend icons are back`);
+            const id = await first().locator('.mp-open').getAttribute('data-projections');
+            const others = () => pg.locator('#mp-breakdown .mp-skater').evaluateAll((l, x) => l.filter((li) => li.querySelector('.mp-open').dataset.projections !== x).map((li) => li.textContent).sort().join('|'), id);
             const were = await others(), stored = await store();
-            await mine().click();
-            await dlg.waitFor({ timeout: 10_000 });
-            if (await pg.locator('.mpj').count()) fail(`player timeframe ${w}px: Trend opened the projected games`);
-            if ((await dlg.locator('.impact-window button').allInnerTexts()).join() !== 'Season,Last Season,Last X Days,Custom Range') fail(`player timeframe ${w}px: the four options are not offered`);
+            const way = pg.getByRole('button', { name: 'Individual Player Adjustments', exact: true });
+            const fit = await pg.evaluate(() => { const [a, b] = ['.mp-rate .impact-window', '.mp-adjust'].map((q) => document.querySelector(q).getBoundingClientRect()); return Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1 && b.top >= a.bottom && b.top - a.bottom < 16; });
+            if (!fit) fail(`player adjustments ${w}px: the button does not line up under the timeframe selector`);
+            const open = async () => {
+              await way.click();
+              await pg.locator('.ipa').waitFor({ timeout: 10_000 });
+            };
+            const mine = pg.locator(`.ipa-team[data-side="in"] [data-player="${id}"] select`);
+            const save = pg.locator('.ipa-save');
+            const reset = pg.getByRole('button', { name: 'Reset Player Production Rates', exact: true });
+            const back = pg.locator('.ipa .mpj-back');
+            const ask = pg.getByRole('alertdialog');
+            const home = () => pg.locator('#mp-breakdown').waitFor({ timeout: 60_000 });
+            await open();
+            if ((await pg.locator('.ipa-bar button').allInnerTexts()).join() !== '‹ Back,Reset Player Production Rates,Save') fail(`player adjustments ${w}px: the action row is wrong`);
+            if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
             for (const option of ['Last X Days', 'Custom Range', 'Last Season']) {
-              await dlg.locator('.impact-window button', { hasText: option }).click();
-              await overflow(`the player timeframe, ${option}`);
-              const out = await dlg.evaluate((d) => { const b = d.getBoundingClientRect(); return [...d.querySelectorAll('button, input')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.bottom > b.bottom; }).length; });
-              if (out) fail(`player timeframe ${w}px: ${out} controls do not fit the dialog (${option})`);
+              await mine.selectOption({ label: option });
+              await overflow(`Individual Player Adjustments, ${option}`);
             }
-            if ((await store()).matchup.playerRates) fail(`player timeframe ${w}px: a choice was kept before Save`);
-            await dlg.getByRole('button', { name: 'Save', exact: true }).click();
-            await until(async () => (await store()).matchup.playerRates?.me?.[id]?.basis === 'last-season', `player timeframe ${w}px: the choice was not saved`);
-            await until(async () => (await pg.locator('#mp-breakdown').count()) === 1 && !(await pg.locator('.mp-hint[role="status"]').count()), `player timeframe ${w}px: the statistics never loaded`);
-            if ((await others()) !== were) fail(`player timeframe ${w}px: another player's projection changed`);
+            if ((await store()).matchup.playerRates) fail(`player adjustments ${w}px: a choice was kept before Save`);
+            await back.click();
+            await overflow('the unsaved changes dialog');
+            await ask.getByRole('button', { name: 'Discard', exact: true }).click();
+            await home();
+            if ((await store()).matchup.playerRates || (await total()) !== was) fail(`player adjustments ${w}px: Discard kept a choice`);
+            await open();
+            await mine.selectOption({ label: 'Last Season' });
+            await save.click();
+            await until(async () => (await store()).matchup.playerRates?.me?.[id]?.basis === 'last-season', `player adjustments ${w}px: the choice was not saved`);
+            await back.click(); // nothing unsaved: no question
+            await home();
+            await until(async () => !(await pg.locator('.mp-hint[role="status"]').count()), `player adjustments ${w}px: the statistics never loaded`);
+            if ((await others()) !== were) fail(`player adjustments ${w}px: another player's projection changed`);
             const strip = (v) => JSON.stringify({ ...v, matchup: { ...v.matchup, playerRates: 0, projections: 0 } });
-            if (strip(await store()) !== strip(stored)) fail(`player timeframe ${w}px: something other than the player's timeframe was changed`);
+            if (strip(await store()) !== strip(stored)) fail(`player adjustments ${w}px: something other than the player's timeframe was changed`);
             await pg.reload({ waitUntil: 'domcontentloaded' });
-            await mine().waitFor({ timeout: 60_000 });
-            if (!/: Last Season \(This Player Only\)$/.test(await mine().getAttribute('aria-label'))) fail(`player timeframe ${w}px: it was not kept after a reload`);
-            await mine().click();
-            await dlg.getByRole('button', { name: 'Reset', exact: true }).click();
-            await dlg.getByRole('button', { name: 'Save', exact: true }).click();
-            await until(async () => !(await store()).matchup.playerRates, `player timeframe ${w}px: returning to the matchup's timeframe left a record`);
-            if ((await total()) !== was || (await others()) !== were) fail(`player timeframe ${w}px: the matchup's figures did not come back`);
-            console.log(`player timeframe ${w}px OK: four options, one player only, kept after reload, returned to the matchup's`);
+            await home();
+            await open();
+            if ((await mine.inputValue()) !== 'last-season') fail(`player adjustments ${w}px: it was not kept after a reload`);
+            await reset.click();
+            await overflow('the reset dialog');
+            await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+            if (!(await store()).matchup.playerRates) fail(`player adjustments ${w}px: Cancel reset the players`);
+            await reset.click();
+            await ask.getByRole('button', { name: 'Reset', exact: true }).click();
+            await until(async () => !(await store()).matchup.playerRates, `player adjustments ${w}px: the reset left a record`);
+            await back.click();
+            await home();
+            if ((await total()) !== was || (await others()) !== were) fail(`player adjustments ${w}px: the matchup's figures did not come back`);
+            console.log(`player adjustments ${w}px OK: staged, discarded, saved for one player, kept after reload, reset`);
           }
           // 2026-12-23: a rostered skater outside the lineup (bench or IR) can be edited too; it is not counted and moves nobody.
           const bench = pg.locator('#mp-breakdown .mp-off .mp-open');

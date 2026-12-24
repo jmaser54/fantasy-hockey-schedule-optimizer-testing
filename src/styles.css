@@ -1404,21 +1404,18 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
 
-/* Category Breakdown rows: the original row, with Trend and the pencil laid over a reserved strip at its far right, so they never change its height, wrapping or type (2026-12-24).
-   Each target fills all the room there is: the row's full pitch (touching the rows above and below, never overlapping) and the strip out to the box's edge. The icons are sized apart from the targets. */
-.pp-lines:has(.mp-tools) > .pp-line { position: relative; padding-right: 50px; }
+/* Category Breakdown rows: the original row, with the pencil laid over a reserved strip at its far right, so it never changes a row's height, wrapping or type (2026-12-24).
+   The target fills all the room there is: the row's full pitch (touching the rows above and below, never overlapping) and the strip out to the box's edge. The icon is sized apart from it. */
+.pp-lines:has(.mp-tools) > .pp-line { position: relative; padding-right: 26px; }
 .mp-tools { position: absolute; top: -1px; bottom: -1px; right: -10px; display: flex; }
-.mp-tool { display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; width: 28px; height: 100%; padding: 0 5px 0 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
-.mp-tool.mp-open { width: 31px; padding-right: 10px; } /* the pencil ends where the team's total does */
-.mp-tool svg { flex: none; width: 16px; height: 16px; }
-.mp-tool.own { color: var(--accent); } /* a timeframe of his own */
-.mp-tool.own svg { stroke-width: 2.4; }
-.mp-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (hover: hover) { .mp-tool:hover { color: var(--accent); } }
-@media (hover: none) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tool { width: 34px; padding-right: 9px; } .mp-tool.mp-open { width: 38px; } }
-@media (max-width: 480px) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } .mp-tool, .mp-tool.mp-open { width: 36px; padding-right: 9px; } .mp-tool svg { width: 19px; height: 19px; } } /* two-line rows: taller targets, room for a larger icon */
-/* Touch: the pencil's target also takes the blank margin just outside the box (invisible, nothing else is there). */
-@media (hover: none), (max-width: 480px) { .mp-tool.mp-open { position: relative; } .mp-tool.mp-open::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; right: -8px; } }
+.mp-open { position: relative; display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; width: 34px; height: 100%; padding: 0 10px 0 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; } /* the pencil ends where the team's total does */
+.mp-open svg { flex: none; width: 16px; height: 16px; }
+.mp-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) { .mp-open:hover { color: var(--accent); } }
+@media (hover: none) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 38px; } .mp-open { width: 46px; } }
+@media (max-width: 480px) { .pp-lines:has(.mp-tools) > .pp-line { padding-right: 38px; } .mp-tools { right: -8px; } .mp-open { width: 44px; padding-right: 9px; } .mp-open svg { width: 19px; height: 19px; } .mp-off .mp-skater { min-height: 34.8px; justify-content: center; } } /* two-line rows: a taller target, room for a larger icon; an IR row has one line but keeps the height */
+/* Touch: the target also takes the blank margin just outside the box (invisible, nothing else is there). */
+@media (hover: none), (max-width: 480px) { .mp-open::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; right: -8px; } }
 /* A scoreboard number leads to its own team's calculation, a label to both teams'. No underline (owner 2026-12-24): a medium weight says it, and the cell tints under the pointer. The whole cell is the target. */
 .tcs-val { padding: 0; border: 0; background: none; font: inherit; font-weight: 500; letter-spacing: inherit; font-variant-numeric: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 .tcs-val::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
@@ -1428,17 +1425,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 .tcs-val:active::after { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #mp-breakdown [data-breakdown] { scroll-margin: 64px 0 16px; }
 #mp-breakdown [data-breakdown]:focus { outline: none; } /* focus lands here so the keyboard and screen readers carry on from the calculation; no outline (owner 2026-12-24) */
-.mp-timeframe { width: min(600px, 100%); display: grid; gap: 10px; padding: 18px; border-radius: 14px; }
-.mp-timeframe:focus { outline: none; }
-.mp-timeframe h2 { margin: 0; font-size: 18px; }
-.mp-timeframe-name { font-weight: 600; }
-.mp-timeframe p { margin: 0; min-height: 3em; }
-.mp-timeframe .impact-controls { display: grid; gap: 8px; justify-items: start; }
-.mp-timeframe .modal-actions { margin-top: 4px; flex-wrap: wrap; }
-.mp-timeframe .modal-actions .btn { min-height: 42px; }
 .mp-edited { color: var(--accent); }
 .mp-off { margin-top: 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); }
-.mp-off-head { margin-bottom: 2px; }
 
 /* Matchup Projections: one skater's projected games, each a section of three-column statistic tiles. Its own look on the site's palette; every rule is scoped to .mpj. */
 .mpj { width: 100%; max-width: 640px; margin: 0 auto; display: grid; gap: 10px; scroll-margin-top: 56px; }
@@ -1493,6 +1481,35 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-cancel { background: none; color: var(--muted); }
 @media (min-width: 640px) { .mpj-grid { gap: 8px; padding: 0 14px 14px; } .mpj .mpj-open, .mpj-tile.derived { padding: 11px 13px 10px; } .mpj-tile { min-height: 84px; } .mpj .mpj-game-head { padding-left: 18px; padding-right: 18px; } .mpj-name { font-size: 12.5px; } .mpj-value { font-size: 26px; } }
 @media (prefers-reduced-motion: reduce) { .mpj-chev { transition: none; } }
+
+/* Individual Player Adjustments (2026-12-24): the page above (.mpj, its Back, reset button, title, context line and cards), with its actions on one bar and a timeframe select on each player's row. */
+.ipa-bar { display: flex; align-items: center; gap: 8px; }
+.ipa-bar .mpj-back { margin-right: auto; align-self: flex-start; } /* exactly where the page above has it */
+.ipa .ipa-save { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.ipa-head { padding-bottom: 6px; }
+.ipa-head h2 { margin-top: 0; outline: none; }
+.ipa .ipa-team h3 { padding: 13px 14px 9px; font-size: 15px; overflow-wrap: anywhere; }
+.ipa-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 14px; border-top: 1px solid var(--border); }
+.ipa-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ipa-row select { flex: none; width: 156px; min-height: 32px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 14px; }
+.ipa-row select.own { border-color: var(--accent); color: var(--accent); font-weight: 600; } /* a timeframe of his own */
+.ipa-row option { color: var(--text); font-weight: 400; }
+.ipa-row select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ipa-row .impact-slot { flex: 1 0 100%; width: auto; min-height: 0; justify-content: flex-end; padding-bottom: 2px; }
+.ipa-issue { flex: 1 0 100%; text-align: right; color: var(--bad); }
+.confirm-actions:has(.btn:nth-child(3)) .btn { padding: 0 10px; }
+@media (hover: none) { .ipa .ipa-save { min-height: 40px; } .ipa-row select { min-height: 40px; width: 174px; } } /* 16px text on touch */
+@media (max-width: 400px) { .ipa .ipa-bar .btn { padding: 0 8px; } }
+@media (min-width: 640px) { .ipa .ipa-team h3, .ipa-row { padding-left: 18px; padding-right: 18px; } }
+/* The way in, directly under the matchup's timeframe selector and exactly as wide as its options; their inputs stay beside them, or below on narrow windows. */
+.mp-rate { display: grid; grid-template-columns: max-content; align-items: center; gap: 8px 10px; }
+.mp-rate .impact-controls { display: contents; }
+@media (min-width: 601px) { .tl-card-head:has(.mp-rate) { align-items: flex-start; } .tl-card-head:has(.mp-rate) h3 { line-height: 34px; } } /* the label sits beside the selector, not between it and the button */
+.mp-adjust { grid-column: 1; min-height: 34px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+@media (max-width: 879px) { .mp-rate .impact-slot:empty { display: none; } }
+@media (min-width: 880px) { .mp-rate { grid-template-columns: max-content 330px; } }
+@media (max-width: 600px) { .mp-rate { grid-template-columns: minmax(0, 1fr); width: 100%; } }
+@media (hover: none) { .mp-adjust { min-height: 40px; } }
 
 /* Stats Normalizer windows (2026-12-10): the Last X days / Custom range inputs sit beside the Season select. */
 .bench-window { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }

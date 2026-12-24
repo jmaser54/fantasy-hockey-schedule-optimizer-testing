@@ -5,12 +5,12 @@
  * It opens from the Category Breakdown and replaces the results until Back. It is not the Player Card and shares nothing with it. Presentational: the games and `onSave` come from MatchupResults.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { formatShort, weekday } from '../domain/dates.ts';
 import { EPS, partsOf } from '../domain/derivedStats.ts';
 import type { ProjectedGame, ProjectedStat } from '../domain/matchupScore.ts';
 import { SKATER_CATEGORIES } from '../domain/scoring.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 
 /** The category's name on a tile: the League Settings label without its parenthetical; one game's ice time is not an average. */
 const NAMES = new Map<string, string>([...SKATER_CATEGORIES.map((c): [string, string] => [c.id, c.id === 'atoi' ? 'Time on Ice' : c.label.replace(/ \(.*\)$/, '')]), ['evg', 'Even-Strength Goals'], ['eva', 'Even-Strength Assists']]);
@@ -157,39 +157,6 @@ export interface MatchupProjectionsProps {
   onBack: () => void;
 }
 
-/** The confirmation before Reset All. Cancel has the initial focus; Escape and the backdrop cancel; Tab stays on the two buttons. */
-function ResetAllDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  const cancelBtn = useRef<HTMLButtonElement>(null);
-  const confirmBtn = useRef<HTMLButtonElement>(null);
-  const cancel = useRef(onCancel);
-  cancel.current = onCancel;
-  useEffect(() => {
-    cancelBtn.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' && e.key !== 'Tab') return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') cancel.current();
-      else (document.activeElement === cancelBtn.current ? confirmBtn : cancelBtn).current?.focus({ preventScroll: true });
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
-  return createPortal(
-    <div className="backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="panel modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="mpj-reset-title" aria-describedby="mpj-reset-msg">
-        <h2 id="mpj-reset-title" className="confirm-title">Reset All Manual Corrections?</h2>
-        <p id="mpj-reset-msg" className="confirm-msg">This will restore all manually adjusted player projections in the current matchup to their applicable baseline projections. Your roster, lineup, and timeframe selections will remain unchanged.</p>
-        <div className="confirm-actions">
-          <button type="button" className="btn" ref={cancelBtn} onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn danger" ref={confirmBtn} onClick={onConfirm}>Reset All</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 export function MatchupProjections({ player, context, scenario, games, opponentOf, onSave, onResetAll, onBack }: MatchupProjectionsProps) {
   const [asking, setAsking] = useState(false);
   // Counts the resets, so a value still being typed is closed with them.
@@ -242,17 +209,28 @@ export function MatchupProjections({ player, context, scenario, games, opponentO
         })
       )}
       {asking && (
-        <ResetAllDialog
-          onCancel={() => {
-            setAsking(false);
-            resetBtn.current?.focus({ preventScroll: true });
-          }}
-          onConfirm={() => {
-            onResetAll?.();
-            setAsking(false);
-            setResets((n) => n + 1);
-            heading.current?.focus({ preventScroll: true }); // the button is off once nothing is left to reset
-          }}
+        <ConfirmDialog
+          title="Reset All Manual Corrections?"
+          message="This will restore all manually adjusted player projections in the current matchup to their applicable baseline projections. Your roster, lineup, and timeframe selections will remain unchanged."
+          actions={[
+            {
+              label: 'Cancel',
+              run: () => {
+                setAsking(false);
+                resetBtn.current?.focus({ preventScroll: true });
+              },
+            },
+            {
+              label: 'Reset All',
+              look: 'danger',
+              run: () => {
+                onResetAll?.();
+                setAsking(false);
+                setResets((n) => n + 1);
+                heading.current?.focus({ preventScroll: true }); // the button is off once nothing is left to reset
+              },
+            },
+          ]}
         />
       )}
     </section>

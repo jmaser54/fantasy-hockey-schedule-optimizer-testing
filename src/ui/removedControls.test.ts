@@ -21,6 +21,10 @@ describe('removed controls stay removed', () => {
     expect(src('src/ui/MatchupResults.tsx')).not.toMatch(/mp-cats|aria-label="Category"/);
     expect(src('src/styles.css')).not.toMatch(/\.mp-cats|\.mp-open-line/);
   });
+  it('a player\'s row has no Trend control or timeframe dialog, and the skaters outside the lineup no header (2026-12-24)', () => {
+    expect(src('src/ui/MatchupResults.tsx')).not.toMatch(/Trend|mp-trend|PlayerTimeframe|Not in the lineup, not counted/);
+    expect(src('src/styles.css')).not.toMatch(/\.mp-trend|\.mp-timeframe|\.mp-off-head/);
+  });
   it('scoreboard labels and numbers have no underline, and the calculation they lead to no outline (2026-12-24)', () => {
     const css = src('src/styles.css');
     expect(css).not.toContain('mp-target');
