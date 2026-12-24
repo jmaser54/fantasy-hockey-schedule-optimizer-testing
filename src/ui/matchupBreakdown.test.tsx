@@ -131,12 +131,65 @@ describe('category breakdowns', () => {
     }
   });
 
-  it('selecting a label on the scoreboard selects it in the breakdown (aria-pressed on both)', () => {
+  it('selecting a label on the scoreboard selects it in the breakdown', () => {
     simulate('2027-02-28');
     const label = screen.getByRole('button', { name: 'Show how Assists is calculated' });
     fireEvent.click(label);
     expect(label.getAttribute('aria-pressed')).toBe('true');
-    expect(within(breakdown()).getByRole('button', { name: 'A' }).getAttribute('aria-pressed')).toBe('true');
+    expect(breakdown().querySelector('.pp-cat')!.textContent).toBe('Assists');
+    const lit = document.querySelector<HTMLElement>('.mp-target')!;
+    expect([lit.dataset.breakdown, document.activeElement]).toEqual(['a', lit]); // both teams' calculation
+  });
+
+  it('every number leads to its own team and category, brought into view, focused and outlined alone; equal totals are never confused', () => {
+    const was = { ...skaters };
+    Object.assign(skaters, { 1: row(10, 10), 2: row(10, 20), 11: row(10, 10), 12: row(10, 20) }); // the two teams project the same goals
+    const seen: (string | undefined)[] = [];
+    const proto = Element.prototype as { scrollIntoView?: unknown };
+    const had = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: HTMLElement) { seen.push(this.dataset.breakdown); };
+    try {
+      simulate('2027-02-28');
+      const number = (side: 'in' | 'out', i: number) => document.querySelectorAll<HTMLElement>(`.tcs-table tr[data-side="${side}"] td.tcs-num`)[i]!.querySelector('button')!;
+      const labels = [...document.querySelectorAll('.tcs-head button.tcs-cat')].map((b) => /^Show how (.*) is calculated$/.exec(b.getAttribute('aria-label')!)![1]!);
+      const goals = labels.indexOf('Goals');
+      expect(number('in', goals).textContent).toBe(number('out', goals).textContent);
+      expect(number('in', labels.indexOf('Assists')).textContent).toBeTruthy();
+      labels.forEach((title, i) => {
+        for (const side of ['in', 'out'] as const) {
+          const text = number(side, i).textContent;
+          seen.length = 0;
+          fireEvent.click(number(side, i));
+          const lit = [...document.querySelectorAll<HTMLElement>('.mp-target')];
+          expect(lit).toHaveLength(1);
+          expect(document.activeElement).toBe(lit[0]);
+          expect(lit[0]!.classList.contains(`pp-${side}`)).toBe(true);
+          expect(lit[0]!.closest('.pp-row')!.querySelector('.pp-cat')!.textContent!.replace('*', '')).toBe(title);
+          expect(lit[0]!.querySelector('.pp-total b')!.textContent).toBe(text);
+          expect(seen).toEqual([lit[0]!.dataset.breakdown]);
+          expect(lit[0]!.dataset.breakdown!.startsWith(`${side}:`)).toBe(true);
+          expect(document.querySelector('.mpj, [role="dialog"]')).toBeNull();
+        }
+      });
+      fireEvent.click(number('in', goals)); // the same one twice in a row still works, and leaving it takes the outline away
+      seen.length = 0;
+      fireEvent.click(number('in', goals));
+      expect(seen).toEqual(['in:g']);
+      act(() => document.querySelector<HTMLElement>('.tcs-head button.tcs-cat')!.focus());
+      expect(document.querySelector('.mp-target')).toBeNull();
+    } finally {
+      Object.assign(skaters, was);
+      if (had) proto.scrollIntoView = had;
+      else delete proto.scrollIntoView;
+    }
+  });
+
+  it('numbers say what they are and where they lead', () => {
+    simulate('2027-02-28');
+    const label = (side: string) => document.querySelector(`.tcs-table tr[data-side="${side}"] td.tcs-num button`)!.getAttribute('aria-label');
+    expect(label('in')).toMatch(/^You [\d.]+: Show how .+ is calculated$/);
+    expect(label('out')).toMatch(/^.+ [\d.]+: Show how .+ is calculated$/);
+    expect(label('out')).not.toMatch(/^You /);
   });
 
   it('every category of the scoreboard can be selected, goalie categories included', () => {
@@ -334,7 +387,7 @@ describe('record, projected saves, breakdown layout and the default period (2026
     const configured = document.querySelectorAll('.tcs-table tr.tcs-head th.tcs-num').length; // every league category is a column
     expect(w! + l! + t! + 4).toBe(configured); // the sum equals the configured category count
     expect(document.querySelector('[data-record]')!.getAttribute('aria-label')).toMatch(/4 not projected/);
-    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category to see how it is calculated. NP = not projected.');
+    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category or a number to see how it is calculated. NP = not projected.');
     expect(css()).toMatch(/\.tcs-rec \+ \.tcs-np \{[^}]*font-size: 13px/); // desktop NP count, up from 11px
     expect(css()).toMatch(/max-width: 600px\) \{ \.tcs-rec \+ \.tcs-np \{ margin-top: 1px; font-size: 12px/); // phone, up from 10px
   });
@@ -351,7 +404,7 @@ describe('record, projected saves, breakdown layout and the default period (2026
     click('Simulate Matchup');
     expect(document.querySelector('[data-np]')).toBeNull();
     expect(document.querySelector('.tcs-recc')!.textContent).toMatch(/^\d+–\d+–\d+$/);
-    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category to see how it is calculated.'); // unchanged without NP
+    expect(document.querySelector('.mp-hint')!.textContent).toBe('Select a category or a number to see how it is calculated.'); // unchanged without NP
   });
 
   it('projected saves show one decimal (22.5), actual saves are integers, other rates keep two places', () => {
@@ -419,7 +472,7 @@ describe('Matchup Projections sections (2026-12-21)', () => {
 
   it('the breakdown says each skater is counted for the games in the selected lineup, with the period name', () => {
     simulate(D1);
-    click('G');
+    click('Show how Goals is calculated');
     expect(breakdown().textContent).toMatch(/Counts only the games each skater is in the selected lineup for \(This Week\)\./);
   });
 });

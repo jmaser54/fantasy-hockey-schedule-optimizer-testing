@@ -355,7 +355,7 @@ export interface ReferenceColumn {
  * button that selects its calculation breakdown (`pickedId` is the selected one; goalie categories are `goalie:<id>`). `notProjected` is the number of league categories with no projected outcome
  * (shown after the record as "· n NP", nothing when 0). Trade Lab passes none of these.
  */
-export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [], first = 'out', onPick, pickedId, notProjected = 0 }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[]; first?: 'out' | 'in'; onPick?: (id: string) => void; pickedId?: string; notProjected?: number }) {
+export function CategoryTable({ summary, out, incoming, label = 'Projected Production', partial, reference = [], first = 'out', sideNames, onPick, pickedId, notProjected = 0 }: { summary: CategorySummary; out: ReactNode; incoming: ReactNode; label?: string; partial?: { out: ReadonlySet<string>; in: ReadonlySet<string> }; reference?: readonly ReferenceColumn[]; first?: 'out' | 'in'; /** The sides in words, for the numbers' labels. */ sideNames?: { out: string; in: string }; /** Makes the labels (no side) and each side's numbers buttons. */ onPick?: (id: string, side?: 'out' | 'in') => void; pickedId?: string; notProjected?: number }) {
   const { wins, losses, ties } = summary.record;
   const flag = (id: string, side: 'out' | 'in') => (partial?.[side].has(id) ? <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete projection)</span></> : null);
   const total = (v: number | null, id: string, bold: boolean) =>
@@ -367,6 +367,9 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
   const sides = (first === 'in' ? [['in', incoming], ['out', out]] : [['out', out], ['in', incoming]]) as ['out' | 'in', ReactNode][];
   const head = (id: string, text: ReactNode, title: string) =>
     onPick ? <button type="button" className="tcs-cat" aria-pressed={pickedId === id} aria-label={`Show how ${title} is calculated`} onClick={() => onPick(id)}>{text}</button> : text;
+  const value = (id: string, title: string, side: 'out' | 'in', shown: string, content: ReactNode) =>
+    onPick ? <button type="button" className="tcs-val" aria-label={`${sideNames?.[side] ?? ''} ${shown}: Show how ${title} is calculated`.trim()} onClick={() => onPick(id, side)}>{content}</button> : content;
+  const text = (v: number | null, id: string) => (v === null ? 'n/a' : formatValue(id, v, 'total'));
   return (
     <div className="table-wrap tcs" role="region" aria-label={label} tabIndex={0}>
       <table className={`tcs-table${onPick ? ' tcs-flags' : ''}`}>
@@ -394,10 +397,10 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
             <tr key={side} data-side={side} data-pos={row === 0 ? 'first' : 'last'}>
               <th scope="row" className="tcs-names">{names}</th>
               {summary.columns.map((c, i) => (
-                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side)}{flag(c.id, side)}</td>
+                <td key={c.id} style={at(i)} className={`tcs-num${i === last ? ' tcs-last' : ''}`} data-cat={c.label}>{value(c.id, c.title, side, text(side === 'out' ? c.out : c.incoming, c.id), total(side === 'out' ? c.out : c.incoming, c.id, c.winner === side))}{flag(c.id, side)}</td>
               ))}
               {reference.map((c, j) => (
-                <td key={c.id} style={at(summary.columns.length + j)} className={`tcs-num tcs-ref${summary.columns.length + j === last ? ' tcs-last' : ''}`} data-cat={c.label} data-not-projected>{side === 'out' ? c.out : c.incoming}{(side === 'out' ? c.outFlag : c.inFlag) && <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete)</span></>}</td>
+                <td key={c.id} style={at(summary.columns.length + j)} className={`tcs-num tcs-ref${summary.columns.length + j === last ? ' tcs-last' : ''}`} data-cat={c.label} data-not-projected>{value(`goalie:${c.id}`, c.title, side, String(side === 'out' ? c.out : c.incoming), side === 'out' ? c.out : c.incoming)}{(side === 'out' ? c.outFlag : c.inFlag) && <><span className="tcs-flag" aria-hidden="true">**</span><span className="sr-only"> (incomplete)</span></>}</td>
               ))}
             </tr>
           ))}

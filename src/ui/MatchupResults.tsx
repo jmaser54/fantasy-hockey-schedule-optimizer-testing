@@ -18,7 +18,7 @@ import { playerRate } from '../state/playerRates.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
 import { PlayerName } from './PlayerCard.tsx';
-import { goalieLabel, goalieText, goalieReferenceColumns, GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE } from './goalieReference.tsx';
+import { goalieText, goalieReferenceColumns, GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE } from './goalieReference.tsx';
 import { buildTeamModel } from './matchupScope.ts';
 import { MatchupProjections } from './MatchupProjections.tsx';
 import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
@@ -57,13 +57,21 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
   const [localChoice, setLocalChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
   const choice = rateChoice ?? localChoice;
   const setChoice = onRateChoice ?? setLocalChoice;
-  // The category whose calculation is shown (selected from the scoreboard's labels or the breakdown's own picker); goalie categories are `goalie:<id>`.
+  // The category whose calculation is shown (selected from the scoreboard's labels and numbers); goalie categories are `goalie:<id>`.
   const [picked, setPicked] = useState<string | null>(null);
   const breakdown = useRef<HTMLElement | null>(null);
-  const pick = (id: string) => {
+  // Where the last selection leads: one team's calculation (a number) or both (a label). It is scrolled to, focused and outlined until the focus leaves it.
+  const [target, setTarget] = useState<BreakdownTarget | null>(null);
+  const pick = (id: string, side?: 'in' | 'out') => {
     setPicked(id);
-    breakdown.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    setTarget({ id, side });
   };
+  useEffect(() => {
+    if (!target) return;
+    const el = breakdown.current?.querySelector<HTMLElement>(`[data-breakdown="${breakdownKey(target.id, target.side)}"]`);
+    el?.focus({ preventScroll: true });
+    (target.side ? el : breakdown.current)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [target]);
 
   // Everyone seated on any date needs a rate (skaters) or a game log (all, for what has happened, goalies included).
   const ids = useMemo(() => [...new Set([...meDays, ...oppDays].flatMap((d) => d.result.seats.flatMap((s) => (s.playerId ? [s.playerId] : []))))], [meDays, oppDays]);
@@ -210,8 +218,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
             <>
-              <CategoryTable first="in" summary={shown.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={shown.partial} reference={shown.board.goalies.length > 0 ? goalieColumns(shown.board) : []} onPick={pick} pickedId={picked ?? undefined} notProjected={shown.board.record.notProjected} />
-              <div className="small muted mp-hint" role={calc ? undefined : 'status'}>{calc ? 'Select a category to see how it is calculated.' : 'Loading player statistics…'}{calc && calc.board.record.notProjected > 0 && ' NP = not projected.'}</div>
+              <CategoryTable first="in" summary={shown.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={shown.partial} reference={shown.board.goalies.length > 0 ? goalieColumns(shown.board) : []} sideNames={{ in: 'You', out: oppName }} onPick={pick} pickedId={picked ?? undefined} notProjected={shown.board.record.notProjected} />
+              <div className="small muted mp-hint" role={calc ? undefined : 'status'}>{calc ? 'Select a category or a number to see how it is calculated.' : 'Loading player statistics…'}{calc && calc.board.record.notProjected > 0 && ' NP = not projected.'}</div>
               {shown.notes.missing && <div className="small muted pp-note pp-missing" role="note"><em>{shown.notes.missing}</em></div>}
               {shown.board.goalies.length > 0 && (
                 <div className="small muted pp-note" role="note" data-goalie-note>
@@ -230,7 +238,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} onPick={setPicked} gamesOf={shown.gamesOf} hasEdit={(id, kind) => !!edits && projectedGames(kind === 'in' ? shown.me : shown.opponent, id, shown.gamesOf[kind].get(id) ?? []).some((g) => g.categories.some((c) => c.edited !== undefined))} onOpenPlayer={openProjections} timeframeOf={(id, kind) => ({ own: !!ownOf(id, teamOf(kind)), label: timeframeLabel(ownOf(id, teamOf(kind)) ? playerRates.infoOf(ownOf(id, teamOf(kind))!) : rate) })} onOpenTimeframe={(id, side) => setTiming({ owner: ownerNow(), id, side })} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} target={target} onLeave={(key) => setTarget((t) => (t && breakdownKey(t.id, t.side) === key ? null : t))} gamesOf={shown.gamesOf} hasEdit={(id, kind) => !!edits && projectedGames(kind === 'in' ? shown.me : shown.opponent, id, shown.gamesOf[kind].get(id) ?? []).some((g) => g.categories.some((c) => c.edited !== undefined))} onOpenPlayer={openProjections} timeframeOf={(id, kind) => ({ own: !!ownOf(id, teamOf(kind)), label: timeframeLabel(ownOf(id, teamOf(kind)) ? playerRates.infoOf(ownOf(id, teamOf(kind))!) : rate) })} onOpenTimeframe={(id, side) => setTiming({ owner: ownerNow(), id, side })} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
       {timeframe && (() => {
         const mine = ownOf(timeframe.id, teamOf(timeframe.side));
@@ -296,6 +304,10 @@ function goalieColumns(board: Scoreboard): ReferenceColumn[] {
   return goalieReferenceColumns(board.goalies, board.goalieBasis === 'reference');
 }
 
+/** A place in the Category Breakdown: a category's calculation for one team (by side, never by its value), or for both. */
+interface BreakdownTarget { id: string; side?: 'in' | 'out' }
+const breakdownKey = (id: string, side?: 'in' | 'out') => (side ? `${side}:${id}` : id);
+
 /** One skater's calculation in a category: what he did in the lineup so far, plus his rate times the lineup games still to play. */
 function calcText(id: string, kind: 'count' | 'average', c: CategoryShare | undefined, p: PlayerContribution): string {
   if (!c || c.final === null) return 'n/a';
@@ -330,14 +342,22 @@ function goalieCalc(g: Scoreboard['goalies'][number], line: GoalieLine, basis: '
 }
 
 /**
- * Category Breakdown: pick a category (from the scoreboard's labels or here), then see each team's players in it. Skater categories show his actual to-date part plus his rate times the lineup
+ * Category Breakdown: each team's players in the category picked on the scoreboard (the first one until then). Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, gamesOf, hasEdit, onOpenPlayer, timeframeOf, onOpenTimeframe, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; onPick: (id: string) => void; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; hasEdit: (id: string, kind: 'in' | 'out') => boolean; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; /** A skater's production timeframe: in words, and whether it is his own. */ timeframeOf: (id: string, side: 'in' | 'out') => { own: boolean; label: string }; onOpenTimeframe: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, oppName, periodName, picked, target, onLeave, gamesOf, hasEdit, onOpenPlayer, timeframeOf, onOpenTimeframe, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; /** The part to outline, and the focus leaving it. */ target: BreakdownTarget | null; onLeave: (key: string) => void; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; hasEdit: (id: string, kind: 'in' | 'out') => boolean; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; /** A skater's production timeframe: in words, and whether it is his own. */ timeframeOf: (id: string, side: 'in' | 'out') => { own: boolean; label: string }; onOpenTimeframe: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
   const col = row ? board.summary.columns.find((c) => c.id === row.id) : undefined;
+  /** Makes the category's row (both teams) or one team's box a place a scoreboard selection can lead to. */
+  const place = (id: string, title: string, side?: 'in' | 'out') => ({
+    'data-breakdown': breakdownKey(id, side), role: 'group', tabIndex: -1,
+    // The window losing focus also blurs, with the element still active: that is not leaving it.
+    onBlur: (e: React.FocusEvent) => { if (document.activeElement !== e.currentTarget) onLeave(breakdownKey(id, side)); },
+    'aria-label': side ? `${title}: ${side === 'in' ? 'You' : oppName}` : title,
+  });
+  const lit = (id: string, side?: 'in' | 'out') => (target && target.id === id && target.side === side ? ' mp-target' : '');
   const tools = (id: string, name: string, kind: 'in' | 'out') => {
     const t = timeframeOf(id, kind);
     return <PlayerTools id={id} name={name} timeframe={t.label} own={t.own} onTimeframe={() => onOpenTimeframe(id, kind)} onEdit={() => onOpenPlayer(id, kind)} />;
@@ -349,7 +369,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
     const listed = new Set(lines.map((p) => p.id));
     const others = [...gamesOf[kind]].filter(([id]) => !listed.has(id)).map(([id, games]) => ({ id, games, name: resolve(id)?.name ?? id })).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
     return (
-      <div className={`pp-side pp-${kind}`}>
+      <div className={`pp-side pp-${kind}${lit(r.id, kind)}`} {...place(r.id, r.title, kind)}>
         <div className="pp-total">
           <span className="pp-side-label">{label}</span>
           <b>{team.final === null ? <span className="muted">n/a</span> : fmt(r.id, r.kind, team.final)}</b>
@@ -361,14 +381,14 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
             {lines.map((p) => {
               const pl = resolve(p.id);
               return (
-                <li key={p.id} className={`pp-line${gamesOf[kind].has(p.id) ? ' mp-open-line' : ''}`}>
+                <li key={p.id} className={`pp-line${gamesOf[kind].has(p.id) ? ' mp-skater' : ''}`}>
                   <span className="pp-name">
-                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} team={kind === 'in' ? 'me' : 'opponent'} readOnly />{' '}
-                    {gamesOf[kind].has(p.id) && tools(p.id, pl?.name ?? p.id, kind)} <span className="small muted">{gamesText(p)}</span>
+                    <PlayerName nhlId={pl?.nhlId} name={pl?.name ?? p.id} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> <span className="small muted">{gamesText(p)}</span>
                   </span>
                   <span className={`pp-calc${p.categories[r.id]!.final === null ? ' muted' : ''}${p.categories[r.id]!.edited ? ' mp-edited' : ''}`}>
                     {calcText(r.id, r.kind, p.categories[r.id], p)}
                   </span>
+                  {gamesOf[kind].has(p.id) && tools(p.id, pl?.name ?? p.id, kind)}
                 </li>
               );
             })}
@@ -379,13 +399,14 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
             <div className="small muted mp-off-head">Not in the lineup, not counted</div>
             <ul className="pp-lines">
               {others.map((o) => (
-                <li key={o.id} className="pp-line mp-open-line">
+                <li key={o.id} className="pp-line mp-skater">
                   <span className="pp-name">
-                    <PlayerName nhlId={resolve(o.id)?.nhlId} name={o.name} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> {tools(o.id, o.name, kind)} <span className="small muted">{o.games.length} to play</span>
+                    <PlayerName nhlId={resolve(o.id)?.nhlId} name={o.name} team={kind === 'in' ? 'me' : 'opponent'} readOnly /> <span className="small muted">{o.games.length} to play</span>
                   </span>
                   <span className={`pp-calc${hasEdit(o.id, kind) ? ' mp-edited' : ''}`}>
                     {o.games.some((g) => g.spot === 'ir') ? 'IR' : 'Bench'}
                   </span>
+                  {tools(o.id, o.name, kind)}
                 </li>
               ))}
             </ul>
@@ -400,7 +421,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
     const nums = lines.map((l) => goalieParts(g.id, l.sample)).filter((x): x is { num: number; den: number } => x !== null);
     const sum = nums.reduce((t, x) => ({ num: t.num + x.num, den: t.den + x.den }), { num: 0, den: 0 });
     return (
-      <div className={`pp-side pp-${kind}`}>
+      <div className={`pp-side pp-${kind}${lit(`goalie:${g.id}`, kind)}`} {...place(`goalie:${g.id}`, g.title, kind)}>
         <div className="pp-total">
           <span className="pp-side-label">{label}</span>
           <b>{value.value === null ? <span className="muted">n/a</span> : goalieText(g, value.value)}</b>
@@ -441,14 +462,6 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
       <div className="tl-card-head">
         <h3>Category Breakdown</h3>
       </div>
-      <div className="segmented mp-cats" role="group" aria-label="Category">
-        {board.skaters.map((r) => (
-          <button key={r.id} type="button" title={r.title} aria-pressed={!goalie && r.id === row?.id} onClick={() => onPick(r.id)}>{r.label}</button>
-        ))}
-        {board.goalies.map((g) => (
-          <button key={g.id} type="button" title={`${g.title} (not projected)`} aria-pressed={goalie?.id === g.id} onClick={() => onPick(`goalie:${g.id}`)}>{goalieLabel(g)}*</button>
-        ))}
-      </div>
       {goalie ? (
         <>
           <div className="small muted impact-basis mp-basis">
@@ -456,7 +469,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
               ? `Actual statistics the goalies accumulated on the matchup days already played${board.gamesThrough ? ` (through ${formatShort(board.gamesThrough)})` : ''}. Not projected: nothing after those days is counted.`
               : `Actual statistics under the selected production basis (${words}), for reference: no day of ${periodName} has been played. Not projected.`}
           </div>
-          <div className="pp-row" data-cat={goalie.label}>
+          <div className={`pp-row${lit(`goalie:${goalie.id}`)}`} data-cat={goalie.label} {...place(`goalie:${goalie.id}`, goalie.title)}>
             <div className="pp-head">
               <span className="pp-cat">{goalie.title}*</span>
               <span className="pp-net pp-np muted">Not projected</span>
@@ -470,7 +483,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, onPick, g
       ) : (
         <>
           <div className="small muted impact-basis mp-basis">Counts only the games each skater is in the selected lineup for ({periodName}).</div>
-          <div className="pp-row" data-cat={row!.label}>
+          <div className={`pp-row${lit(row!.id)}`} data-cat={row!.label} {...place(row!.id, row!.title)}>
             <div className="pp-head">
               <span className="pp-cat">{row!.title}</span>
               <span className="pp-net">{col?.delta ? <span className={toneClass(col.delta.tone)}>{col.delta.text}</span> : <span className="muted">n/a</span>}</span>

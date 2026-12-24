@@ -2940,22 +2940,34 @@ try {
         if (kept.join() !== 'Last Season') fail(`matchup ${w}px: the production-rate choice was reset after leaving and returning: ${kept}`);
         await pg.locator('.impact-window button', { hasText: 'Season' }).first().click();
       }
-      // Manual projection edits (PP-001, 2026-12-23): a skater's breakdown row opens his projected games in three-column tiles; an edit recalculates this scenario's totals only, survives a reload, and Restore undoes it. The name still opens the Player Card.
+      // Manual projection edits (PP-001, 2026-12-23): a skater's pencil opens his projected games in three-column tiles; his calculation opens nothing (2026-12-24); an edit recalculates this scenario's totals only, survives a reload, and Restore undoes it. The name still opens the Player Card.
       {
         const store = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), siteKey);
         const rest = (v) => JSON.stringify({ ...v, matchup: { ...v.matchup, projections: 0 } });
         const total = () => pg.locator('#mp-breakdown .pp-in .pp-total b').innerText();
         await pg.locator('.tcs-table tr.tcs-head button.tcs-cat').first().waitFor({ timeout: 60_000 });
-        await pg.locator('#mp-breakdown .mp-cats button').first().click();
+        if (await pg.locator('.mp-cats, #mp-breakdown [aria-label="Category"]').count()) fail(`matchup ${w}px: the removed category toggle is back`);
+        // 2026-12-24: a number leads to its own team's calculation, a label to both.
+        for (const side of ['in', 'out', '']) {
+          const b = pg.locator(side ? `.tcs-table tr[data-side="${side}"] td.tcs-num button` : '.tcs-table tr.tcs-head button.tcs-cat').first();
+          const text = side ? await b.innerText() : '';
+          await b.click();
+          const at = () => pg.evaluate(() => { const e = document.querySelectorAll('.mp-target'), t = e[0], r = t?.getBoundingClientRect(); return { n: e.length, key: t?.dataset.breakdown, focused: document.activeElement === t, line: t && getComputedStyle(t).outlineStyle, total: t?.querySelector('.pp-total b')?.textContent, seen: !!r && r.top < innerHeight - 40 && r.bottom > 60 }; });
+          let k;
+          for (let i = 0; i < 20 && !(k = await at()).seen; i++) await pg.waitForTimeout(150);
+          if (k.n !== 1 || !k.focused || !k.seen || k.line !== 'solid' || (side ? !k.key.startsWith(`${side}:`) || k.total !== text : k.key.includes(':'))) fail(`matchup ${w}px: selecting ${side ? `the ${side} number ${text}` : 'a label'} led to the wrong place ${JSON.stringify(k)}`);
+        }
         // Only a week with games still to play has projections (the real schedule decides).
         if (!(await pg.locator('#mp-breakdown .pp-in .mp-open').count())) console.log(`matchup projections ${w}px: no projected games left in this period; the editor was not checked`);
         else {
-          const line = pg.locator('#mp-breakdown .pp-in .mp-open-line').first();
+          const line = pg.locator('#mp-breakdown .pp-in .mp-skater').first();
           await line.locator('.name-link').click();
           await pg.locator('[role="dialog"]').waitFor({ timeout: 10_000 });
           if (await pg.locator('.mpj').count()) fail(`matchup projections ${w}px: a player's name opened the projections instead of the Player Card`);
           await pg.keyboard.press('Escape');
           await pg.locator('[role="dialog"]').waitFor({ state: 'detached', timeout: 10_000 });
+          await line.locator('.pp-calc').click();
+          if (await pg.locator('.mpj').count()) fail(`matchup projections ${w}px: the calculation opened the projections`);
           const before = await store(), was = await total();
           await line.locator('.mp-open').click();
           await pg.locator('.mpj-game.open .mpj-tile').first().waitFor({ timeout: 30_000 });
@@ -3015,12 +3027,12 @@ try {
           await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
           // Player timeframes (PP-002, 2026-12-24): Trend and the pencil are separate targets; a skater's own timeframe is stored for him alone, survives a reload and a change of the matchup's, and goes back to inheriting.
           {
-            const first = () => pg.locator('#mp-breakdown .pp-in .mp-open-line').first();
-            const box = await first().evaluate((li) => { const r = (q) => li.querySelector(q).getBoundingClientRect(); const [t, p, n] = ['.mp-trend', '.mp-tool.mp-open', '.name-link'].map(r); const hit = (x) => document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button')?.className ?? ''; li.scrollIntoView({ block: 'center' }); const [t2, p2] = ['.mp-trend', '.mp-tool.mp-open'].map(r); return { apart: t.right <= p.left + 0.5, small: Math.min(t.width, t.height, p.width, p.height) < 28, afterName: t.left >= n.left, hits: [hit(t2), hit(p2)] }; });
-            if (!box.apart || box.small || !box.afterName || !box.hits[0].includes('mp-trend') || !box.hits[1].includes('mp-open')) fail(`player timeframe ${w}px: the two controls are wrong ${JSON.stringify(box)}`);
+            const first = () => pg.locator('#mp-breakdown .pp-in .mp-skater').first();
+            const box = await first().evaluate((li) => { const r = (q) => li.querySelector(q).getBoundingClientRect(); const [t, p, n] = ['.mp-trend', '.mp-tool.mp-open', '.name-link'].map(r); const hit = (x) => document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button')?.className ?? ''; li.scrollIntoView({ block: 'center' }); const [t2, p2] = ['.mp-trend', '.mp-tool.mp-open'].map(r); return { apart: t.right <= p.left + 0.5, small: Math.min(t.width, p.width) < 26 || Math.min(t.height, p.height) < (innerWidth <= 480 ? 34 : 18), afterName: t.left >= n.right && t.left >= li.querySelector('.pp-calc').getBoundingClientRect().left && li.closest('.pp-side').getBoundingClientRect().right - p.right <= 6, height: li.getBoundingClientRect().height, hits: [hit(t2), hit(p2)] }; });
+            if (box.height > (w <= 480 ? 38 : 20) || !box.apart || box.small || !box.afterName || !box.hits[0].includes('mp-trend') || !box.hits[1].includes('mp-open')) fail(`player timeframe ${w}px: the two controls are wrong ${JSON.stringify(box)}`);
             const id = await first().locator('.mp-trend').getAttribute('data-timeframe');
             const mine = () => pg.locator(`#mp-breakdown .pp-in [data-timeframe="${id}"]`);
-            const others = () => pg.locator('#mp-breakdown .mp-open-line').evaluateAll((l, x) => l.filter((li) => li.querySelector('.mp-trend').dataset.timeframe !== x).map((li) => li.textContent).sort().join('|'), id);
+            const others = () => pg.locator('#mp-breakdown .mp-skater').evaluateAll((l, x) => l.filter((li) => li.querySelector('.mp-trend').dataset.timeframe !== x).map((li) => li.textContent).sort().join('|'), id);
             const dlg = pg.locator('.mp-timeframe');
             const were = await others(), stored = await store();
             await mine().click();

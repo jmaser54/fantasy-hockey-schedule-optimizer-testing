@@ -17,16 +17,17 @@ export function timeframeLabel(rate: RateInfo): string {
 }
 
 const Icon = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );
 
-/** The two controls beside a skater's name. The row still opens his projected games as a whole: the pencil's hit area covers it (styles.css `.mp-open`), under the name and Trend. */
+/** The two controls at the far right of a skater's row: the only ways into his timeframe and his projected games. */
 export function PlayerTools({ id, name, timeframe, own, onTimeframe, onEdit }: { id: string; name: string; /** The timeframe in use, in words. */ timeframe: string; own: boolean; onTimeframe: () => void; onEdit: () => void }) {
+  const edit = `Edit Projections for ${name}`;
   const label = `Production Timeframe for ${name}: ${timeframe}${own ? ' (This Player Only)' : ''}`;
   return (
     <span className="mp-tools">
-      <button type="button" className={`mp-tool mp-trend${own ? ' own' : ''}`} data-timeframe={id} aria-haspopup="dialog" aria-label={label} title={label} onClick={onTimeframe}><Icon d="M3 17l6-6 4 4 8-8M15 7h6v6" /></button>
-      <button type="button" className="mp-tool mp-open" data-projections={id} aria-label={`Projected games for ${name}`} onClick={onEdit}><Icon d="M4 20l1-4.5L16 4.5a2.1 2.1 0 013 0l.5.5a2.1 2.1 0 010 3L8.5 19 4 20zM14 6.5l3.5 3.5" /></button>
+      <button type="button" className={`mp-tool mp-trend${own ? ' own' : ''}`} data-timeframe={id} aria-haspopup="dialog" aria-label={label} title={label} onClick={onTimeframe}><Icon d="M4 4v14a2 2 0 002 2h14M8.5 14.5l3.5-4 3 2.5 5-6" /></button>
+      <button type="button" className="mp-tool mp-open" data-projections={id} aria-label={edit} title={edit} onClick={onEdit}><Icon d="M4 20l1-4.5L16 4.5a2.1 2.1 0 013 0l.5.5a2.1 2.1 0 010 3L8.5 19 4 20zM14 6.5l3.5 3.5" /></button>
     </span>
   );
 }

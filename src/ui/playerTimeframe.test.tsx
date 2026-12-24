@@ -155,7 +155,7 @@ async function mount(initial = base()) {
 const bd = () => document.getElementById('mp-breakdown')!;
 const total = (side: 'in' | 'out') => bd().querySelector(`.pp-${side} .pp-total b`)!.textContent;
 const cell = (side: 'in' | 'out', cat: string) => document.querySelector(`.tcs-table tbody tr[data-side="${side}"] td[data-cat="${cat}"]`)!.textContent;
-const line = (name: string) => within(bd()).getByRole('button', { name: `Projected games for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent;
+const line = (name: string) => within(bd()).getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent;
 const trend = (name: string) => within(bd()).getByRole('button', { name: new RegExp(`^Production Timeframe for ${name}:`) });
 const dialog = () => screen.getByRole('dialog');
 const top = () => document.querySelector<HTMLElement>('.tcs-section')!;
@@ -175,7 +175,7 @@ const set = async (cat: string, value: string, game: number) => {
   await settle();
 };
 const editor = async (name: string, f: () => void | Promise<void>) => {
-  await click(`Projected games for ${name}`);
+  await click(`Edit Projections for ${name}`);
   await f();
   await click(/Back/);
 };
@@ -275,7 +275,7 @@ describe('the player timeframe in Matchup Projections', () => {
     expect([matchup, line('Aaron Able')]).toEqual([want, want]);
     expect(line('Bruno Baker')).toBe('2.00 × 2 = 4.0');
     expect(Object.keys(box.state!.matchup.playerRates!.me!)).toEqual(['a']);
-    await click('Projected games for Aaron Able');
+    await click('Edit Projections for Aaron Able');
     expect(vals('g')).toEqual([want.slice(0, 4), want.slice(0, 4)]);
     expect(vals('pts')).toEqual([0, 1].map((g) => (Number(vals('g')[g]) + Number(vals('a')[g])).toFixed(2)));
   });
@@ -348,7 +348,7 @@ describe('the player timeframe in Matchup Projections', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trend('Aaron Able'));
-    await click('Projected games for Aaron Able');
+    await click('Edit Projections for Aaron Able');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('.mpj-player')!.textContent).toBe('Aaron Able');
   });
@@ -361,7 +361,7 @@ describe('the player timeframe in Matchup Projections', () => {
     act(() => box.dispatch!({ type: 'matchupSetPlayerRate', owner: 'scenario:A', team: 'me', playerId: 'gk', rate: LAST_SEASON }));
     await settle();
     expect(document.querySelector('.tcs-table')!.textContent).toBe(table);
-    fireEvent.click(bd().querySelector<HTMLElement>('.mp-cats button:last-child')!);
+    fireEvent.click(document.querySelector<HTMLElement>('.tcs-ref button.tcs-cat')!);
     expect(bd().querySelector('.mp-trend, .mp-open')).toBeNull();
   });
 

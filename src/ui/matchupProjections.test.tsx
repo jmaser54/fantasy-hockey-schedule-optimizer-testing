@@ -192,7 +192,7 @@ const type = (cat: string, text: string, game = 0) => {
   fireEvent.change(tile(cat, game).querySelector('input')!, { target: { value: text } });
 };
 const saveTile = (cat: string, game = 0) => fireEvent.click(within(tile(cat, game)).getByRole('button', { name: 'Save' }));
-const AARON = 'Projected games for Aaron Able';
+const AARON = 'Edit Projections for Aaron Able';
 
 describe('the Matchup Projections view', () => {
   it('opens from a skater\'s row with his projected games: the first open, any number open together, no inputs until a value is chosen', () => {
@@ -288,6 +288,17 @@ describe('the Matchup Projections view', () => {
     expect(bd().textContent).toContain('22:00 per game');
   });
 
+  it('only the pencil opens the projections: the calculation, the games and the row itself do nothing', () => {
+    mount();
+    const li = screen.getByRole('button', { name: AARON }).closest('li')!;
+    for (const el of [li, li.querySelector('.pp-calc')!, li.querySelector('.pp-name')!, li.querySelector('.pp-name .small')!, bd().querySelector('.pp-total b')!]) fireEvent.click(el);
+    expect(document.querySelector('.mpj, [role="dialog"]')).toBeNull();
+    // The controls come last; everything before them is the original row: the name and games, then the calculation.
+    expect([...li.children].map((c) => c.className)).toEqual(['pp-name', 'pp-calc', 'mp-tools']);
+    click(AARON);
+    expect(document.querySelector('.mpj-player')!.textContent).toBe('Aaron Able');
+  });
+
   it('the name in the row still opens the Player Card, not the projections', async () => {
     mount();
     fireEvent.click(within(bd()).getByRole('button', { name: 'Aaron Able' }));
@@ -323,7 +334,7 @@ describe('the Matchup Projections view', () => {
 
   it('goalie rows, which are not projected, do not open it', () => {
     mount();
-    fireEvent.click(bd().querySelector<HTMLElement>('.mp-cats button:last-child')!);
+    fireEvent.click(document.querySelector<HTMLElement>('.tcs-ref button.tcs-cat')!);
     expect(bd().querySelector('.mp-open')).toBeNull();
   });
 });
@@ -354,7 +365,7 @@ describe('players outside the lineup', () => {
   it.each([['Carl Cole', 'c', 'Bench', '3.00'], ['Dmitri Dale', 'd', 'IR', '4.00']])('%s: every projected game can be edited; no total, lineup, roster or IR placement changes', (name, id, tag, rate) => {
     const { box } = mount(full());
     const before = rest(box.state!);
-    click(`Projected games for ${name}`);
+    click(`Edit Projections for ${name}`);
     expect(games()).toHaveLength(2);
     expect([...document.querySelectorAll('.mpj-spot')].map((e) => e.textContent)).toEqual([tag, tag]);
     expect(valueOf('g')).toBe(rate);
@@ -365,12 +376,12 @@ describe('players outside the lineup', () => {
     expect(rest(box.state!)).toBe(before);
     click(/Back/);
     expect(total('in')).toBe('6.0');
-    expect(screen.getByRole('button', { name: `Projected games for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent).toBe(tag);
+    expect(screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc')!.textContent).toBe(tag);
   });
 
   it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {
     const { box } = mount(full());
-    click('Projected games for Carl Cole');
+    click('Edit Projections for Carl Cole');
     type('g', '7.5');
     saveTile('g');
     click(/Back/);
@@ -378,7 +389,7 @@ describe('players outside the lineup', () => {
     expect(total('in')).toBe('6.0');
     click('Simulate Again');
     expect(total('in')).toBe('12.5'); // Mar 1: 7.5 + 2; Mar 2: 1 + 2
-    click('Projected games for Aaron Able'); // in the lineup for one game, on the bench for the other: both are listed
+    click('Edit Projections for Aaron Able'); // in the lineup for one game, on the bench for the other: both are listed
     expect([...document.querySelectorAll('.mpj-game-head')].map((h) => h.querySelector('.mpj-spot')?.textContent ?? 'lineup')).toEqual(['Bench', 'lineup']);
   });
 
@@ -460,7 +471,7 @@ describe('Reset All (owner 2026-12-24)', () => {
     expect([total('in'), total('out')]).not.toEqual(edited);
     expect(total('in')).toBe('6.0');
     for (const n of ['Carl Cole', 'Dmitri Dale', 'Walt West', 'Zane Zed']) {
-      click(`Projected games for ${n}`);
+      click(`Edit Projections for ${n}`);
       expect(document.querySelector('.mpj-tile.edited, .mpj-count')).toBeNull();
       click(/Back/);
     }

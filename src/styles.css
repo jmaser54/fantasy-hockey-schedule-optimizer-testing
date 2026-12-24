@@ -1386,7 +1386,6 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-saved-status .btn { margin-left: 2px; }
 .mp-stages { width: 100%; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
-.mp-cats { flex-wrap: wrap; }
 .tl-pending { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 14px; }
 /* Navigation (2026-12-10): the three stages, the same on every stage; New Matchup is an action in the title row, styled apart. */
 .mp-nav { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
@@ -1405,19 +1404,25 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-bd-sides .pp-name { white-space: normal; overflow: visible; }
 .mp-bd-sides .pp-line { align-items: baseline; }
 
-/* Manual projection edits (PP-001, 2026-12-23). A skater's breakdown row opens his projected games: the calculation is the button and its ::after covers the row; the name stays above it (Player Card). */
-.mp-open-line { position: relative; padding: 1px 6px; margin: 0 -6px; border-radius: 6px; align-items: center; }
-.mp-open-line .name-link { position: relative; z-index: 1; }
-.mp-open-line .pp-name { overflow: visible; } /* the pencil's hit area is the row, not the name */
-/* Trend and pencil (PP-002): two targets side by side with nothing between them, above the row's own hit area. */
-.mp-tools { display: inline-flex; vertical-align: middle; margin: 0 2px; }
-.mp-tool { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--accent); cursor: pointer; }
-.mp-tool.mp-open { position: static; z-index: auto; } /* its ::after covers the row, under the name and Trend (a flex item obeys z-index even when static, so it is reset too) */
-.mp-tool.mp-open::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
-.mp-trend.own { background: var(--accent); color: #fff; } /* a timeframe of his own */
+/* Category Breakdown rows: the original row, with Trend and the pencil laid over a reserved strip at its far right, so they never change its height, wrapping or type (2026-12-24). */
+.pp-lines:has(.mp-tools) > .pp-line { position: relative; padding-right: 50px; }
+.mp-tools { position: absolute; top: -1px; bottom: -1px; right: -5px; display: flex; }
+.mp-tool { display: flex; align-items: center; justify-content: center; width: 26px; height: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.mp-tool.own { color: var(--accent); } /* a timeframe of his own */
+.mp-tool.own svg { stroke-width: 2.6; }
 .mp-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (hover: hover) { .mp-open-line:hover { background: var(--surface-2); } .mp-trend:not(.own):hover, .mp-tool.mp-open:hover svg { background: var(--accent-soft); border-radius: 8px; } }
-@media (hover: none) { .mp-tool { width: 44px; height: 40px; } .mp-trend.own { background-clip: content-box; padding: 5px 7px; border-radius: 13px; } }
+@media (hover: hover) { .mp-tool:hover { color: var(--accent); } }
+@media (hover: none) { .mp-tool { width: 36px; } .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } }
+@media (max-width: 480px) { .mp-tool { width: 36px; } .pp-lines:has(.mp-tools) > .pp-line { padding-right: 64px; } .mp-tools { right: -8px; } } /* two-line rows: a taller, wider target */
+/* A scoreboard number leads to its own team's calculation, a label to both teams'. The number looks as it always did; its whole cell is the target. */
+.tcs-val { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; font-variant-numeric: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.tcs-val::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.tcs-val:focus-visible { outline: none; }
+.tcs-val:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) { .tcs-val:hover { text-decoration: underline dotted; text-underline-offset: 3px; } }
+#mp-breakdown [data-breakdown] { scroll-margin: 64px 0 16px; }
+#mp-breakdown [data-breakdown]:focus:not(.mp-target) { outline: none; }
+#mp-breakdown .mp-target { outline: 3px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
 .mp-timeframe { width: min(600px, 100%); display: grid; gap: 10px; padding: 18px; border-radius: 14px; }
 .mp-timeframe:focus { outline: none; }
 .mp-timeframe h2 { margin: 0; font-size: 18px; }

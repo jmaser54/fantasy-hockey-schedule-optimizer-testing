@@ -17,6 +17,10 @@ describe('removed controls stay removed', () => {
   it('the Matchup Planner has no "Injured Players" availability section (2026-12-21)', () => {
     expect(src('src/ui/Matchup.tsx')).not.toMatch(/Injured Players|ScenarioAvailability/);
   });
+  it('the Category Breakdown has no category toggle, and nothing but the pencil opens a player\'s projections (2026-12-24)', () => {
+    expect(src('src/ui/MatchupResults.tsx')).not.toMatch(/mp-cats|aria-label="Category"/);
+    expect(src('src/styles.css')).not.toMatch(/\.mp-cats|\.mp-open|\.mp-tool[^{]*::after/);
+  });
   it('the inline "already on" line says "your roster or in this trade" only in Trade Lab (2026-12-22)', () => {
     expect(src('src/ui/common.tsx')).not.toContain('or in this trade');
     expect(src('src/ui/Trades.tsx')).toContain('on your roster or in this trade');
