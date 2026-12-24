@@ -1376,7 +1376,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-stages button { flex: 1 1 0; min-width: 0; }
 .mp-cats { flex-wrap: wrap; }
 .tl-pending { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 14px; }
-/* Navigation (2026-12-10): the three stages and New Matchup, the same on every stage; New Matchup is an action, styled apart. */
+/* Navigation (2026-12-10): the three stages, the same on every stage; New Matchup is an action in the title row, styled apart. */
 .mp-nav { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
 .mp-nav .mp-stages { flex: 1 1 320px; width: auto; }
 .mp-new { flex: none; min-height: 38px; border-color: var(--bad); color: var(--bad); background: transparent; font-weight: 600; }

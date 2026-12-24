@@ -28,10 +28,9 @@ const pressed = () => [...document.querySelectorAll('.mp-stages button[aria-pres
 const side = () => [...document.querySelectorAll('.mp-side button[aria-pressed="true"]')].map((b) => b.textContent);
 const addOpp = (box: Partial<HarnessBox>) => act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['x', 'y'] } }));
 const STAGE_NAMES = ['Rosters', 'Lineups', 'Matchup Projections'];
-const ORDER = [...STAGE_NAMES, 'New Matchup'];
 
 describe('Matchup Planner navigation', () => {
-  it('shows the same three stages on all three pages; New Matchup is in the title row at the far right on Rosters and Lineups, and beside the stages on Matchup Projections', () => {
+  it('shows the same three stages on all three pages; New Matchup is in the title row at the far right on every one, never beside the stages', () => {
     const { box } = mount();
     addOpp(box);
     const stagesOnly = () => [...document.querySelectorAll('.mp-stages button')].map((b) => b.textContent);
@@ -46,7 +45,9 @@ describe('Matchup Planner navigation', () => {
     expect(pressed()).toEqual(['Lineups']);
     click('Simulate Matchup');
     expect(screen.getByRole('heading', { name: 'Matchup Projections' })).toBeTruthy();
-    expect(nav()).toEqual(ORDER); // Results keeps its own header
+    expect(titleRow()).toEqual(['Matchup Projections', 'New Matchup']);
+    expect(nav()).toEqual(STAGE_NAMES); // the stages alone on their own row
+    expect(document.querySelectorAll('.mp-new')).toHaveLength(1);
     expect(pressed()).toEqual(['Matchup Projections']);
     const newBtn = screen.getByRole('button', { name: 'New Matchup' });
     expect(newBtn.closest('.mp-stages')).toBeNull(); // not one of the stages

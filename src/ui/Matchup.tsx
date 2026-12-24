@@ -159,7 +159,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
     setPick(null);
   };
 
-  // The stage switch; Results keeps it with New Matchup beside it, Rosters and Lineups put New Matchup in the title row (far right).
+  // The stage switch, on its own row; New Matchup is in the title row (far right) on every stage.
   const stages = (
     <div className="segmented mp-stages" role="group" aria-label="Matchup stage">
       {STAGES.map((st) => (
@@ -173,15 +173,12 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice }: { onGoSe
   const scenarios = <ScenarioBar rateChoice={rateChoice} onRateChoice={onRateChoice} onOpened={(hasSim) => { setPick(null); setStage(hasSim ? 'results' : 'roster'); }} />;
   const nav = (
     <>
-      <div className="mp-nav">
-        {stages}
-        {newButton}
-      </div>
+      <div className="mp-nav">{stages}</div>
       {scenarios}
     </>
   );
   if (stage === 'results' && sim) {
-    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} blocked={blocked} onSimulateAgain={simulate} nav={nav} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
+    return <MatchupResults sim={sim} pending={pending} canSimulate={canSimulate} blocked={blocked} onSimulateAgain={simulate} nav={nav} newButton={newButton} periodBar={periodBar} rateChoice={rateChoice} onRateChoice={onRateChoice} />;
   }
 
   const oppName = oppLabel;

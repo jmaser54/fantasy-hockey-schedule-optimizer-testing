@@ -141,9 +141,9 @@ describe('Matchup Planner move list', () => {
   it('a saved scenario keeps its lineup when the open matchup’s changes', () => {
     const box = mount();
     const bar = within(screen.getByRole('region', { name: 'Saved scenarios' }));
-    fireEvent.click(bar.getByRole('button', { name: 'Save Scenario' }));
-    fireEvent.change(bar.getByLabelText('Scenario name'), { target: { value: 'A' } });
     fireEvent.click(bar.getByRole('button', { name: 'Save' }));
+    fireEvent.change(bar.getByLabelText('Scenario name'), { target: { value: 'A' } });
+    fireEvent.click(within(bar.getByLabelText('Scenario name').closest('form') as HTMLElement).getByRole('button', { name: 'Save' }));
     const saved = JSON.stringify(box.state.matchupScenarios);
     expect(box.state.matchupScenarios).toHaveLength(1);
     open('Cy Center');

@@ -1,6 +1,6 @@
 /**
  * Saved Matchup scenarios (owner request 2026-12-18; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Saved Matchup scenarios"). One compact bar under the Matchup Planner's stage navigation, the same
- * on every stage: which scenario is open (or "Unsaved matchup"), whether it has unsaved changes, Save, Save as new, and the saved list (Open, Rename, Delete).
+ * on every stage: which scenario is open (or "Unsaved matchup"), whether it has unsaved changes, the saved list (Open, Rename, Delete), Save, and Save As (a separate copy; only once the matchup is a saved scenario).
  *
  * A scenario is a saved analysis, not a team: it never reads or writes the saved Opponent Teams (the saved-team picker on the Opponent Roster stage is a separate thing).
  * Opening one replaces the working matchup with a copy and puts its period and production basis back; Save writes the working matchup into the open scenario only.
@@ -113,13 +113,13 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
           {stateText && <span className={`mp-sc-state${changed || storageFailed ? ' changed' : ''}`} aria-live="polite">{stateText}</span>}
         </div>
         <div className="mp-sc-actions">
+          <button type="button" className="btn small" aria-expanded={mode === 'list'} disabled={list.length === 0} onClick={() => setMode(mode === 'list' ? 'idle' : 'list')}>
+            Saved Scenarios ({list.length})
+          </button>
           {open && changed && (
             <button type="button" className="btn small primary" disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={save}>Save</button>
           )}
-          <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save as New' : 'Save Scenario'}</button>
-          <button type="button" className="btn small" aria-expanded={mode === 'list'} disabled={list.length === 0} onClick={() => setMode(mode === 'list' ? 'idle' : 'list')}>
-            Saved ({list.length})
-          </button>
+          <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save As' : 'Save'}</button>
         </div>
       </div>
       {storageFailed && list.length > 0 && <div className="notice small" role="alert">Your browser’s storage is blocked or full, so saved scenarios and changes won’t be kept.</div>}

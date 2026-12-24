@@ -250,15 +250,15 @@ const now = () => bar().querySelector('.mp-sc-now')?.textContent ?? '';
 const click = (name: string | RegExp) => fireEvent.click(within(bar()).getByRole('button', { name }));
 
 describe('Matchup Planner: the saved-scenario bar', () => {
-  it('a new matchup is "Unsaved"; Save scenario offers the opponent and period as the name and saves it', () => {
+  it('a new matchup is "Unsaved"; Save offers the opponent and period as the name and saves it', () => {
     const { box } = mount();
     expect(now()).toBe('ScenarioUnsaved matchup');
-    expect(within(bar()).getByRole('button', { name: 'Saved (0)' })).toHaveProperty('disabled', true);
-    click('Save Scenario');
+    expect(within(bar()).getByRole('button', { name: 'Saved Scenarios (0)' })).toHaveProperty('disabled', true);
+    click('Save');
     const field = within(bar()).getByLabelText('Scenario name') as HTMLInputElement;
     expect(field.value).toBe('Rivals · This Week');
     fireEvent.change(field, { target: { value: 'Rivals, week 1' } });
-    click('Save');
+    fireEvent.click(within(field.closest('form')!).getByRole('button', { name: 'Save' }));
     expect(box.state!.matchupScenarios.map((x) => x.name)).toEqual(['Rivals, week 1']);
     expect(box.state!.matchup.scenarioId).toBe(box.state!.matchupScenarios[0]!.id);
     expect(now()).toBe('ScenarioRivals, week 1Saved');
@@ -267,7 +267,7 @@ describe('Matchup Planner: the saved-scenario bar', () => {
   });
   it('a taken name is refused with a message and the field stays open', () => {
     const { box } = mount(saveNew(base(), 'a', 'Rivals · This Week'));
-    click('Save as New');
+    click('Save As');
     expect((within(bar()).getByLabelText('Scenario name') as HTMLInputElement).value).toBe('Rivals · This Week 2');
     fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'rivals · this week' } });
     click('Save');
@@ -301,7 +301,7 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     s = reducer(s, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } }); // B has unsaved changes
     const onRateChoice = vi.fn();
     const { box } = mount(s, { rateChoice: { basis: null, customDays: 30 }, onRateChoice });
-    click('Saved (2)');
+    click('Saved Scenarios (2)');
     const list = screen.getByRole('list', { name: 'Saved scenarios list' });
     expect(within(list).getByRole('button', { name: 'Open A' }).textContent).toContain('vs Rivals');
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -322,21 +322,21 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     const withA = reducer(saveNew(base(), 'a', 'A'), { type: 'matchupNew' });
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { box } = mount(withA);
-    click('Saved (1)');
+    click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
     expect(ask).not.toHaveBeenCalled();
     expect(box.state!.matchup.scenarioId).toBe('a');
     cleanup();
     const busy = reducer(withA, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
     const m2 = mount(busy);
-    click('Saved (1)');
+    click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
     expect(ask).toHaveBeenCalledWith('Open “A”? The current matchup is not saved and will be replaced.');
     expect(m2.box.state!.matchup.scenarioId).toBe('a');
   });
   it('Rename from the list; Delete asks first and keeps the matchup on screen as unsaved', () => {
     const { box } = mount(saveNew(base(), 'a', 'A'));
-    click('Saved (1)');
+    click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Rename A' }));
     fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'Rivals final' } });
     click('Save');

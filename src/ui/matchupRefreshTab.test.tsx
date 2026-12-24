@@ -138,10 +138,10 @@ describe('Matchup Planner tab after a browser refresh', () => {
   it.each([ROSTERS, LINEUPS])('an open saved scenario: a refresh on %s keeps the tab, the scenario, both rosters, the opponent and the lineups', (name) => {
     let box = simulated();
     const bar = () => within(screen.getByRole('region', { name: 'Saved scenarios' }));
-    fireEvent.click(bar().getByRole('button', { name: 'Save Scenario' }));
-    fireEvent.change(bar().getByLabelText('Scenario name'), { target: { value: 'Plan A' } });
     fireEvent.click(bar().getByRole('button', { name: 'Save' }));
-    fireEvent.click(bar().getByRole('button', { name: /^Saved \(/ }));
+    fireEvent.change(bar().getByLabelText('Scenario name'), { target: { value: 'Plan A' } });
+    fireEvent.click(within(bar().getByLabelText('Scenario name').closest('form') as HTMLElement).getByRole('button', { name: 'Save' }));
+    fireEvent.click(bar().getByRole('button', { name: /^Saved Scenarios \(/ }));
     fireEvent.click(bar().getByRole('button', { name: 'Open Plan A' }));
     expect(tab()).toBe(RESULTS); // opening a simulated scenario still shows its projections
     go(name);
@@ -243,9 +243,9 @@ describe('Matchup Planner team after a browser refresh', () => {
   it.each(combos)('an open saved scenario: %s on %s comes back with the whole save unchanged', (t, page) => {
     let box = simulated();
     const bar = () => within(screen.getByRole('region', { name: 'Saved scenarios' }));
-    fireEvent.click(bar().getByRole('button', { name: 'Save Scenario' }));
-    fireEvent.change(bar().getByLabelText('Scenario name'), { target: { value: 'Plan A' } });
     fireEvent.click(bar().getByRole('button', { name: 'Save' }));
+    fireEvent.change(bar().getByLabelText('Scenario name'), { target: { value: 'Plan A' } });
+    fireEvent.click(within(bar().getByLabelText('Scenario name').closest('form') as HTMLElement).getByRole('button', { name: 'Save' }));
     const saved = serialize(box.state);
     go(page);
     pickTeam(t);

@@ -340,8 +340,8 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | button | Rosters | · | OK |  |
 | button | Lineups | · | OK |  |
 | button | Matchup Projections | · | OK |  |
-| button | Save scenario | · | Not Title Case | Save Scenario |
-| button | Saved (0) | · | OK |  |
+| button | Save (a saved scenario: Save As) | · | OK |  |
+| button | Saved Scenarios (0) | · | OK |  |
 | button | My Team | · | OK |  |
 | button | Opponent | · | OK |  |
 | tooltip | Opponent | · | OK |  |
@@ -354,8 +354,8 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | aria-label | Choose an opponent | · | Not Title Case (screen-reader label) | Choose an Opponent |
 | text | Dec 21 – Dec 27, 2026 | · | OK |  |
 | text | New Matchup | · | OK |  |
-| text | Save scenario | · | OK |  |
-| text | Saved ( 0 ) | · | OK |  |
+| text | Save | · | OK |  |
+| text | Saved Scenarios ( 0 ) | · | OK |  |
 | text | Add the opponent’s players to continue. | · | OK |  |
 | button | Save | · | OK |  |
 | button | Cancel | · | OK |  |

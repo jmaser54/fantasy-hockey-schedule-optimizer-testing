@@ -39,6 +39,8 @@ export interface MatchupResultsProps {
   onSimulateAgain: () => void;
   /** The Matchup Planner's four-option navigation, the same on every stage. */
   nav: ReactNode;
+  /** New Matchup, at the far right of the title row like on Rosters and Lineups. */
+  newButton: ReactNode;
   /** The global period bar, at the top like every other page (the results themselves stay those of the simulated period). */
   periodBar?: ReactNode;
   /** The production-rate choice, owned by the app so it survives leaving and returning (a local one is used when not given). */
@@ -46,7 +48,7 @@ export interface MatchupResultsProps {
   onRateChoice?: (c: RateChoice) => void;
 }
 
-export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateAgain, nav, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
+export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateAgain, nav, newButton, periodBar, rateChoice, onRateChoice }: MatchupResultsProps) {
   const root = useApp();
   const { state, dispatch, data, resolve } = root;
   const seats = useMemo(() => expandSeats(state.league.slots), [state.league.slots]);
@@ -182,6 +184,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
       <section className="tl-top">
         <div className="tl-top-head">
           <h2>Matchup Projections</h2>
+          {newButton}
         </div>
         {nav}
         <div className="small muted" role="note">For accurate matchup projections, set both teams’ lineups for every day of the matchup, including past days.</div>

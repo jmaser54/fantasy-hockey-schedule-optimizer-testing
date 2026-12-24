@@ -2873,12 +2873,19 @@ try {
         // Saved scenarios live inside the planner: save the matchup, see it listed and marked as the open scenario.
         const bar = pg.getByRole('region', { name: 'Saved scenarios' });
         if (!(await bar.count())) fail(`matchup ${w}px: the Saved scenarios control is missing from the results page`);
-        await bar.getByRole('button', { name: /^Save Scenario$|^Save as New$/ }).first().click();
+        const buttons = () => bar.locator('.mp-sc-actions button').allInnerTexts();
+        const first = (await buttons()).join('|');
+        if (first !== 'Saved Scenarios (0)|Save') fail(`matchup ${w}px: the buttons of a matchup never saved are ${first}`);
+        // New Matchup shares the title's row on the right; the stages have the row beneath to themselves.
+        const top = await pg.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); const [h, n, s, box] = ['.mp-results .tl-top-head h2', '.mp-results .tl-top-head .mp-new', '.mp-results .mp-stages', '.mp-results .tl-top-head'].map(r); return { sameRow: n.top < h.bottom && h.top < n.bottom && h.right <= n.left, right: Math.abs(n.right - box.right) <= 1, left: Math.abs(h.left - box.left) <= 1, below: s.top >= Math.max(h.bottom, n.bottom), full: Math.abs(s.width - box.width) <= 1, news: document.querySelectorAll('.mp-new').length }; });
+        if (!top.sameRow || !top.right || !top.left || !top.below || !top.full || top.news !== 1) fail(`matchup ${w}px: the Matchup Projections title row is wrong ${JSON.stringify(top)}`);
+        await bar.getByRole('button', { name: 'Save', exact: true }).first().click();
         const nameIn = bar.getByRole('textbox').first();
         await nameIn.fill(`Smoke scenario ${w}`);
         await bar.getByRole('button', { name: 'Save', exact: true }).last().click();
         await bar.getByText(`Smoke scenario ${w}`).first().waitFor({ timeout: 10_000 });
         if (!(await bar.getByText('Saved', { exact: true }).count())) fail(`matchup ${w}px: the saved scenario is not marked Saved`);
+        if ((await buttons()).join('|') !== 'Saved Scenarios (1)|Save As') fail(`matchup ${w}px: the buttons of a saved matchup are ${await buttons()}`);
         await overflow('saved scenarios bar');
       }
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
