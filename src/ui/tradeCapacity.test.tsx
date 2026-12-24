@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { tradeCapacity, validateRoster } from '../domain/roster.ts';
+import { describeTradeCapacity, tradeCapacity, validateRoster } from '../domain/roster.ts';
 import { initialState, proposedRoster, reducer, type AppState } from '../state/appState.ts';
 import { Host, league, players, seeded, type HarnessBox } from './simHarness.tsx';
 import { TradesView } from './Trades.tsx';
@@ -57,13 +57,35 @@ describe('tradeCapacity: the whole trade must fit on the active roster', () => {
   });
 });
 
+describe('the needs-room instruction (owner wording 2026-12-24)', () => {
+  const text = (n: string) => `Drop or move ${n} to IR to complete this trade.`;
+  it.each([
+    [1, 'a player'],
+    [2, '2 players'],
+    [3, '3 players'],
+  ])('%i additional spot(s): says "%s", and that many moves make the trade fit', (need, who) => {
+    const adds = ['x', 'y', 'z'].slice(0, need);
+    const box = mount(team(4, 3, { adds, drops: [] })); // IR slots are open and make no difference
+    expect(screen.getByRole('alert').querySelector('p')!.textContent).toBe(text(who));
+    act(() => {
+      for (const id of ['a', 'b', 'c'].slice(0, need - 1)) box.dispatch({ type: 'updateEntry', id, patch: { onIr: true } });
+    });
+    expect(screen.getByRole('alert')).toBeTruthy(); // one move short is still refused
+    act(() => box.dispatch({ type: 'updateEntry', id: 'gk', patch: { onIr: true } }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('a roster already over its limit is told how many moves it really takes', () => {
+    expect(describeTradeCapacity({ before: 6, after: 7, limit: 4, over: 1 })).toBe(text('3 players'));
+    expect(describeTradeCapacity({ before: 4, after: 14, limit: 4, over: 10 })).toBe(text('10 players'));
+  });
+});
+
 describe('Trade Lab: injured players are tradeable, but an IR slot never makes room', () => {
   it('a full roster with an open IR slot cannot take an injured player without a matching drop: the trade is refused, with a clear reason', () => {
     const box = mount(team(4, 1, { adds: ['x', 'y'], drops: ['a'] })); // x is injured (ESPN OUT): 1-for-2, net +1
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toMatch(/needs room on your roster/);
-    expect(alert.textContent).toMatch(/5 active players \(limit 4\)/);
-    expect(alert.textContent).toMatch(/open IR slot doesn’t make room/);
+    expect(alert.textContent).toBe('This trade needs room on your rosterDrop or move a player to IR to complete this trade.');
     expect(simulate().disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Update Roster' }) as HTMLButtonElement).disabled).toBe(true);
     // The reducer refuses it too: nothing is applied, nobody is moved to IR, no roster is rearranged.

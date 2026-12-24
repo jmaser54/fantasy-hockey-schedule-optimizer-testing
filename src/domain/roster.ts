@@ -112,7 +112,11 @@ export function tradeCapacity(current: readonly RosterEntry[], proposed: readonl
   return { before, after, limit, over };
 }
 
+/**
+ * What to do when the trade does not fit (owner wording 2026-12-24). The number is the roster moves that would make it fit: everything over the limit after the trade.
+ * That equals `over` unless the roster was already over its limit, where moving only `over` players would leave the trade refused.
+ */
 export function describeTradeCapacity(c: TradeCapacity): string {
-  const room = Math.max(0, c.limit - c.before);
-  return `Your active roster needs room for this trade: it would have ${c.after} active players (limit ${c.limit}), and ${room === 0 ? 'has no open spot' : `has room for ${room} more`}. Send out more players, or drop one first. Incoming players join your active roster, so an open IR slot doesn’t make room; you can move a player to IR after the trade is complete.`;
+  const n = c.after - c.limit;
+  return `Drop or move ${n === 1 ? 'a player' : `${n} players`} to IR to complete this trade.`;
 }
