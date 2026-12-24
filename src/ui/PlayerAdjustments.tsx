@@ -5,12 +5,12 @@
  * Changes are staged here and written only by Save. Reset asks first, then acts at once. Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
  */
 import { useEffect, useRef, useState } from 'react';
-import { RATE_BASES, type RateBasis } from '../domain/productionRate.ts';
-import { windowIssueText } from '../domain/statWindow.ts';
+import type { RateBasis } from '../domain/productionRate.ts';
 import type { SavedRate } from '../state/matchupScenarios.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { PlayerName } from './PlayerCard.tsx';
-import { RateInputs, type RateInfo } from './TradeImpact.tsx';
+import { PlayerRateControl } from './PlayerRateControl.tsx';
+import type { RateInfo } from './TradeImpact.tsx';
 
 type Side = 'in' | 'out';
 export interface AdjustedPlayer {
@@ -28,6 +28,9 @@ export interface RateChange {
 }
 /** The app asks this before it leaves the page some other way (another tab); false means stay. */
 export type LeaveGuard = React.MutableRefObject<(() => boolean) | null>;
+
+/** Shown before leaving with unsaved changes, by Back and by the check for another tab (owner's wording, 2026-12-24). */
+const UNSAVED = 'Your player production rate adjustments have not been saved.';
 
 /** Two choices that give the same rate: a day count or dates left over from another option do not count. */
 const same = (a: SavedRate | null, b: SavedRate | null) =>
@@ -47,6 +50,9 @@ export interface PlayerAdjustmentsProps {
 
 export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onReset, onBack, leaveGuard }: PlayerAdjustmentsProps) {
   const [staged, setStaged] = useState<Record<string, SavedRate | null>>({});
+  // The team listed below the switch. Both teams' changes are staged, saved and reset together whichever one is shown.
+  const [shown, setShown] = useState<Side>('in');
+  const team = teams.find((t) => t.side === shown)!;
   const [asking, setAsking] = useState<'reset' | 'leave' | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const resetBtn = useRef<HTMLButtonElement | null>(null);
@@ -73,7 +79,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
   // Another tab or a refresh asks too, exactly as League Settings does with unsaved edits.
   useEffect(() => {
     if (!dirty) return;
-    const guard = () => globalThis.confirm('Discard your unsaved player timeframe changes?');
+    const guard = () => globalThis.confirm(`${UNSAVED}\n\nLeave without saving?`);
     const onUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
@@ -90,7 +96,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
     <section className="mpj ipa" aria-labelledby="ipa-title">
       <div className="ipa-bar">
         <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking('leave') : onBack())}><span aria-hidden="true">‹</span> Back</button>
-        <button ref={resetBtn} type="button" className="btn small mpj-reset" aria-haspopup="dialog" disabled={!resettable} title={resettable ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('reset')}>Reset Player Production Rates</button>
+        <button ref={resetBtn} type="button" className="btn small mpj-reset mp-soft" aria-haspopup="dialog" disabled={!resettable} title={resettable ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('reset')}>Reset Player Production Rates</button>
         <button
           type="button"
           className="btn small primary ipa-save"
@@ -107,41 +113,21 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
         <h2 id="ipa-title" className="mpj-player" ref={heading} tabIndex={-1}>Individual Player Adjustments</h2>
         <div className="mpj-context">Choose a production rate timeframe to apply to all projected statistics for the selected player.</div>
       </header>
-      {teams.map((t) => (
-        <section key={t.side} className="mpj-game ipa-team" data-side={t.side} aria-labelledby={`ipa-${t.side}`}>
-          <h3 id={`ipa-${t.side}`} className="mpj-date">{t.label}</h3>
-          {t.players.length === 0 ? (
-            <div className="small muted ipa-row">No skaters on this roster.</div>
-          ) : (
-            <div className="ipa-list">
-              {t.players.map((p) => {
-                const own = rateOf(t.side, p);
-                const rate = own && infoOf(own);
-                const set = (next: SavedRate | null) => setStaged((s) => ({ ...s, [keyOf(t.side, p.id)]: next }));
-                const issue = rate?.window && !rate.window.ok ? windowIssueText(rate.window.issue, rate.anchor) : null;
-                return (
-                  <div key={p.id} className="ipa-row" role="group" aria-label={p.name} data-player={p.id}>
-                    <PlayerName nhlId={p.nhlId} name={p.name} className="ipa-name" team={t.side === 'in' ? 'me' : 'opponent'} readOnly />
-                    <select
-                      className={own ? 'own' : undefined}
-                      aria-label={`Production Timeframe for ${p.name}`}
-                      value={rate?.basis ?? ''}
-                      onChange={(e) => set(e.target.value ? { ...(own ?? matchup), basis: e.target.value as RateBasis } : null)}
-                    >
-                      <option value="">Matchup default</option>
-                      {RATE_BASES.filter((b) => bases.includes(b.id)).map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-                    </select>
-                    {own && rate && (rate.basis === 'days' || rate.basis === 'range') && (
-                      <RateInputs rate={rate} onCustomDays={(customDays) => set({ ...own, customDays })} onRange={(from, to) => set({ ...own, from, to })} />
-                    )}
-                    {issue && <div className="small ipa-issue" role="status">{issue}</div>}
-                  </div>
-                );
-              })}
+      <div className="segmented ipa-teams" role="group" aria-label="Team">
+        {teams.map((t) => <button key={t.side} type="button" aria-pressed={t.side === shown} onClick={() => setShown(t.side)}>{t.label}</button>)}
+      </div>
+      <section className="mpj-game ipa-team" data-side={team.side} aria-label={team.label}>
+        {team.players.length === 0 && <div className="small muted ipa-row">No skaters on this roster.</div>}
+        {team.players.map((p) => {
+          const own = rateOf(team.side, p);
+          return (
+            <div key={keyOf(team.side, p.id)} className="ipa-row" role="group" aria-label={p.name} data-player={p.id}>
+              <span className="ipa-name"><PlayerName nhlId={p.nhlId} name={p.name} team={team.side === 'in' ? 'me' : 'opponent'} readOnly /></span>
+              <PlayerRateControl name={p.name} own={own} rate={own && infoOf(own)} matchup={matchup} bases={bases} onChange={(next) => setStaged((s) => ({ ...s, [keyOf(team.side, p.id)]: next }))} />
             </div>
-          )}
-        </section>
-      ))}
+          );
+        })}
+      </section>
       {asking === 'reset' && (
         <ConfirmDialog
           title="Reset Player Production Rates?"
@@ -155,7 +141,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
       {asking === 'leave' && (
         <ConfirmDialog
           title="Save Changes?"
-          message="You have unsaved player timeframe changes."
+          message={UNSAVED}
           actions={[
             { label: 'Cancel', run: () => { setAsking(null); backBtn.current?.focus({ preventScroll: true }); } },
             { label: 'Discard', run: onBack },

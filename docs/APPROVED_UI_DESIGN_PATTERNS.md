@@ -75,10 +75,14 @@ The stylesheet asks for weight 600, but `.mpj button { font: inherit }` wins, so
 `src/ui/PlayerAdjustments.tsx`, `.ipa*` in `src/styles.css`. The page's content and behavior follow the owner's specification (`PROJECT_SOURCE_OF_TRUTH.md`, "Player timeframes"); its look awaits review.
 
 - **Reused as they are:** page width and spacing, Back, the small reset button, name and context text styles, cards, the confirmation dialog.
-- **New here:**
+- **Requested by the owner after the first review (2026-12-24, PP-010 to PP-014); this way of doing it awaits review:**
+  - **Secondary buttons that need noticing** (`.btn.mp-soft`: the reset here, and Individual Player Adjustments on the results page): 1.5px outline and 7% tint of `--accent`, normal text color. Clearly a control, clearly not the primary one.
+  - **Row text:** names 15px, dropdown text 13.5px (they were 14px, and 14px or 16px on touch).
+  - **Dropdown** (`src/ui/PlayerRateControl.tsx`): 142 x 32px, 40px high on touch. The day count or dates sit inside it, so a row is always one line: 41px high, 49px on touch. With a mouse, Custom Range is 297px wide and shows both date boxes. On touch and phone widths it keeps 142px and shows short dates; tapping one opens the calendar.
+  - **Team switch** (`.segmented.ipa-teams`): two equal halves with the teams' names. A long name wraps; it is never cut.
+- **Also new, Unreviewed:**
   - One action row: Back at the left; the reset and then Save (small, primary) at the right.
-  - A player's row: name, then a 156px dropdown (174px on touch); 41px high with a mouse, 49px on touch.
   - A player with his own timeframe has an `--accent` outline and text on his dropdown; one on Matchup default is muted.
-  - Day count or dates appear on a second line of that player's row only.
+  - An unusable range turns the dropdown red, with the reason in a small note over the next row while the dropdown is in use.
   - Three buttons in the unsaved-changes dialog: Cancel, Discard, Save.
 - **The button that opens it** (`.mp-adjust`, under the matchup's timeframe selector): exactly as wide as the selector.

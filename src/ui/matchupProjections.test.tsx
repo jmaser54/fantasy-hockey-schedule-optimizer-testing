@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Manual projection edits (PP-001; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Manual projection edits"): exact scenario ownership, calculation, and the Matchup Projections view.
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
@@ -347,7 +348,7 @@ const full = () => {
 };
 
 describe('players outside the lineup', () => {
-  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')?.textContent ?? li.querySelector('.inj-badge')!.textContent}`);
+  const off = (side: 'in' | 'out') => [...bd().querySelectorAll(`.pp-${side} .mp-off li`)].map((li) => `${li.querySelector('.name-link')!.textContent}: ${li.querySelector('.pp-calc')?.textContent ?? li.querySelector('.mp-ir')!.textContent}`);
   /** Everything the matchup holds except the edits and the draft identity: rosters, IR, lineups, period, simulation. */
   const rest = (s: AppState) => {
     const { projections: _edits, draftId: _draft, ...matchup } = s.matchup;
@@ -358,8 +359,10 @@ describe('players outside the lineup', () => {
     mount(full());
     expect(off('in')).toEqual(['Carl Cole: Bench', 'Dmitri Dale: [IR]']);
     expect(off('out')).toEqual(['Walt West: Bench', 'Zane Zed: [IR]']);
-    // IR is the site's standard badge between the name and the games, with no header over the list (2026-12-24).
-    expect([...bd().querySelectorAll('.mp-off li .pp-name')].filter((n) => n.querySelector('.inj-badge')).map((n) => n.textContent)).toEqual(['Dmitri Dale[IR] 2 to play', 'Zane Zed[IR] 2 to play']);
+    // IR is the same plain red text on both teams, between the name and the games, not the site's health badge; no header over the list (2026-12-24).
+    expect(bd().querySelector('.inj-badge')).toBeNull();
+    expect(readFileSync('src/styles.css', 'utf8').match(/^.*\.mp-ir\b.*$/gm)).toEqual([expect.not.stringMatching(/background/)]);
+    expect([...bd().querySelectorAll('.mp-off li .pp-name')].filter((n) => n.querySelector('.mp-ir')).map((n) => n.textContent)).toEqual(['Dmitri Dale[IR] 2 to play', 'Zane Zed[IR] 2 to play']);
     expect(bd().textContent).not.toContain('Not in the lineup');
     expect(total('in')).toBe('6.0'); // Aaron and Bruno only, as before
     expect(bd().querySelector('[data-projections="gk"], [data-projections="gx"]')).toBeNull();
@@ -379,8 +382,8 @@ describe('players outside the lineup', () => {
     expect(rest(box.state!)).toBe(before);
     click(/Back/);
     expect(total('in')).toBe('6.0');
-    const shown = screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc, .inj-badge')!;
-    expect([shown.textContent, shown.className]).toEqual(tag === 'IR' ? ['[IR]', 'inj-badge'] : [tag, 'pp-calc']); // looks like everyone else's: the edited colour is for figures only
+    const shown = screen.getByRole('button', { name: `Edit Projections for ${name}` }).closest('li')!.querySelector('.pp-calc, .mp-ir')!;
+    expect([shown.textContent, shown.className]).toEqual(tag === 'IR' ? ['[IR]', 'mp-ir'] : [tag, 'pp-calc']); // looks like everyone else's: the edited colour is for figures only
   });
 
   it('a bench player\'s edit counts once the user puts him in the lineup and simulates again', () => {

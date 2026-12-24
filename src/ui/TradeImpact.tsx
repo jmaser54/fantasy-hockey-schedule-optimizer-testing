@@ -192,11 +192,30 @@ export function ProductionControls({ rate, onBasis, onCustomDays, onRange }: { r
   );
 }
 
-/** The day count (Last X Days) or the two dates (Custom Range) of the chosen timeframe; empty for the others. Part of `ProductionControls`, and of a player's row in Individual Player Adjustments. */
-export function RateInputs({ rate, onCustomDays, onRange }: { rate: RateInfo; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void }) {
-  // What was typed in the day-count box; the count in use only changes when it is a whole number from 1 to 365, and it is kept when another basis is chosen and Last X days returns.
+/** The day-count box of Last X Days. The count in use only changes when what was typed is a whole number from 1 to 365; leaving the box shows the count in use again. */
+export function DaysInput({ rate, onCustomDays }: { rate: RateInfo; onCustomDays: (n: number) => void }) {
   const [draft, setDraft] = useState(String(rate.customDays));
-  const draftValid = parseCustomDays(draft) !== null;
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label="Last X Days: number of days"
+      aria-invalid={parseCustomDays(draft) === null}
+      title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
+      value={draft}
+      maxLength={3}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = parseCustomDays(e.target.value);
+        if (n !== null) onCustomDays(n);
+      }}
+      onBlur={() => setDraft(String(rate.customDays))}
+    />
+  );
+}
+
+/** The day count (Last X Days) or the two dates (Custom Range) of the chosen timeframe; empty for the others. */
+function RateInputs({ rate, onCustomDays, onRange }: { rate: RateInfo; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void }) {
   const rangeBad = rate.basis === 'range' && rate.window && !rate.window.ok ? rate.window.issue : null;
   const anchor = rate.anchor ?? undefined;
   return (
@@ -204,21 +223,7 @@ export function RateInputs({ rate, onCustomDays, onRange }: { rate: RateInfo; on
       {rate.basis === 'days' && (
         <label className="impact-days small">
           <span>Last</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Last X Days: number of days"
-            aria-invalid={!draftValid}
-            title={`A whole number of days, ${CUSTOM_DAYS_MIN} to ${CUSTOM_DAYS_MAX}`}
-            value={draft}
-            maxLength={3}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              const n = parseCustomDays(e.target.value);
-              if (n !== null) onCustomDays(n);
-            }}
-            onBlur={() => setDraft(String(rate.customDays))}
-          />
+          <DaysInput rate={rate} onCustomDays={onCustomDays} />
           <span>days</span>
         </label>
       )}

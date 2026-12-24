@@ -3051,10 +3051,24 @@ try {
             await open();
             if ((await pg.locator('.ipa-bar button').allInnerTexts()).join() !== '‹ Back,Reset Player Production Rates,Save') fail(`player adjustments ${w}px: the action row is wrong`);
             if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
+            const teams = pg.locator('.ipa-teams button');
+            const names = await teams.allInnerTexts();
+            if (names[0] !== ((await store()).teamName || 'My Team') || (await teams.nth(0).getAttribute('aria-pressed')) !== 'true') fail(`player adjustments ${w}px: the user's team is not first and selected: ${names}`);
+            const row = pg.locator(`.ipa-team[data-side="in"] [data-player="${id}"]`);
+            const tall = async () => Math.round((await row.boundingBox()).height);
+            const height = await tall();
             for (const option of ['Last X Days', 'Custom Range', 'Last Season']) {
               await mine.selectOption({ label: option });
+              if ((await tall()) !== height || height > 50) fail(`player adjustments ${w}px: ${option} makes the player's row ${await tall()}px high (it was ${height}px)`);
+              const spill = await row.locator('.ipa-rate').evaluate((e) => { const b = e.getBoundingClientRect(); return [...e.querySelectorAll('input')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom; }).length; });
+              if (spill) fail(`player adjustments ${w}px: ${option} has inputs outside its dropdown`);
               await overflow(`Individual Player Adjustments, ${option}`);
             }
+            await teams.nth(1).click(); // the other team, and back: the choice is still staged
+            if (await row.count()) fail(`player adjustments ${w}px: the switch did not change the team`);
+            await overflow('the opponent on Individual Player Adjustments');
+            await teams.nth(0).click();
+            if ((await mine.inputValue()) !== 'last-season') fail(`player adjustments ${w}px: switching teams lost a staged choice`);
             if ((await store()).matchup.playerRates) fail(`player adjustments ${w}px: a choice was kept before Save`);
             await back.click();
             await overflow('the unsaved changes dialog');

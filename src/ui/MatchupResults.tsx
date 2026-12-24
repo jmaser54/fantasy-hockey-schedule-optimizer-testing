@@ -12,11 +12,12 @@ import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { teamOnDate } from '../domain/schedule.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
+import { displayTeamName } from '../state/appState.ts';
 import { hasProjectionEdits, matchupOwner, projectionEdit } from '../state/projectionEdits.ts';
 import { playerRate } from '../state/playerRates.ts';
 import type { MatchupSim } from '../state/simSnapshot.ts';
 import { useApp } from './context.ts';
-import { IrBadge, PlayerName } from './PlayerCard.tsx';
+import { PlayerName } from './PlayerCard.tsx';
 import { goalieText, goalieReferenceColumns, GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE } from './goalieReference.tsx';
 import { buildTeamModel } from './matchupScope.ts';
 import { MatchupProjections } from './MatchupProjections.tsx';
@@ -125,6 +126,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
   if (calc) last.current = { sim, calc };
   const shown = calc ?? (matchupLoaded && last.current?.sim === sim ? last.current.calc : null);
 
+  // The user's team as Teams names it (2026-12-24): the saved name, else "My Team".
+  const myName = displayTeamName(state);
   const oppName = sim.opponentName?.trim() || 'Opponent';
 
   // The skater whose projected games are open, with the scenario instance they were opened from: every edit is sent with that owner, and the view closes if the working matchup becomes another one.
@@ -175,7 +178,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
         <PlayerAdjustments
           key={adjusting.owner}
           teams={[
-            { side: 'in', label: 'You', players: skaters('me', rosters.in.players, meDays) },
+            { side: 'in', label: myName, players: skaters('me', rosters.in.players, meDays) },
             { side: 'out', label: oppName, players: skaters('opponent', rosters.out.players, oppDays) },
           ]}
           matchup={{ ...choice, basis: rate.basis }}
@@ -242,7 +245,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <h3>Projected Production Rate</h3>
             <div className="mp-rate">
               <ProductionControls rate={rate} onBasis={(basis) => setChoice({ ...choice, basis })} onCustomDays={(customDays) => setChoice({ ...choice, customDays })} onRange={(from, to) => setChoice({ ...choice, from, to })} />
-              <button ref={adjustBtn} type="button" className="btn mp-adjust" onClick={() => setAdjusting({ owner: ownerNow(), scrollY: window.scrollY })}>Individual Player Adjustments</button>
+              <button ref={adjustBtn} type="button" className="btn mp-adjust mp-soft" onClick={() => setAdjusting({ owner: ownerNow(), scrollY: window.scrollY })}>Individual Player Adjustments</button>
             </div>
           </div>
           <div className="tl-card-head">
@@ -274,7 +277,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} myName={myName} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
@@ -376,7 +379,7 @@ function EditButton({ id, name, onEdit }: { id: string; name: string; onEdit: ()
  * Category Breakdown: each team's players in the category picked on the scoreboard (the first one until then). Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, oppName, periodName, picked, gamesOf, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, gamesOf, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; myName: string; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
@@ -384,7 +387,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, gamesOf, 
   /** Makes the category's row (both teams) or one team's box a place a scoreboard selection can lead to. */
   const place = (id: string, title: string, side?: 'in' | 'out') => ({
     'data-breakdown': breakdownKey(id, side), role: 'group', tabIndex: -1,
-    'aria-label': side ? `${title}: ${side === 'in' ? 'You' : oppName}` : title,
+    'aria-label': side ? `${title}: ${side === 'in' ? myName : oppName}` : title,
   });
   const tools = (id: string, name: string, kind: 'in' | 'out') => <EditButton id={id} name={name} onEdit={() => onOpenPlayer(id, kind)} />;
   const side = (label: string, kind: 'in' | 'out', team: TeamCategory, list: PlayerContribution[]) => {
@@ -427,7 +430,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, gamesOf, 
                 return (
                   <li key={o.id} className="pp-line mp-skater">
                     <span className="pp-name">
-                      <PlayerName nhlId={resolve(o.id)?.nhlId} name={o.name} team={kind === 'in' ? 'me' : 'opponent'} readOnly />{onIr && <IrBadge />} <span className="small muted">{o.games.length} to play</span>
+                      <PlayerName nhlId={resolve(o.id)?.nhlId} name={o.name} team={kind === 'in' ? 'me' : 'opponent'} readOnly />{onIr && <span className="mp-ir" title="IR">[IR]</span>} <span className="small muted">{o.games.length} to play</span>
                     </span>
                     {!onIr && <span className="pp-calc">Bench</span>}
                     {tools(o.id, o.name, kind)}
@@ -500,7 +503,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, gamesOf, 
               <span className="pp-net pp-np muted">Not projected</span>
             </div>
             <div className="pp-sides mp-bd-sides">
-              {goalieSide(goalie, 'You', 'in')}
+              {goalieSide(goalie, myName, 'in')}
               {goalieSide(goalie, oppName, 'out')}
             </div>
           </div>
@@ -514,7 +517,7 @@ function Breakdown({ board, mine, theirs, oppName, periodName, picked, gamesOf, 
               <span className="pp-net">{col?.delta ? <span className={toneClass(col.delta.tone)}>{col.delta.text}</span> : <span className="muted">n/a</span>}</span>
             </div>
             <div className="pp-sides mp-bd-sides">
-              {side('You', 'in', row!.me, mine)}
+              {side(myName, 'in', row!.me, mine)}
               {side(oppName, 'out', row!.opponent, theirs)}
             </div>
           </div>

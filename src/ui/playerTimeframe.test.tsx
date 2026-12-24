@@ -8,6 +8,7 @@ import { deserialize, reducer, serialize, type Action, type AppState } from '../
 import { matchupHasWork, scenarioChanged, type SavedRate } from '../state/matchupScenarios.ts';
 import { matchupOwner } from '../state/projectionEdits.ts';
 import type { PlayerRates } from '../state/playerRates.ts';
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
@@ -161,9 +162,16 @@ const line = (name: string) => line_(name).querySelector('.pp-calc')!.textConten
 const top = () => document.querySelector<HTMLElement>('.tcs-section')!;
 const page = () => document.querySelector<HTMLElement>('.ipa')!;
 const adjust = () => click('Individual Player Adjustments', top());
-const rowOf = (name: string) => within(page()).getByRole('group', { name });
+/** Shows the team a player is on (Xavier is the opponent's), as the user would with the team switch. */
+const team = (side: 'in' | 'out') => page().querySelectorAll<HTMLButtonElement>('.ipa-teams button')[side === 'in' ? 0 : 1]!;
+const rowOf = (name: string) => {
+  fireEvent.click(team(name === 'Xavier Xu' ? 'out' : 'in'));
+  return within(page()).getByRole('group', { name });
+};
 const choice = (name: string) => within(rowOf(name)).getByRole<HTMLSelectElement>('combobox', { name: `Production Timeframe for ${name}` });
 const shown = (name: string) => choice(name).selectedOptions[0]!.textContent;
+const box_ = (name: string) => rowOf(name).querySelector<HTMLElement>('.ipa-rate')!;
+const own = (name: string) => box_(name).classList.contains('own');
 const stage = (name: string, option: string) => {
   fireEvent.change(choice(name), { target: { value: [...choice(name).options].find((o) => o.textContent === option)!.value } });
 };
@@ -205,7 +213,7 @@ describe('the player timeframe in Matchup Projections', () => {
     await click('Last Season', top());
     expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu')]).toEqual(['5.00 × 2 = 10.0', '1.00 × 2 = 2.0', '4.00 × 2 = 8.0']);
     await adjust();
-    for (const n of ['Aaron Able', 'Bruno Baker', 'Xavier Xu']) expect([shown(n), choice(n).className]).toEqual([DEFAULT, '']);
+    for (const n of ['Aaron Able', 'Bruno Baker', 'Xavier Xu']) expect([shown(n), own(n)]).toEqual([DEFAULT, false]);
     expect(box.state!.matchup.playerRates).toBeUndefined();
   });
 
@@ -218,7 +226,7 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(cell('in', 'G')).toContain('14.0');
     expect(cell('in', 'PTS')).toContain('16.0'); // goals 10 + 4, assists 1 + 1
     await adjust();
-    expect([shown('Aaron Able'), choice('Aaron Able').className, shown('Bruno Baker'), choice('Bruno Baker').className]).toEqual(['Last Season', 'own', DEFAULT, '']);
+    expect([shown('Aaron Able'), own('Aaron Able'), shown('Bruno Baker'), own('Bruno Baker')]).toEqual(['Last Season', true, DEFAULT, false]);
     await back();
     await click('Last X Days', top());
     expect([line('Aaron Able'), line('Bruno Baker')]).toEqual(['5.00 × 2 = 10.0', '4.00 × 2 = 8.0']);
@@ -416,6 +424,7 @@ describe('the player timeframe in Matchup Projections', () => {
 });
 
 describe('Individual Player Adjustments', () => {
+  const UNSAVED = 'Your player production rate adjustments have not been saved.';
   const save_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: 'Save' });
   const start = () => run(base(), { type: 'matchupDraft', id: 'd1' });
   const reset_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: RESET });
@@ -423,17 +432,19 @@ describe('Individual Player Adjustments', () => {
   it('opens from one button directly under the matchup\'s selector, with nothing else added there, and is a page of its own', async () => {
     await mount();
     const rate = document.querySelector('.mp-rate')!;
-    expect([...rate.children].map((e) => e.className)).toEqual(['impact-controls', 'btn mp-adjust']);
+    expect([...rate.children].map((e) => e.className)).toEqual(['impact-controls', 'btn mp-adjust mp-soft']);
     expect(top().textContent).not.toMatch(/Choose a production rate|Reset Player|Adjust Players/);
     await adjust();
     expect([bd(), document.querySelector('.tcs-table'), screen.queryByRole('dialog')]).toEqual([null, null, null]);
     // The action row: the reference page's Back, then the reset directly left of Save. Title and description under it.
-    expect([...page().querySelector('.ipa-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset'], ['Save', 'btn small primary ipa-save']]);
+    expect([...page().querySelector('.ipa-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset mp-soft'], ['Save', 'btn small primary ipa-save']]);
     expect(page().querySelector('.ipa-head')!.textContent).toBe('Individual Player AdjustmentsChoose a production rate timeframe to apply to all projected statistics for the selected player.');
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Individual Player Adjustments' }));
-    expect([...page().querySelectorAll('.ipa-team h3')].map((h) => h.textContent)).toEqual(['You', 'Opponent']);
-    const ids = (side: string) => [...page().querySelectorAll<HTMLElement>(`.ipa-team[data-side="${side}"] [data-player]`)].map((e) => e.dataset.player);
-    for (const side of ['in', 'out']) expect(new Set(ids(side)).size).toBe(ids(side).length);
+    const ids = (side: 'in' | 'out') => {
+      fireEvent.click(team(side));
+      return [...page().querySelectorAll<HTMLElement>(`.ipa-team[data-side="${side}"] [data-player]`)].map((e) => e.dataset.player);
+    };
+    for (const side of ['in', 'out'] as const) expect(new Set(ids(side)).size).toBe(ids(side).length);
     expect(ids('in')).toEqual(expect.arrayContaining(['a', 'b']));
     expect(ids('out')).toContain('x');
     expect([...choice('Aaron Able').options].map((o) => o.textContent)).toEqual([DEFAULT, 'Season', 'Last Season', 'Last X Days', 'Custom Range']);
@@ -470,6 +481,7 @@ describe('Individual Player Adjustments', () => {
     await adjust();
     stage('Aaron Able', 'Last Season');
     await back();
+    expect(ask()!.querySelector('.confirm-msg')!.textContent).toBe(UNSAVED);
     expect([...ask()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Discard', 'Save']);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect([ask(), shown('Aaron Able')]).toEqual([null, 'Last Season']);
@@ -495,10 +507,12 @@ describe('Individual Player Adjustments', () => {
     stage('Aaron Able', 'Last Season');
     const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
     expect(guard.current!()).toBe(false);
-    expect(confirm).toHaveBeenCalledWith('Discard your unsaved player timeframe changes?');
+    expect(confirm).toHaveBeenCalledWith(`${UNSAVED}\n\nLeave without saving?`);
     confirm.mockRestore();
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false); // a refresh is held back too
     await savePage();
     expect(guard.current).toBeNull();
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true);
   });
 
   it('Reset asks first; Cancel changes nothing; confirming clears every player of this matchup only, staged choices too, and leaves the other two layers and scenarios alone', async () => {
@@ -543,5 +557,68 @@ describe('Individual Player Adjustments', () => {
     const clean = run(s, { type: 'matchupResetPlayerRates', owner: matchupOwner(s.matchup)! });
     expect(clean.matchup).toEqual(start().matchup);
     expect(run(clean, { type: 'matchupResetPlayerRates', owner: matchupOwner(clean.matchup)! })).toBe(clean);
+  });
+
+  it('the day count and the dates are inside the dropdown, on the player\'s one row', async () => {
+    const { box } = await mount();
+    await adjust();
+    const kids = () => [...rowOf('Aaron Able').children].map((e) => e.className);
+    const text = () => box_('Aaron Able').querySelector('.ipa-rate-text')!;
+    const field = (label: string) => within(box_('Aaron Able')).getByLabelText<HTMLInputElement>(label);
+    expect([kids(), text().textContent]).toEqual([['ipa-name', 'ipa-rate'], DEFAULT]);
+    stage('Aaron Able', 'Last X Days');
+    expect([kids(), text().textContent, text().querySelectorAll('input').length]).toEqual([['ipa-name', 'ipa-rate own'], 'LastDays', 1]); // Last [30] Days
+    fireEvent.change(field('Last X Days: number of days'), { target: { value: '400' } });
+    expect(field('Last X Days: number of days').getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(field('Last X Days: number of days'), { target: { value: '14' } });
+    stage('Aaron Able', 'Custom Range');
+    expect([kids(), text().textContent]).toEqual([['ipa-name', 'ipa-rate own'], 'Jan 30–Feb 28']); // the short dates the phone layout shows
+    fireEvent.change(field('Custom Range: from date'), { target: { value: '2027-02-28' } });
+    fireEvent.change(field('Custom Range: to date'), { target: { value: '2027-02-01' } });
+    expect(kids()).toEqual(['ipa-name', 'ipa-rate own bad']); // the note is part of the control, not a line of the row
+    expect(field('Custom Range: from date').getAttribute('aria-describedby')).toBe(within(box_('Aaron Able')).getByRole('status').id);
+    fireEvent.change(field('Custom Range: from date'), { target: { value: '2027-01-01' } });
+    expect(within(box_('Aaron Able')).queryByRole('status')).toBeNull();
+    await savePage();
+    expect(box.state!.matchup.playerRates!.me!.a).toMatchObject({ basis: 'range', from: '2027-01-01', to: '2027-02-01', customDays: 14 });
+  });
+
+  it('one team at a time, the user\'s first, under their real names; switching keeps what is staged on both', async () => {
+    const s = base();
+    const { box } = await mount({ ...s, teamName: 'Puck Dynasty', matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, name: 'Rink Rats' } } });
+    await adjust();
+    const pressed = () => [team('in'), team('out')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+    const names = () => [...page().querySelectorAll('[data-player]')].map((e) => (e as HTMLElement).dataset.player);
+    expect(pressed()).toEqual([['Puck Dynasty', 'true'], ['Rink Rats', 'false']]);
+    expect([names().includes('a'), names().includes('x')]).toEqual([true, false]);
+    stage('Aaron Able', 'Last Season');
+    fireEvent.click(team('out'));
+    expect(pressed()).toEqual([['Puck Dynasty', 'false'], ['Rink Rats', 'true']]);
+    expect([names().includes('a'), names().includes('x')]).toEqual([false, true]);
+    stage('Xavier Xu', 'Season');
+    fireEvent.click(team('in'));
+    expect(shown('Aaron Able')).toBe('Last Season');
+    await savePage();
+    expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON }, opponent: { x: SEASON } });
+    await back();
+    expect([...bd().querySelectorAll('.pp-side-label')].map((e) => e.textContent)).toEqual(['Puck Dynasty', 'Rink Rats']);
+  });
+
+  it('without a team name the user\'s team is My Team, on the page and in the breakdown', async () => {
+    await mount();
+    expect(bd().querySelector('.pp-in .pp-side-label')!.textContent).toBe('My Team');
+    await adjust();
+    expect(team('in').textContent).toBe('My Team');
+  });
+
+  it('the styles behind the look: both buttons share one treatment, names are a little larger than the dropdown\'s text, nothing wraps (2026-12-24)', () => {
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toMatch(/\.btn\.mp-soft, \.mpj \.mpj-reset\.mp-soft \{ border: 1\.5px/);
+    const size = (sel: string) => Number(new RegExp(`^${sel.replace(/\./g, '\\.')} \\{[^}]*font-size: ([\\d.]+)px`, 'm').exec(css)![1]);
+    const [name, control] = [size('.ipa-name'), size('.ipa-rate')];
+    expect(name - control).toBeGreaterThan(0);
+    expect(name - control).toBeLessThanOrEqual(2);
+    expect(css).toMatch(/^\.ipa-name \{[^}]*white-space: nowrap/m);
+    expect(css).not.toMatch(/^\.ipa-row \{[^}]*wrap/m);
   });
 });

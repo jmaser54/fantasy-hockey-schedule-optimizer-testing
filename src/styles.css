@@ -1426,6 +1426,8 @@ html.card-open, html.card-open body { overflow: hidden; }
 #mp-breakdown [data-breakdown] { scroll-margin: 64px 0 16px; }
 #mp-breakdown [data-breakdown]:focus { outline: none; } /* focus lands here so the keyboard and screen readers carry on from the calculation; no outline (owner 2026-12-24) */
 .mp-edited { color: var(--accent); }
+/* A fantasy IR spot, not a health status, so not the site's badge (2026-12-24): the badge's red text alone, the same on both teams' boxes, centered on the capitals of the name beside it. */
+.mp-ir { margin-left: 5px; font-size: 10px; font-weight: 700; line-height: 1; vertical-align: 1px; color: #9b1c1c; white-space: nowrap; }
 .mp-off { margin-top: 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent); }
 
 /* Matchup Projections: one skater's projected games, each a section of three-column statistic tiles. Its own look on the site's palette; every rule is scoped to .mpj. */
@@ -1488,23 +1490,52 @@ html.card-open, html.card-open body { overflow: hidden; }
 .ipa .ipa-save { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
 .ipa-head { padding-bottom: 6px; }
 .ipa-head h2 { margin-top: 0; outline: none; }
-.ipa .ipa-team h3 { padding: 13px 14px 9px; font-size: 15px; overflow-wrap: anywhere; }
-.ipa-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 14px; border-top: 1px solid var(--border); }
-.ipa-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-.ipa-row select { flex: none; width: 156px; min-height: 32px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 14px; }
-.ipa-row select.own { border-color: var(--accent); color: var(--accent); font-weight: 600; } /* a timeframe of his own */
-.ipa-row option { color: var(--text); font-weight: 400; }
-.ipa-row select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ipa-row .impact-slot { flex: 1 0 100%; width: auto; min-height: 0; justify-content: flex-end; padding-bottom: 2px; }
-.ipa-issue { flex: 1 0 100%; text-align: right; color: var(--bad); }
+.ipa-teams { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+.ipa-teams button { min-width: 0; min-height: 34px; padding: 4px 10px; line-height: 1.2; overflow-wrap: anywhere; } /* a long team name takes a second line, never cut */
+.ipa .ipa-team { overflow: visible; } /* the note on an unusable range hangs below its row */
+.ipa-row { display: flex; align-items: center; gap: 10px; padding: 4px 14px; border-top: 1px solid var(--border); }
+.ipa-row:first-child { border-top: 0; }
+.ipa-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.4; }
+/* The dropdown (PlayerRateControl.tsx): its text is drawn, the real select lies invisible over all of it, and the inputs over the select. */
+.ipa-rate { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; box-sizing: border-box; width: 142px; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13.5px; white-space: nowrap; }
+.ipa-rate.own { border-color: var(--accent); color: var(--accent); font-weight: 600; } /* a timeframe of his own */
+.ipa-rate.bad { border-color: var(--bad); color: var(--bad); }
+.ipa-rate select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.ipa-rate option { color: var(--text); font-weight: 400; }
+.ipa-rate:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ipa-rate > svg { flex: none; width: 12px; height: 12px; pointer-events: none; }
+.ipa-rate-text { display: flex; align-items: center; gap: 5px; min-width: 0; pointer-events: none; }
+.ipa-rate-text > span { position: relative; top: 1px; } /* level with the name and the inputs */
+.ipa-rate-text input { position: relative; box-sizing: border-box; height: 24px; margin: 0; padding: 0 2px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-weight: 500; line-height: 20px; pointer-events: auto; }
+.ipa-rate-text input[aria-invalid='true'] { border-color: var(--bad); }
+.ipa-rate-text input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.ipa-rate[data-basis='days'] input { width: 34px; text-align: center; }
+.ipa-rate[data-basis='range'] { width: auto; }
+.ipa-date { position: relative; display: inline-flex; align-items: center; height: 100%; }
+.ipa-date-text { display: none; }
+.ipa-date input { width: 122px; font-size: 13px; }
+.ipa-issue { position: absolute; z-index: 5; top: calc(100% + 3px); right: 0; padding: 4px 8px; border-radius: 6px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 500; pointer-events: none; opacity: 0; } /* over the page, so the row keeps its height */
+.ipa-rate:focus-within .ipa-issue, .ipa-rate:hover .ipa-issue { opacity: 1; }
+/* Touch and phone widths: a date is its short text (Nov 23) with the real date input invisible over it; a tap opens the calendar. */
+@media (hover: none), (max-width: 600px) {
+  .ipa-rate[data-basis='range'] { width: 142px; }
+  .ipa-rate[data-basis='range'] .ipa-rate-text { gap: 2px; height: 100%; }
+  .ipa-date-text { display: inline; border-bottom: 1px dashed currentColor; line-height: 1.25; }
+  .ipa-date input { position: absolute; inset: 0 -3px; width: calc(100% + 6px); height: 100%; opacity: 0; cursor: pointer; }
+  .ipa-date:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+}
 .confirm-actions:has(.btn:nth-child(3)) .btn { padding: 0 10px; }
-@media (hover: none) { .ipa .ipa-save { min-height: 40px; } .ipa-row select { min-height: 40px; width: 174px; } } /* 16px text on touch */
+@media (hover: none) { .ipa .ipa-save { min-height: 40px; } .ipa-rate { height: 40px; } .ipa-teams button { min-height: 40px; } .ipa-rate[data-basis='days'] input { width: 40px; height: 32px; margin: 0 -2px; transform: scale(0.875); } } /* the day count keeps 16px (no zoom on focus) and is drawn at the size of the words around it */
 @media (max-width: 400px) { .ipa .ipa-bar .btn { padding: 0 8px; } }
-@media (min-width: 640px) { .ipa .ipa-team h3, .ipa-row { padding-left: 18px; padding-right: 18px; } }
+@media (min-width: 640px) { .ipa-row { padding-left: 18px; padding-right: 18px; } }
 /* The way in, directly under the matchup's timeframe selector and exactly as wide as its options; their inputs stay beside them, or below on narrow windows. */
 .mp-rate { display: grid; grid-template-columns: max-content; align-items: center; gap: 8px 10px; }
 .mp-rate .impact-controls { display: contents; }
 @media (min-width: 601px) { .tl-card-head:has(.mp-rate) { align-items: flex-start; } .tl-card-head:has(.mp-rate) h3 { line-height: 34px; } } /* the label sits beside the selector, not between it and the button */
+/* This page's reset and the button that opens it (2026-12-24): a firmer outline and a light tint, clearly a control and clearly not the primary one. */
+.btn.mp-soft, .mpj .mpj-reset.mp-soft { border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); color: var(--text); }
+.btn.mp-soft:active:not(:disabled) { background: var(--accent-soft); }
+@media (hover: hover) { .btn.mp-soft:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); } }
 .mp-adjust { grid-column: 1; min-height: 34px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
 @media (max-width: 879px) { .mp-rate .impact-slot:empty { display: none; } }
 @media (min-width: 880px) { .mp-rate { grid-template-columns: max-content 330px; } }
