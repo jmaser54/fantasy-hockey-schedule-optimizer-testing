@@ -2,7 +2,7 @@
 
 A reference for page-by-page design reviews. Internal only: never linked from or shipped with the website.
 
-Last reviewed: 2026-12-24.
+Last reviewed: 2026-12-25.
 
 **Status labels**
 - **Approved**: the owner said so explicitly. Follow it.
@@ -13,7 +13,7 @@ Last reviewed: 2026-12-24.
 
 1. **The Player Stat Corrections page is the first visual and interaction reference** for new pages of its kind.
 2. **Its Back button** is the pattern to keep. Do not replace it with a generic browser-style control or redesign it independently.
-3. The Player Stat Corrections page itself is not to be redesigned or otherwise changed as part of using it as a reference.
+3. The Player Stat Corrections page itself is not to be redesigned or otherwise changed as part of using it as a reference. (The owner asked for its staged editing and its own reset on 2026-12-25; Back, page, cards and tiles are as they were.)
 
 Nothing else below is approved as a standard.
 
@@ -30,7 +30,7 @@ Nothing else below is approved as a standard.
 | Content | `‹` (hidden from screen readers) and "Back" |
 | Look | Plain text: `--accent` (#0b6bcb), 14px, regular weight as rendered; no border, background or underline |
 | Size | 52 x 36px (minimum height 36px); padding 8px 10px 8px 0, so the text starts on the page's left edge |
-| Place | First thing on the page, at its left edge, in a row of its own; 10px above the header |
+| Place | First thing on the page, at its left edge, on the action row; 10px above the header |
 | Behavior | Replaces the page with the one it was opened from, at the same scroll position, with focus on the control that opened it |
 | Focus | 2px `--accent` outline, offset -2px |
 | Hover, pressed | No change besides the pointer |
@@ -41,7 +41,8 @@ The stylesheet asks for weight 600, but `.mpj button { font: inherit }` wins, so
 
 - Replaces the whole results view (not a dialog). One centered column, at most 640px wide, 10px between blocks: 640px wide on desktop and tablet, the full width less 12px a side on phones.
 - On opening it scrolls to its top, 56px clear of the sticky navigation, and focuses the heading.
-- Header (`.mpj-head`): eyebrow at the left and **Reset All** at the right (`.mpj-top`), then the player's name, then two context lines.
+- Action row (`.mpj-bar`, since 2026-12-25, as on the page below): Back at the left; **Reset Stat Adjustments** and then Save at the right.
+- Header (`.mpj-head`): eyebrow, then the player's name, then two context lines.
 
 | Text | Style |
 |---|---|
@@ -68,15 +69,23 @@ The stylesheet asks for weight 600, but `.mpj button { font: inherit }` wins, so
 
 - The layout is one column at every width; only the side padding, touch heights and tiles per row change. No horizontal scrolling at any measured width.
 
+## Validation (2026-12-25, Unreviewed)
+
+The owner specified the behavior and a muted, softened red (`PROJECT_SOURCE_OF_TRUTH.md`, "Staged editing"); these figures await review. Used on Player Stat Corrections only.
+
+- **Colors** (`--fix*` on `.mpj`): text #8f3f3a, outline #cb8f8a, fill #fdf5f4. Not the site's alert color (`--bad`).
+- **Field to correct** (`.mpj-tile.invalid`): that outline (1.5px) and fill, with a 14px "!" circle at its top right, so it is not color alone. Size and type do not change.
+- **List of problems** (`.mpj-errors`): directly under the header, only while there are any; one line each, "**Statistic**, game: message", 13px, same colors. No message beside a field.
+
 ## Pages built from this reference (Unreviewed)
 
-### Individual Player Adjustments (2026-12-24)
+### Individual Player Production Rates (2026-12-24, renamed 2026-12-25)
 
 `src/ui/PlayerAdjustments.tsx`, `.ipa*` in `src/styles.css`. The page's content and behavior follow the owner's specification (`PROJECT_SOURCE_OF_TRUTH.md`, "Player timeframes"); its look awaits review.
 
 - **Reused as they are:** page width and spacing, Back, the small reset button, name and context text styles, cards, the confirmation dialog.
 - **Requested by the owner after the first review (2026-12-24, PP-010 to PP-014); this way of doing it awaits review:**
-  - **Secondary buttons that need noticing** (`.btn.mp-soft`: the reset here, and Individual Player Adjustments on the results page): 1.5px outline and 7% tint of `--accent`, normal text color. Clearly a control, clearly not the primary one.
+  - **Secondary buttons that need noticing** (`.btn.mp-soft`: the reset here, Set Player Production Rates and Reset All Stat Adjustments on the results page, Reset Stat Adjustments on Player Stat Corrections): 1.5px outline and 7% tint of `--accent`, normal text color. Clearly a control, clearly not the primary one.
   - **Row text:** names 15px, dropdown text 13.5px (they were 14px, and 14px or 16px on touch).
   - **Dropdown** (`src/ui/PlayerRateControl.tsx`): 142 x 32px, 40px high on touch. The day count or dates sit inside it, so a row is always one line: 41px high, 49px on touch. With a mouse, Custom Range is 297px wide and shows both date boxes. On touch and phone widths it keeps 142px and shows short dates; tapping one opens the calendar.
   - **Team switch** (`.segmented.ipa-teams`): two equal halves with the teams' names. A long name wraps; it is never cut.

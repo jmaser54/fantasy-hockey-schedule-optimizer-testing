@@ -41,9 +41,11 @@ describe('limits by remaining game', () => {
   });
   it('what a save writes: reductions only, only for scored statistics, never on other games', () => {
     const t = team({});
-    expect(projectionWrites(t, 'a', ids[1]!, 'g', 0)).toEqual([{ category: 'g', value: 0 }, { category: 'gwg', value: 0 }, { category: 'hat', value: 0 }]);
-    expect(projectionWrites(t, 'a', ids[1]!, 'g', 7)).toEqual([{ category: 'g', value: 7 }]);
-    expect(projectionWrites({ ...t, scored: ['g'] }, 'a', ids[1]!, 'g', 0)).toEqual([{ category: 'g', value: 0 }]);
-    expect(projectionWrites(t, 'a', ids[1]!, 'gwg', 1)).toEqual([{ category: 'gwg', value: 1 }]);
+    expect(projectionWrites(t, 'a', ids[1]!, { g: 0 })).toEqual([{ category: 'g', value: 0 }, { category: 'gwg', value: 0 }, { category: 'hat', value: 0 }]);
+    expect(projectionWrites(t, 'a', ids[1]!, { g: 7 })).toEqual([{ category: 'g', value: 7 }]);
+    expect(projectionWrites({ ...t, scored: ['g'] }, 'a', ids[1]!, { g: 0 })).toEqual([{ category: 'g', value: 0 }]);
+    expect(projectionWrites(t, 'a', ids[1]!, { gwg: 1 })).toEqual([{ category: 'gwg', value: 1 }]);
+    expect(projectionWrites({ ...t, scored: ['g', 'gwg'] }, 'a', ids[1]!, { g: 0.1, gwg: 0.1 })).toEqual([{ category: 'g', value: 0.1 }, { category: 'gwg', value: 0.1 }]); // typed together: it stands
+    expect(projectionWrites({ ...t, scored: ['g', 'gwg'] }, 'a', ids[1]!, { gwg: null, g: 0 }).at(-1)).toEqual({ category: 'gwg', value: 0 }); // restored, then still held to the new Goals
   });
 });

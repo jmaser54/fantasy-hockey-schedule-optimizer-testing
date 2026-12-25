@@ -1,5 +1,5 @@
 /**
- * The confirmation dialog of the Player Stat Corrections and Individual Player Adjustments pages. The first action is the way out: it has the initial focus, and Escape and the backdrop do the
+ * The confirmation dialog of the Player Stat Corrections and Individual Player Production Rates pages. The first action is the way out: it has the initial focus, and Escape and the backdrop do the
  * same. Tab stays on the buttons.
  */
 import { useEffect, useId, useRef } from 'react';

@@ -25,6 +25,12 @@ describe('removed controls stay removed', () => {
     expect(src('src/ui/MatchupResults.tsx')).not.toMatch(/Trend|mp-trend|PlayerTimeframe|Not in the lineup, not counted/);
     expect(src('src/styles.css')).not.toMatch(/\.mp-trend|\.mp-timeframe|\.mp-off-head/);
   });
+  it('a statistic has no Save or Cancel of its own, and the first names of the production rates page and the resets are gone (2026-12-25)', () => {
+    expect(src('src/ui/MatchupProjections.tsx') + src('src/styles.css')).not.toMatch(/mpj-(save|cancel|actions)\b/);
+    for (const f of readdirSync(new URL('../../src/ui', import.meta.url)).filter((n) => /\.tsx?$/.test(n) && !n.includes('.test.'))) {
+      expect(src(`src/ui/${f}`), f).not.toMatch(/Individual Player Adjustments|Reset All Manual Corrections|>Reset All</);
+    }
+  });
   it('scoreboard labels and numbers have no underline, and the calculation they lead to no outline (2026-12-24)', () => {
     const css = src('src/styles.css');
     expect(css).not.toContain('mp-target');

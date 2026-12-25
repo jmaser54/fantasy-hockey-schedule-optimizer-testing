@@ -24,7 +24,7 @@ import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
 import { DayLineup, FillSheet, FitSummary, PeriodOverview, PlayerSheet } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
-import type { LeaveGuard } from './PlayerAdjustments.tsx';
+import type { LeaveGuard } from './useLeaveGuard.ts';
 import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';

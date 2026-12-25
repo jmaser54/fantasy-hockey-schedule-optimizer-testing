@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
-import type { LeaveGuard } from './PlayerAdjustments.tsx';
+import type { LeaveGuard } from './useLeaveGuard.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 
 // gp g a pts ppp shp sog hit blk pim pm fow toi ppg shg gwg fol hat, over 10 games.
@@ -161,7 +161,7 @@ const line_ = (name: string) => within(bd()).getByRole('button', { name: `Edit P
 const line = (name: string) => line_(name).querySelector('.pp-calc')!.textContent;
 const top = () => document.querySelector<HTMLElement>('.tcs-section')!;
 const page = () => document.querySelector<HTMLElement>('.ipa')!;
-const adjust = () => click('Individual Player Adjustments', top());
+const adjust = () => click('Set Player Production Rates', top());
 /** Shows the team a player is on (Xavier is the opponent's), as the user would with the team switch. */
 const team = (side: 'in' | 'out') => page().querySelectorAll<HTMLButtonElement>('.ipa-teams button')[side === 'in' ? 0 : 1]!;
 const rowOf = (name: string) => {
@@ -197,7 +197,7 @@ const set = async (cat: string, value: string, game: number) => {
   if (head.getAttribute('aria-expanded') === 'false') fireEvent.click(head);
   fireEvent.click(tile(cat, game).querySelector('.mpj-open')!);
   fireEvent.change(tile(cat, game).querySelector('input')!, { target: { value } });
-  fireEvent.click(within(tile(cat, game)).getByRole('button', { name: 'Save' }));
+  await click('Save');
   await settle();
 };
 const editor = async (name: string, f: () => void | Promise<void>) => {
@@ -233,7 +233,7 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
   });
 
-  it('Reset All returns every edit to the timeframe in use: his own where he has one, the matchup\'s for the rest, and keeps both choices', async () => {
+  it('Reset All Stat Adjustments returns every edit to the timeframe in use: his own where he has one, the matchup\'s for the rest, and keeps both choices', async () => {
     const { box } = await mount();
     await pick('Aaron Able', 'Last Season');
     await click('Last X Days', top());
@@ -241,11 +241,9 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(clean.slice(0, 3)).toEqual(['5.00 × 2 = 10.0', '4.00 × 2 = 8.0', '4.00 × 2 = 8.0']);
     for (const n of ['Aaron Able', 'Bruno Baker', 'Xavier Xu']) await editor(n, () => set('g', '9', 1));
     expect(total('in')).not.toBe(clean[3]);
-    await editor('Bruno Baker', async () => {
-      await click('Reset All');
-      await click('Reset All', screen.getByRole('alertdialog'));
-      expect(vals('g')).toEqual(['4.00', '4.00']);
-    });
+    await click('Reset All Stat Adjustments');
+    await click('Reset', screen.getByRole('alertdialog'));
+    await editor('Bruno Baker', () => expect(vals('g')).toEqual(['4.00', '4.00']));
     await editor('Aaron Able', () => expect(vals('g')).toEqual(['5.00', '5.00']));
     expect([line('Aaron Able'), line('Bruno Baker'), line('Xavier Xu'), total('in'), total('out'), cell('in', 'PTS')]).toEqual(clean);
     expect(box.state!.matchup.projections).toBeUndefined();
@@ -310,7 +308,7 @@ describe('the player timeframe in Matchup Projections', () => {
     expect((within(rowOf('Aaron Able')).getByLabelText('Custom Range: from date') as HTMLInputElement).value).toBe('2027-01-30');
     fireEvent.change(within(rowOf('Aaron Able')).getByLabelText('Custom Range: from date'), { target: { value: '2027-02-28' } });
     fireEvent.change(within(rowOf('Aaron Able')).getByLabelText('Custom Range: to date'), { target: { value: '2027-02-01' } });
-    expect(rowOf('Aaron Able').textContent).toContain('From is after To.');
+    expect(rowOf('Aaron Able').textContent).toContain('Date range is invalid');
     await savePage();
     await back();
     expect(line('Aaron Able')).toBe('n/a');
@@ -341,6 +339,7 @@ describe('the player timeframe in Matchup Projections', () => {
       expect(tile('pts', 1).querySelector('.mpj-open')).toBeNull(); // still calculated, never typed in
       fireEvent.click(document.querySelectorAll('.mpj-game-head')[1]!);
       await click('Restore Goals to 5.00');
+      await click('Save');
       expect(vals('g')).toEqual(['5.00', '5.00']);
     });
     expect(box.state!.matchup.projections).toBeUndefined();
@@ -423,7 +422,7 @@ describe('the player timeframe in Matchup Projections', () => {
   });
 });
 
-describe('Individual Player Adjustments', () => {
+describe('Individual Player Production Rates', () => {
   const UNSAVED = 'Your player production rate adjustments have not been saved.';
   const save_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: 'Save' });
   const start = () => run(base(), { type: 'matchupDraft', id: 'd1' });
@@ -437,9 +436,9 @@ describe('Individual Player Adjustments', () => {
     await adjust();
     expect([bd(), document.querySelector('.tcs-table'), screen.queryByRole('dialog')]).toEqual([null, null, null]);
     // The action row: the reference page's Back, then the reset directly left of Save. Title and description under it.
-    expect([...page().querySelector('.ipa-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset mp-soft'], ['Save', 'btn small primary ipa-save']]);
-    expect(page().querySelector('.ipa-head')!.textContent).toBe('Individual Player AdjustmentsChoose a production rate timeframe to apply to all projected statistics for the selected player.');
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Individual Player Adjustments' }));
+    expect([...page().querySelector('.mpj-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset mp-soft'], ['Save', 'btn small primary mpj-commit']]);
+    expect(page().querySelector('.ipa-head')!.textContent).toBe('Individual Player Production RatesChoose a production rate timeframe to apply to all projected statistics for the selected player.');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Individual Player Production Rates' }));
     const ids = (side: 'in' | 'out') => {
       fireEvent.click(team(side));
       return [...page().querySelectorAll<HTMLElement>(`.ipa-team[data-side="${side}"] [data-player]`)].map((e) => e.dataset.player);
@@ -477,7 +476,7 @@ describe('Individual Player Adjustments', () => {
     const { box } = await mount();
     await adjust();
     await back();
-    expect(document.activeElement).toBe(within(top()).getByRole('button', { name: 'Individual Player Adjustments' }));
+    expect(document.activeElement).toBe(within(top()).getByRole('button', { name: 'Set Player Production Rates' }));
     await adjust();
     stage('Aaron Able', 'Last Season');
     await back();
@@ -527,7 +526,7 @@ describe('Individual Player Adjustments', () => {
     await adjust();
     stage('Bruno Baker', 'Season');
     await click(RESET, page());
-    expect(ask()!.textContent).toContain('All individual player production rate timeframes in the current matchup, including any unsaved changes, will be reset to Matchup default.');
+    expect([within(ask()!).getByRole('heading').textContent, ask()!.querySelector('.confirm-msg')!.textContent]).toEqual(['Reset Player Production Rates?', 'All player production rates will return to Matchup default.']);
     expect(box.state).toBe(before);
     await click('Cancel', ask()!);
     expect([box.state === before, shown('Aaron Able'), shown('Bruno Baker')]).toEqual([true, 'Season', 'Season']);
@@ -575,6 +574,7 @@ describe('Individual Player Adjustments', () => {
     expect([kids(), text().textContent]).toEqual([['ipa-name', 'ipa-rate own'], 'Jan 30–Feb 28']); // the short dates the phone layout shows
     fireEvent.change(field('Custom Range: from date'), { target: { value: '2027-02-28' } });
     fireEvent.change(field('Custom Range: to date'), { target: { value: '2027-02-01' } });
+    expect(within(box_('Aaron Able')).getByRole('status').textContent).toBe('Date range is invalid');
     expect(kids()).toEqual(['ipa-name', 'ipa-rate own bad']); // the note is part of the control, not a line of the row
     expect(field('Custom Range: from date').getAttribute('aria-describedby')).toBe(within(box_('Aaron Able')).getByRole('status').id);
     fireEvent.change(field('Custom Range: from date'), { target: { value: '2027-01-01' } });

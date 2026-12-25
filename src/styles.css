@@ -1436,9 +1436,12 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-back { justify-self: start; border: 0; background: none; padding: 8px 10px 8px 0; color: var(--accent); font-weight: 600; }
 .mpj-head { padding-bottom: 6px; }
 .mpj-head h2 { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); outline: none; }
-/* Reset All (every manual correction in the matchup) shares the small heading's line, on the right, as a quiet secondary button. */
-.mpj-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
-.mpj-top h2 { margin: 0; }
+/* The page's actions on one row: Back where it always was, then the reset and Save at the right (this page and Individual Player Production Rates). */
+.mpj-bar { display: flex; align-items: center; gap: 8px; }
+.mpj-bar .mpj-back { margin-right: auto; align-self: flex-start; }
+.mpj .mpj-commit { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+@media (hover: none) { .mpj .mpj-commit { min-height: 40px; } }
+@media (max-width: 400px) { .mpj .mpj-bar .btn { padding: 0 8px; } }
 .mpj .mpj-reset { flex: none; min-height: 32px; font-size: 13px; white-space: nowrap; color: var(--muted); background: none; }
 @media (hover: none) { .mpj .mpj-reset { min-height: 40px; padding: 0 12px; } }
 .mpj-player { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; overflow-wrap: anywhere; margin-bottom: 4px; }
@@ -1466,7 +1469,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-tile.derived.changed .mpj-value { color: var(--accent); }
 .mpj-value.none { color: var(--muted); font-size: 17px; font-weight: 500; }
 @media (hover: hover) { .mpj-open:hover { background: var(--accent-soft) !important; } .mpj-open:hover .mpj-value > span { border-bottom-color: var(--accent); } }
-.mpj :is(.mpj-open, .mpj-game-head, .mpj-restore, .mpj-back, .mpj-save, .mpj-cancel):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mpj :is(.mpj-open, .mpj-game-head, .mpj-restore, .mpj-back):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mpj-tile.edited { background: var(--accent-soft); }
 .mpj-tile.edited .mpj-value { color: var(--accent); }
 .mpj .mpj-restore { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 34px; height: 36px; padding: 0; border: 0; background: none; color: var(--accent); border-radius: 10px; }
@@ -1474,20 +1477,24 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mpj-tile.editing .mpj-name { padding: 0 3px; }
 .mpj-tile input { width: 100%; min-width: 0; height: 32px; padding: 0 3px; border: 0; border-bottom: 1.5px solid var(--accent); border-radius: 0; background: none; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; outline: none; }
 .mpj-max { padding: 0 3px; font-size: 11px; line-height: 1.2; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mpj-tile input[aria-invalid] ~ .mpj-max { color: var(--bad); }
-.mpj-tile input[aria-invalid] { border-bottom-color: var(--bad); }
-.mpj-actions { display: flex; gap: 4px; }
-.mpj-actions button { flex: 1 1 auto; min-width: 0; height: 32px; padding: 0 4px; border: 0; border-radius: 7px; font-size: 12px !important; font-weight: 600 !important; }
-.mpj-save { background: var(--accent); color: #fff; }
-.mpj-save:disabled { opacity: 0.45; cursor: default; }
-.mpj-cancel { background: none; color: var(--muted); }
+.mpj-tile.editing.restorable input { padding-right: 28px; }
+.mpj-value.raw { overflow: hidden; font-size: 19px; white-space: nowrap; text-overflow: ellipsis; } /* not usable: shown exactly as typed */
+.mpj-tile.restorable .mpj-value.raw { max-width: calc(100% - 20px); }
+/* A value to correct (2026-12-25): a softened red, calm on purpose, with a small mark so it is not color alone. The list under the header speaks the same way. */
+.mpj { --fix: #8f3f3a; --fix-line: #cb8f8a; --fix-soft: #fdf5f4; }
+.mpj-tile.invalid { background: var(--fix-soft); box-shadow: inset 0 0 0 1.5px var(--fix-line); }
+.mpj-tile.invalid .mpj-name { padding-right: 16px; }
+.mpj-tile.invalid .mpj-value { color: var(--fix); }
+.mpj-tile.invalid input { border-bottom-color: var(--fix-line); }
+.mpj-alert { flex: none; color: var(--fix); }
+.mpj-tile .mpj-alert { position: absolute; top: 9px; right: 8px; pointer-events: none; }
+.mpj-errors { display: grid; gap: 4px; margin: 0; padding: 9px 12px; border: 1px solid var(--fix-line); border-radius: 10px; background: var(--fix-soft); color: var(--fix); font-size: 13px; line-height: 1.4; list-style: none; }
+.mpj-errors li { display: flex; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+.mpj-errors .mpj-alert { margin-top: 2px; }
 @media (min-width: 640px) { .mpj-grid { gap: 8px; padding: 0 14px 14px; } .mpj .mpj-open, .mpj-tile.derived { padding: 11px 13px 10px; } .mpj-tile { min-height: 84px; } .mpj .mpj-game-head { padding-left: 18px; padding-right: 18px; } .mpj-name { font-size: 12.5px; } .mpj-value { font-size: 26px; } }
 @media (prefers-reduced-motion: reduce) { .mpj-chev { transition: none; } }
 
-/* Individual Player Adjustments (2026-12-24): the page above (.mpj, its Back, reset button, title, context line and cards), with its actions on one bar and a timeframe select on each player's row. */
-.ipa-bar { display: flex; align-items: center; gap: 8px; }
-.ipa-bar .mpj-back { margin-right: auto; align-self: flex-start; } /* exactly where the page above has it */
-.ipa .ipa-save { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+/* Individual Player Production Rates (2026-12-24): the page above (.mpj, its Back, reset button, title, context line and cards), with its actions on one bar and a timeframe select on each player's row. */
 .ipa-head { padding-bottom: 6px; }
 .ipa-head h2 { margin-top: 0; outline: none; }
 .ipa-teams { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
@@ -1525,10 +1532,12 @@ html.card-open, html.card-open body { overflow: hidden; }
   .ipa-date:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 }
 .confirm-actions:has(.btn:nth-child(3)) .btn { padding: 0 10px; }
-@media (hover: none) { .ipa .ipa-save { min-height: 40px; } .ipa-rate { height: 40px; } .ipa-teams button { min-height: 40px; } .ipa-rate[data-basis='days'] input { width: 40px; height: 32px; margin: 0 -2px; transform: scale(0.875); } } /* the day count keeps 16px (no zoom on focus) and is drawn at the size of the words around it */
-@media (max-width: 400px) { .ipa .ipa-bar .btn { padding: 0 8px; } }
+@media (hover: none) { .ipa-rate { height: 40px; } .ipa-teams button { min-height: 40px; } .ipa-rate[data-basis='days'] input { width: 40px; height: 32px; margin: 0 -2px; transform: scale(0.875); } } /* the day count keeps 16px (no zoom on focus) and is drawn at the size of the words around it */
 @media (min-width: 640px) { .ipa-row { padding-left: 18px; padding-right: 18px; } }
 /* The way in, directly under the matchup's timeframe selector and exactly as wide as its options; their inputs stay beside them, or below on narrow windows. */
+.mp-bd-head h3 { outline: none; }
+.mp-bd-head .btn { min-height: 32px; font-size: 13px; }
+@media (hover: none) { .mp-bd-head .btn { min-height: 40px; } }
 .mp-rate { display: grid; grid-template-columns: max-content; align-items: center; gap: 8px 10px; }
 .mp-rate .impact-controls { display: contents; }
 @media (min-width: 601px) { .tl-card-head:has(.mp-rate) { align-items: flex-start; } .tl-card-head:has(.mp-rate) h3 { line-height: 34px; } } /* the label sits beside the selector, not between it and the button */

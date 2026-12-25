@@ -1,5 +1,5 @@
 /**
- * One player's timeframe on Individual Player Adjustments: a dropdown that shows the chosen option itself, with the day count or the two dates typed inside it (owner request 2026-12-24, PP-013), so
+ * One player's timeframe on Individual Player Production Rates: a dropdown that shows the chosen option itself, with the day count or the two dates typed inside it (owner request 2026-12-24, PP-013), so
  * a player's row is always one line. The real select covers the whole box, invisible; what it says is drawn under it, and the inputs lie over it. That also keeps the select and the dates at the
  * 16px iPhones need not to zoom in on focus, whatever size the text looks.
  */
@@ -11,6 +11,8 @@ import type { SavedRate } from '../state/matchupScenarios.ts';
 import { DaysInput, type RateInfo } from './TradeImpact.tsx';
 
 const DEFAULT_LABEL = 'Matchup default';
+/** Any dates that cannot be used (owner's wording, 2026-12-25; here only, the other pages keep `windowIssueText`). */
+const BAD_RANGE = 'Date range is invalid';
 
 /** Where the date itself is hidden behind its short text (touch and phone widths), a click anywhere on it opens the calendar. */
 const openCalendar = (e: MouseEvent<HTMLInputElement>) => {
@@ -44,7 +46,7 @@ export function PlayerRateControl({ name, own, rate, matchup, bases, onChange }:
 }) {
   const issueId = useId();
   const basis = own && rate ? rate.basis : null;
-  const issue = basis === 'range' && rate!.window && !rate!.window.ok ? windowIssueText(rate!.window.issue, rate!.anchor) : null;
+  const issue = basis === 'range' && rate!.window && !rate!.window.ok ? (rate!.window.issue === 'no-data' ? windowIssueText('no-data', null) : BAD_RANGE) : null;
   const date = { max: rate?.anchor ?? undefined, invalid: !!issue, describedBy: issue ? issueId : undefined };
   return (
     <div className={`ipa-rate${basis ? ' own' : ''}${issue ? ' bad' : ''}`} data-basis={basis ?? 'default'}>

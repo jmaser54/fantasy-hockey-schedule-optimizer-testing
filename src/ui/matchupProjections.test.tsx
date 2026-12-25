@@ -9,7 +9,7 @@ import { scenarioChanged } from '../state/matchupScenarios.ts';
 import { matchupOwner, projectionEdit, type ProjectionEdits } from '../state/projectionEdits.ts';
 import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
-import { parseProjection } from './MatchupProjections.tsx';
+import { readProjection } from './MatchupProjections.tsx';
 import { PlayerCardHost } from './PlayerCard.tsx';
 
 // gp g a pts ppp shp sog hit blk pim pm fow toi ppg shg gwg fol hat: Aaron scores 1 a game, Bruno and Xavier 2.
@@ -162,10 +162,16 @@ describe('ownership: an edit belongs to one scenario instance', () => {
 
 describe('typed values', () => {
   it('any decimal is accepted; ice time is m:ss or minutes; only Plus/Minus may be negative', () => {
-    expect(['1.375', '.5', '0,25', '7', ' 2. '].map((t) => parseProjection('g', t))).toEqual([1.375, 0.5, 0.25, 7, 2]);
-    expect(['', 'abc', '-1', '1e5', '1.2.3', 'Infinity'].map((t) => parseProjection('g', t))).toEqual([null, null, null, null, null, null]);
-    expect(parseProjection('pm', '-0.5')).toBe(-0.5);
-    expect(['18:30', '18.5', '18:75'].map((t) => parseProjection('atoi', t))).toEqual([1110, 1110, null]);
+    expect(['1.375', '.5', '0,25', '7', ' 2. ', '0', '250'].map((t) => readProjection('g', t))).toEqual([1.375, 0.5, 0.25, 7, 2, 0, 250]);
+    expect([readProjection('pm', '-0.5'), readProjection('pm', '−1,5')]).toEqual([-0.5, -1.5]);
+    expect(['18:30', '18.5', '18,5', '0'].map((t) => readProjection('atoi', t))).toEqual([1110, 1110, 1110, 0]);
+  });
+
+  it('says exactly what is wrong (owner wording 2026-12-25)', () => {
+    expect(['', '  '].flatMap((t) => ['g', 'pm', 'atoi'].map((id) => readProjection(id, t)))).toEqual(Array(6).fill('Enter a value.'));
+    expect(['abc', '1e5', '1.2.3', 'Infinity', '-'].map((t) => readProjection('g', t))).toEqual(Array(5).fill('Enter a valid number.'));
+    expect(['g', 'gwg', 'hat', 'atoi'].map((id) => readProjection(id, '-1'))).toEqual(Array(4).fill('Enter 0 or a positive number.'));
+    expect(['18:75', '18:3', 'abc'].map((t) => readProjection('atoi', t))).toEqual(Array(3).fill('Enter minutes:seconds (e.g., 24:30) or decimal minutes.'));
   });
 });
 
@@ -192,7 +198,17 @@ const type = (cat: string, text: string, game = 0) => {
   fireEvent.click(tile(cat, game).querySelector('.mpj-open')!);
   fireEvent.change(tile(cat, game).querySelector('input')!, { target: { value: text } });
 };
-const saveTile = (cat: string, game = 0) => fireEvent.click(within(tile(cat, game)).getByRole('button', { name: 'Save' }));
+/** Enter closes the editor, keeping what was typed; the page's one Save writes it (off when nothing changed). */
+const done = (cat: string, game = 0) => fireEvent.submit(tile(cat, game));
+const saveTile = (cat: string, game = 0) => {
+  done(cat, game);
+  click('Save');
+};
+const restore = (name: string) => {
+  click(name);
+  click('Save');
+};
+const errors = () => [...document.querySelectorAll('.mpj-errors li')].map((li) => li.textContent);
 const AARON = 'Edit Projections for Aaron Able';
 
 describe('the Matchup Projections view', () => {
@@ -235,20 +251,23 @@ describe('the Matchup Projections view', () => {
     expect({ a: cell('in', 'A'), out: cell('out', 'G') }).toEqual(before);
   });
 
-  it('Cancel, Escape and an unchanged Save change nothing; a value that is not a number cannot be saved', () => {
+  it('nothing is written until Save; Escape and Enter only close the editor; the value it opened with is no change', () => {
     const { box } = mount();
     click(AARON);
     const s = box.state!.matchup;
-    type('g', '9');
-    fireEvent.click(within(tile('g')).getByRole('button', { name: 'Cancel' }));
+    const save_ = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save_().disabled).toBe(true);
+    type('g', '1.00');
+    done('g');
+    type('g', '1');
+    done('g');
+    expect([save_().disabled, document.querySelector('.mpj-tile.edited')]).toEqual([true, null]);
     type('g', '9');
     fireEvent.keyDown(tile('g').querySelector('input')!, { key: 'Escape' });
-    type('g', '1.00');
-    saveTile('g');
-    type('g', 'abc');
-    expect((within(tile('g')).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.submit(tile('g'));
-    expect(box.state!.matchup).toBe(s);
+    expect(document.querySelector('.mpj input')).toBeNull();
+    expect([valueOf('g'), save_().disabled, box.state!.matchup]).toEqual(['9.00', false, s]);
+    click('Save');
+    expect([box.state!.matchup.projections, save_().disabled]).toEqual([only(9), true]);
   });
 
   it('Restore puts the original projection back', () => {
@@ -256,7 +275,7 @@ describe('the Matchup Projections view', () => {
     click(AARON);
     type('g', '2.5');
     saveTile('g');
-    click('Restore Goals to 1.00');
+    restore('Restore Goals to 1.00');
     expect(valueOf('g')).toBe('1.00');
     expect(box.state!.matchup.projections).toBeUndefined();
     click(/Back/);
@@ -273,7 +292,7 @@ describe('the Matchup Projections view', () => {
     expect(total('in')).toBe('11.5'); // 2.5 + 5 + Bruno 4
     click(AARON);
     expect([valueOf('g'), valueOf('g', 1)]).toEqual(['2.50', '5.00']);
-    click('Restore Goals to 5.00');
+    restore('Restore Goals to 5.00');
     expect(valueOf('g')).toBe('5.00');
   });
 
@@ -337,6 +356,177 @@ describe('the Matchup Projections view', () => {
     mount();
     fireEvent.click(document.querySelector<HTMLElement>('.tcs-ref button.tcs-cat')!);
     expect(bd().querySelector('.mp-open')).toBeNull();
+  });
+});
+
+describe('staged editing: one editor, one Save (owner 2026-12-25)', () => {
+  const expand = (n: number) => fireEvent.click(document.querySelectorAll('.mpj-game-head')[n]!);
+  const inputs = () => [...document.querySelectorAll<HTMLInputElement>('.mpj input')].map((i) => i.value);
+  const invalid = () => [...document.querySelectorAll<HTMLElement>('.mpj-tile.invalid')].map((t) => `${t.dataset.cat}@${games().indexOf(t.closest('.mpj-game')!)}`);
+  const dialog = () => screen.queryByRole('alertdialog');
+  const change = (text: string) => fireEvent.change(document.querySelector('.mpj input')!, { target: { value: text } });
+  const FULL = ['g', 'a', 'pm', 'gwg', 'hat', 'atoi'] as AppState['scoring']['skater'];
+
+  it('opening another editor, in any game, closes the last one and keeps its change; one Save writes them all', () => {
+    const { box } = mount();
+    click(AARON);
+    expand(1);
+    const s = box.state!.matchup;
+    type('g', '2');
+    expect(document.querySelectorAll('.mpj-tile button:not(.mpj-open):not(.mpj-restore)')).toHaveLength(0); // no Save or Cancel in a tile
+    type('a', '3');
+    type('sog', '4,5', 1);
+    expect(inputs()).toEqual(['4,5']);
+    expect([valueOf('g'), valueOf('a')]).toEqual(['2.00', '3.00']);
+    expect([...document.querySelectorAll('.mpj-count')].map((c) => c.textContent)).toEqual(['2 edited', '1 edited']);
+    expect(box.state!.matchup).toBe(s);
+    click('Save');
+    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { g: 2, a: 3 }, [G2]: { sog: 4.5 } } });
+    expect(inputs()).toEqual([]);
+    expect(document.querySelector('.mpj')).not.toBeNull(); // Save stays on the page
+    click(/Back/);
+    expect(dialog()).toBeNull();
+    expect(total('in')).toBe('7.0');
+  });
+
+  it('Back with unsaved changes: Cancel keeps everything, Discard writes nothing, Save writes and leaves', () => {
+    const { box } = mount();
+    click(AARON);
+    const s = box.state!.matchup;
+    type('g', '2');
+    type('a', '3', 1);
+    click(/Back/);
+    expect([...dialog()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Discard', 'Save']);
+    click('Cancel');
+    expect([valueOf('g'), inputs()]).toEqual(['2.00', ['3']]);
+    click(/Back/);
+    click('Discard');
+    expect([document.querySelector('.mpj'), box.state!.matchup]).toEqual([null, s]);
+    click(AARON);
+    expect([valueOf('g'), valueOf('a', 1)]).toEqual(['1.00', '0.50']);
+    type('g', '2');
+    click(/Back/);
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Save' }));
+    expect([document.querySelector('.mpj'), box.state!.matchup.projections]).toEqual([null, only(2)]);
+  });
+
+  it('an unusable value stops Save and Back\'s Save, is kept as typed, and is never read as zero or as no change', () => {
+    const { box } = mount(run(base(), draft('d1')));
+    click(AARON);
+    type('g', '');
+    done('g');
+    expect([errors(), invalid()]).toEqual([[], []]); // nothing is called wrong before Save
+    type('a', 'abc');
+    const s = box.state!;
+    click(/Back/);
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Save' }));
+    expect([dialog(), box.state]).toEqual([null, s]);
+    expect(errors()).toEqual(['Goals, Mon, Mar 1 vs ZZZ: Enter a value.', 'Assists, Mon, Mar 1 vs ZZZ: Enter a valid number.']);
+    expect(document.activeElement).toBe(tile('g').querySelector('input'));
+    expect(valueOf('a')).toBe('abc');
+    click(/Back/);
+    click('Cancel');
+    expect([valueOf('a'), errors().length]).toEqual(['abc', 2]);
+    click(/Back/);
+    click('Discard');
+    expect(box.state).toBe(s);
+  });
+
+  it('every problem is listed once under the heading with its statistic and game; Save opens the first one, wherever it is', () => {
+    const { box } = mount(base(FULL));
+    click(AARON);
+    expand(1);
+    type('a', '-1', 1);
+    type('pm', '-2'); // the one statistic that may be negative
+    type('gwg', '1.5', 1);
+    type('hat', '0.9', 1);
+    type('atoi', '24:75', 1);
+    type('g', 'x', 1);
+    expand(1); // closed again
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const s = box.state;
+    click('Save');
+    const at = 'Tue, Mar 2 vs ZZZ';
+    expect(errors()).toEqual([
+      `Goals, ${at}: Enter a valid number.`,
+      `Assists, ${at}: Enter 0 or a positive number.`,
+      `Game-Winning Goals, ${at}: Maximum for this game is 1.`,
+      `Hat Tricks, ${at}: Maximum for this game is 0.33.`,
+      `Time on Ice, ${at}: Enter minutes:seconds (e.g., 24:30) or decimal minutes.`,
+    ]);
+    expect(box.state).toBe(s);
+    expect(document.querySelector('.mpj-head')!.nextElementSibling!.className).toBe('mpj-errors');
+    expect(document.querySelectorAll('.mpj-game .mpj-errors, .mpj-tile [role="alert"]')).toHaveLength(0);
+    expect(games()[1]!.classList.contains('open')).toBe(true);
+    expect(document.activeElement).toBe(tile('g', 1).querySelector('input'));
+    expect(scrolled.mock.contexts.at(-1)).toBe(tile('g', 1));
+    expect(invalid()).toEqual(['g@1', 'a@1', 'gwg@1', 'hat@1', 'atoi@1']);
+    expect(document.querySelectorAll('.mpj-tile.invalid .mpj-alert')).toHaveLength(5); // not color alone
+    // Correcting one clears only that one, at once; Save goes to the first that is left.
+    change('1.2');
+    expect([errors().length, invalid()]).toEqual([4, ['a@1', 'gwg@1', 'hat@1', 'atoi@1']]);
+    click('Save');
+    expect(document.activeElement).toBe(tile('a', 1).querySelector('input'));
+    expect(box.state).toBe(s);
+    change('1');
+    type('gwg', '1', 1);
+    type('hat', '0.4', 1);
+    type('atoi', '24:30', 1);
+    expect([document.querySelector('.mpj-errors'), invalid()]).toEqual([null, []]);
+    click('Save');
+    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { pm: -2 }, [G2]: { g: 1.2, a: 1, gwg: 1, hat: 0.4, atoi: 1470 } } });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('a limit follows the staged Goals of its own game: lowering them makes a typed value a problem, raising them clears it', () => {
+    const { box } = mount(base(FULL));
+    click(AARON);
+    type('gwg', '0.8');
+    type('g', '0.5');
+    click('Save');
+    expect(errors()).toEqual(['Game-Winning Goals, Mon, Mar 1 vs ZZZ: Maximum for this game is 0.5.']);
+    expect(valueOf('g')).toBe('0.50');
+    type('g', '0.9');
+    expect(errors()).toEqual([]);
+    click('Save');
+    expect(box.state!.matchup.projections).toEqual({ a: { [G1]: { g: 0.9, gwg: 0.8 } } });
+  });
+
+  it('Restore is the way to remove a change: it is staged like the rest, and clears an unusable value and its mark', () => {
+    const { box } = mount(edit(run(base(), draft('d1')), 5));
+    click(AARON);
+    type('g', '');
+    click('Save');
+    expect(errors()).toHaveLength(1);
+    click('Restore Goals to 1.00');
+    expect([errors(), inputs(), valueOf('g'), tile('g').className]).toEqual([[], [], '1.00', 'mpj-tile']);
+    expect(box.state!.matchup.projections).toEqual(only(5));
+    click('Save');
+    expect(box.state!.matchup.projections).toBeUndefined();
+  });
+
+  it('leaving some other way asks too, but only while something is unsaved', () => {
+    const guard: { current: (() => boolean) | null } = { current: null };
+    render(<Host initial={base()} box={{}}><MatchupView onGoSettings={() => {}} leaveGuard={guard} /></Host>);
+    click('Lineups');
+    click('Simulate Matchup');
+    click(AARON);
+    expect(guard.current).toBeNull();
+    type('g', '');
+    const ask = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
+    expect(guard.current!()).toBe(false);
+    expect(ask).toHaveBeenCalledWith('Your manual stat adjustments have not been saved.\n\nLeave without saving?');
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+    change('2');
+    click('Save');
+    expect(guard.current).toBeNull();
+  });
+
+  it('the red is a soft one: none of the site\'s alert colors', () => {
+    const css = readFileSync('src/styles.css', 'utf8').match(/^\.mpj[^\n]*(invalid|errors|alert|--fix)[^\n]*$/gm)!.join('\n');
+    expect(css).toContain('--fix-line: #cb8f8a');
+    expect(css).not.toMatch(/var\(--bad|\bred\b/);
   });
 });
 
@@ -408,9 +598,13 @@ describe('players outside the lineup', () => {
   });
 });
 
-describe('Reset All (owner 2026-12-24)', () => {
+describe('resetting manual stat adjustments (owner 2026-12-24, split in two 2026-12-25)', () => {
   const reset = (s: AppState) => run(s, { type: 'matchupResetProjections', owner: matchupOwner(s.matchup)! });
-  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Reset All' });
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+  const confirm = (name: string) => {
+    click(name);
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Reset' }));
+  };
   const dialog = () => screen.queryByRole('alertdialog');
   const without = (s: AppState) => {
     const { projections: _edits, ...matchup } = s.matchup;
@@ -449,52 +643,89 @@ describe('Reset All (owner 2026-12-24)', () => {
     expect(run(s, open('A'), open('B')).matchup.projections).toBeUndefined();
   });
 
-  it('asks first: Cancel, Escape and the backdrop change nothing; confirming restores both teams from one player\'s view', () => {
+  const HIS = 'Reset Stat Adjustments';
+  const ALL = 'Reset All Stat Adjustments';
+
+  it.each([
+    [HIS, 'Reset Aaron Able’s Stat Adjustments?', 'All manual stat changes for Aaron Able in this matchup will be cleared.'],
+    [ALL, 'Reset All Manual Stat Adjustments?', 'All manual stat changes in this matchup will be cleared.'],
+  ])('%s asks first, in the owner\'s words; Cancel, Escape and the backdrop change nothing', (name, title, body) => {
     const { box } = mount(everyone(run(full(), draft('d1'))));
-    const edited = [total('in'), total('out')];
-    click(AARON);
+    if (name === HIS) click(AARON);
     const s = box.state!;
     for (const leave of [() => click('Cancel'), () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' }), () => fireEvent.mouseDown(document.querySelector('.confirm-backdrop')!)]) {
-      fireEvent.click(button());
-      expect(within(dialog()!).getByRole('heading').textContent).toBe('Reset All Manual Corrections?');
-      expect(dialog()!.textContent).toContain('This will restore all manually adjusted player projections in the current matchup to their applicable baseline projections. Your roster, lineup, and timeframe selections will remain unchanged.');
+      click(name);
+      expect([within(dialog()!).getByRole('heading').textContent, dialog()!.querySelector('.confirm-msg')!.textContent]).toEqual([title, body]);
       expect(document.activeElement!.textContent).toBe('Cancel');
       leave();
       expect(dialog()).toBeNull();
-      expect(document.activeElement).toBe(button());
+      expect(document.activeElement).toBe(button(name));
       expect(box.state).toBe(s);
     }
-    expect(valueOf('g')).toBe('7.00');
-    type('g', '9'); // left unsaved
-    fireEvent.click(button());
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Reset All' }));
-    expect(dialog()).toBeNull();
+  });
+
+  it('a player\'s own reset clears his changes in every game, staged ones too, and nobody else\'s', () => {
+    const { box } = mount(everyone(run(full(), draft('d1'))));
+    click(AARON);
+    expect(screen.queryByRole('button', { name: ALL })).toBeNull();
+    const s = box.state!;
+    type('g', 'abc'); // left unsaved, and not usable
+    click('Save');
+    expect(errors()).toHaveLength(1);
+    confirm(HIS);
+    const { a: _his, ...others } = s.matchup.projections!;
+    expect(box.state!.matchup.projections).toEqual(others);
+    expect(without(box.state!)).toBe(without(s));
+    expect(document.querySelector('.mpj input, .mpj-restore, .mpj-count, .mpj-tile.edited, .mpj-errors, .mpj-tile.invalid')).toBeNull();
+    expect([valueOf('g'), valueOf('a', 1), button(HIS).disabled]).toEqual(['1.00', '0.50', true]);
+    click(/Back/); // nothing unsaved: no question
+    click('Edit Projections for Carl Cole');
+    expect(button(HIS).disabled).toBe(false);
+  });
+
+  it('with only staged changes his reset drops them and writes nothing; the reducer checks the owner and the player', () => {
+    const { box } = mount(run(full(), draft('d1')));
+    click(AARON);
+    const s = box.state!.matchup;
+    type('g', '9');
+    confirm(HIS);
+    expect([valueOf('g'), box.state!.matchup.projections]).toEqual(['1.00', undefined]);
+    expect(box.state!.matchup).toEqual(s);
+    const e = everyone(run(full(), draft('d1')));
+    expect(run(e, { type: 'matchupResetProjections', owner: 'draft:other', playerId: 'a' })).toBe(e);
+    expect(run(e, { type: 'matchupResetProjections', owner: 'draft:d1', playerId: 'b' })).toBe(e);
+    const one = edit(run(full(), draft('d1')), 5);
+    expect(run(one, { type: 'matchupResetProjections', owner: 'draft:d1', playerId: 'a' }).matchup).toEqual(run(full(), draft('d1')).matchup);
+  });
+
+  it('the main page\'s reset clears both teams, lineup, bench and IR', () => {
+    const { box } = mount(everyone(run(full(), draft('d1'))));
+    const s = box.state!;
+    const edited = [total('in'), total('out')];
+    confirm(ALL);
     expect(box.state!.matchup.projections).toBeUndefined();
     expect(without(box.state!)).toBe(without(s));
-    expect(document.querySelector('.mpj input, .mpj-restore, .mpj-count, .mpj-tile.edited')).toBeNull();
-    expect([valueOf('g'), valueOf('a', 1)]).toEqual(['1.00', '0.50']);
-    expect(button().disabled).toBe(true);
-    click(/Back/);
     expect([total('in'), total('out')]).not.toEqual(edited);
-    expect(total('in')).toBe('6.0');
-    for (const n of ['Carl Cole', 'Dmitri Dale', 'Walt West', 'Zane Zed']) {
+    expect([total('in'), button(ALL).disabled]).toEqual(['6.0', true]);
+    for (const n of ['Aaron Able', 'Carl Cole', 'Dmitri Dale', 'Walt West', 'Zane Zed']) {
       click(`Edit Projections for ${n}`);
       expect(document.querySelector('.mpj-tile.edited, .mpj-count')).toBeNull();
       click(/Back/);
     }
   });
 
-  it('is off while there is nothing to reset, including when only archived numbers are left', () => {
-    mount(full());
-    click(AARON);
-    expect(button().disabled).toBe(true);
-    fireEvent.click(button());
-    expect(dialog()).toBeNull();
-    cleanup();
+  it('both are off while there is nothing to reset, including when only archived numbers are left', () => {
     const s = run(base(), draft('d1'));
-    mount({ ...s, matchup: { ...s.matchup, projections: { a: { [G1]: { 'old:g': 5 } } } } });
-    click(AARON);
-    expect(button().disabled).toBe(true);
+    for (const start of [full(), { ...s, matchup: { ...s.matchup, projections: { a: { [G1]: { 'old:g': 5 } } } } }]) {
+      mount(start);
+      expect(button(ALL).disabled).toBe(true);
+      click(AARON);
+      expect(button(HIS).disabled).toBe(true);
+      fireEvent.click(button(HIS));
+      expect(dialog()).toBeNull();
+      cleanup();
+      sessionStorage.clear();
+    }
   });
 
   it('direct and calculated statistics return together', () => {
@@ -509,8 +740,7 @@ describe('Reset All (owner 2026-12-24)', () => {
       saveTile(c);
     }
     expect([valueOf('g'), valueOf('pts'), valueOf('ppp')]).toEqual(['5.00', '5.50', '2.00']);
-    fireEvent.click(button());
-    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Reset All' }));
+    confirm(HIS);
     expect(tiles()).toEqual(before);
     click(/Back/);
     expect([cell('in', 'G'), cell('in', 'PTS'), cell('in', 'PPP')]).toEqual(was);
@@ -537,7 +767,13 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
   const vals = (...cats: string[]) => cats.map((c) => valueOf(c)).join(' ');
   const stored = (b: Partial<HarnessBox>) => b.state!.matchup.projections?.a?.[G1];
   const totalOf = (cat: string) => cell('in', cat)!.match(/^-?[\d.]+/)![0];
-  const saveOff = (cat: string) => (within(tile(cat)).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled;
+  /** Save is refused, writes nothing and says why. */
+  const refused = (b: Partial<HarnessBox>, message: string) => {
+    const s = b.state;
+    click('Save');
+    expect(b.state).toBe(s);
+    expect(errors()).toEqual([expect.stringContaining(message)]);
+  };
 
   it.each([
     [['g', 'sog'], 'g* sog*'],
@@ -585,6 +821,7 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
     expect(['G', 'A', 'PTS', 'PPP', 'SHP'].map(totalOf)).toEqual(['6.4', '5.0', '11.4', '2.6', '1.6']);
     click(AARON);
     for (const c of ['evg', 'ppg', 'shg', 'eva', 'ppa', 'sha']) if (tile(c).querySelector('.mpj-restore')) fireEvent.click(tile(c).querySelector('.mpj-restore')!);
+    click('Save');
     expect(vals('g', 'a', 'pts', 'ppp', 'shp', 'stp')).toBe('1.00 1.50 2.50 0.80 0.30 1.10');
     expect(box.state!.matchup.projections).toBeUndefined();
   });
@@ -665,7 +902,7 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
       const max = (cat: string) => {
         fireEvent.click(tile(cat).querySelector('.mpj-open')!);
         const text = tile(cat).querySelector('.mpj-max')!.textContent;
-        fireEvent.click(within(tile(cat)).getByRole('button', { name: 'Cancel' }));
+        done(cat);
         return text;
       };
       expect([max('gwg'), max('hat')]).toEqual(['Max 1', 'Max 0.33']); // 0.6 + 0.3 + 0.1 = 1.0
@@ -693,15 +930,17 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
     expect(vals('evg', 'ppg', 'g', 'ppp')).toBe('n/a n/a 1.00 0.80');
   });
 
-  it('decimals and repeated edits do not drift, and Cancel keeps the last saved value', () => {
+  it('decimals and repeated edits do not drift, and leaving with Discard keeps the last saved value', () => {
     const { box } = openLeague('g', 'ppg', 'shg');
     for (const v of ['0.1', '0.7', '0.123456', '0.1', '0.2']) { set('evg', v); set('ppg', v); }
     set('evg', '0.1');
     type('evg', '9');
-    fireEvent.click(within(tile('evg')).getByRole('button', { name: 'Cancel' }));
+    click(/Back/);
+    click('Discard');
+    click(AARON);
     expect(stored(box)).toEqual({ evg: 0.1, ppg: 0.2 });
-    click('Restore Even-Strength Goals to 0.60');
-    click('Restore Power-Play Goals to 0.30');
+    restore('Restore Even-Strength Goals to 0.60');
+    restore('Restore Power-Play Goals to 0.30');
     expect(vals('evg', 'ppg', 'shg', 'g')).toBe('0.60 0.30 0.10 1.00');
     expect(tile('g').classList.contains('changed')).toBe(false);
     click(/Back/);
@@ -720,10 +959,10 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
       expect([valueOf('gwg', 1), valueOf('hat', 1)]).toEqual(['0.20', '0.10']);
       set('g', '4');
       expect(vals('g', 'gwg', 'hat')).toBe('4.00 0.00 0.00');
-      click('Restore Goals to 1.00');
+      restore('Restore Goals to 1.00');
       expect(vals('g', 'gwg', 'hat')).toBe('1.00 0.00 0.00');
-      click('Restore Game-Winning Goals to 0.20');
-      click('Restore Hat Tricks to 0.10');
+      restore('Restore Game-Winning Goals to 0.20');
+      restore('Restore Hat Tricks to 0.10');
       expect(vals('gwg', 'hat')).toBe('0.20 0.10');
       expect(box.state!.matchup.projections).toBeUndefined();
     });
@@ -738,7 +977,7 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
       expect(vals('gwg', 'hat')).toBe('0.15 0.05');
       set('g', '3.5');
       expect(vals('gwg', 'hat')).toBe('0.15 0.05');
-      click('Restore Hat Tricks to 0.10');
+      restore('Restore Hat Tricks to 0.10');
       expect(vals('hat')).toBe('0.10');
     });
 
@@ -749,8 +988,7 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
         for (const [cat, ok, over] of [['hat', hat, overHat], ['gwg', gwg, overGwg]] as const) {
           type(cat, over);
           expect(tile(cat).querySelector('.mpj-max')!.textContent).toBe(`Max ${ok}`);
-          expect(saveOff(cat)).toBe(true);
-          fireEvent.submit(tile(cat));
+          refused(box, `Maximum for this game is ${ok}.`);
           expect(stored(box)![cat]).toBeUndefined();
           fireEvent.change(tile(cat).querySelector('input')!, { target: { value: ok } });
           saveTile(cat);
@@ -771,17 +1009,17 @@ describe('the league decides what is edited (owner decisions 2026-12-23)', () =>
     });
 
     it('each game has its own limit, and the matchup counts the sum of the games', () => {
-      openLeague('g', 'gwg', 'hat');
+      const { box } = openLeague('g', 'gwg', 'hat');
       fireEvent.click(document.querySelectorAll('.mpj-game-head')[1]!);
       set('g', '6'); // one hat trick at most, not two
       set('g', '0.9', 1);
       type('hat', '1.5');
-      expect(saveOff('hat')).toBe(true);
+      refused(box, 'Hat Tricks, Mon, Mar 1 vs ZZZ: Maximum for this game is 1.');
       fireEvent.change(tile('hat').querySelector('input')!, { target: { value: '1' } });
       saveTile('hat');
       set('gwg', '1');
       type('hat', '0.5', 1); // total Goals 6.9 would allow it; this game does not
-      expect((within(tile('hat', 1)).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+      refused(box, 'Hat Tricks, Tue, Mar 2 vs ZZZ: Maximum for this game is 0.3.');
       fireEvent.change(tile('hat', 1).querySelector('input')!, { target: { value: '0.3' } });
       saveTile('hat', 1);
       set('gwg', '0.9', 1);
@@ -854,7 +1092,7 @@ describe('derived statistics', () => {
     expect(total('in')).toBe('10.5');
     expect(bd().textContent).toContain('1.50 × 1 + 4.00 = 5.5');
     click(AARON);
-    click('Restore Even-Strength Goals to 1.00');
+    restore('Restore Even-Strength Goals to 1.00');
     expect(valueOf('pts')).toBe('2.50');
   });
 });

@@ -520,22 +520,36 @@ export function projectedGames(team: TeamScoreInput, playerId: string, games: re
   });
 }
 
+/** `team` with some of one game's values set, or restored to the original (null), in place of the scenario's edits: what saving them would show. */
+export function withChanges(team: TeamScoreInput, playerId: string, changes: Readonly<Record<string, Readonly<Record<string, number | null>>>>): TeamScoreInput {
+  return {
+    ...team,
+    edited: (p, game, category) => {
+      const change = p === playerId ? changes[game]?.[category] : undefined;
+      return change === undefined ? team.edited?.(p, game, category) : change ?? undefined;
+    },
+  };
+}
+
 /**
- * What saving one value (null: restoring the original) writes. A change of Goals also writes the game's scored GWG and HAT when they no longer fit: lowered to the new limit as an edit of their own, so
- * the reduction is visible and can be restored, and never undone by raising Goals again. They are never raised.
+ * What saving one game's values (null: restoring the original) writes. A change of Goals also writes the game's scored GWG and HAT that no longer fit (a value typed for them stands: the page has checked it): lowered to the
+ * new limit as an edit of their own, so the reduction is visible and can be restored, and never undone by raising Goals again. They are never raised. The limit is that of the Goals all the changes
+ * leave together, never of a step on the way.
  */
-export function projectionWrites(team: TeamScoreInput, playerId: string, gameId: string, category: string, value: number | null): { category: string; value: number | null }[] {
-  const out = [{ category, value }];
+export function projectionWrites(team: TeamScoreInput, playerId: string, gameId: string, changes: Readonly<Record<string, number | null>>): { category: string; value: number | null }[] {
+  const out = Object.entries(changes).map(([category, value]) => ({ category, value }));
   const d = team.isDefenseman(playerId);
   const plan = editPlan(team.scored ?? [], d);
-  if (!plan.inputs.has(category) || !['g', 'evg', 'ppg', 'shg'].includes(category)) return out;
+  if (!['g', 'evg', 'ppg', 'shg'].some((c) => plan.inputs.has(c) && changes[c] !== undefined)) return out;
   const edited = (id: string) => team.edited?.(playerId, gameId, id);
+  const after = withChanges(team, playerId, { [gameId]: changes });
   const original = (id: string) => originalOf(team, playerId, id);
-  const goals = gameValue('g', plan, original, (id) => (id === category ? value ?? undefined : edited(id)), d) ?? original('g');
+  const goals = gameValue('g', plan, original, (id) => after.edited!(playerId, gameId, id), d) ?? original('g');
   for (const id of GOAL_CAPPED) {
-    if (!plan.inputs.has(id)) continue;
-    const own = edited(id) ?? original(id);
-    const before = gameValue(id, plan, original, edited, d) ?? original(id);
+    if (!plan.inputs.has(id) || typeof changes[id] === 'number') continue;
+    const restored = changes[id] === null;
+    const own = restored ? original(id) : edited(id) ?? original(id);
+    const before = restored ? own : gameValue(id, plan, original, edited, d) ?? original(id);
     if (own === null || before === null) continue;
     const next = Math.min(before, goalCap(id, goals)!);
     if (next < own - EPS) out.push({ category: id, value: next });

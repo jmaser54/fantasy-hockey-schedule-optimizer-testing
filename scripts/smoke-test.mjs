@@ -2977,11 +2977,33 @@ try {
           // 2026-12-23: statistics calculated from others (points, power-play points, and Goals / Assists when the league needs their even-strength, power-play and short-handed parts) are shown but never open; every other tile does.
           const der = await pg.evaluate(() => { const calc = new Set(['pts', 'ppp', 'shp', 'stpg', 'stpa', 'stp', 'def']); for (const [total, part] of [['g', 'evg'], ['a', 'eva']]) if (document.querySelector(`.mpj-game.open .mpj-tile[data-cat="${part}"]`)) calc.add(total); return [...document.querySelectorAll('.mpj-game.open .mpj-tile')].filter((t) => calc.has(t.dataset.cat) === !!t.querySelector('button')).map((t) => t.dataset.cat); });
           if (der.length) fail(`matchup projections ${w}px: wrong tiles can be edited: ${der}`);
-          const tile = pg.locator('.mpj-game.open .mpj-tile').first();
-          await tile.locator('.mpj-open').click();
+          const tile = pg.locator('.mpj-game.open .mpj-tile').first(), two = pg.locator('.mpj-game.open .mpj-tile:has(.mpj-open, input)').nth(1);
+          const put = async (t, v) => {
+            await t.locator('.mpj-open').click();
+            await t.locator('input').fill(v);
+          };
+          const commit = pg.locator('.mpj-commit');
+          if ((await pg.locator('.mpj-bar button').allInnerTexts()).join() !== '‹ Back,Reset Stat Adjustments,Save') fail(`matchup projections ${w}px: the action row is wrong`);
+          // 2026-12-25: one editor at a time, everything staged until the page's Save; what cannot be used is listed once under the header, and Save leads to the first problem.
+          await put(tile, 'abc');
+          await put(two, '');
+          if ((await pg.locator('.mpj input').count()) !== 1 || (await tile.locator('.mpj-value').innerText()) !== 'abc') fail(`matchup projections ${w}px: opening another editor did not close the first and keep its text`);
+          if (await pg.locator('.mpj-errors').count()) fail(`matchup projections ${w}px: values were called wrong before Save`);
+          await commit.click();
+          await pg.locator('.mpj-errors').waitFor({ timeout: 10_000 });
+          const wrong = await pg.locator('.mpj-errors li').allInnerTexts();
+          if (wrong.length !== 2 || !wrong[0].endsWith(': Enter a valid number.') || !wrong[1].endsWith(': Enter a value.') || (await pg.locator('.mpj-tile.invalid').count()) !== 2) fail(`matchup projections ${w}px: the validation summary is wrong ${JSON.stringify(wrong)}`);
+          if (!(await tile.locator('input').evaluate((e) => { const r = e.getBoundingClientRect(); return e === document.activeElement && r.top > 0 && r.bottom < innerHeight; }))) fail(`matchup projections ${w}px: Save did not lead to the first invalid value`);
+          if ((await store()).matchup.projections) fail(`matchup projections ${w}px: something was saved with invalid values staged`);
+          await overflow('the validation summary');
           await tile.locator('input').fill('40.25');
+          if ((await pg.locator('.mpj-errors li').count()) !== 1) fail(`matchup projections ${w}px: a corrected value is still listed`);
+          await two.locator('.mpj-restore').click();
+          if (await pg.locator('.mpj-errors, .mpj-tile.invalid').count()) fail(`matchup projections ${w}px: the summary stayed after everything was corrected`);
+          await pg.locator('.mpj-back').click();
+          await pg.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
           await overflow('matchup projections, editing');
-          await tile.getByRole('button', { name: 'Save', exact: true }).click();
+          await commit.click();
           if ((await tile.locator('.mpj-value').innerText()) !== '40.25') fail(`matchup projections ${w}px: the saved value is not shown`);
           await pg.locator('.mpj-back').click();
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
@@ -2992,14 +3014,13 @@ try {
           await pg.reload({ waitUntil: 'domcontentloaded' });
           await pg.locator('#mp-breakdown .pp-in .mp-open').first().waitFor({ timeout: 60_000 });
           if ((await total()) !== now) fail(`matchup projections ${w}px: the edit was not kept after a reload`);
-          await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
-          // Reset All (2026-12-24): top right of the header, asks first; Cancel keeps the edit, confirming removes every edit and is then off.
-          {
-            const all = pg.locator('.mpj-head').getByRole('button', { name: 'Reset All', exact: true });
+          // The two resets (2026-12-25): one player's on his own page, everyone's in the Category Breakdown header. Each asks first; Cancel keeps the edit, confirming removes edits only and turns the button off.
+          const player = await pg.locator('#mp-breakdown .pp-in .mp-skater').first().locator('.name-link').innerText();
+          for (const [own, name, title] of [[true, 'Reset Stat Adjustments', `Reset ${player}’s Stat Adjustments?`], [false, 'Reset All Stat Adjustments', 'Reset All Manual Stat Adjustments?']]) {
+            if (own) await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
+            const all = pg.getByRole('button', { name, exact: true });
             await all.waitFor({ timeout: 30_000 });
-            const at = await all.evaluate((b) => { const r = b.getBoundingClientRect(), h = b.closest('.mpj-head').getBoundingClientRect(), t = document.getElementById('mpj-title').getBoundingClientRect(); return { right: Math.abs(h.right - r.right), sameRow: t.top < r.bottom && t.bottom > r.top && t.right <= r.left, high: r.top - h.top }; });
-            if (at.right > 1 || !at.sameRow || at.high > 1) fail(`matchup projections ${w}px: Reset All is not at the top right of the header ${JSON.stringify(at)}`);
-            const ask = pg.getByRole('alertdialog', { name: 'Reset All Manual Corrections?' });
+            const ask = pg.getByRole('alertdialog', { name: title });
             const edited = JSON.stringify((await store()).matchup.projections);
             // A reload may store the same data in another key order, so this comparison ignores the order.
             const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : Array.isArray(v) ? v.map(sorted) : v);
@@ -3007,25 +3028,34 @@ try {
             const prior = others(await store());
             await all.click();
             await ask.waitFor({ timeout: 10_000 });
-            await overflow('the Reset All confirmation');
+            await overflow(`the ${name} confirmation`);
             await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
             await ask.waitFor({ state: 'detached', timeout: 10_000 });
-            if (JSON.stringify((await store()).matchup.projections) !== edited || !(await pg.locator('.mpj-restore').count())) fail(`matchup projections ${w}px: Cancel did not keep the edits`);
+            if (JSON.stringify((await store()).matchup.projections) !== edited) fail(`matchup projections ${w}px: Cancel did not keep the edits`);
             await all.click();
-            await ask.getByRole('button', { name: 'Reset All', exact: true }).click();
-            await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: Reset All left edits saved`);
-            if (!(await all.isDisabled()) || (await pg.locator('.mpj-restore').count())) fail(`matchup projections ${w}px: Reset All left an edit on screen`);
-            if (others(await store()) !== prior) fail(`matchup projections ${w}px: Reset All changed something other than the edits`);
-            await tile.locator('.mpj-open').click(); // edit again, for the single Restore below
-            await tile.locator('input').fill('40.25');
-            await tile.getByRole('button', { name: 'Save', exact: true }).click();
+            await ask.getByRole('button', { name: 'Reset', exact: true }).click();
+            await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: ${name} left edits saved`);
+            if (!(await all.isDisabled()) || (await pg.locator('.mpj-restore').count())) fail(`matchup projections ${w}px: ${name} left an edit on screen`);
+            if (others(await store()) !== prior) fail(`matchup projections ${w}px: ${name} changed something other than the edits`);
+            if (own) {
+              await put(tile, '40.25'); // edit again, for the reset of everyone
+              await commit.click();
+              await pg.locator('.mpj-back').click();
+              await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
+              await until(async () => !!(await store()).matchup.projections, `matchup projections ${w}px: the second edit was not saved`);
+            }
           }
+          if ((await total()) !== was) fail(`matchup projections ${w}px: the resets did not bring the original total back`);
+          await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
+          await put(tile, '40.25');
+          await commit.click();
           await pg.locator('.mpj-restore').first().click();
+          await commit.click();
           await pg.locator('.mpj-back').click();
           await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
           if ((await total()) !== was) fail(`matchup projections ${w}px: Restore did not bring the original total back`);
           await until(async () => !(await store()).matchup.projections, `matchup projections ${w}px: the restored edit is still saved`);
-          // Individual Player Adjustments (PP-002, 2026-12-24): one button as wide as the timeframe selector opens a page of its own; choices are staged until Save, stored for that player alone, kept after a reload, and reset after a confirmation.
+          // Individual Player Production Rates (PP-002, 2026-12-24): one button as wide as the timeframe selector opens a page of its own; choices are staged until Save, stored for that player alone, kept after a reload, and reset after a confirmation.
           {
             const first = () => pg.locator('#mp-breakdown .pp-in .mp-skater').first();
             const box = await first().evaluate((li) => { li.scrollIntoView({ block: 'center' }); const p = li.querySelector('.mp-open').getBoundingClientRect(); return { height: li.getBoundingClientRect().height, target: [p.width, p.height], icon: li.querySelector('.mp-open svg').getBoundingClientRect().width, hit: !!document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2)?.closest('.mp-open') }; });
@@ -3035,7 +3065,7 @@ try {
             const id = await first().locator('.mp-open').getAttribute('data-projections');
             const others = () => pg.locator('#mp-breakdown .mp-skater').evaluateAll((l, x) => l.filter((li) => li.querySelector('.mp-open').dataset.projections !== x).map((li) => li.textContent).sort().join('|'), id);
             const were = await others(), stored = await store();
-            const way = pg.getByRole('button', { name: 'Individual Player Adjustments', exact: true });
+            const way = pg.getByRole('button', { name: 'Set Player Production Rates', exact: true });
             const fit = await pg.evaluate(() => { const [a, b] = ['.mp-rate .impact-window', '.mp-adjust'].map((q) => document.querySelector(q).getBoundingClientRect()); return Math.abs(a.left - b.left) < 1 && Math.abs(a.width - b.width) < 1 && b.top >= a.bottom && b.top - a.bottom < 16; });
             if (!fit) fail(`player adjustments ${w}px: the button does not line up under the timeframe selector`);
             const open = async () => {
@@ -3043,13 +3073,13 @@ try {
               await pg.locator('.ipa').waitFor({ timeout: 10_000 });
             };
             const mine = pg.locator(`.ipa-team[data-side="in"] [data-player="${id}"] select`);
-            const save = pg.locator('.ipa-save');
+            const save = pg.locator('.mpj-commit');
             const reset = pg.getByRole('button', { name: 'Reset Player Production Rates', exact: true });
             const back = pg.locator('.ipa .mpj-back');
             const ask = pg.getByRole('alertdialog');
             const home = () => pg.locator('#mp-breakdown').waitFor({ timeout: 60_000 });
             await open();
-            if ((await pg.locator('.ipa-bar button').allInnerTexts()).join() !== '‹ Back,Reset Player Production Rates,Save') fail(`player adjustments ${w}px: the action row is wrong`);
+            if ((await pg.locator('.mpj-bar button').allInnerTexts()).join() !== '‹ Back,Reset Player Production Rates,Save') fail(`player adjustments ${w}px: the action row is wrong`);
             if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
             const teams = pg.locator('.ipa-teams button');
             const names = await teams.allInnerTexts();
@@ -3062,11 +3092,11 @@ try {
               if ((await tall()) !== height || height > 50) fail(`player adjustments ${w}px: ${option} makes the player's row ${await tall()}px high (it was ${height}px)`);
               const spill = await row.locator('.ipa-rate').evaluate((e) => { const b = e.getBoundingClientRect(); return [...e.querySelectorAll('input')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.top < b.top || r.bottom > b.bottom; }).length; });
               if (spill) fail(`player adjustments ${w}px: ${option} has inputs outside its dropdown`);
-              await overflow(`Individual Player Adjustments, ${option}`);
+              await overflow(`Individual Player Production Rates, ${option}`);
             }
             await teams.nth(1).click(); // the other team, and back: the choice is still staged
             if (await row.count()) fail(`player adjustments ${w}px: the switch did not change the team`);
-            await overflow('the opponent on Individual Player Adjustments');
+            await overflow('the opponent on Individual Player Production Rates');
             await teams.nth(0).click();
             if ((await mine.inputValue()) !== 'last-season') fail(`player adjustments ${w}px: switching teams lost a staged choice`);
             if ((await store()).matchup.playerRates) fail(`player adjustments ${w}px: a choice was kept before Save`);
@@ -3109,13 +3139,14 @@ try {
             const t = pg.locator('.mpj-game.open .mpj-tile').first();
             await t.locator('.mpj-open').click();
             await t.locator('input').fill('30.5');
-            await t.getByRole('button', { name: 'Save', exact: true }).click();
+            await commit.click();
             await pg.locator('.mpj-back').click();
             await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
             await until(async () => !!(await store()).matchup.projections, `matchup projections ${w}px: a bench player's edit was not saved`);
             if ((await total()) !== was || rest(await store()) !== rest(before)) fail(`matchup projections ${w}px: editing a player outside the lineup changed a total, a lineup or a roster`);
             await bench.first().click();
             await pg.locator('.mpj-restore').first().click();
+            await commit.click();
             await pg.locator('.mpj-back').click();
             await pg.locator('#mp-breakdown').waitFor({ timeout: 10_000 });
           }

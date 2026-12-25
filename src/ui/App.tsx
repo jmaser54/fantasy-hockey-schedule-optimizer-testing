@@ -151,7 +151,7 @@ export function App() {
     document.title = pageTitle(about ? 'About' : ALL_TABS.find((t) => t.id === tab)!.label);
   }, [about, tab]);
 
-  // League Settings and Individual Player Adjustments register a check here while they have unsaved edits; leaving asks first.
+  // League Settings and Individual Player Production Rates register a check here while they have unsaved edits; leaving asks first.
   const leaveGuard = useRef<(() => boolean) | null>(null);
   // An import that left a roster over the league's limit: the roster page cannot be left until the ordinary Drop / Move to IR controls make it fit (`src/domain/rosterResolve.ts`).
   const lockRef = useRef<Blocked | null>(null);

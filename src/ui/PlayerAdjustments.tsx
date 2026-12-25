@@ -1,5 +1,5 @@
 /**
- * Individual Player Adjustments (owner request 2026-12-24; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Player timeframes"): every skater of the matchup with the production timeframe his projections use,
+ * Individual Player Production Rates (owner request 2026-12-24; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Player timeframes"): every skater of the matchup with the production timeframe his projections use,
  * the matchup's or one of his own. A page of its own, built on the Player Stat Corrections page (MatchupProjections.tsx, `.mpj`; docs/APPROVED_UI_DESIGN_PATTERNS.md); it replaces the results until Back.
  *
  * Changes are staged here and written only by Save. Reset asks first, then acts at once. Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
@@ -11,6 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { PlayerRateControl } from './PlayerRateControl.tsx';
 import type { RateInfo } from './TradeImpact.tsx';
+import { useLeaveGuard, type LeaveGuard } from './useLeaveGuard.ts';
 
 type Side = 'in' | 'out';
 export interface AdjustedPlayer {
@@ -26,9 +27,6 @@ export interface RateChange {
   /** Null: inherits the matchup's again. */
   rate: SavedRate | null;
 }
-/** The app asks this before it leaves the page some other way (another tab); false means stay. */
-export type LeaveGuard = React.MutableRefObject<(() => boolean) | null>;
-
 /** Shown before leaving with unsaved changes, by Back and by the check for another tab (owner's wording, 2026-12-24). */
 const UNSAVED = 'Your player production rate adjustments have not been saved.';
 
@@ -76,30 +74,16 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
     setStaged({});
   };
 
-  // Another tab or a refresh asks too, exactly as League Settings does with unsaved edits.
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = () => globalThis.confirm(`${UNSAVED}\n\nLeave without saving?`);
-    const onUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    if (leaveGuard) leaveGuard.current = guard;
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      if (leaveGuard) leaveGuard.current = null;
-      window.removeEventListener('beforeunload', onUnload);
-    };
-  }, [dirty, leaveGuard]);
+  useLeaveGuard(dirty, UNSAVED, leaveGuard);
 
   return (
     <section className="mpj ipa" aria-labelledby="ipa-title">
-      <div className="ipa-bar">
+      <div className="mpj-bar">
         <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking('leave') : onBack())}><span aria-hidden="true">‹</span> Back</button>
         <button ref={resetBtn} type="button" className="btn small mpj-reset mp-soft" aria-haspopup="dialog" disabled={!resettable} title={resettable ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('reset')}>Reset Player Production Rates</button>
         <button
           type="button"
-          className="btn small primary ipa-save"
+          className="btn small primary mpj-commit"
           disabled={!dirty}
           onClick={() => {
             save();
@@ -110,7 +94,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
         </button>
       </div>
       <header className="ipa-head">
-        <h2 id="ipa-title" className="mpj-player" ref={heading} tabIndex={-1}>Individual Player Adjustments</h2>
+        <h2 id="ipa-title" className="mpj-player" ref={heading} tabIndex={-1}>Individual Player Production Rates</h2>
         <div className="mpj-context">Choose a production rate timeframe to apply to all projected statistics for the selected player.</div>
       </header>
       <div className="segmented ipa-teams" role="group" aria-label="Team">
@@ -131,7 +115,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
       {asking === 'reset' && (
         <ConfirmDialog
           title="Reset Player Production Rates?"
-          message="All individual player production rate timeframes in the current matchup, including any unsaved changes, will be reset to Matchup default. The overall matchup timeframe and your manual corrections will remain unchanged."
+          message="All player production rates will return to Matchup default."
           actions={[
             { label: 'Cancel', run: () => { setAsking(null); resetBtn.current?.focus({ preventScroll: true }); } },
             { label: 'Reset', look: 'danger', run: () => { onReset(); setStaged({}); setAsking(null); heading.current?.focus({ preventScroll: true }); } },

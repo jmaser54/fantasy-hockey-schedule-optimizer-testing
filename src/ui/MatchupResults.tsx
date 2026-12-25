@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatRange, formatShort } from '../domain/dates.ts';
 import { simTeamDays } from '../domain/matchupSim.ts';
-import { buildScoreboard, byContribution, goalieParts, playerContributions, projectedGames, projectionWrites, rosterProjectedGames, type CategoryShare, type GoalieLine, type PlayerContribution, type RosterGame, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
+import { buildScoreboard, byContribution, goalieParts, playerContributions, projectedGames, projectionWrites, withChanges, rosterProjectedGames, type CategoryShare, type GoalieLine, type PlayerContribution, type RosterGame, type Scoreboard, type TeamCategory, type TeamScoreInput } from '../domain/matchupScore.ts';
 import { membersOn, type TeamDay } from '../domain/matchupLineup.ts';
 import { expandSeats } from '../domain/optimizer.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
@@ -23,7 +23,9 @@ import { buildTeamModel } from './matchupScope.ts';
 import { MatchupProjections } from './MatchupProjections.tsx';
 import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
-import { PlayerAdjustments, type AdjustedPlayer, type LeaveGuard } from './PlayerAdjustments.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { PlayerAdjustments, type AdjustedPlayer } from './PlayerAdjustments.tsx';
+import type { LeaveGuard } from './useLeaveGuard.ts';
 import { usePlayerRates, useRateInfo } from './useRateInfo.ts';
 
 const fmt = (id: string, kind: 'count' | 'average', x: number | null, mode: 'rate' | 'total' = 'total') => (x === null ? 'n/a' : kind === 'average' ? formatValue(id, x, 'rate') : formatValue(id, x, mode));
@@ -142,7 +144,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
     return matchupOwner({ draftId: draft })!;
   };
   const openProjections = (id: string, side: 'in' | 'out') => setEditing({ owner: ownerNow(), id, side, scrollY: window.scrollY });
-  // Individual Player Adjustments, opened under the same ownership rule.
+  // Individual Player Production Rates, opened under the same ownership rule.
   const [adjustingRaw, setAdjusting] = useState<{ owner: string; scrollY: number } | null>(null);
   const adjusting = adjustingRaw && adjustingRaw.owner === owner ? adjustingRaw : null;
   const adjusted = useRef<{ scrollY: number } | null>(null);
@@ -199,6 +201,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
   }
   if (editor) {
     const pl = resolve(editor.id);
+    const team = calc && (editor.side === 'in' ? calc.me : calc.opponent);
+    const his = calc?.gamesOf[editor.side].get(editor.id) ?? [];
     const saved = state.matchup.scenarioId ? state.matchupScenarios.find((x) => x.id === state.matchup.scenarioId)?.name : undefined;
     return (
       <div className="stack mp-results">
@@ -207,14 +211,15 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           player={pl?.name ?? editor.id}
           context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${editor.side === 'in' ? `You vs ${oppName}` : `${oppName} vs You`}`}
           scenario={`${formatRange(sim.period.start, sim.period.end)} · ${saved ?? 'Unsaved matchup'}`}
-          games={calc && projectedGames(editor.side === 'in' ? calc.me : calc.opponent, editor.id, calc.gamesOf[editor.side].get(editor.id) ?? [])}
+          games={calc && projectedGames(team!, editor.id, his)}
+          preview={(changes) => projectedGames(withChanges(team!, editor.id, changes), editor.id, his)}
           opponentOf={(g) => (pl && teamOnDate(pl, g.date) === g.game.away ? `@ ${g.game.home}` : `vs ${g.game.away}`)}
-          onSave={(gameId, category, value) => {
-            // One save can write more than one value: lowering Goals also lowers the game's GWG and hat tricks that no longer fit.
-            const writes = calc ? projectionWrites(editor.side === 'in' ? calc.me : calc.opponent, editor.id, gameId, category, value) : [];
-            for (const w of writes) dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, ...w });
+          onSave={(changes) => {
+            // A game can write more than was typed: lowering Goals also lowers its GWG and hat tricks that no longer fit.
+            for (const [gameId, values] of Object.entries(changes)) for (const w of projectionWrites(team!, editor.id, gameId, values)) dispatch({ type: 'matchupSetProjection', owner: editor.owner, playerId: editor.id, gameId, ...w });
           }}
-          onResetAll={hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner: editor.owner }) : null}
+          onReset={edits?.[editor.id] && hasProjectionEdits({ [editor.id]: edits[editor.id]! }) ? () => dispatch({ type: 'matchupResetProjections', owner: editor.owner, playerId: editor.id }) : null}
+          leaveGuard={leaveGuard}
           onBack={() => {
             returning.current = editor;
             setEditing(null);
@@ -245,7 +250,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <h3>Projected Production Rate</h3>
             <div className="mp-rate">
               <ProductionControls rate={rate} onBasis={(basis) => setChoice({ ...choice, basis })} onCustomDays={(customDays) => setChoice({ ...choice, customDays })} onRange={(from, to) => setChoice({ ...choice, from, to })} />
-              <button ref={adjustBtn} type="button" className="btn mp-adjust mp-soft" onClick={() => setAdjusting({ owner: ownerNow(), scrollY: window.scrollY })}>Individual Player Adjustments</button>
+              <button ref={adjustBtn} type="button" className="btn mp-adjust mp-soft" onClick={() => setAdjusting({ owner: ownerNow(), scrollY: window.scrollY })}>Set Player Production Rates</button>
             </div>
           </div>
           <div className="tl-card-head">
@@ -277,7 +282,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} myName={myName} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} myName={myName} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} onReset={owner && hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner }) : null} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
@@ -375,11 +380,38 @@ function EditButton({ id, name, onEdit }: { id: string; name: string; onEdit: ()
   );
 }
 
+/** The section's title, with the reset of every manual stat adjustment in the matchup (one player's is on his own page). */
+function BreakdownHead({ onReset }: { onReset: (() => void) | null }) {
+  const [asking, setAsking] = useState(false);
+  const title = useRef<HTMLHeadingElement | null>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const close = (to: HTMLElement | null) => {
+    setAsking(false);
+    to?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="tl-card-head mp-bd-head">
+      <h3 ref={title} tabIndex={-1}>Category Breakdown</h3>
+      <button ref={button} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onReset} title={onReset ? undefined : 'No manual stat adjustments in this matchup'} onClick={() => setAsking(true)}>Reset All Stat Adjustments</button>
+      {asking && (
+        <ConfirmDialog
+          title="Reset All Manual Stat Adjustments?"
+          message="All manual stat changes in this matchup will be cleared."
+          actions={[
+            { label: 'Cancel', run: () => close(button.current) },
+            { label: 'Reset', look: 'danger', run: () => { onReset?.(); close(title.current); } }, // the button is off once nothing is left to reset
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * Category Breakdown: each team's players in the category picked on the scoreboard (the first one until then). Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, gamesOf, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; myName: string; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, gamesOf, onOpenPlayer, onReset, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; myName: string; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; /** Removes every player's manual stat adjustments in the matchup; null while there are none. */ onReset: (() => void) | null; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
@@ -487,9 +519,7 @@ function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, g
   };
   return (
     <section className="tl-card tl-production" ref={sectionRef} id="mp-breakdown">
-      <div className="tl-card-head">
-        <h3>Category Breakdown</h3>
-      </div>
+      <BreakdownHead onReset={onReset} />
       {goalie ? (
         <>
           <div className="small muted impact-basis mp-basis">

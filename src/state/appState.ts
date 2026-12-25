@@ -213,8 +213,8 @@ export type Action =
   /** Manual projected-stat edits (PP-001, projectionEdits.ts). `matchupDraft` gives an unsaved matchup its identity (nothing if it has one). `matchupSetProjection` sets one player / game / category value, or removes it (null: the original projection), only when `owner` is still the working matchup. */
   | { type: 'matchupDraft'; id: string }
   | { type: 'matchupSetProjection'; owner: string; playerId: string; gameId: string; category: string; value: number | null }
-  /** `matchupResetProjections` removes every manual projection edit of the working matchup (both teams), same ownership rule; everything else in it stays. */
-  | { type: 'matchupResetProjections'; owner: string }
+  /** `matchupResetProjections` removes every manual projection edit of the working matchup (both teams), or with `playerId` that player's only; same ownership rule; everything else in it stays. */
+  | { type: 'matchupResetProjections'; owner: string; playerId?: string }
   /** One player's own production timeframe in the working matchup (PP-002, playerRates.ts), or null to inherit the matchup's again. Same ownership rule; never touches a projection edit. */
   | { type: 'matchupSetPlayerRate'; owner: string; team: TeamKey; playerId: string; rate: SavedRate | null }
   /** Every player's own timeframe in the working matchup removed (both teams), same ownership rule: all inherit the matchup's again. Everything else in it stays. */
@@ -643,8 +643,11 @@ export function baseReducer(state: AppState, action: Action): AppState {
     }
     case 'matchupResetProjections': {
       if (action.owner !== matchupOwner(state.matchup) || !state.matchup.projections) return state;
-      const { projections: _all, ...matchup } = state.matchup;
-      return { ...state, matchup };
+      const { projections: all, ...matchup } = state.matchup;
+      if (action.playerId === undefined) return { ...state, matchup };
+      if (!Object.hasOwn(all, action.playerId)) return state;
+      const { [action.playerId]: _his, ...projections } = all;
+      return { ...state, matchup: Object.keys(projections).length ? { ...matchup, projections } : matchup };
     }
     case 'matchupSetPlayerRate': {
       const rate = action.rate && (loadSavedRate(action.rate) ?? null);
