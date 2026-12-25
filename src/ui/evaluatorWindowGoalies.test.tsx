@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLogFile, GameLogRow, SkaterStatLine, SkaterStatsFile } from '../data/format.ts';
 import { GAMELOG_GOALIE_VALUES } from '../data/format.ts';
 import type { GoalieCategory } from '../domain/scoring.ts';
 import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
-import { Host, seeded } from './simHarness.tsx';
+import { Host, seeded, shownTable } from './simHarness.tsx';
 import { EvaluatorView, type EvaluatorPage } from './Evaluator.tsx';
 import { resetGameLogCache } from './gameLogs.ts';
 import { resetFilterSession } from './FiltersPanel.tsx';
@@ -96,7 +96,7 @@ const goPosition = (label: string) => {
 };
 /** A player's row as { header: cell text }, found by the table's own header row (the first columns differ between tables). */
 const rowOf = (name: string): Record<string, string> => {
-  const row = screen.getByText(name).closest('tr') as HTMLElement;
+  const row = within(shownTable()).getByText(name).closest('tr') as HTMLElement;
   const heads = Array.from((row.closest('table') as HTMLElement).querySelectorAll('thead th')).map((h) => h.textContent?.trim() ?? '');
   const cells = Array.from(row.querySelectorAll('th,td')).map((c) => c.textContent?.trim() ?? '');
   return Object.fromEntries(heads.map((h, i) => [h, cells[i] ?? '']));

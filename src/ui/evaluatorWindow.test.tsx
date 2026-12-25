@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLogFile, GameLogRow, SkaterStatLine, SkaterStatsFile } from '../data/format.ts';
 import { HISTORICAL_SEASONS } from '../data/format.ts';
 import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
-import { Host, seeded } from './simHarness.tsx';
+import { Host, seeded, shownTable } from './simHarness.tsx';
 import { EvaluatorView, type EvaluatorPage } from './Evaluator.tsx';
 import { resetGameLogCache } from './gameLogs.ts';
 import { resetFilterSession } from './FiltersPanel.tsx';
@@ -69,7 +69,7 @@ const mount = (page: EvaluatorPage) => render(<Host initial={seeded()} box={{}}>
 const pickSeason = (v: string) => fireEvent.change(screen.getByLabelText('Season'), { target: { value: v } });
 /** The GP cell of a player's row, found by the GP header's position (the two tables lay their first columns out differently). */
 const gpOf = (name: string): string => {
-  const row = screen.getByText(name).closest('tr') as HTMLElement;
+  const row = within(shownTable()).getByText(name).closest('tr') as HTMLElement;
   const heads = Array.from((row.closest('table') as HTMLElement).querySelectorAll('thead th'));
   const at = heads.findIndex((h) => h.textContent?.trim().startsWith('GP'));
   return (row.querySelectorAll('th,td')[at] as HTMLElement).textContent ?? '';
@@ -185,6 +185,17 @@ describe('statistical conditions follow the selected season or window (2026-12-1
     await waitFor(() => expect(gpOf('Aaron Able')).toBe('3'));
     expect(screen.queryByText('Bruno Baker')).toBeNull();
     expect(loadEvaluatorPrefs().minGamesPlayed).toBe(10); // the old saved setting is left alone, only no longer read
+  });
+
+  it('the hidden column-width copy of Player Rankings repeats names; a row is still read from the shown table', async () => {
+    mount('rankings');
+    await screen.findByLabelText('Season');
+    await waitFor(() => expect(document.querySelector('.sh-cap')).not.toBeNull());
+    const copy = document.querySelector('.sh-cap')!;
+    expect(copy.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getAllByText('Bruno Baker')).toHaveLength(2);
+    expect(within(shownTable()).getAllByText('Bruno Baker')).toHaveLength(1);
+    expect(gpOf('Bruno Baker')).toBe('12');
   });
 });
 

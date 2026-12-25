@@ -35,6 +35,16 @@ export function seeded(extra?: (s: AppState) => AppState): AppState {
   return extra ? extra(s) : s;
 }
 
+/**
+ * The table the user sees on a sticky-header page (StickyHeadTable). Player Rankings also renders a hidden copy of its widest rows 300ms after it shows (`.sh-cap`, to fix the column widths),
+ * so a player's name can be in the document twice: a lookup over the whole page then passes or fails with the speed of the machine. Look rows up in here instead.
+ */
+export function shownTable(): HTMLTableElement {
+  const tables = document.querySelectorAll<HTMLTableElement>('.sh-scroll > table');
+  if (tables.length !== 1) throw new Error(`expected one shown table, found ${tables.length}`);
+  return tables[0]!;
+}
+
 export interface HarnessBox {
   state: AppState;
   dispatch: (a: Action) => void;
