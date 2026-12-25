@@ -3014,7 +3014,7 @@ try {
           await pg.reload({ waitUntil: 'domcontentloaded' });
           await pg.locator('#mp-breakdown .pp-in .mp-open').first().waitFor({ timeout: 60_000 });
           if ((await total()) !== now) fail(`matchup projections ${w}px: the edit was not kept after a reload`);
-          // The two resets (2026-12-25): one player's on his own page, everyone's in the Category Breakdown header. Each asks first; Cancel keeps the edit, confirming removes edits only and turns the button off.
+          // The two resets (2026-12-25): one player's on his own page, everyone's in the row above the production rate (2026-12-26). Each asks first; Cancel keeps the edit, confirming removes edits only and turns the button off.
           const player = await pg.locator('#mp-breakdown .pp-in .mp-skater').first().locator('.name-link').innerText();
           for (const [own, name, title] of [[true, 'Reset Stat Adjustments', `Reset ${player}’s Stat Adjustments?`], [false, 'Reset All Stat Adjustments', 'Reset All Manual Stat Adjustments?']]) {
             if (own) await pg.locator('#mp-breakdown .pp-in .mp-open').first().click();
@@ -3075,11 +3075,14 @@ try {
             const mine = pg.locator(`.ipa-team[data-side="in"] [data-player="${id}"] select`);
             const save = pg.locator('.mpj-commit');
             const reset = pg.getByRole('button', { name: 'Reset Player Production Rates', exact: true });
+            // The matchup's two resets (2026-12-26): one row directly above the production rate, rates left, stats right, whole labels.
+            const pair = await pg.evaluate(() => { const b = [...document.querySelectorAll('.mp-resets button')], r = b.map((e) => e.getBoundingClientRect()), row = document.querySelector('.mp-resets'); return { text: b.map((e) => e.textContent).join(), above: row.nextElementSibling?.querySelector('h3')?.textContent, side: r[0].top === r[1].top && r[0].right < r[1].left && r[1].right <= row.getBoundingClientRect().right + 1, cut: b.some((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight), font: parseFloat(getComputedStyle(b[0]).fontSize) }; });
+            if (pair.text !== 'Reset Player Production Rates,Reset All Stat Adjustments' || pair.above !== 'Projected Production Rate' || !pair.side || pair.cut || pair.font < 13) fail(`player adjustments ${w}px: the reset row is wrong ${JSON.stringify(pair)}`);
             const back = pg.locator('.ipa .mpj-back');
             const ask = pg.getByRole('alertdialog');
             const home = () => pg.locator('#mp-breakdown').waitFor({ timeout: 60_000 });
             await open();
-            if ((await pg.locator('.mpj-bar button').allInnerTexts()).join() !== '‹ Back,Reset Player Production Rates,Save') fail(`player adjustments ${w}px: the action row is wrong`);
+            if ((await pg.locator('.mpj-bar button').allInnerTexts()).join() !== '‹ Back,Save') fail(`player adjustments ${w}px: the action row is wrong`);
             if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
             const teams = pg.locator('.ipa-teams button');
             const names = await teams.allInnerTexts();
@@ -3119,6 +3122,9 @@ try {
             await home();
             await open();
             if ((await mine.inputValue()) !== 'last-season') fail(`player adjustments ${w}px: it was not kept after a reload`);
+            if (await reset.count()) fail(`player adjustments ${w}px: the reset of every player is back on this page`);
+            await back.click();
+            await home();
             await reset.click();
             await overflow('the reset dialog');
             await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -3126,8 +3132,6 @@ try {
             await reset.click();
             await ask.getByRole('button', { name: 'Reset', exact: true }).click();
             await until(async () => !(await store()).matchup.playerRates, `player adjustments ${w}px: the reset left a record`);
-            await back.click();
-            await home();
             if ((await total()) !== was || (await others()) !== were) fail(`player adjustments ${w}px: the matchup's figures did not come back`);
             console.log(`player adjustments ${w}px OK: staged, discarded, saved for one player, kept after reload, reset`);
           }

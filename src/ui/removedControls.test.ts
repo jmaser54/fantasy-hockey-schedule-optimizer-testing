@@ -31,6 +31,10 @@ describe('removed controls stay removed', () => {
       expect(src(`src/ui/${f}`), f).not.toMatch(/Individual Player Adjustments|Reset All Manual Corrections|>Reset All</);
     }
   });
+  it('the resets of the whole matchup are on the results page only: none on the production rates page or in the Category Breakdown heading (2026-12-26)', () => {
+    expect(src('src/ui/PlayerAdjustments.tsx')).not.toMatch(/Reset Player Production Rates|onReset/);
+    expect(src('src/ui/MatchupResults.tsx') + src('src/styles.css')).not.toMatch(/BreakdownHead|mp-bd-head/);
+  });
   it('scoreboard labels and numbers have no underline, and the calculation they lead to no outline (2026-12-24)', () => {
     const css = src('src/styles.css');
     expect(css).not.toContain('mp-target');

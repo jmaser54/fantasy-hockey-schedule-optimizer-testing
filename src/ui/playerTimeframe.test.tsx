@@ -186,8 +186,9 @@ const pick = async (name: string, option: string) => {
 const DEFAULT = 'Matchup default';
 const RESET = 'Reset Player Production Rates';
 const ask = () => screen.queryByRole('alertdialog');
+/** On the main page. */
 const resetAll = async () => {
-  await click(RESET, page());
+  await click(RESET);
   await click('Reset', ask()!);
 };
 const tile = (cat: string, game: number) => document.querySelectorAll<HTMLElement>('.mpj-game')[game]!.querySelector<HTMLElement>(`.mpj-tile[data-cat="${cat}"]`)!;
@@ -327,9 +328,7 @@ describe('the player timeframe in Matchup Projections', () => {
     await pick('Aaron Able', 'Season');
     await pick('Aaron Able', 'Last Season');
     expect(JSON.stringify(box.state!.matchup.projections)).toBe(edits);
-    await adjust();
     await resetAll();
-    await back();
     expect(line('Aaron Able')).toBe('1.50 × 1 + 1.20 = 2.7'); // inheriting Last 30 Days again, the edit kept
     expect(JSON.stringify(box.state!.matchup.projections)).toBe(edits);
     await pick('Aaron Able', 'Last Season');
@@ -388,8 +387,8 @@ describe('the player timeframe in Matchup Projections', () => {
     await pick('Aaron Able', 'Last Season');
     act(() => box.dispatch!(save('A')));
     act(() => box.dispatch!(save('B')));
-    await adjust();
     await resetAll();
+    await adjust();
     act(() => box.dispatch!(resave));
     act(() => box.dispatch!(open('A')));
     await settle();
@@ -426,7 +425,6 @@ describe('Individual Player Production Rates', () => {
   const UNSAVED = 'Your player production rate adjustments have not been saved.';
   const save_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: 'Save' });
   const start = () => run(base(), { type: 'matchupDraft', id: 'd1' });
-  const reset_ = () => within(page()).getByRole<HTMLButtonElement>('button', { name: RESET });
 
   it('opens from one button directly under the matchup\'s selector, with nothing else added there, and is a page of its own', async () => {
     await mount();
@@ -435,8 +433,8 @@ describe('Individual Player Production Rates', () => {
     expect(top().textContent).not.toMatch(/Choose a production rate|Reset Player|Adjust Players/);
     await adjust();
     expect([bd(), document.querySelector('.tcs-table'), screen.queryByRole('dialog')]).toEqual([null, null, null]);
-    // The action row: the reference page's Back, then the reset directly left of Save. Title and description under it.
-    expect([...page().querySelector('.mpj-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], [RESET, 'btn small mpj-reset mp-soft'], ['Save', 'btn small primary mpj-commit']]);
+    // The action row: the reference page's Back, then Save; no reset (2026-12-26). Title and description under it.
+    expect([...page().querySelector('.mpj-bar')!.children].map((b) => [b.textContent, b.className])).toEqual([['‹ Back', 'mpj-back'], ['Save', 'btn small primary mpj-commit']]);
     expect(page().querySelector('.ipa-head')!.textContent).toBe('Individual Player Production RatesChoose a production rate timeframe to apply to all projected statistics for the selected player.');
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Individual Player Production Rates' }));
     const ids = (side: 'in' | 'out') => {
@@ -454,7 +452,7 @@ describe('Individual Player Production Rates', () => {
     await editor('Aaron Able', () => set('g', '1.2', 1));
     const before = box.state!;
     await adjust();
-    expect([save_().disabled, reset_().disabled]).toEqual([true, true]);
+    expect(save_().disabled).toBe(true);
     stage('Aaron Able', 'Last Season');
     stage('Xavier Xu', 'Season');
     expect([save_().disabled, box.state!.matchup.playerRates]).toEqual([false, undefined]);
@@ -514,43 +512,76 @@ describe('Individual Player Production Rates', () => {
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true);
   });
 
-  it('Reset asks first; Cancel changes nothing; confirming clears every player of this matchup only, staged choices too, and leaves the other two layers and scenarios alone', async () => {
-    const { box } = await mount();
-    await click('Last Season', top());
-    await editor('Aaron Able', () => set('g', '1.2', 1));
-    await pick('Aaron Able', 'Season');
-    await pick('Xavier Xu', 'Season');
-    act(() => box.dispatch!(save('A')));
-    act(() => box.dispatch!(save('B')));
-    const before = box.state!;
-    await adjust();
-    stage('Bruno Baker', 'Season');
-    await click(RESET, page());
-    expect([within(ask()!).getByRole('heading').textContent, ask()!.querySelector('.confirm-msg')!.textContent]).toEqual(['Reset Player Production Rates?', 'All player production rates will return to Matchup default.']);
-    expect(box.state).toBe(before);
-    await click('Cancel', ask()!);
-    expect([box.state === before, shown('Aaron Able'), shown('Bruno Baker')]).toEqual([true, 'Season', 'Season']);
-    await resetAll();
-    expect(['Aaron Able', 'Bruno Baker', 'Xavier Xu'].map(shown)).toEqual([DEFAULT, DEFAULT, DEFAULT]);
-    expect([save_().disabled, reset_().disabled]).toEqual([true, true]);
-    const { playerRates: _r, ...rest } = before.matchup;
-    expect(box.state!.matchup).toEqual(rest);
-    expect(box.state!.matchupScenarios).toBe(before.matchupScenarios);
-    expect(of(box.state!, 'A').playerRates).toEqual({ me: { a: SEASON }, opponent: { x: SEASON } });
-    stage('Bruno Baker', 'Season'); // a choice after the reset saves alone
-    await savePage();
-    expect(box.state!.matchup.playerRates).toEqual({ me: { b: SEASON } });
-    await back();
-    expect(within(top()).getByRole('button', { name: 'Last Season' }).getAttribute('aria-pressed')).toBe('true');
-    expect(line('Aaron Able')).toBe('5.00 × 1 + 1.20 = 6.2');
+  describe('the two resets of the matchup (owner 2026-12-26)', () => {
+    const STATS = 'Reset All Stat Adjustments';
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    /** Own timeframes and manual corrections on both teams, saved in scenarios A and B (B is open). */
+    const both = async () => {
+      const m = await mount();
+      await click('Last Season', top());
+      await editor('Aaron Able', () => set('g', '1.2', 1));
+      await editor('Xavier Xu', () => set('g', '1.7', 1));
+      await pick('Aaron Able', 'Season');
+      await pick('Xavier Xu', 'Season');
+      act(() => m.box.dispatch!(save('A')));
+      act(() => m.box.dispatch!(save('B')));
+      return m;
+    };
+    const basis = () => within(top()).getByRole('button', { name: 'Last Season' }).getAttribute('aria-pressed');
+
+    it('one row directly above Projected Production Rate, rates left and stats right, off while there is nothing to reset', async () => {
+      await mount();
+      const row = document.querySelector('.mp-resets')!;
+      expect([...row.children].map((b) => b.textContent)).toEqual([RESET, STATS]);
+      expect(row.nextElementSibling).toBe(top());
+      expect(top().querySelector('h3')!.textContent).toBe('Projected Production Rate');
+      expect([screen.getAllByRole('button', { name: RESET }).length, screen.getAllByRole('button', { name: STATS }).length]).toEqual([1, 1]);
+      expect([button(RESET).disabled, button(STATS).disabled]).toEqual([true, true]);
+      await pick('Aaron Able', 'Season');
+      expect([button(RESET).disabled, button(STATS).disabled]).toEqual([false, true]);
+    });
+
+    it.each([
+      [RESET, 'Reset Player Production Rates?', 'All individual player production rates will be reset to the overall Matchup production rate.', 'playerRates'],
+      [STATS, 'Reset All Manual Stat Adjustments?', 'All manual stat changes in this matchup will be cleared.', 'projections'],
+    ] as const)('%s: asks in the owner\'s words, Cancel changes nothing, and confirming clears that layer alone for both teams, in this scenario only, through save and reopening', async (name, title, body, layer) => {
+      const { box } = await both();
+      const before = box.state!;
+      expect([Object.keys(before.matchup.playerRates!), Object.keys(before.matchup.projections!)]).toEqual([['me', 'opponent'], ['a', 'x']]);
+      await click(name);
+      expect([within(ask()!).getByRole('heading').textContent, ask()!.querySelector('.confirm-msg')!.textContent]).toEqual([title, body]);
+      await click('Cancel', ask()!);
+      expect([ask(), box.state === before, document.activeElement]).toEqual([null, true, button(name)]);
+      await click(name);
+      await click('Reset', ask()!);
+      const rest = { ...before.matchup };
+      delete rest[layer];
+      expect(box.state).toEqual({ ...before, matchup: rest }); // the other layer, rosters, lineups and every scenario as they were
+      expect([basis(), button(RESET).disabled, button(STATS).disabled]).toEqual(['true', layer === 'playerRates', layer === 'projections']);
+      const lines = layer === 'playerRates' ? ['5.00 × 1 + 1.20 = 6.2', '4.00 × 1 + 1.70 = 5.7'] : ['1.00 × 2 = 2.0', '2.00 × 2 = 4.0'];
+      expect([line('Aaron Able'), line('Xavier Xu')]).toEqual(lines);
+      // B is saved without that layer; A, reopened, has all of both; B, reopened after a reload, is still without it.
+      act(() => box.dispatch!({ type: 'matchupScenarioSave', savedAt: '2026-12-26T00:00:00.000Z' }));
+      const s = deserialize(serialize(box.state!)).state;
+      const a = run(s, { type: 'matchupScenarioOpen', id: 'A' });
+      expect([a.matchup.playerRates, a.matchup.projections]).toEqual([before.matchup.playerRates, before.matchup.projections]);
+      const b = run(a, { type: 'matchupScenarioOpen', id: 'B' });
+      expect([b.matchup.playerRates, b.matchup.projections]).toEqual([rest.playerRates, rest.projections]);
+    });
+
+    it('both, one after the other, leave the matchup as if neither had been used', async () => {
+      const { box } = await both();
+      await resetAll();
+      await click(STATS);
+      await click('Reset', ask()!);
+      expect([line('Aaron Able'), line('Xavier Xu'), basis()]).toEqual(['5.00 × 2 = 10.0', '4.00 × 2 = 8.0', 'true']);
+      expect([box.state!.matchup.playerRates, box.state!.matchup.projections]).toEqual([undefined, undefined]);
+      await adjust();
+      expect(['Aaron Able', 'Xavier Xu'].map(shown)).toEqual([DEFAULT, DEFAULT]);
+    });
   });
 
-  it('Reset with only an unsaved choice drops it; the reducer refuses another scenario\'s owner and an empty reset', async () => {
-    const { box } = await mount();
-    await adjust();
-    stage('Aaron Able', 'Last Season');
-    await resetAll();
-    expect([shown('Aaron Able'), save_().disabled, box.state!.matchup.playerRates]).toEqual([DEFAULT, true, undefined]);
+  it('the reducer refuses another scenario\'s owner and an empty reset', () => {
     const s = rate(start(), 'a', LAST_SEASON);
     expect(run(s, { type: 'matchupResetPlayerRates', owner: 'draft:other' })).toBe(s);
     const clean = run(s, { type: 'matchupResetPlayerRates', owner: matchupOwner(s.matchup)! });

@@ -2,7 +2,7 @@
  * Individual Player Production Rates (owner request 2026-12-24; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Player timeframes"): every skater of the matchup with the production timeframe his projections use,
  * the matchup's or one of his own. A page of its own, built on the Player Stat Corrections page (MatchupProjections.tsx, `.mpj`; docs/APPROVED_UI_DESIGN_PATTERNS.md); it replaces the results until Back.
  *
- * Changes are staged here and written only by Save. Reset asks first, then acts at once. Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
+ * Changes are staged here and written only by Save. The reset of every player's timeframe is on the results page (`MatchupResets`). Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { RateBasis } from '../domain/productionRate.ts';
@@ -41,19 +41,17 @@ export interface PlayerAdjustmentsProps {
   bases: readonly RateBasis[];
   infoOf: (rate: SavedRate) => RateInfo;
   onSave: (changes: RateChange[]) => void;
-  onReset: () => void;
   onBack: () => void;
   leaveGuard?: LeaveGuard;
 }
 
-export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onReset, onBack, leaveGuard }: PlayerAdjustmentsProps) {
+export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBack, leaveGuard }: PlayerAdjustmentsProps) {
   const [staged, setStaged] = useState<Record<string, SavedRate | null>>({});
-  // The team listed below the switch. Both teams' changes are staged, saved and reset together whichever one is shown.
+  // The team listed below the switch. Both teams' changes are staged and saved together whichever one is shown.
   const [shown, setShown] = useState<Side>('in');
   const team = teams.find((t) => t.side === shown)!;
-  const [asking, setAsking] = useState<'reset' | 'leave' | null>(null);
+  const [asking, setAsking] = useState(false);
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const resetBtn = useRef<HTMLButtonElement | null>(null);
   const backBtn = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -68,7 +66,6 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
   const all = teams.flatMap((t) => t.players.map((p) => ({ side: t.side, p })));
   const changes: RateChange[] = all.flatMap(({ side, p }) => (same(rateOf(side, p), p.saved ?? null) ? [] : [{ side, id: p.id, rate: rateOf(side, p) }]));
   const dirty = changes.length > 0;
-  const resettable = all.some(({ side, p }) => p.saved || rateOf(side, p));
   const save = () => {
     onSave(changes);
     setStaged({});
@@ -79,8 +76,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
   return (
     <section className="mpj ipa" aria-labelledby="ipa-title">
       <div className="mpj-bar">
-        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking('leave') : onBack())}><span aria-hidden="true">‹</span> Back</button>
-        <button ref={resetBtn} type="button" className="btn small mpj-reset mp-soft" aria-haspopup="dialog" disabled={!resettable} title={resettable ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('reset')}>Reset Player Production Rates</button>
+        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking(true) : onBack())}><span aria-hidden="true">‹</span> Back</button>
         <button
           type="button"
           className="btn small primary mpj-commit"
@@ -112,22 +108,12 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onRes
           );
         })}
       </section>
-      {asking === 'reset' && (
-        <ConfirmDialog
-          title="Reset Player Production Rates?"
-          message="All player production rates will return to Matchup default."
-          actions={[
-            { label: 'Cancel', run: () => { setAsking(null); resetBtn.current?.focus({ preventScroll: true }); } },
-            { label: 'Reset', look: 'danger', run: () => { onReset(); setStaged({}); setAsking(null); heading.current?.focus({ preventScroll: true }); } },
-          ]}
-        />
-      )}
-      {asking === 'leave' && (
+      {asking && (
         <ConfirmDialog
           title="Save Changes?"
           message={UNSAVED}
           actions={[
-            { label: 'Cancel', run: () => { setAsking(null); backBtn.current?.focus({ preventScroll: true }); } },
+            { label: 'Cancel', run: () => { setAsking(false); backBtn.current?.focus({ preventScroll: true }); } },
             { label: 'Discard', run: onBack },
             { label: 'Save', look: 'primary', run: () => { save(); onBack(); } },
           ]}

@@ -189,7 +189,6 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           onSave={(changes) => {
             for (const c of changes) dispatch({ type: 'matchupSetPlayerRate', owner: adjusting.owner, team: c.side === 'in' ? 'me' : 'opponent', playerId: c.id, rate: c.rate });
           }}
-          onReset={() => dispatch({ type: 'matchupResetPlayerRates', owner: adjusting.owner })}
           onBack={() => {
             adjusted.current = adjusting;
             setAdjusting(null);
@@ -245,6 +244,10 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <button className="btn small primary" disabled={!canSimulate} onClick={onSimulateAgain}>Simulate Again</button>
           </div>
         )}
+        <MatchupResets
+          onRates={owner && own ? () => dispatch({ type: 'matchupResetPlayerRates', owner }) : null}
+          onStats={owner && hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner }) : null}
+        />
         <section className="tcs-section">
           <div className="tl-card-head">
             <h3>Projected Production Rate</h3>
@@ -282,7 +285,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
           )}
         </section>
 
-        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} myName={myName} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} onReset={owner && hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner }) : null} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
+        {shown && shown.board.skaters.length > 0 && <Breakdown board={shown.board} mine={shown.mine} theirs={shown.theirs} myName={myName} oppName={oppName} periodName={sim.period.name} picked={picked} gamesOf={shown.gamesOf} onOpenPlayer={openProjections} sectionRef={breakdown} words={basisWords(rate.basis, rate.customDays)} />}
       </section>
     </div>
   );
@@ -380,26 +383,34 @@ function EditButton({ id, name, onEdit }: { id: string; name: string; onEdit: ()
   );
 }
 
-/** The section's title, with the reset of every manual stat adjustment in the matchup (one player's is on his own page). */
-function BreakdownHead({ onReset }: { onReset: (() => void) | null }) {
-  const [asking, setAsking] = useState(false);
-  const title = useRef<HTMLHeadingElement | null>(null);
-  const button = useRef<HTMLButtonElement | null>(null);
+/**
+ * The two resets of the whole matchup, both teams, in one row above the production rate (owner 2026-12-26). Independent: one clears every player's own timeframe, the other every manual stat adjustment,
+ * and neither touches anything else. Each asks first; a handler is null while there is nothing to reset. One player's own adjustments are reset on his page.
+ */
+function MatchupResets({ onRates, onStats }: { onRates: (() => void) | null; onStats: (() => void) | null }) {
+  const [asking, setAsking] = useState<'rates' | 'stats' | null>(null);
+  const row = useRef<HTMLDivElement | null>(null);
+  const buttons = { rates: useRef<HTMLButtonElement | null>(null), stats: useRef<HTMLButtonElement | null>(null) };
+  const ask = asking && {
+    rates: { title: 'Reset Player Production Rates?', message: 'All individual player production rates will be reset to the overall Matchup production rate.', run: onRates },
+    stats: { title: 'Reset All Manual Stat Adjustments?', message: 'All manual stat changes in this matchup will be cleared.', run: onStats },
+  }[asking];
   const close = (to: HTMLElement | null) => {
-    setAsking(false);
+    setAsking(null);
     to?.focus({ preventScroll: true });
   };
+  // On a phone each label breaks before its last two words (`.mp-resets span`), so both stay readable side by side.
   return (
-    <div className="tl-card-head mp-bd-head">
-      <h3 ref={title} tabIndex={-1}>Category Breakdown</h3>
-      <button ref={button} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onReset} title={onReset ? undefined : 'No manual stat adjustments in this matchup'} onClick={() => setAsking(true)}>Reset All Stat Adjustments</button>
-      {asking && (
+    <div ref={row} className="mp-resets" role="group" aria-label="Reset Matchup Adjustments" tabIndex={-1}>
+      <button ref={buttons.rates} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onRates} title={onRates ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('rates')}>Reset Player <span>Production Rates</span></button>
+      <button ref={buttons.stats} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onStats} title={onStats ? undefined : 'No manual stat adjustments in this matchup'} onClick={() => setAsking('stats')}>Reset All <span>Stat Adjustments</span></button>
+      {ask && (
         <ConfirmDialog
-          title="Reset All Manual Stat Adjustments?"
-          message="All manual stat changes in this matchup will be cleared."
+          title={ask.title}
+          message={ask.message}
           actions={[
-            { label: 'Cancel', run: () => close(button.current) },
-            { label: 'Reset', look: 'danger', run: () => { onReset?.(); close(title.current); } }, // the button is off once nothing is left to reset
+            { label: 'Cancel', run: () => close(buttons[asking].current) },
+            { label: 'Reset', look: 'danger', run: () => { ask.run?.(); close(row.current); } }, // the button is off once nothing is left to reset
           ]}
         />
       )}
@@ -411,7 +422,7 @@ function BreakdownHead({ onReset }: { onReset: (() => void) | null }) {
  * Category Breakdown: each team's players in the category picked on the scoreboard (the first one until then). Skater categories show his actual to-date part plus his rate times the lineup
  * games still to play. Goalie categories are not projected: they show each goalie's actual totals and the combined numerator and denominator behind the team's value.
  */
-function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, gamesOf, onOpenPlayer, onReset, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; myName: string; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; /** Removes every player's manual stat adjustments in the matchup; null while there are none. */ onReset: (() => void) | null; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
+function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, gamesOf, onOpenPlayer, sectionRef, words }: { board: Scoreboard; mine: PlayerContribution[]; theirs: PlayerContribution[]; myName: string; oppName: string; periodName: string; picked: string | null; /** Every rostered skater's projected games, by side. */ gamesOf: Record<'in' | 'out', ReadonlyMap<string, readonly RosterGame[]>>; /** Opens the skater's projected games (PP-001); a name still opens his Player Card. */ onOpenPlayer: (id: string, side: 'in' | 'out') => void; sectionRef: React.MutableRefObject<HTMLElement | null>; words: string }) {
   const { resolve } = useApp();
   const goalie = picked?.startsWith('goalie:') ? board.goalies.find((g) => `goalie:${g.id}` === picked) : undefined;
   const row = goalie ? undefined : board.skaters.find((r) => r.id === picked) ?? board.skaters[0]!;
@@ -519,7 +530,9 @@ function Breakdown({ board, mine, theirs, myName, oppName, periodName, picked, g
   };
   return (
     <section className="tl-card tl-production" ref={sectionRef} id="mp-breakdown">
-      <BreakdownHead onReset={onReset} />
+      <div className="tl-card-head">
+        <h3>Category Breakdown</h3>
+      </div>
       {goalie ? (
         <>
           <div className="small muted impact-basis mp-basis">

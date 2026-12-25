@@ -1535,9 +1535,11 @@ html.card-open, html.card-open body { overflow: hidden; }
 @media (hover: none) { .ipa-rate { height: 40px; } .ipa-teams button { min-height: 40px; } .ipa-rate[data-basis='days'] input { width: 40px; height: 32px; margin: 0 -2px; transform: scale(0.875); } } /* the day count keeps 16px (no zoom on focus) and is drawn at the size of the words around it */
 @media (min-width: 640px) { .ipa-row { padding-left: 18px; padding-right: 18px; } }
 /* The way in, directly under the matchup's timeframe selector and exactly as wide as its options; their inputs stay beside them, or below on narrow windows. */
-.mp-bd-head h3 { outline: none; }
-.mp-bd-head .btn { min-height: 32px; font-size: 13px; }
-@media (hover: none) { .mp-bd-head .btn { min-height: 40px; } }
+.mp-resets { display: flex; gap: 8px; outline: none; }
+.mp-resets .btn { min-height: 32px; font-size: 13px; line-height: 1.25; }
+.mp-resets span { white-space: nowrap; }
+@media (hover: none) { .mp-resets .btn { min-height: 40px; } }
+@media (max-width: 480px) { .mp-resets .btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 6px; } .mp-resets span { display: block; } }
 .mp-rate { display: grid; grid-template-columns: max-content; align-items: center; gap: 8px 10px; }
 .mp-rate .impact-controls { display: contents; }
 @media (min-width: 601px) { .tl-card-head:has(.mp-rate) { align-items: flex-start; } .tl-card-head:has(.mp-rate) h3 { line-height: 34px; } } /* the label sits beside the selector, not between it and the button */

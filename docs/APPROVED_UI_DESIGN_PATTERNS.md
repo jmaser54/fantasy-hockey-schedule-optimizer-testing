@@ -2,7 +2,7 @@
 
 A reference for page-by-page design reviews. Internal only: never linked from or shipped with the website.
 
-Last reviewed: 2026-12-25.
+Last reviewed: 2026-12-26.
 
 **Status labels**
 - **Approved**: the owner said so explicitly. Follow it.
@@ -85,13 +85,20 @@ The owner specified the behavior and a muted, softened red (`PROJECT_SOURCE_OF_T
 
 - **Reused as they are:** page width and spacing, Back, the small reset button, name and context text styles, cards, the confirmation dialog.
 - **Requested by the owner after the first review (2026-12-24, PP-010 to PP-014); this way of doing it awaits review:**
-  - **Secondary buttons that need noticing** (`.btn.mp-soft`: the reset here, Set Player Production Rates and Reset All Stat Adjustments on the results page, Reset Stat Adjustments on Player Stat Corrections): 1.5px outline and 7% tint of `--accent`, normal text color. Clearly a control, clearly not the primary one.
+  - **Secondary buttons that need noticing** (`.btn.mp-soft`: Set Player Production Rates and the two resets on the results page, Reset Stat Adjustments on Player Stat Corrections): 1.5px outline and 7% tint of `--accent`, normal text color. Clearly a control, clearly not the primary one.
   - **Row text:** names 15px, dropdown text 13.5px (they were 14px, and 14px or 16px on touch).
   - **Dropdown** (`src/ui/PlayerRateControl.tsx`): 142 x 32px, 40px high on touch. The day count or dates sit inside it, so a row is always one line: 41px high, 49px on touch. With a mouse, Custom Range is 297px wide and shows both date boxes. On touch and phone widths it keeps 142px and shows short dates; tapping one opens the calendar.
   - **Team switch** (`.segmented.ipa-teams`): two equal halves with the teams' names. A long name wraps; it is never cut.
 - **Also new, Unreviewed:**
-  - One action row: Back at the left; the reset and then Save (small, primary) at the right.
+  - One action row: Back at the left; Save (small, primary) at the right.
   - A player with his own timeframe has an `--accent` outline and text on his dropdown; one on Matchup default is muted.
   - An unusable range turns the dropdown red, with the reason in a small note over the next row while the dropdown is in use.
   - Three buttons in the unsaved-changes dialog: Cancel, Discard, Save.
 - **The button that opens it** (`.mp-adjust`, under the matchup's timeframe selector): exactly as wide as the selector.
+
+### The matchup's two resets (2026-12-26)
+
+The owner specified the place, order, labels and that they stay side by side (`PROJECT_SOURCE_OF_TRUTH.md`, "The matchup's two resets"); the look awaits review.
+
+- `.mp-resets`, directly above Projected Production Rate: two secondary buttons (`.btn.mp-soft`), 13px, 8px apart, 32px high with a mouse and 40px on touch.
+- Up to 480px wide: two equal halves, 44px high, each label on two lines at the same 13px.
