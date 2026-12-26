@@ -31,7 +31,7 @@ export interface MatchupScenario {
   name: string;
   /** When it was last saved (ISO timestamp, from the caller so the reducer stays pure). */
   savedAt: string;
-  /** When it was first saved (PP-021). Absent on scenarios saved before it was recorded; never filled in afterwards. */
+  /** When it was first saved (PP-021). Scenarios saved before it was recorded get it from their id on loading (`createdFromId`), or stay without it. */
   createdAt?: string;
   /** The analysis, without `scenarioId` or `draftId` and with `me.vacated` empty. */
   matchup: MatchupState;
@@ -132,6 +132,23 @@ export function loadSavedRate(v: unknown): SavedRate | undefined {
   return { basis, customDays, ...(typeof v.from === 'string' ? { from: v.from } : {}), ...(typeof v.to === 'string' ? { to: v.to } : {}) };
 }
 
+/** Saved scenarios first existed on this day (commit 578178378): no id can carry an earlier time. */
+const SCENARIOS_SINCE = Date.parse('2026-12-21T00:00:00.000Z');
+
+/**
+ * The creation time a scenario's id records, for one saved before `createdAt` was (2026-12-26, owner approved). Every id is made once, at the first save, as
+ * `sc-<Date.now() in base 36>-<up to 6 random characters>` (`newId` in MatchupScenarios.tsx; keep that form). Undefined unless the id has exactly that form and its time is possible: not
+ * before scenarios existed, not in the future, and not after the scenario was last saved. `savedAt` only rules a time out; it is never used as one.
+ */
+export function createdFromId(id: string, savedAt: string, now: number): string | undefined {
+  const stamp = /^sc-([1-9a-z][0-9a-z]*)-[0-9a-z]{0,6}$/.exec(id)?.[1];
+  if (!stamp) return undefined;
+  const t = parseInt(stamp, 36);
+  const saved = Date.parse(savedAt);
+  if (t < SCENARIOS_SINCE || t > now || t > saved) return undefined; // with no last-saved time, that comparison is false and rules nothing out
+  return new Date(t).toISOString();
+}
+
 /** Load the saved scenarios: each validated on its own (a malformed one is dropped, never the list); the matchup through the app's own matchup loader. Duplicate ids and names keep the first. */
 export function loadScenarios(raw: unknown, loadMatchup: (v: unknown) => MatchupState): MatchupScenario[] {
   const v = Array.isArray(raw) ? raw : isObj(raw) && Array.isArray(raw.items) ? raw.items : undefined;
@@ -145,7 +162,9 @@ export function loadScenarios(raw: unknown, loadMatchup: (v: unknown) => Matchup
     const m = loadMatchup(x.matchup);
     const { scenarioId: _link, draftId: _draft, ...matchup } = m;
     const rate = loadSavedRate(x.rate);
-    out.push({ id: x.id, name, savedAt: typeof x.savedAt === 'string' ? x.savedAt : '', ...(typeof x.createdAt === 'string' && x.createdAt ? { createdAt: x.createdAt } : {}), matchup: { ...matchup, me: { ...matchup.me, vacated: [] } }, ...(rate ? { rate } : {}) });
+    const savedAt = typeof x.savedAt === 'string' ? x.savedAt : '';
+    const createdAt = typeof x.createdAt === 'string' && x.createdAt ? x.createdAt : createdFromId(x.id, savedAt, Date.now());
+    out.push({ id: x.id, name, savedAt, ...(createdAt ? { createdAt } : {}), matchup: { ...matchup, me: { ...matchup.me, vacated: [] } }, ...(rate ? { rate } : {}) });
   }
   return out;
 }

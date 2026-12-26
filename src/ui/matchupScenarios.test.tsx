@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
-import { scenarioChanged, SCENARIOS_MAX, sortScenarios, type MatchupScenario } from '../state/matchupScenarios.ts';
+import { createdFromId, scenarioChanged, SCENARIOS_MAX, sortScenarios, type MatchupScenario } from '../state/matchupScenarios.ts';
 import { D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { suggestName } from './MatchupScenarios.tsx';
@@ -522,5 +522,70 @@ describe('sorting the saved list (PP-021)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('recovering a missing creation time from the scenario id (PP-021, 2026-12-26)', () => {
+  const MADE = '2026-12-22T15:04:05.678Z';
+  const SAVED = '2026-12-24T09:00:00.000Z';
+  const NOW = Date.parse('2026-12-27T00:00:00.000Z');
+  const idAt = (iso: string, tail = 'k3x9qz') => `sc-${Date.parse(iso).toString(36)}-${tail}`;
+
+  it('reads the time only from an id of the exact form, to the millisecond', () => {
+    expect(createdFromId(idAt(MADE), SAVED, NOW)).toBe(MADE);
+    expect(createdFromId(idAt(MADE, 'k3'), SAVED, NOW)).toBe(MADE); // the random part can come out shorter
+    expect(createdFromId(idAt(MADE), MADE, NOW)).toBe(MADE); // saved once, never again
+    expect(createdFromId(idAt(MADE), '', NOW)).toBe(MADE); // no last-saved time to compare with
+    const stamp = Date.parse(MADE).toString(36);
+    for (const id of ['a', '', 'sc-', 'sc--k3x9qz', `sc-${stamp}`, stamp, `opp-${stamp}-k3x9qz`, `sc-${stamp}-k3x9qz-2`, `sc-${stamp}-k3x9qzz`, `sc-0${stamp}-k3x9qz`, `sc-${stamp.toUpperCase()}-k3x9qz`, `sc-${stamp}!-k3x9qz`, ` ${idAt(MADE)}`]) {
+      expect(createdFromId(id, SAVED, NOW), id).toBeUndefined();
+    }
+  });
+
+  it('refuses a time that cannot be the creation: before scenarios existed, in the future, or after the last save', () => {
+    expect(createdFromId(idAt('2026-12-20T23:59:59.999Z'), SAVED, NOW)).toBeUndefined();
+    expect(createdFromId('sc-zz-k3x9qz', SAVED, NOW)).toBeUndefined();
+    expect(createdFromId('sc-zzzzzzzzzzzzzzzz-k3x9qz', '', NOW)).toBeUndefined();
+    expect(createdFromId(idAt('2026-12-27T00:00:00.001Z'), '', NOW)).toBeUndefined();
+    expect(createdFromId(idAt('2026-12-24T09:00:00.001Z'), SAVED, NOW)).toBeUndefined();
+  });
+
+  it('on loading: fills in a missing time only, changes nothing else, keeps it afterwards, and leaves the rest Unknown', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    try {
+      const OWN = '2026-12-23T00:00:00.000Z';
+      const rec = (id: string, name: string, x: Partial<MatchupScenario>) => ({ id, name, savedAt: SAVED, matchup: sc(saveNew(base(), 'a', 'A'), 'a').matchup, ...x });
+      const items = [rec(idAt(MADE), 'Recovered', {}), rec(idAt(MADE, 'own111'), 'Has its own', { createdAt: OWN }), rec('custom-id', 'Unreadable', {}), rec(idAt('2026-12-25T00:00:00.000Z'), 'Impossible', {})];
+      const raw = JSON.parse(serialize(base()));
+      raw.matchupScenarios.items = items;
+      const s = deserialize(JSON.stringify(raw)).state;
+      expect(s.matchupScenarios.map((x) => x.createdAt)).toEqual([MADE, OWN, undefined, undefined]);
+      // ids, names, last-saved times, contents and stored order as they were
+      const plain = deserialize(JSON.stringify({ ...raw, matchupScenarios: { v: 1, items: items.map((x) => ({ ...x, createdAt: OWN })) } })).state;
+      expect(s.matchupScenarios.map(({ createdAt: _c, ...x }) => x)).toEqual(plain.matchupScenarios.map(({ createdAt: _c, ...x }) => x));
+      expect(s.matchupScenarios.map((x) => [x.id, x.savedAt])).toEqual(items.map((x) => [x.id, x.savedAt]));
+      // saving and renaming afterwards keep the recovered time, through another reload
+      const id = items[0]!.id;
+      let after = reducer(reducer(s, { type: 'matchupScenarioOpen', id }), { type: 'matchupScenarioSave', savedAt: '2026-12-26T00:00:00.000Z' });
+      after = deserialize(serialize(reducer(after, { type: 'matchupScenarioRename', id, name: 'Renamed' }))).state;
+      expect(sc(after, id)).toMatchObject({ name: 'Renamed', createdAt: MADE, savedAt: '2026-12-26T00:00:00.000Z' });
+
+      render(<Host initial={s} box={{}}><MatchupView onGoSettings={() => {}} /></Host>);
+      fireEvent.click(screen.getByRole('button', { name: /^Saved Scenarios/ }));
+      const meta = (name: string) => screen.getByRole('button', { name: `Open ${name}` }).querySelector('.mp-sc-meta')!.textContent;
+      expect(['Recovered', 'Has its own', 'Unreadable', 'Impossible'].map(meta)).toEqual(['Created Dec 22 · Saved Dec 24', expect.stringMatching(/^Created Dec 2[23] · Saved Dec 24$/), 'Created unknown · Saved Dec 24', 'Created unknown · Saved Dec 24']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a scenario made by the Save button has an id that records its creation time', () => {
+    const box: Partial<HarnessBox> = {};
+    render(<Host initial={base()} box={box}><MatchupView onGoSettings={() => {}} /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.submit(screen.getByLabelText('Scenario name').closest('form')!);
+    const made = box.state!.matchupScenarios[0]!;
+    const fromId = createdFromId(made.id, made.savedAt, Date.now());
+    expect(Math.abs(Date.parse(fromId!) - Date.parse(made.createdAt!))).toBeLessThan(50);
   });
 });
