@@ -60,6 +60,41 @@ describe('saved data the app must not replace', () => {
     expect(copies()).toEqual(['{broken']); // dismissing deletes nothing
   });
 
+  it('an empty text in storage is unreadable data, not a first visit: held through edits and refreshes until the user goes on', () => {
+    localStorage.setItem(STORAGE_KEY, '');
+    for (let visit = 0; visit < 2; visit++) {
+      open();
+      expect(screen.getByRole('alert').textContent).toMatch(/couldn’t be read/);
+      expect([stored(), copies()]).toEqual(['', []]);
+      if (visit === 0) cleanup();
+    }
+    click('Keep a Copy and Continue');
+    expect(copies()).toEqual(['']);
+    expect(JSON.parse(stored()!).version).toBe(1);
+    screen.getByText(/a full copy of it is kept/);
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+    cleanup();
+    open();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('an empty text written by another tab is not replaced either', () => {
+    localStorage.setItem(STORAGE_KEY, good('Mine'));
+    open();
+    otherTab('');
+    expect(screen.getByRole('alert').textContent).toMatch(/couldn’t be read/);
+    expect(stored()).toBe('');
+  });
+
+  it('an unknown field holding false: the original is kept as a copy and the app goes on', () => {
+    const raw = JSON.stringify({ ...JSON.parse(good('Icemen')), futureFeature: { enabled: false } });
+    localStorage.setItem(STORAGE_KEY, raw);
+    open();
+    expect(copies()).toEqual([raw]);
+    expect(JSON.parse(stored()!).teamName).toBe('Icemen');
+    screen.getByRole('button', { name: 'Download Copy' });
+  });
+
   it('no room for a copy: continuing needs a download first', () => {
     localStorage.setItem(STORAGE_KEY, '{broken');
     open();

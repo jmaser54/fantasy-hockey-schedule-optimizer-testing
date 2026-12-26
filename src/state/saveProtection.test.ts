@@ -67,7 +67,7 @@ describe('valid saves', () => {
 });
 
 describe('unreadable saves', () => {
-  it.each([['broken JSON', '{"roster":[{"playerId":"a"'], ['a number', '42'], ['a list', '[1]'], ['a string', '"hello"'], ['null', 'null']])('%s: never replaced until the user goes on, and then copied', (_n, raw) => {
+  it.each([['an empty text', ''], ['spaces', '  '], ['broken JSON', '{"roster":[{"playerId":"a"'], ['a number', '42'], ['a list', '[1]'], ['a string', '"hello"'], ['null', 'null']])('%s: never replaced until the user goes on, and then copied', (_n, raw) => {
     seed(raw);
     const { state, protect } = loadFromStorage();
     expect(protect).toEqual({ reason: 'unreadable', raw });
@@ -89,6 +89,73 @@ describe('unreadable saves', () => {
     expect(store.getItem(STORAGE_KEY)).toBe('{bad');
     expect(releaseStored('{bad', true)).toBe(true);
     expect(saveToStorage(full())).toBe(true);
+  });
+});
+
+describe('nothing saved yet is not an unreadable save', () => {
+  it('no stored text opens fresh and saves at once', () => {
+    const { state, protect } = loadFromStorage();
+    expect(protect).toBeUndefined();
+    expect(saveToStorage(state)).toBe(true);
+    expect(copies()).toEqual([]);
+  });
+});
+
+describe('fields this version does not know, holding nothing much', () => {
+  const VALUES: [string, unknown][] = [['false', false], ['null', null], ['an empty text', ''], ['an empty list', []], ['an empty object', {}], ['zero', 0], ['an object holding false', { enabled: false }], ['a list holding null', [null]]];
+  const PLACES: [string, (save: any, v: unknown) => void][] = [
+    ['at the top', (s, v) => (s.futureFeature = v)],
+    ['in a roster entry', (s, v) => (s.roster[0].futureFeature = v)],
+    ['in League Settings', (s, v) => (s.league.futureFeature = v)],
+    ['in an Opponent Team', (s, v) => (s.opponents[0].futureFeature = v)],
+    ['in a day of lineup choices', (s, v) => (s.manual['2027-03-01'].futureFeature = v)],
+    ['in the working matchup', (s, v) => (s.matchup.opponent.futureFeature = v)],
+    ['in a saved scenario', (s, v) => (s.matchupScenarios.items[0].futureFeature = v)],
+    ['under a name used elsewhere', (s, v) => (s.notes = v)],
+    ['inside a known field that is otherwise empty', (s, v) => (s.matchup.period = { futureFeature: v })],
+  ];
+  it.each(PLACES.flatMap(([where, put]) => VALUES.map(([what, v]) => [what, where, put, v] as const)))('%s %s: the original is copied before it is replaced', (_what, _where, put, v) => {
+    const save = JSON.parse(text());
+    put(save, v);
+    const raw = JSON.stringify(save);
+    seed(raw);
+    const loaded = loadFromStorage();
+    expect(loaded.state.teamName).toBe('Icemen');
+    expect([store.getItem(STORAGE_KEY), copies()]).toEqual([raw, [raw]]);
+    expect(saveToStorage(loaded.state)).toBe(true);
+    expect(store.getItem(STORAGE_KEY)).not.toContain('futureFeature');
+    expect(copies()).toEqual([raw]);
+  });
+
+  it('is held when the copy cannot be kept', () => {
+    const raw = JSON.stringify({ ...JSON.parse(text()), futureFeature: { enabled: false } });
+    seed(raw);
+    store.full = true;
+    expect(loadFromStorage().protect).toEqual({ reason: 'partial', raw });
+  });
+});
+
+describe('blank fields this version leaves out itself are no loss', () => {
+  it('known optional fields, blank', () => {
+    const save = JSON.parse(text());
+    Object.assign(save, { resolveImport: false });
+    Object.assign(save.roster[0], { preferred: false, positionsOverride: [] });
+    save.manual['2027-03-09'] = { start: [], sit: [], notes: [] };
+    Object.assign(save.opponents[0], { resolveImport: false });
+    Object.assign(save.matchup, { period: null, sim: null, projections: {}, playerRates: { me: {}, opponent: {} }, draftId: '' });
+    Object.assign(save.matchup.opponent, { name: ' ', events: [], source: null, txLog: { seq: 0, txs: [], userSet: {}, review: [] } });
+    expect(readSave(JSON.stringify(save)).protect).toBeUndefined();
+  });
+
+  it('a matchup lineup set by hand and reset again leaves an empty log in the save, and no copy', () => {
+    const s = run(full(), { type: 'matchupSetOverride', team: 'opponent', date: '2027-03-02', override: { start: [], sit: [], lineup: { 'C#0': 'x' } } }, { type: 'matchupClearOverrides', team: 'opponent' });
+    expect(s.matchup.opponent.txLog).toEqual({ seq: 0, txs: [], userSet: {}, review: [] });
+    expect(readSave(serialize(s)).protect).toBeUndefined();
+  });
+
+  it('fields and shapes earlier versions wrote and later ones dropped on purpose', () => {
+    const old = { version: 1, league: { ...DEFAULT_LEAGUE, irEligibility: 'injured' }, roster: [{ playerId: 'a', onIr: true, markedInjured: true }], scenario: { drops: [], adds: ['z'] }, scenarioHistory: [{ drops: [], adds: ['y'] }], manual: { '2027-03-05': { 'C#0': 'a', 'G#0': null }, '2027-03-06': { 'C#0': null } } };
+    expect(readSave(JSON.stringify(old)).protect).toBeUndefined();
   });
 });
 

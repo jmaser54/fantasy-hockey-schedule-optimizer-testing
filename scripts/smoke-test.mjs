@@ -4645,12 +4645,29 @@ try {
         await c.close();
       }
     };
+    // A field this build does not know, even holding only false, is copied before the first save drops it.
+    const unknownCase = async () => {
+      const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        const p = await c.newPage();
+        const raw = JSON.stringify({ ...saved, futureFeature: { enabled: false } });
+        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, raw]);
+        await p.goto(`${base}#roster`);
+        await p.getByRole('button', { name: 'Download Copy' }).waitFor({ timeout: 30_000 });
+        const kept = await p.evaluate((k) => Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)).map((x) => localStorage.getItem(x)), siteKey);
+        if (kept.length !== 1 || kept[0] !== raw) fail('an unknown field holding false was dropped without keeping the original');
+      } finally {
+        await c.close();
+      }
+    };
     await Promise.all([
+      protectedCase('empty saved data', '', /couldn’t be read/),
+      unknownCase(),
       protectedCase('unreadable saved data', '{"version":1,"roster":[{"playerId":"nhl-847', /couldn’t be read/),
       protectedCase('newer saved data', JSON.stringify({ ...saved, version: 2, draftBoard: { picks: ['nhl-8478402'] } }), /newer version/),
       rateCase(),
     ]);
-    console.log('saved-data protection OK: unreadable and newer data are never replaced, kept exactly on continuing; a saved scenario keeps its production rate through refresh and Save');
+    console.log('saved-data protection OK: empty, unreadable and newer data are never replaced, kept exactly on continuing; an unknown field holding false is copied first; a saved scenario keeps its production rate through refresh and Save');
   }
 
   // Report GA4 page views for the initial load plus tab switches.

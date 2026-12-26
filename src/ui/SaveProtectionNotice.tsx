@@ -63,7 +63,7 @@ export function KeptCopyNotice({ onRestored }: { onRestored: () => void }) {
   // Can be put back once this version reads all of it (after a rollback was undone, say).
   const copy = useMemo(() => {
     const raw = key ? read(key) : null;
-    return raw ? { raw, usable: !readSave(raw).protect } : null;
+    return raw !== null ? { raw, usable: !readSave(raw).protect } : null;
   }, [key]);
   if (!key || !copy) return null;
   const id = `${key}${copy.usable ? ':usable' : ''}`; // dismissed as not usable, it shows once more when it becomes usable

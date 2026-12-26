@@ -882,7 +882,7 @@ function loadScenario(v: unknown): Scenario {
 
 export function deserialize(raw: string | null): { state: AppState; notice?: string } {
   const base = initialState();
-  if (!raw) return { state: base };
+  if (raw === null) return { state: base }; // nothing saved yet; an empty text is a save that cannot be read
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -954,7 +954,7 @@ export function serialize(state: AppState): string {
 
 /** What a stored text means to this build: the state to show, and why the text must not simply be replaced (`protect`), if it must not. */
 export function readSave(raw: string | null): { state: AppState; notice?: string; protect?: ProtectedSave } {
-  if (!raw) return deserialize(raw);
+  if (raw === null) return deserialize(raw);
   const unreadable = () => ({ state: initialState(), protect: { reason: 'unreadable' as const, raw } });
   try {
     const data: unknown = JSON.parse(raw);
