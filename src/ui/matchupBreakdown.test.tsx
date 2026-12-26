@@ -361,10 +361,10 @@ describe('period bar and the kept production-rate choice', () => {
     expect(held).toEqual({ basis: null, customDays: 30 });
   });
 
-  it('the app owns the choice in memory and hands it to the planner; Trade Lab\'s own selection is not touched', () => {
+  it('the app owns the choice (in memory, and with an open saved scenario) and hands it to the planner; Trade Lab\'s own selection is not touched', () => {
     const fs = require('node:fs') as typeof import('node:fs');
     const app = fs.readFileSync('src/ui/App.tsx', 'utf8');
-    expect(app).toMatch(/const \[mpRate, setMpRate\] = useState<RateChoice>/);
+    expect(app).toMatch(/const mpRate = state\.matchup\.rate \?\? mpRateHeld/);
     expect(app).toMatch(/rateChoice=\{mpRate\} onRateChoice=\{setMpRate\}/);
     expect(fs.readFileSync('src/ui/Trades.tsx', 'utf8')).not.toMatch(/mpRate/);
   });

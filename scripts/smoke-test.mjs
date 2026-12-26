@@ -4584,6 +4584,75 @@ try {
     console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, Trade Lab, Teams, Settings), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
   }
 
+  // Saved data this build cannot read, or from a newer version, is never replaced (2026-12-26); and an open saved scenario keeps its production rate through a refresh.
+  {
+    const strays = await page.evaluate((k) => Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)), siteKey);
+    if (strays.length) fail(`ordinary use left a copy of "unreadable" data: ${strays}`);
+    const ids = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), siteKey)) ?? '{}');
+    const protectedCase = async (name, raw, wording) => {
+      const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      try {
+        const p = await c.newPage();
+        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, raw]);
+        const now = () => p.evaluate((k) => localStorage.getItem(k), siteKey);
+        const alert = p.getByRole('alert').filter({ hasText: wording });
+        await p.goto(`${base}#roster`);
+        await alert.waitFor({ timeout: 30_000 });
+        // Editing, moving around and refreshing: nothing may be written.
+        await p.getByRole('button', { name: 'Trade Lab', exact: true }).click();
+        await p.reload();
+        await alert.waitFor({ timeout: 30_000 });
+        if ((await now()) !== raw) fail(`${name}: the stored data was replaced`);
+        if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail(`${name}: the notice makes the page scroll sideways at 390px`);
+        await p.getByRole('button', { name: 'Keep a Copy and Continue' }).click();
+        await alert.waitFor({ state: 'detached', timeout: 10_000 });
+        const after = await p.evaluate((k) => ({ main: localStorage.getItem(k), copies: Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)).map((x) => localStorage.getItem(x)) }), siteKey);
+        if (after.copies.length !== 1 || after.copies[0] !== raw) fail(`${name}: the original was not kept exactly`);
+        if (JSON.parse(after.main).version !== 1) fail(`${name}: saving did not resume`);
+        await p.reload();
+        await p.getByRole('button', { name: 'Dismiss' }).waitFor({ timeout: 30_000 });
+        if (await alert.count()) fail(`${name}: still held after continuing`);
+      } finally {
+        await c.close();
+      }
+    };
+    const roster = [{ playerId: 'nhl-8478402', onIr: false }];
+    const other = [{ playerId: 'nhl-8477492', onIr: false }];
+    const team = (r) => ({ intervals: [], overrides: {}, roster: r });
+    const matchup = { period: { mode: 'custom', round: null, start: '2027-01-04', end: '2027-01-10', name: 'Custom' }, me: { ...team(roster), vacated: [] }, opponent: { ...team(other), name: 'Rivals' } };
+    const rate = { basis: 'days', customDays: 21 };
+    const saved = { version: 1, league: ids.league, scoring: ids.scoring, periods: ids.periods, periodsReviewed: true, selection: 'all', roster, matchup: { ...matchup, scenarioId: 'sc-rate' }, matchupScenarios: { v: 1, items: [{ id: 'sc-rate', name: 'Rate Check', savedAt: '2026-12-26T00:00:00.000Z', matchup, rate }] } };
+    const rateCase = async () => {
+      const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      try {
+        const p = await c.newPage();
+        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, JSON.stringify(saved)]);
+        const bar = p.getByRole('region', { name: 'Saved scenarios' });
+        const stored = async () => { const v = JSON.parse(await p.evaluate((k) => localStorage.getItem(k), siteKey)); return JSON.stringify([v.matchup.rate, v.matchupScenarios.items[0].rate]); };
+        await p.goto(`${base}#matchup`);
+        await bar.waitFor({ timeout: 30_000 });
+        for (const step of ['opened', 'refreshed', 'refreshed again']) {
+          await until(async () => (await stored()) === JSON.stringify([rate, rate]), `production rate of a saved scenario, ${step}: not kept`);
+          await until(async () => /Rate Check\s*Saved/.test(await bar.innerText()), `a saved scenario, ${step}: shows unsaved changes`);
+          await p.reload();
+          await bar.waitFor({ timeout: 30_000 });
+        }
+        // A real edit and Save write the scenario with its own rate, not the default.
+        await p.getByRole('textbox', { name: 'Opponent name' }).fill('Rivals 2');
+        await bar.getByRole('button', { name: 'Save', exact: true }).click();
+        await until(async () => { const v = JSON.parse(await p.evaluate((k) => localStorage.getItem(k), siteKey)).matchupScenarios.items[0]; return v.matchup.opponent.name === 'Rivals 2' && JSON.stringify(v.rate) === JSON.stringify(rate); }, 'saving after a refresh replaced the production rate');
+      } finally {
+        await c.close();
+      }
+    };
+    await Promise.all([
+      protectedCase('unreadable saved data', '{"version":1,"roster":[{"playerId":"nhl-847', /couldn’t be read/),
+      protectedCase('newer saved data', JSON.stringify({ ...saved, version: 2, draftBoard: { picks: ['nhl-8478402'] } }), /newer version/),
+      rateCase(),
+    ]);
+    console.log('saved-data protection OK: unreadable and newer data are never replaced, kept exactly on continuing; a saved scenario keeps its production rate through refresh and Save');
+  }
+
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.
   await page.goto(`${base}#rankings`, { waitUntil: 'load' });

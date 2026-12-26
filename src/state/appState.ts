@@ -20,6 +20,7 @@ import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
+import { hasCopy, isNewerSave, keepCopy, losesData, type ProtectedSave } from './saveProtection.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
 /**
@@ -35,6 +36,11 @@ export const UNREADABLE_SAVE_NOTICE = 'Your saved data couldn’t be read, so th
 export const STORAGE_UNAVAILABLE_NOTICE = 'Your browser’s storage is blocked or full, so changes won’t be saved.';
 
 export const STORAGE_KEY = storageKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
+/**
+ * The version of the saved data. Raise it whenever a build that does not know the change would misread or lose something the user cares about: builds since 2026-12-26 then refuse to overwrite such a
+ * save (saveProtection.ts), and `deserialize` converts older versions before its field loaders run. Not needed for an addition that is safe to lose. Builds from before 2026-12-26 ignore it, so a
+ * change they must not touch also needs a new storage key.
+ */
 export const STATE_VERSION = 1;
 
 /** Hypothetical roster change, applied on top of the saved roster. */
@@ -209,6 +215,8 @@ export type Action =
   /** Matchup Planner (2026-12-10): save the simulated matchup; keep the planned period; start over against another opponent (the user's own vacancy records stay). */
   | { type: 'matchupSimulate'; sim: MatchupSim }
   | { type: 'matchupSetPeriod'; period: SavedPeriod }
+  /** The production-rate choice of the open saved scenario, so a refresh keeps it. */
+  | { type: 'matchupSetRate'; rate: SavedRate }
   | { type: 'matchupNew' }
   /** Manual projected-stat edits (PP-001, projectionEdits.ts). `matchupDraft` gives an unsaved matchup its identity (nothing if it has one). `matchupSetProjection` sets one player / game / category value, or removes it (null: the original projection), only when `owner` is still the working matchup. */
   | { type: 'matchupDraft'; id: string }
@@ -662,6 +670,9 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const { playerRates: _all, ...matchup } = state.matchup;
       return { ...state, matchup };
     }
+    case 'matchupSetRate':
+      // Kept only with an open saved scenario; an unsaved matchup's choice stays in memory (owner decision 2026-12-10).
+      return state.matchup.scenarioId ? { ...state, matchup: { ...state.matchup, rate: { ...action.rate } } } : state;
     case 'matchupNew':
       return { ...state, matchup: { me: { intervals: [], overrides: {}, vacated: state.matchup.me.vacated }, opponent: { intervals: [], overrides: {}, roster: [] } } };
     case 'matchupScenarioSaveNew': {
@@ -670,7 +681,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (blockedMatchupSide(state.matchup, state.league, easternToday())) return state; // a roster still over the league's limit is not saved
       const saved: MatchupScenario = { id: action.id, name: cleanScenarioName(action.name), savedAt: action.savedAt, createdAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
       const { draftId: _draft, ...unsaved } = state.matchup; // the draft becomes the saved scenario, its edits with it
-      return { ...state, matchupScenarios: [...list, saved], matchup: { ...unsaved, scenarioId: action.id } };
+      return { ...state, matchupScenarios: [...list, saved], matchup: { ...unsaved, scenarioId: action.id, ...(action.rate ? { rate: { ...action.rate } } : {}) } };
     }
     case 'matchupScenarioSave': {
       const id = state.matchup.scenarioId;
@@ -699,7 +710,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       if (!state.matchupScenarios.some((s) => s.id === action.id)) return state;
       const matchupScenarios = state.matchupScenarios.filter((s) => s.id !== action.id);
       if (state.matchup.scenarioId !== action.id) return { ...state, matchupScenarios };
-      const { scenarioId: _link, ...matchup } = state.matchup;
+      const { scenarioId: _link, rate: _rate, ...matchup } = state.matchup;
       return { ...state, matchupScenarios, matchup };
     }
     case 'matchupScenarioReplaceId':
@@ -924,9 +935,12 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
   Object.assign(state, settleEdits(state));
   // A link to a scenario that is not there (deleted in another tab, or dropped as unreadable) is removed: the working matchup is then simply not saved.
   if (state.matchup.scenarioId && !state.matchupScenarios.some((s) => s.id === state.matchup.scenarioId)) {
-    const { scenarioId: _link, ...matchup } = state.matchup;
+    const { scenarioId: _link, rate: _rate, ...matchup } = state.matchup;
     state.matchup = matchup;
   }
+  // A save from before the open scenario's production rate was kept with the working matchup (2026-12-26): it is the scenario's own.
+  const linked = state.matchupScenarios.find((s) => s.id === state.matchup.scenarioId);
+  if (linked?.rate && !state.matchup.rate) state.matchup = { ...state.matchup, rate: { ...linked.rate } };
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
   state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';
@@ -938,17 +952,59 @@ export function serialize(state: AppState): string {
   return JSON.stringify({ ...state, matchupScenarios: { v: SCENARIOS_VERSION, items: state.matchupScenarios } });
 }
 
-export function loadFromStorage(): { state: AppState; notice?: string } {
+/** What a stored text means to this build: the state to show, and why the text must not simply be replaced (`protect`), if it must not. */
+export function readSave(raw: string | null): { state: AppState; notice?: string; protect?: ProtectedSave } {
+  if (!raw) return deserialize(raw);
+  const unreadable = () => ({ state: initialState(), protect: { reason: 'unreadable' as const, raw } });
   try {
-    return deserialize(globalThis.localStorage?.getItem(STORAGE_KEY) ?? null);
+    const data: unknown = JSON.parse(raw);
+    if (!isObj(data)) return unreadable();
+    if (isNewerSave(data, STATE_VERSION, SCENARIOS_VERSION)) return { state: deserialize(raw).state, protect: { reason: 'newer', raw } };
+    const loaded = deserialize(raw);
+    return loaded.notice || losesData(data, JSON.parse(serialize(loaded.state)) as Record<string, unknown>) ? { ...loaded, protect: { reason: 'partial', raw } } : loaded;
   } catch {
-    return { state: initialState(), notice: STORAGE_UNAVAILABLE_NOTICE };
+    return unreadable();
   }
 }
 
+/** The stored text last found safe to replace (read in full, written by this page, or released by the user), so an ordinary save does not read it again. */
+let replaceable: string | null = null;
+
+/** Why the text now in storage must not be replaced, if so. A partly readable save is copied here, and is a problem only when the copy could not be kept. */
+export function storedIssue(raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null): ProtectedSave | undefined {
+  if (raw === null || raw === replaceable) return undefined;
+  const { protect } = readSave(raw);
+  if (protect && !(protect.reason === 'partial' && keepCopy(STORAGE_KEY, raw))) return protect;
+  replaceable = raw;
+  return undefined;
+}
+
+/** The user chose to go on without the protected save: it may be replaced once a copy of it is kept, or, with `withoutCopy`, as it is. False: no copy could be kept and nothing changed. */
+export function releaseStored(raw: string, withoutCopy = false): boolean {
+  if (!withoutCopy && !(hasCopy(STORAGE_KEY, raw) || keepCopy(STORAGE_KEY, raw))) return false;
+  replaceable = raw;
+  return true;
+}
+
+export function loadFromStorage(): { state: AppState; notice?: string; protect?: ProtectedSave } {
+  let raw: string | null;
+  try {
+    raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    return { state: initialState(), notice: STORAGE_UNAVAILABLE_NOTICE };
+  }
+  const { state, notice } = readSave(raw);
+  const protect = storedIssue(raw);
+  return { state, ...(notice ? { notice } : {}), ...(protect ? { protect } : {}) };
+}
+
+/** Save the whole state. False when it was not saved: the browser refused, or what is stored must not be replaced (`storedIssue`, checked at every save because another tab may have written it). */
 export function saveToStorage(state: AppState): boolean {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, serialize(state));
+    if (storedIssue()) return false;
+    const text = serialize(state);
+    globalThis.localStorage?.setItem(STORAGE_KEY, text);
+    replaceable = text;
     return true;
   } catch {
     return false;

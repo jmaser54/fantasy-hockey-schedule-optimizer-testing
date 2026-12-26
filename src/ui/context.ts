@@ -82,7 +82,8 @@ export interface AppCtx {
   /** Puts a saved period back on the period bar as a deliberate choice (opening a saved Matchup scenario). */
   restoreMatchupPeriod?: (period: SavedPeriod) => void;
   /** True while the browser refuses to store the app's data (blocked or full): nothing shown as "saved" is then actually kept. */
-  storageFailed?: boolean;
+  /** 'paused': the stored data is being protected (SaveProtectionNotice.tsx), so nothing is saved until the user chooses. */
+  storageFailed?: boolean | 'paused';
   /** The period bar, for the Matchup Planner to place in its stages (the app's own placement is skipped there). */
   periodBar?: ReactNode;
   /** Per-team capabilities of a scoped context (Matchup Planner). Absent in the app's own context. */

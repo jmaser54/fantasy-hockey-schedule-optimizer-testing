@@ -73,7 +73,7 @@ export function sortScenarios(list: readonly MatchupScenario[], by: ScenarioSort
 
 /** The part of the working matchup a scenario keeps: a deep copy without the link and with no vacancy records. */
 export function scenarioSnapshot(m: MatchupState): MatchupState {
-  const { scenarioId: _link, draftId: _draft, ...rest } = m;
+  const { scenarioId: _link, draftId: _draft, rate: _rate, ...rest } = m;
   const copy = clone(rest);
   return { ...copy, me: { ...copy.me, vacated: [] } };
 }
@@ -81,7 +81,7 @@ export function scenarioSnapshot(m: MatchupState): MatchupState {
 /** The working matchup for an opened scenario: a deep copy, linked to it, keeping the current vacancy records (they describe the user's live lineups, not the scenario). */
 export function openScenario(s: MatchupScenario, current: MatchupState): MatchupState {
   const copy = clone(s.matchup);
-  return { ...copy, me: { ...copy.me, vacated: current.me.vacated }, scenarioId: s.id };
+  return { ...copy, me: { ...copy.me, vacated: current.me.vacated }, scenarioId: s.id, ...(s.rate ? { rate: { ...s.rate } } : {}) };
 }
 
 /** JSON with object keys sorted, so equal content compares equal whatever order the reducers built it in. */

@@ -53,7 +53,7 @@ export interface HarnessBox {
   /** Opening a saved Matchup scenario puts its period back (spy). */
   restorePeriod: ReturnType<typeof vi.fn>;
   /** Set true to simulate the browser refusing to store data. */
-  storageFailed?: boolean;
+  storageFailed?: boolean | 'paused';
 }
 
 /** Hosts `children` in an app context whose state is the real reducer's; `box` always holds the latest state. `show` mounts or unmounts the view (navigating away and back). */

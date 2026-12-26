@@ -17,7 +17,7 @@ import type { ISODate, RosterEntry } from '../domain/types.ts';
 import { entriesOn, loadEvents, renameEventPlayer, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { emptyTxLog, loadTxLog, renameLogPlayer, type TxLog } from '../domain/txLog.ts';
 import { loadProjectionEdits, renameProjectionPlayer, type ProjectionEdits } from './projectionEdits.ts';
-import { loadSavedRate } from './matchupScenarios.ts';
+import { loadSavedRate, type SavedRate } from './matchupScenarios.ts';
 import { loadPlayerRates, ratePlayerIds, renameRatePlayer, type PlayerRates } from './playerRates.ts';
 import { loadMatchupSim, loadSavedPeriod, type MatchupSim, type SavedPeriod, type SimTeam } from './simSnapshot.ts';
 
@@ -83,6 +83,8 @@ export interface MatchupState {
   sim?: MatchupSim;
   /** The saved Matchup scenario (`AppState.matchupScenarios`) this working matchup was opened from or last saved as (2026-12-23). Absent: not saved. Cleared by New Matchup. */
   scenarioId?: string;
+  /** The production-rate choice while a saved scenario is open (2026-12-26), so a refresh keeps it. The scenario's own copy is `MatchupScenario.rate`; an unsaved matchup has none here. */
+  rate?: SavedRate;
   /** Manual projected-stat edits (PP-001), belonging to this scenario instance only. Absent: none. */
   projections?: ProjectionEdits;
   /** Players' own production timeframes (PP-002), belonging to this scenario instance only. A player without one inherits the matchup's. */
@@ -343,6 +345,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
   const sim = loadMatchupSim(v.sim, loaders.roster);
   const projections = loadProjectionEdits(v.projections);
   const playerRates = loadPlayerRates(v.playerRates, loadSavedRate);
+  const rate = loadSavedRate(v.rate);
   return {
     ...(period ? { period } : {}),
     ...(sim ? { sim } : {}),
@@ -350,6 +353,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
     ...(typeof v.draftId === 'string' && v.draftId ? { draftId: v.draftId } : {}),
     ...(projections ? { projections } : {}),
     ...(playerRates ? { playerRates } : {}),
+    ...(rate ? { rate } : {}),
     me: {
       intervals: loadIntervals(me.intervals),
       overrides: loaders.manual(me.overrides),

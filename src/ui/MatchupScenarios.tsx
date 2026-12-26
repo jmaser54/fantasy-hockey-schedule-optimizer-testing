@@ -101,7 +101,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
     return null;
   };
   // What the bar says about the open scenario. Never "Saved" while the browser is refusing to store anything.
-  const stateText = !open ? null : storageFailed ? 'Not saved: browser storage unavailable' : changed ? 'Unsaved changes' : 'Saved';
+  const stateText = !open ? null : storageFailed === 'paused' ? 'Not saved: saving is paused' : storageFailed ? 'Not saved: browser storage unavailable' : changed ? 'Unsaved changes' : 'Saved';
 
   return (
     <div className="mp-sc" aria-label="Saved scenarios" role="region">
@@ -121,7 +121,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
           <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save As' : 'Save'}</button>
         </div>
       </div>
-      {storageFailed && list.length > 0 && <div className="notice small" role="alert">Your browser’s storage is blocked or full, so saved scenarios and changes won’t be kept.</div>}
+      {storageFailed === true && list.length > 0 && <div className="notice small" role="alert">Your browser’s storage is blocked or full, so saved scenarios and changes won’t be kept.</div>}
       {mode === 'saveAs' && <NameForm key="saveAs" label="Scenario name" initial={suggestName(m, list)} submit="Save" onSubmit={saveNew} onCancel={() => setMode('idle')} />}
       {mode === 'list' && list.length > 0 && (
         <>
