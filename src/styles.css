@@ -933,8 +933,6 @@ h3 { font-size: 13px; margin: 16px 0 6px; }
   .period-row > :nth-child(3) { grid-area: end; }
   .period-row > :nth-child(4) { grid-area: rm; }
 }
-}
-}
 
 
 /* Player Evaluator (first prototype; layout expected to change after review) */
