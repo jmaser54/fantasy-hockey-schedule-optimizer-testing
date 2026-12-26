@@ -472,4 +472,55 @@ describe('sorting the saved list (PP-021)', () => {
     expect(row('Week 2')).toEqual(['Week 2', 'Created unknown · Saved unknown']);
     expect(document.querySelector('.mp-sc-list')!.textContent).not.toMatch(/vs |Rivals|Mar/);
   });
+
+  it('through the buttons, with a reload after each step: created is set once, Save moves only the last-saved time, Rename moves neither, and an older record stays unknown', () => {
+    const at = (d: number) => vi.setSystemTime(new Date(day(d)));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let s = named(base(), 'old', 'Older', 1);
+      s = { ...s, matchupScenarios: s.matchupScenarios.map(old), matchup: { ...s.matchup, scenarioId: undefined } };
+      const box: Partial<HarnessBox> = {};
+      const show = (from: AppState) => {
+        cleanup();
+        render(<Host initial={from} box={box}><MatchupView onGoSettings={() => {}} /></Host>);
+      };
+      const reload = () => show(deserialize(serialize(box.state!)).state);
+      const bar = () => within(screen.getByRole('region', { name: 'Saved scenarios' }));
+      const press = (name: string | RegExp) => fireEvent.click(bar().getByRole('button', { name }));
+      const times = (name: string) => box.state!.matchupScenarios.filter((x) => x.name === name).map((x) => [x.createdAt, x.savedAt])[0];
+      const submit = (label: string, name: string) => {
+        const field = bar().getByLabelText(label);
+        fireEvent.change(field, { target: { value: name } });
+        fireEvent.submit(field.closest('form')!);
+      };
+
+      at(10);
+      show(s);
+      press('Save');
+      submit('Scenario name', 'Mine');
+      expect(times('Mine')).toEqual([day(10), day(10)]);
+      reload();
+      expect(times('Mine')).toEqual([day(10), day(10)]);
+
+      at(12);
+      act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
+      press('Save');
+      reload();
+      expect(times('Mine')).toEqual([day(10), day(12)]);
+
+      at(14);
+      press(/^Saved Scenarios/);
+      press('Rename Mine');
+      submit('Scenario name', 'Renamed');
+      reload();
+      expect(times('Renamed')).toEqual([day(10), day(12)]);
+
+      expect(times('Older')).toEqual([undefined, day(1)]); // loaded and written back three times, and still nothing made up
+      press(/^Saved Scenarios/);
+      expect(bar().getByRole('button', { name: 'Open Renamed' }).textContent).toContain('Created Dec 10 · Saved Dec 12');
+      expect(bar().getByRole('button', { name: 'Open Older' }).textContent).toContain('Created unknown · Saved Dec 1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
