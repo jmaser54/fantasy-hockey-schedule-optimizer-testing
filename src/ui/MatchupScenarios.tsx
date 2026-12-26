@@ -5,8 +5,8 @@
  * A scenario is a saved analysis, not a team: it never reads or writes the saved Opponent Teams (the saved-team picker on the Opponent Roster stage is a separate thing).
  * Opening one replaces the working matchup with a copy and puts its period and production basis back; Save writes the working matchup into the open scenario only.
  */
-import { useState } from 'react';
-import { easternToday, formatRange } from '../domain/dates.ts';
+import { useId, useState } from 'react';
+import { easternToday } from '../domain/dates.ts';
 import { blockedMatchupSide } from '../domain/rosterResolve.ts';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import { matchupHasWork, scenarioChanged, scenarioNameIssue, SCENARIO_NAME_MAX, SCENARIOS_MAX, cleanScenarioName, sortScenarios, type MatchupScenario, type SavedRate, type ScenarioSort } from '../state/matchupScenarios.ts';
@@ -23,13 +23,14 @@ const Icon = ({ d }: { d: string }) => (
 const PENCIL = 'M10.5 2.5l3 3L6 13H3v-3l7.5-7.5zM9 4l3 3';
 const TRASH = 'M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5';
 
-const SORTS: { id: ScenarioSort; label: string }[] = [{ id: 'saved', label: 'Last saved' }, { id: 'created', label: 'Date created' }, { id: 'name', label: 'Name (A–Z)' }];
+const SORTS: { id: ScenarioSort; label: string }[] = [{ id: 'saved', label: 'Last Saved' }, { id: 'created', label: 'Date Created' }, { id: 'name', label: 'Name (A–Z)' }];
 const newId = () => `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const rateOf = (c: RateChoice | undefined): SavedRate | undefined => (c ? { basis: c.basis, customDays: c.customDays, ...(c.from !== undefined ? { from: c.from } : {}), ...(c.to !== undefined ? { to: c.to } : {}) } : undefined);
 const issueText = (issue: 'empty' | 'taken', name: string) => (issue === 'empty' ? 'Enter a scenario name.' : `A scenario named “${cleanScenarioName(name)}” already exists.`);
-const savedDay = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+/** A stored time as its day; "unknown" when the record has none (a scenario saved before creation times were kept), never a guess. */
+const dayOf = (iso: string | undefined) => {
+  const d = new Date(iso ?? '');
+  return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
 /** The name a new scenario is offered: the opponent and the period ("Rivals · Week 12"), made unique with a number. */
@@ -41,12 +42,6 @@ export function suggestName(m: MatchupState, list: readonly MatchupScenario[]): 
     if (!scenarioNameIssue(list, next)) return next;
   }
   return base;
-}
-
-/** What a scenario row says under its name: the opponent, the period's dates and when it was saved. */
-function scenarioMeta(s: MatchupScenario): string {
-  const m = s.matchup;
-  return [`vs ${m.opponent.name?.trim() || 'Opponent'}`, m.period ? formatRange(m.period.start, m.period.end) : null, savedDay(s.savedAt) ? `saved ${savedDay(s.savedAt)}` : null].filter(Boolean).join(' · ');
 }
 
 export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void; onOpened: (hasSim: boolean) => void }) {
@@ -61,6 +56,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
   const [mode, setMode] = useState<'idle' | 'saveAs' | 'list'>('idle');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [sort, setSort] = useState(loadScenarioSort);
+  const sortId = useId();
 
   /** A refused name or a full list: the text to show in the form (nothing is saved), else null. */
   const nameProblem = (name: string, exceptId?: string): string | null => {
@@ -129,19 +125,25 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
       {mode === 'saveAs' && <NameForm key="saveAs" label="Scenario name" initial={suggestName(m, list)} submit="Save" onSubmit={saveNew} onCancel={() => setMode('idle')} />}
       {mode === 'list' && list.length > 0 && (
         <>
-        <label className="mp-sc-sort">
-          Sort by
-          <select
-            value={sort}
-            onChange={(e) => {
-              const next = e.target.value as ScenarioSort;
-              setSort(next);
-              saveScenarioSort(next);
-            }}
-          >
-            {SORTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </select>
-        </label>
+        <div className="mp-sc-sort">
+          <label htmlFor={sortId}>Sort by</label>
+          {/* The dropdown of Individual Player Production Rates (PlayerRateControl.tsx): the text is drawn, so it stays 13.5px on phones while the real select over it keeps the 16px iPhones need. */}
+          <div className="ipa-rate">
+            <select
+              id={sortId}
+              value={sort}
+              onChange={(e) => {
+                const next = e.target.value as ScenarioSort;
+                setSort(next);
+                saveScenarioSort(next);
+              }}
+            >
+              {SORTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            <span className="ipa-rate-text"><span aria-hidden="true">{SORTS.find((o) => o.id === sort)!.label}</span></span>
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>
+          </div>
+        </div>
         <ul className="mp-sc-list" aria-label="Saved scenarios list">
           {sortScenarios(list, sort).map((s) => (
             <li key={s.id} className={`mp-sc-item${s.id === open?.id ? ' current' : ''}`}>
@@ -150,8 +152,9 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
               ) : (
                 <>
                   <button type="button" className="mp-sc-open" onClick={() => openOne(s)} aria-label={`Open ${s.name}`}>
-                    <span className="mp-sc-item-name">{s.name}{s.id === open?.id && <span className="mp-sc-tag">Open</span>}</span>
-                    <span className="mp-sc-meta">{scenarioMeta(s)}</span>
+                    <span className="mp-sc-item-name">{s.name}</span>
+                    <span className="mp-sc-meta"><span>Created {dayOf(s.createdAt)} ·</span> <span>Saved {dayOf(s.savedAt)}</span></span>
+                    {s.id === open?.id && <span className="mp-sc-tag">Open</span>}
                   </button>
                   <button type="button" className="opp-icon" aria-label={`Rename ${s.name}`} title="Rename" onClick={() => setRenaming(s.id)}>
                     <Icon d={PENCIL} />

@@ -102,3 +102,10 @@ The owner specified the place, order, labels and that they stay side by side (`P
 
 - `.mp-resets`, directly above Projected Production Rate: two secondary buttons (`.btn.mp-soft`), 13px, 8px apart, 32px high with a mouse and 40px on touch.
 - Up to 480px wide: two equal halves, 44px high, each label on two lines at the same 13px.
+
+### Saved Scenarios sort (2026-12-26)
+
+The owner specified the type sizes, the compact width and a subtle treatment built from existing patterns; the look awaits review. Not a site-wide rule for dropdown widths: that is open for the thematic review.
+
+- `.mp-sc-sort`: "Sort by" (14px) and the dropdown in one strip, only as wide as they need, with the surface, border and 8px radius of the Saved Scenarios bar above it (`--surface-2`, `--border`).
+- The dropdown is the one from Individual Player Production Rates (`.ipa-rate`): 13.5px text, 32px high, 40px on touch; 124px wide, which holds the longest option.

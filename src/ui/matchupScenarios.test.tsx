@@ -304,7 +304,7 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     const { box } = mount(s, { rateChoice: { basis: null, customDays: 30 }, onRateChoice });
     click('Saved Scenarios (2)');
     const list = screen.getByRole('list', { name: 'Saved scenarios list' });
-    expect(within(list).getByRole('button', { name: 'Open A' }).textContent).toContain('vs Rivals');
+    expect(within(list).getByRole('button', { name: 'Open A' }).textContent).toBe('ACreated Dec 18 · Saved Dec 18'); // no opponent, no matchup dates
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(within(list).getByRole('button', { name: 'Open A' }));
     expect(ask).toHaveBeenCalledWith('Open “A”? Unsaved changes to “B” will be lost.');
@@ -427,7 +427,7 @@ describe('sorting the saved list (PP-021)', () => {
     expect(names(sortScenarios(loaded.matchupScenarios, 'saved'))[0]).toBe('alpha');
   });
 
-  it('the dropdown sits between the button and the list, starts on Last saved, keeps the choice and writes nothing to the scenarios', () => {
+  it('the dropdown sits between the button and the list, starts on Last Saved, keeps the choice and writes nothing to the scenarios', () => {
     const box: Partial<HarnessBox> = {};
     const view = () => render(<Host initial={three()} box={box}><MatchupView onGoSettings={() => {}} /></Host>);
     view();
@@ -436,17 +436,21 @@ describe('sorting the saved list (PP-021)', () => {
     const shown = () => [...document.querySelectorAll('.mp-sc-item-name')].map((e) => e.firstChild!.textContent);
     expect(screen.queryByLabelText('Sort by')).toBeNull(); // only with the list open
     openList();
-    expect([...select().options].map((o) => o.text)).toEqual(['Last saved', 'Date created', 'Name (A–Z)']);
+    expect([...select().options].map((o) => o.text)).toEqual(['Last Saved', 'Date Created', 'Name (A–Z)']);
     const [bar, label, list] = [...document.querySelector('.mp-sc')!.children];
     expect([bar!.className, label!.className, list!.className]).toEqual(['mp-sc-bar', 'mp-sc-sort', 'mp-sc-list']);
     expect([select().value, shown()]).toEqual(['saved', ['Week 10', 'Week 2', 'alpha']]);
+    const drawn = () => document.querySelector('.mp-sc-sort .ipa-rate-text')!.textContent; // what the dropdown shows
+    expect(drawn()).toBe('Last Saved');
     const s = box.state!;
     fireEvent.change(select(), { target: { value: 'created' } });
     expect(shown()).toEqual(['Week 2', 'alpha', 'Week 10']);
+    expect(drawn()).toBe('Date Created');
     fireEvent.change(select(), { target: { value: 'name' } });
+    expect(drawn()).toBe('Name (A–Z)');
     expect(shown()).toEqual(['alpha', 'Week 2', 'Week 10']);
     expect(box.state).toBe(s); // same contents, same open scenario, nothing to persist
-    expect(document.querySelector('.mp-sc-item.current .mp-sc-item-name')!.textContent).toBe('Week 10Open');
+    expect(document.querySelector('.mp-sc-item.current .mp-sc-open')!.textContent).toBe('Week 10Created Dec 1 · Saved Dec 9Open');
     openList();
     openList();
     expect(select().value).toBe('name');
@@ -455,5 +459,17 @@ describe('sorting the saved list (PP-021)', () => {
     openList();
     expect([select().value, localStorage.getItem(SCENARIO_SORT_KEY)]).toEqual(['name', 'name']);
     localStorage.removeItem(SCENARIO_SORT_KEY);
+  });
+
+  it('a row is the name alone, then the days it was created and saved; no opponent or matchup dates; a creation time the record lacks is unknown, not guessed', () => {
+    const s = three();
+    const items = s.matchupScenarios.map((x) => (x.id === 'b' ? old(x) : x.id === 'c' ? { ...old(x), savedAt: '' } : x));
+    render(<Host initial={{ ...s, matchupScenarios: items }} box={{}}><MatchupView onGoSettings={() => {}} /></Host>);
+    fireEvent.click(screen.getByRole('button', { name: /^Saved Scenarios/ }));
+    const row = (name: string) => [...screen.getByRole('button', { name: `Open ${name}` }).children].map((e) => e.textContent);
+    expect(row('Week 10')).toEqual(['Week 10', 'Created Dec 1 · Saved Dec 9', 'Open']); // the open one's tag is beside the two lines
+    expect(row('alpha')).toEqual(['alpha', 'Created unknown · Saved Dec 2']);
+    expect(row('Week 2')).toEqual(['Week 2', 'Created unknown · Saved unknown']);
+    expect(document.querySelector('.mp-sc-list')!.textContent).not.toMatch(/vs |Rivals|Mar/);
   });
 });

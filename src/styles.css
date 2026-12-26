@@ -1842,18 +1842,20 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-sc-state.changed { color: var(--warn); }
 .mp-sc-actions { display: flex; gap: 6px; flex: none; }
 .mp-sc-actions .btn { min-height: 32px; }
-.mp-sc-sort { display: flex; align-items: center; gap: 8px; justify-self: start; font-size: 13px; color: var(--muted); }
-.mp-sc-sort select { min-height: 32px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
-@media (hover: none), (max-width: 560px) { .mp-sc-sort select { min-height: 40px; font-size: 16px; } } /* 16px: iOS does not zoom in on focus */
+/* Only as wide as its label and dropdown, on the surface of the bar above it. The dropdown is .ipa-rate; its width holds the longest option, so it does not move when the choice changes. */
+.mp-sc-sort { display: flex; align-items: center; gap: 8px; justify-self: start; padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 14px; }
+.mp-sc-sort .ipa-rate { width: 124px; color: var(--text); }
 .mp-sc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .mp-sc-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mp-sc-open { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mp-sc-open { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; row-gap: 1px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .mp-sc-open:hover { border-color: var(--accent); }
 .mp-sc-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mp-sc-item.current .mp-sc-open { border-color: var(--accent); }
 .mp-sc-item-name { font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mp-sc-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 700; vertical-align: 1px; }
-.mp-sc-meta { font-size: 12px; color: var(--muted); min-width: 0; }
+.mp-sc-tag { grid-area: 1 / 2 / 3; align-self: center; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--accent); font-size: 11px; font-weight: 700; }
+.mp-sc-meta { grid-column: 1; font-size: 12px; color: var(--muted); min-width: 0; }
+.mp-sc-meta > span { white-space: nowrap; }
+@media (max-width: 480px) { .mp-sc-meta { grid-column: 1 / -1; } .mp-sc-tag { grid-area: 1 / 2; } } /* phones: the tag in the corner, so the two dates keep one line */
 .mp-sc-item .mp-sc-form { flex: 1 1 auto; }
 .mp-sc-problem { flex: 1 1 100%; color: var(--bad); }
 .mp-sc-form { flex-wrap: wrap; }
