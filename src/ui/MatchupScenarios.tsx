@@ -9,8 +9,9 @@ import { useState } from 'react';
 import { easternToday, formatRange } from '../domain/dates.ts';
 import { blockedMatchupSide } from '../domain/rosterResolve.ts';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
-import { matchupHasWork, scenarioChanged, scenarioNameIssue, SCENARIO_NAME_MAX, SCENARIOS_MAX, cleanScenarioName, type MatchupScenario, type SavedRate } from '../state/matchupScenarios.ts';
+import { matchupHasWork, scenarioChanged, scenarioNameIssue, SCENARIO_NAME_MAX, SCENARIOS_MAX, cleanScenarioName, sortScenarios, type MatchupScenario, type SavedRate, type ScenarioSort } from '../state/matchupScenarios.ts';
 import type { MatchupState } from '../state/matchupState.ts';
+import { loadScenarioSort, saveScenarioSort } from '../state/scenarioSortPref.ts';
 import { useApp } from './context.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 
@@ -22,6 +23,7 @@ const Icon = ({ d }: { d: string }) => (
 const PENCIL = 'M10.5 2.5l3 3L6 13H3v-3l7.5-7.5zM9 4l3 3';
 const TRASH = 'M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5';
 
+const SORTS: { id: ScenarioSort; label: string }[] = [{ id: 'saved', label: 'Last saved' }, { id: 'created', label: 'Date created' }, { id: 'name', label: 'Name (A–Z)' }];
 const newId = () => `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const rateOf = (c: RateChoice | undefined): SavedRate | undefined => (c ? { basis: c.basis, customDays: c.customDays, ...(c.from !== undefined ? { from: c.from } : {}), ...(c.to !== undefined ? { to: c.to } : {}) } : undefined);
 const issueText = (issue: 'empty' | 'taken', name: string) => (issue === 'empty' ? 'Enter a scenario name.' : `A scenario named “${cleanScenarioName(name)}” already exists.`);
@@ -58,6 +60,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
   const locked = blockedMatchupSide(m, state.league, easternToday()) !== null;
   const [mode, setMode] = useState<'idle' | 'saveAs' | 'list'>('idle');
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [sort, setSort] = useState(loadScenarioSort);
 
   /** A refused name or a full list: the text to show in the form (nothing is saved), else null. */
   const nameProblem = (name: string, exceptId?: string): string | null => {
@@ -125,8 +128,22 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
       {storageFailed && list.length > 0 && <div className="notice small" role="alert">Your browser’s storage is blocked or full, so saved scenarios and changes won’t be kept.</div>}
       {mode === 'saveAs' && <NameForm key="saveAs" label="Scenario name" initial={suggestName(m, list)} submit="Save" onSubmit={saveNew} onCancel={() => setMode('idle')} />}
       {mode === 'list' && list.length > 0 && (
+        <>
+        <label className="mp-sc-sort">
+          Sort by
+          <select
+            value={sort}
+            onChange={(e) => {
+              const next = e.target.value as ScenarioSort;
+              setSort(next);
+              saveScenarioSort(next);
+            }}
+          >
+            {SORTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </select>
+        </label>
         <ul className="mp-sc-list" aria-label="Saved scenarios list">
-          {list.map((s) => (
+          {sortScenarios(list, sort).map((s) => (
             <li key={s.id} className={`mp-sc-item${s.id === open?.id ? ' current' : ''}`}>
               {renaming === s.id ? (
                 <NameForm label="Scenario name" initial={s.name} submit="Save" onSubmit={(name) => { const problem = rename(s, name); if (!problem) setRenaming(null); return problem; }} onCancel={() => setRenaming(null)} />
@@ -147,6 +164,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
             </li>
           ))}
         </ul>
+        </>
       )}
     </div>
   );

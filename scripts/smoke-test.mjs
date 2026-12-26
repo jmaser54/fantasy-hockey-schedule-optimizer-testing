@@ -2898,6 +2898,14 @@ try {
         if (!(await bar.getByText('Saved', { exact: true }).count())) fail(`matchup ${w}px: the saved scenario is not marked Saved`);
         if ((await buttons()).join('|') !== 'Saved Scenarios (1)|Save As') fail(`matchup ${w}px: the buttons of a saved matchup are ${await buttons()}`);
         await overflow('saved scenarios bar');
+        // Sorting (PP-021): a dropdown between the button and the open list, Last saved by default.
+        const toggle = bar.getByRole('button', { name: /^Saved Scenarios/ });
+        await toggle.click();
+        const sorts = bar.getByLabel('Sort by');
+        const sorting = await sorts.evaluate((e) => { const r = (x) => x.getBoundingClientRect(), box = e.closest('.mp-sc'); return { value: e.value, options: [...e.options].map((o) => o.text).join(), between: r(e).top >= r(box.querySelector('.mp-sc-bar')).bottom && r(e).bottom <= r(box.querySelector('.mp-sc-list')).top, fits: r(e).right <= r(box).right, font: parseFloat(getComputedStyle(e).fontSize) }; });
+        if (sorting.value !== 'saved' || sorting.options !== 'Last saved,Date created,Name (A–Z)' || !sorting.between || !sorting.fits || (w < 500 && sorting.font < 16)) fail(`matchup ${w}px: the scenario sort is wrong ${JSON.stringify(sorting)}`);
+        await overflow('the saved scenarios list');
+        await toggle.click();
       }
       if (await pg.getByText(/not your league’s official score|Your Roster Changes|Opponent Roster Changes/).count()) fail('removed matchup copy is still shown');
       {

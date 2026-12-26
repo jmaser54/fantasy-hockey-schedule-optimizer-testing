@@ -668,7 +668,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const list = state.matchupScenarios;
       if (!action.id || list.some((s) => s.id === action.id) || list.length >= SCENARIOS_MAX || scenarioNameIssue(list, action.name)) return state;
       if (blockedMatchupSide(state.matchup, state.league, easternToday())) return state; // a roster still over the league's limit is not saved
-      const saved: MatchupScenario = { id: action.id, name: cleanScenarioName(action.name), savedAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
+      const saved: MatchupScenario = { id: action.id, name: cleanScenarioName(action.name), savedAt: action.savedAt, createdAt: action.savedAt, matchup: scenarioSnapshot(state.matchup), ...(action.rate ? { rate: { ...action.rate } } : {}) };
       const { draftId: _draft, ...unsaved } = state.matchup; // the draft becomes the saved scenario, its edits with it
       return { ...state, matchupScenarios: [...list, saved], matchup: { ...unsaved, scenarioId: action.id } };
     }

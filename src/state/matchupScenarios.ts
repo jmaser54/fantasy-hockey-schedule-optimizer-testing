@@ -31,6 +31,8 @@ export interface MatchupScenario {
   name: string;
   /** When it was last saved (ISO timestamp, from the caller so the reducer stays pure). */
   savedAt: string;
+  /** When it was first saved (PP-021). Absent on scenarios saved before it was recorded; never filled in afterwards. */
+  createdAt?: string;
   /** The analysis, without `scenarioId` or `draftId` and with `me.vacated` empty. */
   matchup: MatchupState;
   rate?: SavedRate;
@@ -47,6 +49,27 @@ export function scenarioNameIssue(list: readonly MatchupScenario[], name: string
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+export type ScenarioSort = 'saved' | 'created' | 'name';
+
+const timeOf = (iso: string | undefined): number => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? -Infinity : t; // no usable time: after every dated one
+};
+
+/**
+ * The list in the order to show it; the stored list is not touched. It is stored in the order the scenarios were created (a new one is added at the end, and nothing moves one), which settles
+ * every tie, newest first, and orders those saved before `createdAt` existed: they are all older than any that has it. Names sort without regard to case, with numbers by value (2 before 10).
+ */
+export function sortScenarios(list: readonly MatchupScenario[], by: ScenarioSort): MatchupScenario[] {
+  const newer = (x: string | undefined, y: string | undefined) => {
+    const [a, b] = [timeOf(x), timeOf(y)];
+    return a === b ? 0 : a > b ? -1 : 1;
+  };
+  const compare = (a: MatchupScenario, b: MatchupScenario) =>
+    by === 'name' ? a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true }) : by === 'created' ? newer(a.createdAt, b.createdAt) : newer(a.savedAt, b.savedAt);
+  return list.map((s, i) => ({ s, i })).sort((a, b) => compare(a.s, b.s) || b.i - a.i).map((x) => x.s);
+}
 
 /** The part of the working matchup a scenario keeps: a deep copy without the link and with no vacancy records. */
 export function scenarioSnapshot(m: MatchupState): MatchupState {
@@ -122,7 +145,7 @@ export function loadScenarios(raw: unknown, loadMatchup: (v: unknown) => Matchup
     const m = loadMatchup(x.matchup);
     const { scenarioId: _link, draftId: _draft, ...matchup } = m;
     const rate = loadSavedRate(x.rate);
-    out.push({ id: x.id, name, savedAt: typeof x.savedAt === 'string' ? x.savedAt : '', matchup: { ...matchup, me: { ...matchup.me, vacated: [] } }, ...(rate ? { rate } : {}) });
+    out.push({ id: x.id, name, savedAt: typeof x.savedAt === 'string' ? x.savedAt : '', ...(typeof x.createdAt === 'string' && x.createdAt ? { createdAt: x.createdAt } : {}), matchup: { ...matchup, me: { ...matchup.me, vacated: [] } }, ...(rate ? { rate } : {}) });
   }
   return out;
 }

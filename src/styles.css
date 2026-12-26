@@ -1842,6 +1842,9 @@ html.card-open, html.card-open body { overflow: hidden; }
 .mp-sc-state.changed { color: var(--warn); }
 .mp-sc-actions { display: flex; gap: 6px; flex: none; }
 .mp-sc-actions .btn { min-height: 32px; }
+.mp-sc-sort { display: flex; align-items: center; gap: 8px; justify-self: start; font-size: 13px; color: var(--muted); }
+.mp-sc-sort select { min-height: 32px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+@media (hover: none), (max-width: 560px) { .mp-sc-sort select { min-height: 40px; font-size: 16px; } } /* 16px: iOS does not zoom in on focus */
 .mp-sc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .mp-sc-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mp-sc-open { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }

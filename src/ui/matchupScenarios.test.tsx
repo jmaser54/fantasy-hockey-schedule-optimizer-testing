@@ -3,10 +3,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
-import { scenarioChanged, SCENARIOS_MAX, type MatchupScenario } from '../state/matchupScenarios.ts';
+import { scenarioChanged, SCENARIOS_MAX, sortScenarios, type MatchupScenario } from '../state/matchupScenarios.ts';
 import { D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { suggestName } from './MatchupScenarios.tsx';
+import { SCENARIO_SORT_KEY } from '../state/scenarioSortPref.ts';
 import type { SavedPeriod } from '../state/simSnapshot.ts';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -370,5 +371,89 @@ describe('suggestName', () => {
     expect(suggestName({ ...m, opponent: { ...m.opponent, name: undefined }, period: undefined }, [])).toBe('Matchup');
     const taken = [{ id: '1', name: 'Rivals · This Week' }, { id: '2', name: 'Rivals · This Week 2' }] as MatchupScenario[];
     expect(suggestName(m, taken)).toBe('Rivals · This Week 3');
+  });
+});
+
+describe('sorting the saved list (PP-021)', () => {
+  const day = (d: number) => `2026-12-${String(d).padStart(2, '0')}T12:00:00.000Z`;
+  const named = (s: AppState, id: string, name: string, d: number) => reducer(s, { type: 'matchupScenarioSaveNew', id, name, savedAt: day(d) });
+  /** Created in the order Week 10, alpha, Week 2; Week 10 (the oldest) saved again last. */
+  const three = () => {
+    let s = named(named(named(base(), 'a', 'Week 10', 1), 'b', 'alpha', 2), 'c', 'Week 2', 3);
+    s = reducer(s, { type: 'matchupScenarioOpen', id: 'a' });
+    return reducer(s, { type: 'matchupScenarioSave', savedAt: day(9) });
+  };
+  const names = (l: readonly MatchupScenario[]) => l.map((x) => x.name);
+  /** A scenario as saved before creation times were recorded. */
+  const old = ({ createdAt: _c, ...x }: MatchupScenario) => x;
+
+  it('creating sets both times; saving again moves the last-saved time only; renaming moves neither', () => {
+    let s = named(base(), 'a', 'A', 1);
+    expect([sc(s, 'a').createdAt, sc(s, 'a').savedAt]).toEqual([day(1), day(1)]);
+    s = reducer(s, { type: 'matchupScenarioSave', savedAt: day(5) });
+    expect([sc(s, 'a').createdAt, sc(s, 'a').savedAt]).toEqual([day(1), day(5)]);
+    s = reducer(s, { type: 'matchupScenarioRename', id: 'a', name: 'B' });
+    expect([sc(s, 'a').createdAt, sc(s, 'a').savedAt]).toEqual([day(1), day(5)]);
+    expect(deserialize(serialize(s)).state.matchupScenarios[0]).toMatchObject({ createdAt: day(1), savedAt: day(5) });
+  });
+
+  it('orders by last saved, by date created and by name, leaving the stored list and every record alone', () => {
+    const list = three().matchupScenarios;
+    const before = JSON.stringify(list);
+    expect(names(sortScenarios(list, 'saved'))).toEqual(['Week 10', 'Week 2', 'alpha']);
+    expect(names(sortScenarios(list, 'created'))).toEqual(['Week 2', 'alpha', 'Week 10']);
+    expect(names(sortScenarios(list, 'name'))).toEqual(['alpha', 'Week 2', 'Week 10']);
+    expect(JSON.stringify(list)).toBe(before);
+    expect(names(list)).toEqual(['Week 10', 'alpha', 'Week 2']);
+  });
+
+  it('ties go to the one created later', () => {
+    const list = named(named(base(), 'a', 'First', 1), 'b', 'Second', 1).matchupScenarios;
+    expect(names(sortScenarios(list, 'saved'))).toEqual(['Second', 'First']);
+    expect(names(sortScenarios(list, 'created'))).toEqual(['Second', 'First']);
+  });
+
+  it('older scenarios without times load, open and save; they sort below the dated ones, in the order they were added', () => {
+    const s = three();
+    const [a, b, c] = s.matchupScenarios as [MatchupScenario, MatchupScenario, MatchupScenario];
+    const raw = JSON.parse(serialize(s));
+    raw.matchupScenarios.items = [old(a), { ...old(b), savedAt: undefined }, c];
+    let loaded = deserialize(JSON.stringify(raw)).state;
+    expect(loaded.matchupScenarios.map((x) => [x.createdAt, x.savedAt])).toEqual([[undefined, day(9)], [undefined, ''], [day(3), day(3)]]);
+    expect(names(sortScenarios(loaded.matchupScenarios, 'created'))).toEqual(['Week 2', 'alpha', 'Week 10']);
+    expect(names(sortScenarios(loaded.matchupScenarios, 'saved'))).toEqual(['Week 10', 'Week 2', 'alpha']);
+    loaded = reducer(reducer(loaded, { type: 'matchupScenarioOpen', id: 'b' }), { type: 'matchupScenarioSave', savedAt: day(11) });
+    expect([sc(loaded, 'b').createdAt, sc(loaded, 'b').savedAt]).toEqual([undefined, day(11)]); // no creation time is made up
+    expect(names(sortScenarios(loaded.matchupScenarios, 'saved'))[0]).toBe('alpha');
+  });
+
+  it('the dropdown sits between the button and the list, starts on Last saved, keeps the choice and writes nothing to the scenarios', () => {
+    const box: Partial<HarnessBox> = {};
+    const view = () => render(<Host initial={three()} box={box}><MatchupView onGoSettings={() => {}} /></Host>);
+    view();
+    const openList = () => fireEvent.click(screen.getByRole('button', { name: /^Saved Scenarios/ }));
+    const select = () => screen.getByLabelText<HTMLSelectElement>('Sort by');
+    const shown = () => [...document.querySelectorAll('.mp-sc-item-name')].map((e) => e.firstChild!.textContent);
+    expect(screen.queryByLabelText('Sort by')).toBeNull(); // only with the list open
+    openList();
+    expect([...select().options].map((o) => o.text)).toEqual(['Last saved', 'Date created', 'Name (A–Z)']);
+    const [bar, label, list] = [...document.querySelector('.mp-sc')!.children];
+    expect([bar!.className, label!.className, list!.className]).toEqual(['mp-sc-bar', 'mp-sc-sort', 'mp-sc-list']);
+    expect([select().value, shown()]).toEqual(['saved', ['Week 10', 'Week 2', 'alpha']]);
+    const s = box.state!;
+    fireEvent.change(select(), { target: { value: 'created' } });
+    expect(shown()).toEqual(['Week 2', 'alpha', 'Week 10']);
+    fireEvent.change(select(), { target: { value: 'name' } });
+    expect(shown()).toEqual(['alpha', 'Week 2', 'Week 10']);
+    expect(box.state).toBe(s); // same contents, same open scenario, nothing to persist
+    expect(document.querySelector('.mp-sc-item.current .mp-sc-item-name')!.textContent).toBe('Week 10Open');
+    openList();
+    openList();
+    expect(select().value).toBe('name');
+    cleanup();
+    view();
+    openList();
+    expect([select().value, localStorage.getItem(SCENARIO_SORT_KEY)]).toEqual(['name', 'name']);
+    localStorage.removeItem(SCENARIO_SORT_KEY);
   });
 });
