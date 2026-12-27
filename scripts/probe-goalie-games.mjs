@@ -44,7 +44,7 @@ async function rangeRows(path, sort2, from, to) {
     const p = new URLSearchParams({
       isAggregate: 'false', isGame: 'true', start: String(page * PAGE), limit: String(PAGE),
       sort: JSON.stringify([{ property: 'gameId', direction: 'ASC' }, { property: sort2, direction: 'ASC' }]),
-      cayenneExp: `gameTypeId=2 and gameDate<="${to} 23:59:59" and gameDate>="${from}"`,
+      cayenneExp: `gameDate<="${to} 23:59:59" and gameDate>="${from}" and gameTypeId=2`,
     });
     const body = await getJson(`${BASE}/${path}?${p}`);
     total ??= body.total;
