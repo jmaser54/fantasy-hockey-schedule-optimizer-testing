@@ -1637,6 +1637,51 @@ try {
     console.log('goalie workflow OK: every named goalie is found by name; a pin from the search or a goalie row survives a reload, shows once in the All and G views, unpins from either, skater pinning unchanged (desktop and 390px touch)');
   }
 
+  // Health badges and the pin (2026-12-27): the pin icon has a corner of the Player cell to itself. Every listed player gets one of the five badges in turn; no badge, name or other text may touch a pin icon, pinned or not, and nothing may leave the cell.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const players = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players.filter((p) => p.nhlId);
+    const statuses = ['INJURY_RESERVE', 'DAY_TO_DAY', 'SUSPENSION', 'OUT', 'QUESTIONABLE'];
+    const injuryOverrides = Object.fromEntries(players.map((p, i) => [`nhl-${p.nhlId}`, statuses[i % 5]]));
+    for (const w of [1280, 390, 360]) {
+      const hctx = await browser.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 600, isMobile: w < 600 });
+      await hctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, { ...saved, injuryOverrides }]);
+      const h = await hctx.newPage();
+      await h.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      await h.locator('.rank-table tbody .inj-badge').first().waitFor({ timeout: 60_000 });
+      const more = h.getByRole('button', { name: /^Show \d+ More/ });
+      for (let i = 0; i < 4 && (await more.count()); i++) await more.first().click();
+      const measure = () => h.evaluate(() => {
+        const bad = [], tags = new Set();
+        let rows = 0;
+        for (const th of document.querySelectorAll('.rank-table tbody th.sticky')) {
+          const icon = th.querySelector('.ev-pin svg')?.getBoundingClientRect();
+          if (!icon?.width) continue;
+          rows++;
+          const cell = th.getBoundingClientRect(), badge = th.querySelector('.inj-badge'), text = document.createRange();
+          text.selectNodeContents(th.querySelector('.ev-meta'));
+          const meta = [...text.getClientRects(), ...(badge ? [badge.getBoundingClientRect()] : [])];
+          text.selectNodeContents(th.querySelector('.ev-name'));
+          const all = [...meta, ...text.getClientRects()];
+          if (badge) tags.add(badge.textContent.trim());
+          if (all.some((r) => r.right > icon.left && r.left < icon.right && r.bottom > icon.top && r.top < icon.bottom) || [...all, icon].some((r) => r.left < cell.left || r.right > cell.right + 0.5 || r.bottom > cell.bottom + 0.5)) bad.push(th.textContent.trim());
+        }
+        return { rows, bad, tags: [...tags].sort().join() };
+      });
+      const listed = await measure();
+      if (listed.rows < 50 || listed.tags !== '[DTD],[IR],[O],[Q],[SSPD]') fail(`health badges ${w}px: not every badge was shown ${JSON.stringify(listed)}`);
+      if (listed.bad.length) fail(`health badges ${w}px: ${listed.bad.length} players' text meets the pin icon or leaves the cell: ${listed.bad.slice(0, 5)}`);
+      const first = h.locator('.rank-table tbody:not(.pinned-rows) tr').first();
+      const name = (await first.locator('.ev-name').innerText()).trim();
+      await first.locator('button.ev-pin').click();
+      await h.locator('.rank-table tbody.pinned-rows tr', { hasText: name }).first().waitFor({ timeout: 10_000 });
+      const pinned = await measure();
+      if (pinned.bad.length) fail(`health badges ${w}px, a player pinned: text meets the pin icon or leaves the cell: ${pinned.bad.slice(0, 5)}`);
+      await hctx.close();
+    }
+    console.log('health badges and pins OK: [IR], [DTD], [SSPD], [O] and [Q] stay clear of the pin icon at 1280, 390 and 360px, pinned and not');
+  }
+
   // Row shading (2026-12-02): the two Stats Normalizer tabs use opposite blue conventions, and goalies follow them like skaters. Player Rankings: blue = on your roster (My Players, which used the opposite convention, was removed 2026-12-22). Checked on the rendered background colours for a rostered and a non-rostered goalie and skater.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));

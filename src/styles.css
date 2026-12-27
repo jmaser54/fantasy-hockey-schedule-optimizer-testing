@@ -980,6 +980,11 @@ input[aria-invalid='true'] { border-color: var(--bad); }
 .eval-table tbody th.sticky .ev-pin:hover, .eval-table tbody th.sticky .ev-pin:focus-visible { opacity: 1; color: var(--accent); }
 .eval-table tbody th.sticky .ev-pin.on { opacity: 1; color: var(--accent); }
 @media (pointer: coarse) { .eval-table tbody th.sticky .ev-pin { width: 30px; height: 30px; } }
+/* The line under the name keeps the pin icon's corner free (2026-12-27): text or a health badge that would reach the icon wraps instead. The space is the icon's distance from the cell's content edge plus 3px,
+   so it follows the cell's right padding (6px, or 2px at 600px and below) and the pin button's size (22px, or 30px on touch screens). */
+.eval-table tbody th.sticky .ev-meta { padding-right: 15px; }
+@media (max-width: 600px) { .eval-table tbody th.sticky .ev-meta { padding-right: 19px; } }
+@media (pointer: coarse) { .eval-table tbody th.sticky .ev-meta { padding-right: 23px; } }
 /* Pinned rows sit in their own tbody above the rest, in the same columns; a thicker line below them marks where the list begins. */
 .eval-table tbody.pinned-rows > tr:last-child > * { border-bottom: 3px solid #b3bac7; } /* muted gray, thicker than the 1px row lines; only under the bottom pinned row (2026-11-30) */
 /* Stat group dividers (2026-11-30): a thin line where the goalie stats and the Research columns start; same weight as the row lines. */
