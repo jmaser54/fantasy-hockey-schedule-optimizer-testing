@@ -14,7 +14,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const SEASON = process.env.SEASON ?? '20262027';
-const FROM = process.env.FROM ?? `${SEASON.slice(0, 4)}-09-29`;
+const FROM = process.env.FROM ?? `${SEASON.slice(0, 4)}-09-01`;
 const TO = process.env.TO ?? new Date().toISOString().slice(0, 10);
 const BASE = 'https://api.nhle.com/stats/rest/en';
 const RAW = 'data-raw/goalie-probe';
@@ -155,4 +155,4 @@ async function main() {
   } catch (e) { log(`season cross-check failed: ${e.message}`); }
   await writeFile(`${RAW}/report.txt`, out.join('\n'));
 }
-main().catch((e) => { log(`PROBE FAILED: ${e.stack ?? e}`); process.exitCode = 1; });
+main().catch((e) => { log(`PROBE FAILED: ${e.stack ?? e}`); });
