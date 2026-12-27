@@ -72,6 +72,8 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
   const { data } = useApp();
   const [status, setStatus] = useState<StatsStatus>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // Player Rankings' view settings (stat group, sort, rows shown), kept across season changes and across the snapshot refetch below, which rebuilds `Evaluator` (2026-12-27).
+  const rankKept = useRef<Record<string, unknown>>({}).current;
   // The stats and the Player Rater are one snapshot (src/data/snapshot.ts). If they carry different snapshot ids, both are fetched again once; if they still
   // differ the Player Rater is left out of this view (see `Evaluator`). Only this view uses both files; My Roster reads the Player Rater alone.
   const [snapshotRetried, setSnapshotRetried] = useState(false);
@@ -79,6 +81,7 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
     if (snapshotRetried) return;
     console.warn('Stats and Player Rater carry different snapshot ids; fetching both again once.');
     setSnapshotRetried(true);
+    setStatus({ state: 'loading' }); // at once, so no table without the ratings is drawn in between (it would end a sort on one of their columns)
     statsRequests.delete(data.season);
     resetPlayerRaterCache();
     setAttempt((a) => a + 1);
@@ -105,7 +108,7 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
         </button>
       </div>
     );
-  return <Evaluator file={status.file} page={page} onGoRoster={onGoRoster} onSnapshotMismatch={onSnapshotMismatch} />;
+  return <Evaluator file={status.file} page={page} onGoRoster={onGoRoster} onSnapshotMismatch={onSnapshotMismatch} refetchPending={!snapshotRetried} rankKept={rankKept} />;
 }
 
 /** Where the page and the table were scrolled when the season changed. */
@@ -144,7 +147,7 @@ export function PlayerInfo({ team, positions, nhlId }: { team: string; positions
   );
 }
 
-function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void }) {
+function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending, rankKept }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void; /** The one refetch after a snapshot mismatch has not been used yet. */ refetchPending: boolean; rankKept: Record<string, unknown> }) {
   const { state, data, toast, resolve } = useApp();
   const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02).
@@ -157,8 +160,6 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
   // What the stat cells show (regular + normalized by default, or either alone); shared by both destinations for this visit (not saved).
   const statDisplay: StatDisplay = prefs.statDisplay;
   const setStatDisplay = (d: StatDisplay) => setPrefs((p) => ({ ...p, statDisplay: d, ...(d !== 'both' ? { sortBasis: d } : {}) }));
-  // Player Rankings' view settings (position, stat group, sort, rows shown), kept across season changes.
-  const rankKept = useRef<Record<string, unknown>>({}).current;
   // My Players' sort, position and stat group, kept across season changes the same way (sort 2026-12-08; position and stat group 2026-12-17): the table remounts per season, so they live here.
   const rosterKept = useRef<Record<string, unknown>>({}).current;
   // Position (lifted here with the Filters panel, 2026-12-17), one per screen and kept across season and window changes.
@@ -604,6 +605,9 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch }: { file: Skate
         ) : (
           <div className="empty" style={holdHeight ? { minHeight: holdHeight } : undefined}>Loading {label} NHL player stats…</div>
         )
+      ) : idMismatch && refetchPending ? (
+        // Both files are about to be fetched again: no table from the two snapshots meanwhile, which would also end a sort on a Player Rater or goalie column that is only briefly gone (2026-12-27).
+        <div className="empty">Loading NHL player stats…</div>
       ) : page === 'roster' ? (
         <RosterPanel
           key={`${season}|${windowKind ?? ''}`}

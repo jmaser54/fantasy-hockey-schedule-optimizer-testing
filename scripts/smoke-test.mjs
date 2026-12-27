@@ -54,8 +54,11 @@ if (!/^https?:\/\//.test(base)) {
   console.error('Usage: node scripts/smoke-test.mjs <site url>');
   process.exit(2);
 }
+/** Times the app found the stats and the Player Rater carrying different snapshot ids and fetched both again (2026-12-27), beyond the scenarios that cause it on purpose. */
+const snapshotMismatches = [];
 const fail = (msg) => {
   console.error(`FAIL: ${msg}`);
+  console.error(`snapshot mismatches before this failure: ${snapshotMismatches.length ? `\n  ${snapshotMismatches.join('\n  ')}` : 'none'}`);
   process.exit(1);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -174,7 +177,26 @@ const trackPage = (p) => {
   // The init scripts above read localStorage on about:blank documents, where Chromium denies it: known noise, not an app error, left out so it cannot be mistaken for the cause.
   p.on('pageerror', (e) => { if (!/Failed to read the 'localStorage' property from 'Window': Access is denied/.test(e.message)) d.errors.push(`pageerror: ${e.message}`); });
   p.on('console', (m) => { if (m.type() === 'error') d.errors.push(`console: ${m.text()}`); });
+  // A snapshot mismatch rebuilds the Stats Normalizer mid-step (the likely cause of the lost sort in runs 49700183297 and 52126414788), so it is logged when it happens, with the cache headers of the files served.
+  const served = [];
+  p.on('response', (r) => {
+    const file = /\/data\/(skater-stats|player-rater)\.json(\?snapshot-retry)?/.exec(r.url());
+    if (!file) return;
+    const h = r.headers();
+    served.push(`${file[1]}${file[2] ? ' (refetch)' : ''} HTTP ${r.status()}, last-modified ${h['last-modified'] ?? '?'}, age ${h.age ?? '?'}`);
+  });
+  p.on('console', (m) => {
+    if (!m.text().includes('carry different snapshot ids')) return;
+    const what = `${new Date().toISOString()} ${p.url()} | ${served.slice(-4).join(' | ') || 'no data responses seen'}`;
+    if (forcedMismatch.has(p.context())) console.log(`snapshot mismatch (forced by this test): ${what}`);
+    else {
+      snapshotMismatches.push(what);
+      console.log(`SNAPSHOT MISMATCH: the app fetched the stats and the Player Rater again: ${what}`);
+    }
+  });
 };
+/** Contexts whose snapshot ids a scenario changes on purpose. */
+const forcedMismatch = new WeakSet();
 const newContextOf = browser.newContext.bind(browser);
 browser.newContext = async (...args) => { const c = await newContextOf(...args); c.on('page', trackPage); return c; };
 
@@ -4092,6 +4114,7 @@ try {
     const ID_B = '20261201T121112Z-0b1c2d3e';
     const scenario = async (label, raterIds, expectResearch, expectCalls) => {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      forcedMismatch.add(ctx);
       const calls = { stats: 0, rater: 0 };
       await ctx.route(/\/data\/skater-stats\.json/, async (route) => {
         calls.stats++;
@@ -4124,6 +4147,86 @@ try {
     await scenario('same ids', [ID_A], true, 1);
     await scenario('different ids once, then equal', [ID_B, ID_A], true, 2);
     await scenario('different ids that persist', [ID_B], false, 2);
+    // The refetch keeps the Player Rankings view (2026-12-27): open a completed season, sort Goals, choose Scoring, switch to the current season, Show More, and only then let a rater
+    // of another snapshot arrive. The sort, the group, the rows shown and the order of the rows must be the same after both files were fetched again, and back in the completed season.
+    for (const dir of ['descending', 'ascending']) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      forcedMismatch.add(ctx);
+      const calls = { stats: 0, rater: 0 };
+      let release;
+      const held = new Promise((r) => (release = r));
+      const inject = (name, idOf) => ctx.route(new RegExp(`/data/${name}\\.json`), async (route) => {
+        const n = calls[name === 'skater-stats' ? 'stats' : 'rater']++;
+        const res = await route.fetch();
+        const body = await res.json();
+        if (name === 'player-rater' && n === 0) await held;
+        await route.fulfill({ response: res, json: { ...body, snapshotId: idOf(n) } });
+      });
+      await inject('skater-stats', () => ID_A);
+      await inject('player-rater', (n) => (n === 0 ? ID_B : ID_A));
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      const season = pg.locator('#season-select');
+      const showFilters = async () => { if (!(await season.isVisible())) await openFilters(pg); };
+      await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await showFilters();
+      const current = await season.inputValue();
+      const prior = (await season.locator('option').evaluateAll((os) => os.map((o) => o.value))).filter((v) => /^\d{8}$/.test(v) && v !== current)[0];
+      const view = () => pg.evaluate(() => {
+        const table = [...document.querySelectorAll('.sh-scroll > table')][0];
+        if (!table) return { sort: 'no table', rows: 0, goals: [] };
+        const text = (e) => e.textContent.replace(/[↓↑\s]/g, '');
+        const heads = [...table.querySelectorAll('thead th')];
+        const at = heads.findIndex((h) => text(h) === 'G');
+        const rows = [...table.querySelectorAll('tbody:not(.pinned-rows) tr')];
+        return {
+          sort: heads.filter((h) => h.getAttribute('aria-sort')).map((h) => `${text(h)}:${h.getAttribute('aria-sort')}`).join('|'),
+          group: document.querySelector('.segmented[aria-label="Stat group"] button[aria-pressed="true"]')?.textContent,
+          rows: rows.length,
+          // The last number of the cell: the actual goals (the normalized value is above them), which the default Sort by ranks on.
+          goals: rows.map((r) => Number.parseFloat((r.children[at]?.innerText ?? '').trim().split(/\s+/).at(-1))).filter(Number.isFinite),
+        };
+      });
+      const check = async (when, rows) => {
+        const v = await view();
+        const ordered = v.goals.length > 20 && v.goals.every((g, i) => i === 0 || (dir === 'descending' ? g <= v.goals[i - 1] : g >= v.goals[i - 1]));
+        if (v.sort !== `G:${dir}` || v.group !== 'Scoring' || (rows && v.rows !== rows) || !ordered)
+          fail(`snapshot mismatch view (${dir}), ${when}: sort ${v.sort}, group ${v.group}, ${v.rows} rows${rows ? ` (expected ${rows})` : ''}, goals ${ordered ? 'in order' : `out of order: ${v.goals.slice(0, 12)}`}`);
+        return v.rows;
+      };
+      const switchTo = async (s) => {
+        await showFilters();
+        await season.selectOption(s);
+        await pg.waitForFunction((want) => document.querySelector('#season-select')?.value === want && !document.querySelector('.empty') && document.querySelectorAll('.sh-scroll > table tbody tr').length > 20, s, { timeout: 30_000 });
+      };
+      await switchTo(prior);
+      // A new page load on the completed season (the choice is saved): the current season's Player Rater has not been asked for yet.
+      if (calls.rater !== 1) fail(`snapshot mismatch view: expected one rater request before the reload, saw ${calls.rater}`);
+      calls.stats = 0;
+      calls.rater = 0;
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
+      await pg.locator('.segmented[aria-label="Stat group"]').getByRole('button', { name: 'Scoring', exact: true }).click();
+      const goals = pg.locator('.eval-table thead th.sortable', { hasText: /^\s*G\s*$/ }).first();
+      await goals.click();
+      if (dir === 'ascending') await goals.click();
+      await check('completed season');
+      await switchTo(current);
+      await pg.getByRole('button', { name: /^Show \d+ More$/ }).first().click();
+      const shown = await check('current season, before the mismatch');
+      if (shown <= 50) fail(`snapshot mismatch view: Show More did not add rows (${shown})`);
+      const warned = pg.waitForEvent('console', { predicate: (m) => m.text().includes('carry different snapshot ids'), timeout: 30_000 });
+      release();
+      await warned;
+      await pg.waitForFunction(() => !document.querySelector('.empty') && document.querySelectorAll('.sh-scroll > table tbody tr').length > 20, null, { timeout: 30_000 });
+      await pg.waitForTimeout(500);
+      if (calls.stats !== 2 || calls.rater !== 2) fail(`snapshot mismatch view: expected both files twice, saw stats ${calls.stats}, rater ${calls.rater}`);
+      await check('after both files were fetched again', shown);
+      await switchTo(prior);
+      await check('back in the completed season');
+      await ctx.close();
+    }
+    console.log('snapshot mismatch view OK: Goals sort (both directions), Scoring group, Show More and the row order survive the refetch of both files, and the change back to a completed season');
     // My Roster never needs the stats: it loads the Player Rater alone, whatever the ids are.
     {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -4752,4 +4855,5 @@ try {
   await browser.close();
 }
 if (errors.length) fail(`browser errors:\n${errors.join('\n')}`);
+console.log(`snapshot mismatches outside the forced scenarios: ${snapshotMismatches.length ? `${snapshotMismatches.length}\n  ${snapshotMismatches.join('\n  ')}` : 'none'}`);
 console.log(`PASS ${base}`);
