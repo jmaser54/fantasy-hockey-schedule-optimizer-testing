@@ -17,6 +17,11 @@ const session = new Map<string, unknown>();
 export function resetFilterSession(): void {
   session.clear();
 }
+/** A mutable record that lasts until the page is reloaded (2026-12-27): Player Rankings' view, for `useKept`. */
+export function sessionStore(key: string): Record<string, unknown> {
+  if (!session.has(key)) session.set(key, {});
+  return session.get(key) as Record<string, unknown>;
+}
 export function useSessionState<T>(key: string, initial: T): [T, (v: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => (session.has(key) ? (session.get(key) as T) : initial));
   const set = (v: T | ((prev: T) => T)) =>

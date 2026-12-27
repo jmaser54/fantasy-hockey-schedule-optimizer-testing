@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Player Rankings keeps its view (sort column and direction, stat group, Show More) when the stats and the Player Rater carry different snapshot ids and both are fetched
- * again (2026-12-27; smoke runs 49700183297 and 52126414788 lost the sort). The mismatch check, the one refetch and the "still different" rule are unchanged and checked here too.
+ * again, and lists 50 rows at a time ("Show 50 More", second half of this file). (2026-12-27; smoke runs 49700183297 and 52126414788 lost the sort). The mismatch check, the one refetch and the "still different" rule are unchanged and checked here too.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { HISTORICAL_SEASONS } from '../data/format.ts';
 import { loadEvaluatorPrefs, saveEvaluatorPrefs } from '../state/evaluatorPrefs.ts';
 import { EvaluatorView } from './Evaluator.tsx';
 import { resetFilterSession } from './FiltersPanel.tsx';
-import { Host, seeded, shownTable } from './simHarness.tsx';
+import { Host, seeded, shownTable, type HarnessBox } from './simHarness.tsx';
 import { resetPlayerRaterCache } from './usePlayerRater.ts';
 
 const CURRENT = '20262027';
@@ -19,9 +19,10 @@ const N = 130;
 /** Goals and rating order differ, and differ between the two fetches (`shift`), so a wrong sort or an old file shows in the rows. */
 const goalsOf = (i: number, shift: number) => ((i * 37 + shift) % N) + 1;
 const line = (i: number, shift: number): SkaterStatLine => ({
-  nhlId: 1000 + i, name: `Skater ${String(i).padStart(3, '0')}`, teams: ['AAA'], position: 'C', gamesPlayed: 20, goals: goalsOf(i, shift), assists: i, points: goalsOf(i, shift) + i, plusMinus: 0, penaltyMinutes: 20,
+  nhlId: 1000 + i, name: `Skater ${String(i).padStart(3, '0')}`, teams: ['AAA'], position: posOf(i), gamesPlayed: 20, goals: goalsOf(i, shift), assists: i, points: goalsOf(i, shift) + i, plusMinus: 0, penaltyMinutes: 20,
   ppPoints: 5, shPoints: 0, shots: 100, hits: 40, blockedShots: 20, faceoffWins: 100, shootingPct: 0.1, faceoffWinPct: 0.5, toiPerGame: 1000,
 });
+const posOf = (i: number) => (i < 60 ? 'D' : 'C') as SkaterStatLine['position'];
 const stats = (season: string, id: string | undefined, shift: number): SkaterStatsFile => ({ version: 1, season, gameType: 2, fetchedAt: new Date().toISOString(), dataThrough: '2026-12-26', ...(id ? { snapshotId: id } : {}), source: 'test', skaters: Array.from({ length: N }, (_, i) => line(i, shift)) });
 const rater = (season: string, id: string | undefined, shift: number) => ({
   version: 2, season, generatedAt: 'x', gamesThrough: id ? '2026-12-26' : null, statsFetchedAt: 'x', ...(id ? { snapshotId: id } : {}), periods: { d7: null, d15: null, d30: null, seasonFetchedAt: 'x' },
@@ -82,8 +83,15 @@ async function open(season: string) {
   saveEvaluatorPrefs({ ...loadEvaluatorPrefs(), benchmark: { kind: 'per-game' }, season: season === CURRENT ? null : season });
   const { EvaluatorView: View } = (await import('./Evaluator.tsx')) as { EvaluatorView: typeof EvaluatorView };
   const { Host: H } = (await import('./simHarness.tsx')) as { Host: typeof Host };
-  render(<H initial={seeded((s) => ({ ...s, scoring: { ...s.scoring, skater: ['g', 'a', 'pts'], goalie: ['w'] } }))} box={{}}><View page="rankings" onGoRoster={() => {}} /></H>);
+  const box: Partial<HarnessBox> = {};
+  const ui = (show: boolean) => <H initial={seeded((s) => ({ ...s, scoring: { ...s.scoring, skater: ['g', 'a', 'pts'], goalie: ['w'] } }))} box={box} show={show}><View page="rankings" onGoRoster={() => {}} /></H>;
+  const r = render(ui(true));
   await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+  return {
+    box,
+    leave: () => { r.rerender(ui(false)); expect(document.querySelector('table')).toBeNull(); },
+    comeBack: async () => { r.rerender(ui(true)); await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0)); },
+  };
 }
 const bodyRows = () => Array.from(shownTable().querySelectorAll('tbody:not(.pinned-rows) tr'));
 const names = () => bodyRows().map((r) => /Skater \d{3}/.exec(r.textContent ?? '')?.[0]).filter((x): x is string => !!x);
@@ -122,7 +130,7 @@ describe('Player Rankings view through a snapshot mismatch reload', () => {
 
     // Current back to prior.
     pick(LAST);
-    await waitFor(() => expect(names().slice(0, 50)).toEqual(byGoals(11, dir).slice(0, 50)));
+    await waitFor(() => expect(names()).toEqual(byGoals(11, dir).slice(0, 50))); // a new season starts over at 50
     expect([sorted(), group()]).toEqual([want, 'Scoring']);
   });
 
@@ -173,5 +181,99 @@ describe('Player Rankings view through a snapshot mismatch reload', () => {
     pick(CURRENT);
     await waitFor(() => expect(sorted()).toBe('PR7:descending'));
     expect(calls).toEqual({ stats: [false], rater: [false] }); // equal ids: no refetch
+  });
+});
+
+describe('Player Rankings rows shown (Show 50 More; owner decision 2026-12-27)', () => {
+  const more = () => screen.queryByRole('button', { name: /^Show \d+ More$/ });
+  const showMore = () => fireEvent.click(more()!);
+  /** The current season with its ratings in, ranked by goals: 130 skaters (the 3 goalies have no goals, so that order leaves them out). */
+  const openByGoals = async () => {
+    raterIds = ['S1'];
+    const page = await open(CURRENT);
+    await waitFor(() => expect(header('PR7')).toBeDefined());
+    fireEvent.click(header('G')!);
+    return page;
+  };
+  const position = (name: string) => {
+    const t = screen.getByRole('button', { name: /^Filters/ });
+    if (t.getAttribute('aria-expanded') !== 'true') fireEvent.click(t);
+    fireEvent.click(within(document.querySelector<HTMLElement>('.filters-body [aria-label="Position"]')!).getByRole('button', { name }));
+  };
+
+  it('starts at 50, appends 50, then the 30 left, and the button goes', async () => {
+    await openByGoals();
+    const all = byGoals(0, 'desc');
+    expect(names()).toEqual(all.slice(0, 50));
+    expect(more()!.textContent).toBe('Show 50 More');
+    showMore();
+    expect(names()).toEqual(all.slice(0, 100));
+    expect(more()!.textContent).toBe('Show 30 More');
+    showMore();
+    expect(names()).toEqual(all);
+    expect(bodyRows()).toHaveLength(130);
+    expect(new Set(bodyRows().map((r) => r.textContent)).size).toBe(130);
+    expect(more()).toBeNull();
+  });
+
+  it('counts only the rows under the pinned ones, so the last click always adds rows', async () => {
+    // 30 pinned players leave exactly 100 to list: no "Show 30 More" that adds nothing.
+    saveEvaluatorPrefs({ ...loadEvaluatorPrefs(), pinned: Array.from({ length: 30 }, (_, i) => 1000 + i) });
+    await openByGoals();
+    expect([bodyRows().length, more()!.textContent]).toEqual([50, 'Show 50 More']);
+    showMore();
+    expect(bodyRows()).toHaveLength(100);
+    expect(more()).toBeNull();
+  });
+
+  it('leaving the page and coming back keeps the rows shown, sort and stat group; a browser refresh starts over at 50', async () => {
+    const page = await openByGoals();
+    pickGroup('Scoring');
+    fireEvent.click(header('G')!);
+    showMore();
+    const before = names();
+    expect(before).toEqual(byGoals(0, 'asc').slice(0, 100));
+    page.leave();
+    await page.comeBack();
+    expect([sorted(), group(), bodyRows().length]).toEqual(['G:ascending', 'Scoring', 100]);
+    expect(names()).toEqual(before);
+    cleanup();
+    calls.stats = [];
+    calls.rater = [];
+    await open(CURRENT); // new modules, same saved data: a page load
+    expect([bodyRows().length, more()!.textContent]).toEqual([50, 'Show 50 More']);
+  });
+
+  it('a season change starts over at 50 both ways, whether or not the season was loaded before', async () => {
+    await openByGoals();
+    for (const [season, shift] of [[LAST, 11], [CURRENT, 0], [LAST, 11]] as const) {
+      showMore();
+      expect(bodyRows()).toHaveLength(100);
+      pick(season);
+      await waitFor(() => expect(names().slice(0, 50)).toEqual(byGoals(shift, 'desc').slice(0, 50)));
+      expect(bodyRows()).toHaveLength(50);
+    }
+  }, 15_000);
+
+  it('sorting and filtering keep the rows shown; a shorter list has no button and the longer one is back as it was', async () => {
+    await openByGoals();
+    showMore();
+    fireEvent.click(header('A')!);
+    expect([sorted(), bodyRows().length]).toEqual(['A:descending', 100]);
+    fireEvent.click(header('A')!);
+    expect([sorted(), bodyRows().length]).toEqual(['A:ascending', 100]);
+    position('D');
+    expect([bodyRows().length, more()]).toEqual([60, null]);
+    position('All'); // also back to the default order, as always, which lists the goalies too
+    await waitFor(() => expect([sorted(), bodyRows().length, more()!.textContent]).toEqual(['PR:descending', 100, 'Show 33 More']));
+  });
+
+  it('a sort on a statistic removed from League Settings while away uses the default order', async () => {
+    const page = await openByGoals();
+    page.leave();
+    act(() => page.box.dispatch!({ type: 'setScoring', scoring: { ...page.box.state!.scoring, skater: ['a', 'pts'] } } as never));
+    await page.comeBack();
+    expect(header('G')).toBeUndefined();
+    await waitFor(() => expect(sorted()).toBe('PR:descending'));
   });
 });

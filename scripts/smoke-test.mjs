@@ -1491,6 +1491,8 @@ try {
       }
     };
     await page.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+    // The sort of an earlier step is kept between visits (2026-12-27) and would also order the pinned rows: a page load starts from the default order, which lists them in pin order.
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
     if ((await page.getByRole('button', { name: /^Clear comparison/ }).count()) || !(await page.getByRole('button', { name: 'Clear Pinned Players' }).isDisabled())) fail('Clear Pinned Players is missing or enabled with nothing pinned');
     // A player Min GP leaves out: pinned from the search, listed first, not in the ranking, no comparison shading.
@@ -4223,10 +4225,61 @@ try {
       if (calls.stats !== 2 || calls.rater !== 2) fail(`snapshot mismatch view: expected both files twice, saw stats ${calls.stats}, rater ${calls.rater}`);
       await check('after both files were fetched again', shown);
       await switchTo(prior);
-      await check('back in the completed season');
+      await check('back in the completed season', 50);
       await ctx.close();
     }
     console.log('snapshot mismatch view OK: Goals sort (both directions), Scoring group, Show More and the row order survive the refetch of both files, and the change back to a completed season');
+    // Rows shown (owner decision 2026-12-27): 50 at first, 50 more a click, kept when leaving the page and coming back, 50 again after a season change (both ways) or a refresh.
+    for (const w of [1280, 390]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 600, isMobile: w < 600 });
+      const pg = await ctx.newPage();
+      await pg.goto(`${base}#player-rankings`, { waitUntil: 'domcontentloaded' });
+      const names = () => pg.evaluate(() => [...document.querySelectorAll('.sh-scroll > table tbody:not(.pinned-rows) tr')].map((r) => r.querySelector('.ev-name')?.textContent));
+      const more = pg.getByRole('button', { name: /^Show \d+ More$/ });
+      const ready = () => pg.waitForFunction(() => !document.querySelector('.empty') && document.querySelectorAll('.sh-scroll > table tbody tr').length >= 50, null, { timeout: 30_000 });
+      const expectRows = async (n, when) => {
+        await ready();
+        await pg.waitForTimeout(400);
+        const got = await names();
+        if (got.length !== n || new Set(got).size < n - 5) fail(`rows shown at ${w}px, ${when}: ${got.length} rows (${new Set(got).size} names), expected ${n}`);
+        return got;
+      };
+      await ready();
+      await pg.waitForTimeout(1500); // the ratings, which decide the first order
+      const first = await expectRows(50, 'first load');
+      await more.click();
+      const second = await expectRows(100, 'after one click');
+      if (second.slice(0, 50).join() !== first.join()) fail(`rows shown at ${w}px: Show 50 More replaced or moved the first 50`);
+      await more.click();
+      const third = await expectRows(150, 'after two clicks');
+      await pg.getByRole('button', { name: 'Trade Lab', exact: true }).click();
+      await pg.locator('.sh-scroll > table').first().waitFor({ state: 'detached', timeout: 10_000 });
+      await pg.getByRole('button', { name: 'Stats Normalizer', exact: true }).click();
+      if ((await expectRows(150, 'after leaving and coming back')).join() !== third.join()) fail(`rows shown at ${w}px: the list differs after coming back`);
+      const season = pg.locator('#season-select');
+      if (!(await season.isVisible())) await openFilters(pg);
+      const current = await season.inputValue();
+      const prior = (await season.locator('option').evaluateAll((os) => os.map((o) => o.value))).filter((v) => /^\d{8}$/.test(v) && v !== current)[0];
+      for (const s of [prior, current]) {
+        if (!(await season.isVisible())) await openFilters(pg);
+        await season.selectOption(s);
+        await expectRows(50, `after changing the season to ${s}`);
+        await more.click();
+        await expectRows(100, `Show 50 More in ${s}`);
+      }
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await expectRows(50, 'after a refresh');
+      for (let i = 0, n = 50; await more.count(); i++) {
+        const adds = Number(/\d+/.exec(await more.innerText())[0]);
+        await more.click();
+        await pg.waitForTimeout(60);
+        const got = (await names()).length;
+        if (got !== n + adds || i > 40) fail(`rows shown at ${w}px: "Show ${adds} More" took ${n} rows to ${got}`);
+        n = got;
+      }
+      await ctx.close();
+    }
+    console.log('rankings rows shown OK: 50, 50 more a click to the end of the list, kept after visiting another page, 50 again after a season change (both ways) and a refresh, at 1280 and 390px');
     // My Roster never needs the stats: it loads the Player Rater alone, whatever the ids are.
     {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -4616,7 +4669,7 @@ try {
     await sp.keyboard.press('Space');
     await sp.waitForTimeout(300);
     if ((await sp.evaluate(() => document.activeElement?.getAttribute('aria-sort'))) !== 'ascending') fail(`Player Rankings at ${w}px: Space did not reverse the sort`);
-    // "Show more" survives sorting and the Sort by menu; a new Position starts over.
+    // "Show 50 More" survives sorting, the Sort by menu and a new Position (owner decision 2026-12-27).
     const rowCount = () => sp.evaluate(() => document.querySelectorAll('.sh-scroll tbody:not(.pinned-rows) tr').length);
     const more = sp.getByRole('button', { name: /^Show \d+ More/ });
     if (await more.count()) {
@@ -4632,7 +4685,7 @@ try {
       if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: the Sort by menu reset the rows shown`);
       await onlyPosition(sp, 'D');
       await sp.waitForTimeout(500);
-      if ((await rowCount()) > 50) fail(`Player Rankings at ${w}px: a new Position did not start over at one page`);
+      if ((await rowCount()) !== shown) fail(`Player Rankings at ${w}px: a new Position reset the rows shown (${shown} -> ${await rowCount()})`);
     }
     await ctx.close();
   }

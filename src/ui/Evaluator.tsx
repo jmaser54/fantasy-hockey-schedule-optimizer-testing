@@ -35,7 +35,7 @@ import { LoadDiagnostic, sortHeadKeys } from './common.tsx';
 import { eligibleAt, FILTER_POSITION, compareSearchExclude, defaultRankKey, goalieLookup, GOALIE_COLS, goalieStatCols, type GoalieCol, posRankBasis, adjustedDecimals, availableGroups, unavailableStats, rankMixed, visibleStats, formatAdjusted, formatStat, isResearchKey, mergeComparisons, researchValue, POSITION_SHORT, researchColumnsFor, searchPlayers, seasonLabel, showsResearch, sortKeyForSeason, sortRows, STAT_GROUPS, STAT_SHORT, type ResearchKey, type StatGroupId } from './evaluatorFormat.ts';
 import { snapshotMismatch } from '../data/snapshot.ts';
 import { activeConditions, conditionText, filterMeasure, matchesRowFilters, measureFromKey, measureKey, NO_ROW_FILTERS, reconcileConditions, removalReason, type FilterContext, type FilterMeasure, type FilterSubject, type RowFilters } from '../domain/statFilters.ts';
-import { ConditionsField, FiltersPanel, TeamField, useSessionState, type FilterChip } from './FiltersPanel.tsx';
+import { ConditionsField, FiltersPanel, TeamField, sessionStore, useSessionState, type FilterChip } from './FiltersPanel.tsx';
 import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
 import { displayTeamName } from '../state/appState.ts';
@@ -72,8 +72,9 @@ export function EvaluatorView({ page, onGoRoster }: { page: EvaluatorPage; onGoR
   const { data } = useApp();
   const [status, setStatus] = useState<StatsStatus>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  // Player Rankings' view settings (stat group, sort, rows shown), kept across season changes and across the snapshot refetch below, which rebuilds `Evaluator` (2026-12-27).
-  const rankKept = useRef<Record<string, unknown>>({}).current;
+  // Player Rankings' view settings (stat group, sort, rows shown), in memory until the page is reloaded (2026-12-27): they survive leaving the page and coming back, and the snapshot
+  // refetch below, which rebuilds `Evaluator`. A season change keeps all but the rows shown (`rememberPlace`).
+  const rankKept = sessionStore('rankings:view');
   // The stats and the Player Rater are one snapshot (src/data/snapshot.ts). If they carry different snapshot ids, both are fetched again once; if they still
   // differ the Player Rater is left out of this view (see `Evaluator`). Only this view uses both files; My Roster reads the Player Rater alone.
   const [snapshotRetried, setSnapshotRetried] = useState(false);
@@ -182,7 +183,11 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending,
   // is not shortened (and the browser's scroll clamped), and the position is put back once the new season's table is on screen.
   const scrollMemo = useRef<ScrollMemo | null>(null);
   const [holdHeight, setHoldHeight] = useState<number | null>(null);
+  // Rows of Player Rankings shown ("Show 50 More"). Only choosing a season (or Last X Days / Custom Range, in the same menu) starts over at one page (owner decision 2026-12-27);
+  // sorting, filters, leaving the page and the snapshot refetch keep it.
+  const [rowsShown, setRowsShown] = useKept(rankKept, 'shown', PAGE);
   const rememberPlace = () => {
+    setRowsShown(PAGE);
     const m = readScroll();
     scrollMemo.current = m;
     setHoldHeight(m.panelHeight);
@@ -643,6 +648,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending,
       ) : (
         <RankingsPanel
           kept={rankKept}
+          shown={rowsShown}
+          onShowMore={() => setRowsShown((n) => n + PAGE)}
           skaters={statsFile!.skaters}
           benchmark={result.evaluation.benchmark}
           seasonText={label}
@@ -1747,7 +1754,7 @@ function GoalieRankings(props: { /** Stats group: GP always, goalie statistics u
 
 /**
  * State that outlives its component (2026-12-06): Player Rankings is rebuilt when the season changes (the stats load in between), so its view settings live in a store
- * owned by `Evaluator` and each `useKept` field starts from the store and writes every change back. Nothing is saved to disk.
+ * owned by the view (`EvaluatorView`: Player Rankings; `Evaluator`: My Players) and each `useKept` field starts from the store and writes every change back. Nothing is saved to disk.
  */
 export function useKept<T>(store: Record<string, unknown>, name: string, initial: T): [T, (v: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => (name in store ? (store[name] as T) : initial));
@@ -1765,8 +1772,11 @@ type RankSortKey = StatKey | ResearchKey | GoalieStatKey;
 type RankedRow = { rank: number | null; nhlId: number; name: string; gamesPlayed: number; onRoster: boolean; line?: SkaterStatLine; goalie?: GoalieEntry };
 
 function RankingsPanel(props: {
-  /** Player Rankings' view settings, kept while the season changes (see `useKept`). */
+  /** Player Rankings' view settings, kept while the season changes and between visits to the page (see `useKept`). */
   kept: Record<string, unknown>;
+  /** How many rows All Players and the filters list, owned by `Evaluator` (it starts over with the season). A team pool lists all its players. */
+  shown: number;
+  onShowMore: () => void;
   skaters: readonly SkaterStatLine[];
   benchmark: Benchmark;
   rosterNhlIds: ReadonlySet<number>;
@@ -1817,7 +1827,10 @@ function RankingsPanel(props: {
   // null: the default order, Points for one position, the season Player Rater for All (skaters and goalies together).
   const [statPref, setStat] = useKept<RankSortKey | null>(props.kept, 'stat', null);
   // A completed season has fewer Player Rater columns (no PR7 / PR15 / PR30 / %ROST): a sort on one that isn't there uses the default order for that season, and the choice is kept for the seasons that have it.
-  const stat = sortKeyForSeason(statPref, !!props.rater?.historical);
+  // The same for a statistic no longer selected in League Settings, now that the sort outlives a visit to that page (2026-12-27).
+  const inSeason = sortKeyForSeason(statPref, !!props.rater?.historical);
+  const deselected = inSeason !== null && inSeason !== 'gamesPlayed' && !isResearchKey(inSeason) && !isGoalieStat(inSeason) && !visibleStats(STAT_GROUPS.find((g) => g.id === 'all')!.stats, state.scoring.skater).includes(inSeason);
+  const stat = deselected ? null : inSeason;
   // True once a column header was clicked (the default order is also a column, PR, so `stat` alone cannot tell): pinned rows keep their pin order until then.
   const [userSorted, setUserSorted] = useKept(props.kept, 'userSorted', false);
   const { positions: selected, onPositions } = props;
@@ -1835,7 +1848,6 @@ function RankingsPanel(props: {
   const key: RankSortKey = stat ?? defaultRankKey(!!props.rater, state.scoring.skater);
   const [directionPref, setDirection] = useKept<'desc' | 'asc'>(props.kept, 'direction', 'desc');
   const direction = stat !== statPref ? 'desc' : directionPref;
-  const [shown, setShown] = useKept(props.kept, 'shown', PAGE);
   const stats = visibleStats(STAT_GROUPS.find((g) => g.id === group)!.stats, state.scoring.skater);
   // Goalie columns of the mixed table: the selected goalie categories, only under Stats = All, after the skater statistics and before Research (owner decisions 2026-12-06).
   const goalieCols = mixed ? goalieStatCols(position, group, state.scoring.goalie) : [];
@@ -1951,14 +1963,6 @@ function RankingsPanel(props: {
     [canRank, mixed, goalies, poolSkaters, key, bm, props.rosterNhlIds, selectionKey, direction, props.sortBasis, props.totals, props.statDisplay, props.positionsOf, researchSort, goalieSort, scaled, props.rater, byId], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const rows = useMemo<RankedRow[]>(() => (ghosts.length ? [...ranked, ...ghosts] : ranked), [ranked, ghosts]);
-  // The rows shown ("Show more") survive sorting, including the Regular / Normalized Sort by menu; only a new Position or filter list starts over at one page (2026-12-04).
-  const listKey = `${selectionKey}|${props.filter.key}|${team ? 'team' : 'all'}`;
-  const lastListKey = useRef(listKey);
-  useEffect(() => {
-    if (lastListKey.current === listKey) return;
-    lastListKey.current = listKey;
-    setShown(PAGE);
-  }, [listKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // (2026-12-04) The rows holding each column's widest values, for the sort-stable column widths (StickyHeadTable `capacity`): the top and bottom two players of every sortable column
   // on both bases (Regular and Normalized). Worked out once the table has shown, so the first paint is not delayed.
   const [probe, setProbe] = useState(false);
@@ -1989,6 +1993,8 @@ function RankingsPanel(props: {
   }, [probe, canRank, mixed, goalies, poolSkaters, selectionKey, props.totals, props.statDisplay, props.rater, bm, group, research, props.rosterNhlIds, props.positionsOf]); // eslint-disable-line react-hooks/exhaustive-deps
   // Pinned rows: the ranked row (rank kept) when it is in the current list, else an unranked row ("—") for a player the filters leave out.
   const pinnedSet = useMemo(() => new Set(props.pinned), [props.pinned]);
+  // The rows under the pinned ones: "Show 50 More" counts these, so its last click never adds nothing (a pinned player is only listed at the top).
+  const listed = rows.filter((r) => !pinnedSet.has(r.nhlId));
   const pinnedRows = useMemo<RankedRow[]>(() => {
     // A pinned goalie shows in every position view (C, LW, RW, D too), as a pinned skater does; only the G view lists goalies on its own.
     const extraGoalies = hasGoalies && props.pinned.length ? (props.goalieRows ?? []) : [];
@@ -2075,15 +2081,15 @@ function RankingsPanel(props: {
             }
             pinned={pinnedRows.map(rankRow)}
           >
-              <tbody>{rows.filter((r) => !pinnedSet.has(r.nhlId)).slice(0, team ? undefined : shown).map(rankRow)}</tbody>
+              <tbody>{listed.slice(0, team ? undefined : props.shown).map(rankRow)}</tbody>
           </StickyHeadTable>
           {rows.length === 0 && <div className="empty">{team && props.poolEmpty ? 'No players on this team yet.' : mixed ? 'No players match these filters.' : 'No skaters match these filters.'}</div>}
           {research && raterNotes(props.rater?.ratings).length > 0 && <p className="small muted rater-foot">{raterNotes(props.rater?.ratings).join(' ')}</p>}
           {(!props.rater || props.rater.ready) && <MissingNote keys={unavailableStats(stats, props.skaters)} seasonText={props.seasonText} />}
-          {!team && rows.length > shown && (
+          {!team && listed.length > props.shown && (
             <div className="rank-more">
-              <button className="btn small" onClick={() => setShown((n) => n + PAGE)}>
-                Show {Math.min(PAGE, rows.length - shown)} More
+              <button className="btn small" onClick={props.onShowMore}>
+                Show {Math.min(PAGE, listed.length - props.shown)} More
               </button>
             </div>
           )}
