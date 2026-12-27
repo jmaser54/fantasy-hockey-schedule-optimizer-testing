@@ -1653,6 +1653,7 @@ try {
       for (let i = 0; i < 4 && (await more.count()); i++) await more.first().click();
       const measure = () => h.evaluate(() => {
         const bad = [], tags = new Set();
+        const pen = document.createElement('canvas').getContext('2d');
         let rows = 0;
         for (const th of document.querySelectorAll('.rank-table tbody th.sticky')) {
           const icon = th.querySelector('.ev-pin svg')?.getBoundingClientRect();
@@ -1667,11 +1668,18 @@ try {
             tags.add(badge.textContent.trim());
             const words = th.querySelector('.ev-meta').textContent;
             if (/·\s*\[/.test(words)) bad.push(`a dot before the badge: ${words}`);
-            const info = [...th.querySelector('.ev-meta').childNodes].find((n) => n.nodeType === 3);
-            text.selectNodeContents(info);
-            const line = [...text.getClientRects()].pop(), b = badge.getBoundingClientRect();
-            const off = line && (b.top + b.bottom - line.top - line.bottom) / 2; // the badge's centre against the text's, on the same line
-            if (line && Math.abs(off) < 8 && Math.abs(off) > 0.75) bad.push(`badge ${off.toFixed(1)}px off centre: ${words}`);
+            // Level means level with the capitals (team, positions). Measured from the baseline and the font's own cap height, not the text's line box, whose centre differs from font to font.
+            const meta = th.querySelector('.ev-meta'), mark = document.createElement('span');
+            mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+            meta.insertBefore(mark, badge);
+            const b = badge.getBoundingClientRect(), baseline = mark.getBoundingClientRect().top;
+            mark.remove();
+            text.selectNodeContents(meta.firstChild);
+            const line = [...text.getClientRects()].pop(), style = getComputedStyle(meta);
+            pen.font = `${style.fontSize} ${style.fontFamily}`;
+            const off = (b.top + b.bottom) / 2 - (baseline - pen.measureText('C').actualBoundingBoxAscent / 2);
+            const sameLine = Math.abs((b.top + b.bottom - line.top - line.bottom) / 2) < 8; // a badge that wrapped has no text beside it
+            if (sameLine && Math.abs(off) > 0.75) bad.push(`badge ${off.toFixed(1)}px off centre: ${words}`);
           }
           if (all.some((r) => r.right > icon.left && r.left < icon.right && r.bottom > icon.top && r.top < icon.bottom) || [...all, icon].some((r) => r.left < cell.left || r.right > cell.right + 0.5 || r.bottom > cell.bottom + 0.5)) bad.push(th.textContent.trim());
         }
