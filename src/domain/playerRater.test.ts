@@ -5,7 +5,7 @@ import { parsePlayerRater } from '../data/load.ts';
 import { validatePlayerRater } from '../data/validate.ts';
 import { raterNotes } from '../ui/usePlayerRater.ts';
 import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
-import { GOALIE_PRIOR_GAMES, periodFromFile, rateLeague, ratePeriod, type GoalieTotals, type RaterPeriod, type SkaterTotals } from './playerRater.ts';
+import { periodFromFile, rateLeague, ratePeriod, type GoalieTotals, type RaterPeriod, type SkaterTotals } from './playerRater.ts';
 
 const sk = (o: Partial<SkaterTotals>): SkaterTotals => ({ pos: 'F', gp: 20, g: 0, a: 0, pts: 0, ppp: 0, shp: 0, sog: 0, hit: 0, blk: 0, pim: 0, pm: 0, fow: 0, toi: 20 * 900, ...o });
 const gl = (o: Partial<GoalieTotals>): GoalieTotals => ({ gp: 10, w: 5, sv: 250, sa: 275, ga: 25, toi: 10 * 3600, so: 0, ...o });
@@ -64,16 +64,16 @@ describe('ratePeriod: skaters', () => {
     expect(rr.unavailable).toEqual(['fow']);
     expect(rr.byId.get('c')!.total).toBeCloseTo(rr.byId.get('c')!.cats.g!, 10);
   });
-  it('rolling periods pool every season player, counting 0 for one who did not play, but rate only those who played', () => {
+  it('rolling periods compare only the players who played in the period; the goalie factor stays the season one', () => {
     const season: RaterPeriod = { skaters: { a: sk({ pts: 20 }), b: sk({ pts: 10 }), idle: sk({ pts: 15 }) }, goalies: { g1: gl({}), g2: gl({}) } };
-    const week: RaterPeriod = { skaters: { a: sk({ gp: 3, pts: 4, toi: 3 * 1200 }), b: sk({ gp: 3, pts: 1, toi: 3 * 900 }) }, goalies: { g1: gl({ gp: 2, w: 2 }) } };
-    const r = ratePeriod(week, { skater: ['pts', 'atoi'], goalie: ['w'] }, { seasonPool: season });
-    expect(r.pools).toEqual({ skaters: 3, goalies: 2 });
+    const week: RaterPeriod = { skaters: { a: sk({ gp: 3, pts: 4, toi: 3 * 1200 }), b: sk({ gp: 3, pts: 1, toi: 3 * 900 }) }, goalies: { g1: gl({ gp: 2, w: 2 }), g3: gl({ gp: 1, w: 0 }) } };
+    const r = ratePeriod(week, { skater: ['pts', 'atoi'], goalie: ['w'] }, { season });
+    expect(r.pools).toEqual({ skaters: 2, goalies: 2 });
     expect(r.byId.has('idle')).toBe(false);
-    expect(r.byId.get('a')!.cats.pts).toBeCloseTo(z([4, 1, 0], 4), 10);
-    // ATOI is a per-game rate: only players with games in the period set its scale.
+    expect(r.byId.get('a')!.cats.pts).toBeCloseTo(z([4, 1], 4), 10);
     const lg = (3 * 1200 + 3 * 900) / 6 / 60;
     expect(r.byId.get('a')!.cats.atoi).toBeCloseTo((20 - lg) / Math.sqrt(((20 - lg) ** 2 + (15 - lg) ** 2) / 2), 10);
+    // 3 skaters and 2 goalies played this season: √(3 ÷ 2), not the window's √(2 ÷ 2).
     expect(r.byId.get('g1')!.cats.w).toBeCloseTo(z([2, 0], 2) * Math.sqrt(3 / 2), 10);
   });
 });
@@ -119,10 +119,10 @@ describe('ratePeriod: categories added 2026-11-29', () => {
 });
 
 describe('availability with the season-wide pool and the published file', () => {
-  it('a category missing for most players who played is unavailable, however many idle players are zero-filled', () => {
+  it('a category missing for most players who played in the window is unavailable, whatever the season says', () => {
     const season: RaterPeriod = { skaters: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}`, sk({})])), goalies: {} };
     const week: RaterPeriod = { skaters: Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`p${i}`, sk({ gp: 2, fow: null })])), goalies: {} };
-    expect(ratePeriod(week, { skater: ['fow'], goalie: [] }, { seasonPool: season }).unavailable).toEqual(['fow']);
+    expect(ratePeriod(week, { skater: ['fow'], goalie: [] }, { season }).unavailable).toEqual(['fow']);
   });
   it('reads a version-1 file (13/8 values) end to end: newer categories are reported unavailable, never zero', () => {
     const v1: PlayerRaterFile = {
@@ -159,17 +159,19 @@ describe('ratePeriod: goalies', () => {
     const sumSq = (kind: 'g' | 'w') => [...r.byId.values()].reduce((a, p) => a + (p.cats[kind] ?? 0) ** 2, 0);
     expect(sumSq('w')).toBeCloseTo(sumSq('g'), 8);
   });
-  it('rates GAA and SV% as shrunk, √volume-weighted gaps to the league rate, so one great game is not elite (and no minutes is not NaN)', () => {
+  it('rates GAA and SV% as gaps to the league rate × volume ÷ (volume + average volume), centered on the league rate', () => {
     const r = ratePeriod(period, { skater: [], goalie: ['gaa', 'svpct'] });
     const lgGaa = 120 / 48; // all GA / all hours
-    const ev = (ga: number, h: number) => (lgGaa - (ga + lgGaa * GOALIE_PRIOR_GAMES) / (h + GOALIE_PRIOR_GAMES)) * Math.sqrt(h);
+    const meanHours = 48 / 4;
+    const ev = (ga: number, h: number) => (lgGaa - ga / h) * (h / (h + meanHours));
     const vals = { ace: ev(40, 20), mid: ev(40, 15), one: ev(0, 1), low: ev(40, 12) };
-    expect(r.byId.get('ace')!.cats.gaa).toBeCloseTo(z(Object.values(vals), vals.ace) * 2, 10);
+    const rms = Math.sqrt(Object.values(vals).reduce((a, v) => a + v * v, 0) / 4); // from 0, not from the mean score
+    expect(r.byId.get('ace')!.cats.gaa).toBeCloseTo((vals.ace / rms) * 2, 10);
     // 0.00 GAA and 1.000 SV% in one game still rate below a workhorse with a good season.
     expect(r.byId.get('one')!.cats.gaa!).toBeLessThan(r.byId.get('ace')!.cats.gaa!);
     expect(r.byId.get('one')!.cats.svpct!).toBeLessThan(r.byId.get('ace')!.cats.svpct!);
     const blank = ratePeriod({ skaters, goalies: { ...goalies, none: gl({ gp: 1, w: 0, sv: 0, sa: 0, ga: 0, toi: 0 }) } }, { skater: [], goalie: ['gaa', 'svpct'] });
-    expect(Number.isFinite(blank.byId.get('none')!.total)).toBe(true);
+    expect(blank.byId.get('none')!.total).toBe(0); // no minutes: neither good nor bad
   });
   it('goalies get nothing for skater categories and skaters nothing for goalie categories', () => {
     const r = ratePeriod(period, { skater: ['g', 'def'], goalie: ['w', 'so'] });
@@ -220,15 +222,14 @@ describe('ratePeriod with the recommended default categories (2026-11-30)', () =
 });
 
 describe('normalized rating (methodology update 2026-12-01)', () => {
-  // The comparison pool of every period is the regular rating's: players rated = those with a game in the period; pool = those plus
-  // (rolling periods) everyone with a season game, idle players counting zero. The normalized rating measures production differently
-  // and nothing else: per game x the most games any pool player played in the period; idle players stay 0; no minimum, cap or damping.
+  // The comparison pool of every period is the regular rating's: those with a game in the period (2026-12-27, as ESPN). The normalized
+  // rating measures production differently and nothing else: per game x the most games any pool player played; no minimum, cap or damping.
   const season: RaterPeriod = {
     skaters: {
       k: sk({ gp: 20, pts: 30 }), // plays the window maximum (4 games)
       a: sk({ gp: 20, pts: 10 }), b: sk({ gp: 20, pts: 20 }), c: sk({ gp: 20, pts: 40 }),
       short: sk({ gp: 5, pts: 6 }), // under 10 season games: part of the population (no 10-game requirement)
-      idle: sk({ gp: 15, pts: 15 }), // a season game, none in the window: in the pool at zero
+      idle: sk({ gp: 15, pts: 15 }), // a season game, none in the window: not in the window's pool
     },
     goalies: { g1: gl({ gp: 12, w: 6 }), g2: gl({ gp: 8, w: 4 }) },
   };
@@ -237,8 +238,8 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
     goalies: { g1: gl({ gp: 3, w: 2 }) },
   };
   const cats = { skater: ['pts'] as ('pts')[], goalie: ['w'] as ('w')[] };
-  const regular = (p: RaterPeriod, seasonPool?: RaterPeriod) => ratePeriod(p, cats, { seasonPool });
-  const normalized = (p: RaterPeriod, seasonPool?: RaterPeriod) => ratePeriod(p, cats, { seasonPool, normalize: true });
+  const regular = (p: RaterPeriod, season?: RaterPeriod) => ratePeriod(p, cats, { season });
+  const normalized = (p: RaterPeriod, season?: RaterPeriod) => ratePeriod(p, cats, { season, normalize: true });
 
   it('regular and normalized ratings use exactly the same eligible players (pool and rated set)', () => {
     for (const [p, pool] of [[week, season], [season, undefined]] as const) {
@@ -248,8 +249,8 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
       const ratedSkaters = (m: typeof r.byId) => [...m].filter(([, v]) => v.kind === 'skater').map(([id]) => id).sort();
       expect(ratedSkaters(n.byId)).toEqual(ratedSkaters(r.byId));
     }
-    // the window pool is every season skater (6), the rated set those with a window game (5)
-    expect(regular(week, season).pools.skaters).toBe(6);
+    // the window pool is the five skaters with a window game
+    expect(regular(week, season).pools.skaters).toBe(5);
     expect([...regular(week, season).byId].filter(([, v]) => v.kind === 'skater')).toHaveLength(5);
   });
   it('holds independently for the season and each rolling period of the published file', () => {
@@ -266,41 +267,41 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
       goalies: { 'nhl-50': { s: [15, 15, 9, 400, 440, 40, 54000, 2], d7: [2, 2, 1, 50, 55, 5, 7200, 0] } },
     };
     const r = rateLeague(file, { skater: ['pts'], goalie: ['w'] });
-    for (const [key, norm, reg] of [['s', 'norm', 'pr'], ['d30', 'norm30', 'pr30'], ['d15', 'norm15', 'pr15'], ['d7', 'norm7', 'pr7']] as const) {
+    for (const [, norm, reg] of [['s', 'norm', 'pr'], ['d30', 'norm30', 'pr30'], ['d15', 'norm15', 'pr15'], ['d7', 'norm7', 'pr7']] as const) {
       const ids = [...r.byId].filter(([, v]) => v.kind === 'skater');
       expect(ids.filter(([, v]) => v[norm] !== null).map(([id]) => id)).toEqual(ids.filter(([, v]) => v[reg] !== null).map(([id]) => id));
-      expect(r.periods[key].skaters).toBe(4); // the four skaters with a season game, whatever the period
     }
-    expect(r.periods.d7.skaters).toBe(4);
-    expect(r.byId.get('nhl-4')!.pr7).toBeNull(); // idle: in the pool, not rated
+    expect([r.periods.s, r.periods.d30, r.periods.d15, r.periods.d7].map((p) => p.skaters)).toEqual([4, 3, 3, 2]); // those who played
+    expect(r.byId.get('nhl-4')!.pr7).toBeNull(); // idle: not rated
     expect(r.byId.get('nhl-4')!.norm7).toBeNull();
     expect(r.byId.get('nhl-4')!.pr).not.toBeNull();
   });
   it('keeps the skater and goalie populations apart: goalies are rated against goalies, and are not normalized', () => {
     const reg = regular(week, season);
-    expect(reg.pools).toEqual({ skaters: 6, goalies: 2 }); // g2 has no window game: pool member at zero
+    expect(reg.pools).toEqual({ skaters: 5, goalies: 1 }); // g2 has no window game
     expect(reg.byId.get('g1')!.kind).toBe('goalie');
     expect(reg.byId.has('idle')).toBe(false);
     const n = normalized(week, season);
     expect(n.byId.has('g1')).toBe(false); // goalies get no normalized rating (as before this update)
     expect(n.pools.skaters).toBe(reg.pools.skaters);
-    // goalie ratings come from the goalie pool only: removing a skater doesn't change them
-    const noShort: RaterPeriod = { skaters: { ...season.skaters }, goalies: season.goalies };
-    delete (noShort.skaters as Record<string, SkaterTotals>).short;
-    expect(regular(week, noShort).byId.get('g1')!.cats.w).toBeCloseTo(reg.byId.get('g1')!.cats.w!, 10);
+    // goalie scores come from the goalie pool only: removing a window skater doesn't change them
+    const two: RaterPeriod = { skaters: { ...week.skaters }, goalies: { g1: gl({ gp: 3, w: 2 }), g2: gl({ gp: 1, w: 0 }) } };
+    const before = regular(two, season).byId.get('g1')!.cats.w!;
+    delete (two.skaters as Record<string, SkaterTotals>).short;
+    expect(before).not.toBe(0);
+    expect(regular(two, season).byId.get('g1')!.cats.w).toBeCloseTo(before, 10);
   });
-  it('players who played zero games in the period stay in the population and contribute zero production', () => {
+  it('players who played zero games in the period are outside the population', () => {
     const n = normalized(week, season);
-    expect(n.pools.skaters).toBe(6);
-    // normalized production: per game x 4: k 6, a 1/3*4, b 3/2*4=6, c 2/1*4=8, short 2/2*4=4; idle contributes 0
-    const values = [6, 4 / 3, 6, 8, 4, 0];
-    expect(n.byId.get('k')!.cats.pts).toBeCloseTo(z(values, 6), 10);
-    expect(n.byId.has('idle')).toBe(false); // not rated (no games), but counted above
+    expect(n.pools.skaters).toBe(5);
+    // normalized production: per game x 4: k 6, a 1/3*4, b 3/2*4=6, c 2/1*4=8, short 2/2*4=4
+    expect(n.byId.get('k')!.cats.pts).toBeCloseTo(z([6, 4 / 3, 6, 8, 4], 6), 10);
+    expect(n.byId.has('idle')).toBe(false);
   });
   it('the normalization baseline is the most games any pool player played in that period', () => {
     expect(normalized(week, season).maxGp).toBe(4);
     expect(normalized(season).maxGp).toBe(20);
-    // an idle pool player (0 games) never raises or lowers it; a window of one game has baseline 1
+    // an idle player (0 games) never raises or lowers it; a window of one game has baseline 1
     const oneGame: RaterPeriod = { skaters: { a: sk({ gp: 1, pts: 2 }), b: sk({ gp: 1, pts: 0 }) }, goalies: {} };
     expect(normalized(oneGame, season).maxGp).toBe(1);
   });
@@ -319,13 +320,13 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
     expect(reg.byId.get('c')!.inputs.pts).toBe(2);
     expect(reg.byId.get('a')!.inputs.pts).toBe(1);
     const zOf = (vals: number[], x: number) => z(vals, x);
-    expect(n.byId.get('c')!.cats.pts).toBeCloseTo(zOf([6, 4 / 3, 6, 8, 4, 0], 8), 10);
-    expect(reg.byId.get('c')!.cats.pts).toBeCloseTo(zOf([6, 1, 3, 2, 2, 0], 2), 10);
+    expect(n.byId.get('c')!.cats.pts).toBeCloseTo(zOf([6, 4 / 3, 6, 8, 4], 8), 10);
+    expect(reg.byId.get('c')!.cats.pts).toBeCloseTo(zOf([6, 1, 3, 2, 2], 2), 10);
   });
   it('the baseline sets the scale of the normalized production, not the final rating: z-scores equal those of the plain per-game rates', () => {
-    // every value, idle zeros included, is multiplied by the same baseline, so a z-score cannot change; the baseline shows in the inputs
+    // every value is multiplied by the same baseline, so a z-score cannot change; the baseline shows in the inputs
     const n = normalized(week, season);
-    const perGame = [6 / 4, 1 / 3, 3 / 2, 2 / 1, 2 / 2, 0]; // k, a, b, c, short, idle
+    const perGame = [6 / 4, 1 / 3, 3 / 2, 2 / 1, 2 / 2]; // k, a, b, c, short
     for (const [id, x] of [['k', 6 / 4], ['a', 1 / 3], ['b', 3 / 2], ['c', 2], ['short', 1]] as const) expect(n.byId.get(id)!.cats.pts).toBeCloseTo(z(perGame, x), 10);
     // and the baseline is the period's maximum: someone with 9 games moves it to 9 and scales every input, leaving the relative standing
     const wider: RaterPeriod = { skaters: { ...week.skaters, extra: sk({ gp: 9, pts: 0 }) }, goalies: {} };
@@ -338,8 +339,8 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
   });
   it('normalized ratings use the normalized population\'s own mean and standard deviation', () => {
     const n = normalized(week, season);
-    const normalizedPool = [6, 4 / 3, 6, 8, 4, 0];
-    const regularPool = [6, 1, 3, 2, 2, 0];
+    const normalizedPool = [6, 4 / 3, 6, 8, 4];
+    const regularPool = [6, 1, 3, 2, 2];
     for (const [id, x] of [['k', 6], ['a', 4 / 3], ['b', 6], ['c', 8], ['short', 4]] as const) expect(n.byId.get(id)!.cats.pts).toBeCloseTo(z(normalizedPool, x), 10);
     // not the regular pool's mean and spread applied to the normalized value
     expect(n.byId.get('c')!.cats.pts).not.toBeCloseTo(z(regularPool, 8), 3);
@@ -348,7 +349,7 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
     const reg = regular(week, season);
     const n = normalized(week, season);
     expect(n.byId.get('k')!.total).not.toBeCloseTo(reg.byId.get('k')!.total, 2); // k plays the maximum, yet the pool around him changes
-    // everyone plays the same games and nobody is idle: normalized production equals actual production, so the ratings are identical
+    // everyone plays the same games: normalized production equals actual production, so the ratings are identical
     const all: RaterPeriod = { skaters: { a: sk({ gp: 4, pts: 1 }), b: sk({ gp: 4, pts: 5 }), c: sk({ gp: 4, pts: 9 }) }, goalies: {} };
     const sAll: RaterPeriod = { skaters: { a: sk({ gp: 20, pts: 5 }), b: sk({ gp: 20, pts: 25 }), c: sk({ gp: 20, pts: 45 }) }, goalies: {} };
     for (const id of ['a', 'b', 'c']) expect(normalized(all, sAll).byId.get(id)!.total).toBeCloseTo(regular(all, sAll).byId.get(id)!.total, 10);
@@ -362,12 +363,12 @@ describe('normalized rating (methodology update 2026-12-01)', () => {
   it('ATOI is already a per-game rate, so normalizing leaves it unchanged', () => {
     const a: RaterPeriod = { skaters: { a: sk({ gp: 4, toi: 4 * 1200 }), b: sk({ gp: 2, toi: 2 * 900 }), c: sk({ gp: 1, toi: 1000 }) }, goalies: {} };
     const s: RaterPeriod = { skaters: { a: sk({ gp: 20, toi: 20 * 1100 }), b: sk({ gp: 20, toi: 20 * 950 }), c: sk({ gp: 20, toi: 20 * 1000 }) }, goalies: {} };
-    const reg = ratePeriod(a, { skater: ['atoi'], goalie: [] }, { seasonPool: s });
-    const nor = ratePeriod(a, { skater: ['atoi'], goalie: [] }, { seasonPool: s, normalize: true });
+    const reg = ratePeriod(a, { skater: ['atoi'], goalie: [] }, { season: s });
+    const nor = ratePeriod(a, { skater: ['atoi'], goalie: [] }, { season: s, normalize: true });
     for (const id of ['a', 'b', 'c']) expect(nor.byId.get(id)!.total).toBeCloseTo(reg.byId.get(id)!.total, 10);
   });
-  it('the regular rating is exactly as before: the normalize option does not touch it', () => {
-    expect(regular(week, season).byId.get('k')!.cats.pts).toBeCloseTo(z([6, 1, 3, 2, 2, 0], 6), 10);
+  it('the normalize option does not touch the regular rating', () => {
+    expect(regular(week, season).byId.get('k')!.cats.pts).toBeCloseTo(z([6, 1, 3, 2, 2], 6), 10);
     expect(regular(week, season).goalieScale).toBeCloseTo(Math.sqrt(6 / 2), 10);
   });
 });
@@ -379,16 +380,36 @@ describe('the published player-rater.json satisfies the shared-population proper
     const f = file!;
     const cats = { skater: ['g', 'a', 'ppp', 'shp', 'sog', 'hit', 'blk'] as const, goalie: ['w'] as const };
     const r = rateLeague(f, { skater: [...cats.skater], goalie: [...cats.goalie] });
-    const seasonSkaters = Object.values(f.skaters).filter((e) => e.s && e.s[0] >= 1).length;
     for (const [key, norm, reg] of [['s', 'norm', 'pr'], ['d30', 'norm30', 'pr30'], ['d15', 'norm15', 'pr15'], ['d7', 'norm7', 'pr7']] as const) {
-      expect(r.periods[key].skaters).toBe(seasonSkaters); // one pool for every period: everyone with a season game
+      expect(r.periods[key].skaters).toBe(Object.values(f.skaters).filter((e) => (e[key]?.[0] ?? 0) >= 1).length); // those who played
       const skaters = [...r.byId].filter(([, v]) => v.kind === 'skater');
       expect(skaters.filter(([, v]) => v[norm] !== null).length).toBe(skaters.filter(([, v]) => v[reg] !== null).length);
-      const games = Object.values(f.skaters).flatMap((e) => (e.s && e.s[0] >= 1 && e[key]?.[0] ? [e[key]![0]] : []));
+      const games = Object.values(f.skaters).flatMap((e) => (e[key]?.[0] ? [e[key]![0]] : []));
       expect(r.periods[key].maxGp).toBe(Math.max(...games));
       // a skater at the baseline: per game x baseline = his own totals (floating point aside)
       const top = Object.values(f.skaters).find((e) => e[key]?.[0] === r.periods[key].maxGp)!;
       expect(((top[key]![3]! / top[key]![0]) * r.periods[key].maxGp)).toBeCloseTo(top[key]![3]!, 9);
     }
+  });
+});
+
+// The benchmark itself (2026-12-27): ESPN's own inputs and ratings for its public default categories, frozen. Skaters match to rounding;
+// goalies to within the goalie factor (ours √(skaters ÷ goalies), ESPN's about 1% larger in this snapshot).
+describe('agrees with ESPN’s published Player Rater on ESPN’s own inputs', () => {
+  const fx = JSON.parse(readFileSync(new URL('./playerRater.espn.fixture.json', import.meta.url), 'utf8')) as { seasonSkaters: number; seasonGoalies: number[][]; last7Skaters: number[][]; last7Goalies: number[][] };
+  const goalies = (rows: number[][]) => Object.fromEntries(rows.map(([gp, w, sv, sa, ga, toi], i) => [`g${i}`, gl({ gp: gp!, w: w!, sv: sv!, sa: sa!, ga: ga!, toi: toi! })]));
+  const skaters = (rows: number[][]) => Object.fromEntries(rows.map(([d, gp, g, a, pm, pim, sog, ppp, toi], i) => [`s${i}`, sk({ pos: d ? 'D' : 'F', gp: gp!, g: g!, a: a!, pm: pm!, pim: pim!, sog: sog!, ppp: ppp!, toi: toi! })]));
+  const season: RaterPeriod = { skaters: Object.fromEntries(Array.from({ length: fx.seasonSkaters }, (_, i) => [`x${i}`, sk({})])), goalies: goalies(fx.seasonGoalies) };
+  const cats = { skater: ['g', 'a', 'pm', 'pim', 'atoi', 'sog', 'ppp'] as const, goalie: ['w', 'gaa', 'svpct'] as const };
+  const worst = (r: ReturnType<typeof ratePeriod>, prefix: string, rows: number[][]) => Math.max(...rows.map((row, i) => Math.abs(r.byId.get(`${prefix}${i}`)!.total - row.at(-1)!)));
+
+  it('season goalies', () => {
+    const r = ratePeriod(season, { skater: [], goalie: [...cats.goalie] });
+    expect(worst(r, 'g', fx.seasonGoalies)).toBeLessThan(0.31);
+  });
+  it('last 7 days: skaters and goalies who played', () => {
+    const r = ratePeriod({ skaters: skaters(fx.last7Skaters), goalies: goalies(fx.last7Goalies) }, { skater: [...cats.skater], goalie: [...cats.goalie] }, { season });
+    expect(worst(r, 's', fx.last7Skaters)).toBeLessThan(0.05);
+    expect(worst(r, 'g', fx.last7Goalies)).toBeLessThan(0.5);
   });
 });
