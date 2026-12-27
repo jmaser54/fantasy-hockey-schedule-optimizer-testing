@@ -155,4 +155,4 @@ async function main() {
   } catch (e) { log(`season cross-check failed: ${e.message}`); }
   await writeFile(`${RAW}/report.txt`, out.join('\n'));
 }
-main().catch((e) => { log(`PROBE FAILED: ${e.stack ?? e}`); });
+main().catch((e) => { log(`PROBE FAILED: ${e.stack ?? e}`); process.exitCode = 1; });
