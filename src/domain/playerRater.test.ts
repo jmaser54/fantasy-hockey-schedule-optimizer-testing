@@ -4,6 +4,7 @@ import type { PlayerRaterFile } from '../data/format.ts';
 import { parsePlayerRater } from '../data/load.ts';
 import { validatePlayerRater } from '../data/validate.ts';
 import { raterNotes } from '../ui/usePlayerRater.ts';
+import { GOALIE_CATEGORIES, SKATER_CATEGORIES } from './scoring.ts';
 import { GOALIE_PRIOR_GAMES, periodFromFile, rateLeague, ratePeriod, type GoalieTotals, type RaterPeriod, type SkaterTotals } from './playerRater.ts';
 
 const sk = (o: Partial<SkaterTotals>): SkaterTotals => ({ pos: 'F', gp: 20, g: 0, a: 0, pts: 0, ppp: 0, shp: 0, sog: 0, hit: 0, blk: 0, pim: 0, pm: 0, fow: 0, toi: 20 * 900, ...o });
@@ -174,6 +175,32 @@ describe('ratePeriod: goalies', () => {
     const r = ratePeriod(period, { skater: ['g', 'def'], goalie: ['w', 'so'] });
     expect(Object.keys(r.byId.get('ace')!.cats).sort()).toEqual(['so', 'w']);
     expect(Object.keys(r.byId.get('s3')!.cats).sort()).toEqual(['def', 'g']);
+  });
+});
+
+// A selected category must never be left out silently (2026-12-27): a rating short of one category ranks players plausibly but wrongly, and nothing on the page looks broken.
+describe('every selectable category counts in the rating', () => {
+  const full = { g: 9, a: 12, pts: 21, ppp: 7, shp: 2, sog: 80, hit: 30, blk: 15, pim: 12, pm: 4, fow: 100, ppg: 3, shg: 1, gwg: 2, fol: 60, hat: 1 };
+  const period: RaterPeriod = {
+    skaters: {
+      a: sk({ ...full, pos: 'D', toi: 20 * 1200 }),
+      b: sk({ g: 2, a: 3, pts: 5, ppp: 1, sog: 30, hit: 9, blk: 4, pim: 2, pm: -3, fow: 10, ppg: 0, shg: 0, gwg: 0, fol: 20, hat: 0 }),
+    },
+    goalies: { x: gl({ w: 8, sv: 300, sa: 320, ga: 20, so: 2, gs: 10, l: 1, otl: 1 }), y: gl({ w: 2, sv: 200, sa: 235, ga: 35, so: 0, gs: 6, l: 5, otl: 0 }) },
+  };
+  it.each(SKATER_CATEGORIES.map((c) => c.id))('skater category %s adds its own value to the total', (cat) => {
+    const without = ratePeriod(period, { skater: cat === 'g' ? [] : ['g'], goalie: [] });
+    const withIt = ratePeriod(period, { skater: cat === 'g' ? ['g'] : ['g', cat], goalie: [] });
+    expect(withIt.unavailable).toEqual([]);
+    const value = withIt.byId.get('a')!.cats[cat]!;
+    expect(value).not.toBe(0);
+    expect(withIt.byId.get('a')!.total - without.byId.get('a')!.total).toBeCloseTo(value, 10);
+  });
+  it.each(GOALIE_CATEGORIES.map((c) => c.id))('goalie category %s adds its own value to the total', (cat) => {
+    const r = ratePeriod(period, { skater: [], goalie: [cat] });
+    expect(r.unavailable).toEqual([]);
+    expect(r.byId.get('x')!.cats[cat]).not.toBe(0);
+    expect(r.byId.get('x')!.total).toBeCloseTo(r.byId.get('x')!.cats[cat]!, 10);
   });
 });
 
