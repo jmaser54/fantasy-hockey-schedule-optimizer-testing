@@ -48,11 +48,11 @@ const rows = async (espn: Record<string, string>) => {
 
 describe('PlayerInfo parts', () => {
   const text = (el: HTMLElement) => el.textContent;
-  it('team, then positions, then the tag; the tag and its separator are omitted when healthy', async () => {
+  it('team, then positions, then the tag; no dot before the tag, and nothing when healthy', async () => {
     const r = await rows({ a: 'INJURY_RESERVE', b: 'DAY_TO_DAY', c: 'SUSPENSION' });
-    expect(text(r.get('Aaron Able')!)).toBe('AAA · C · [IR]');
-    expect(text(r.get('Bruno Baker')!)).toBe('BBB · C · [DTD]');
-    expect(text(r.get('Carl Cole')!)).toBe('CCC · C · [SSPD]');
+    expect(text(r.get('Aaron Able')!)).toBe('AAA · C [IR]');
+    expect(text(r.get('Bruno Baker')!)).toBe('BBB · C [DTD]');
+    expect(text(r.get('Carl Cole')!)).toBe('CCC · C [SSPD]');
     expect(text(r.get('Dmitri Dale')!)).toBe('AAA · C'); // healthy: nothing after the positions
     expect(r.get('Dmitri Dale')!.querySelector('.inj-badge')).toBeNull();
     // The same shared badge (colour hook) as elsewhere.
@@ -61,8 +61,8 @@ describe('PlayerInfo parts', () => {
   });
   it('the other statuses read [O] and [Q]', async () => {
     const r = await rows({ a: 'OUT', b: 'QUESTIONABLE' });
-    expect(text(r.get('Aaron Able')!)).toBe('AAA · C · [O]');
-    expect(text(r.get('Bruno Baker')!)).toBe('BBB · C · [Q]');
+    expect(text(r.get('Aaron Able')!)).toBe('AAA · C [O]');
+    expect(text(r.get('Bruno Baker')!)).toBe('BBB · C [Q]');
   });
   it('a missing team or positions part is left out with its separator; multiple positions stay comma-separated', () => {
     const t = (props: Parameters<typeof PlayerInfo>[0]) => { const { container } = render(<Host initial={seeded()} box={{}}><PlayerInfo {...props} /></Host>); const s = container.querySelector('.ev-meta')!.textContent; cleanup(); return s; };

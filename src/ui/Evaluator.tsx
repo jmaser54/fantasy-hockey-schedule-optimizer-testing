@@ -131,14 +131,15 @@ export function restoreScroll(m: ScrollMemo): void {
 
 /**
  * The information row under a player's name in the Stats Normalizer tables (owner request 2026-12-22): Team · Positions · health status, the order used elsewhere in the app. A missing team or
- * positions part is left out with its separator, and the health badge (the app's shared `InjuryBadge`, nothing when healthy) is the last part.
+ * positions part is left out with its separator, and the health badge (the app's shared `InjuryBadge`, nothing when healthy) is the last part,
+ * after a plain space: its brackets set it apart, so it has no dot (2026-12-27).
  */
 export function PlayerInfo({ team, positions, nhlId }: { team: string; positions: string; nhlId: number | undefined }) {
   const parts = [team, positions].filter((x) => x !== '');
   return (
     <span className="ev-meta">
       {parts.join(' · ')}
-      <InjuryBadge nhlId={nhlId} lead={parts.length > 0 ? ' · ' : ''} />
+      <InjuryBadge nhlId={nhlId} lead={parts.length > 0 ? ' ' : ''} />
     </span>
   );
 }
