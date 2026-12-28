@@ -2830,7 +2830,9 @@ try {
     const addToMyTeam = async (name) => {
       await pg.evaluate(() => { location.hash = '#roster'; });
       const box = pg.getByPlaceholder(/Add a player/).first();
-      if (!(await box.isVisible().catch(() => false))) await pg.getByRole('button', { name: 'Add Players', exact: true }).first().click();
+      const folded = pg.locator('.roster-head').getByRole('button', { name: 'Add Players', exact: true });
+      await box.or(folded).first().waitFor({ timeout: 30_000 }); // the page shows one or the other
+      if (!(await box.isVisible())) await folded.click();
       await box.fill(name);
       await pg.locator('.suggest li', { hasText: name }).first().click();
     };
