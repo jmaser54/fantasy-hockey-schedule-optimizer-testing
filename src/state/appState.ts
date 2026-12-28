@@ -7,7 +7,7 @@ import { isEmptyOverride, type DayOverride } from '../domain/optimizer.ts';
 import { DEFAULT_SCORING, isScoringComplete, loadScoring, type ScoringSettings } from '../domain/scoring.ts';
 import { leagueGaps, type SetupGap } from '../domain/setupGaps.ts';
 import {
-  clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, withVacated,
+  awaitsMyTeam, clearOverrides, emptyMatchup, loadMatchup, migrateMatchupId, myWorkingCopy, nextVacated, opponentFromSavedTeam, pruneVacated, setOverride, setPlayerIntervals, touched, withVacated,
   type MatchupState, type MatchupTeamState, type MembershipInterval, type TeamKey,
 } from './matchupState.ts';
 import { editPlan } from '../domain/derivedStats.ts';
@@ -250,7 +250,7 @@ export type Action =
   | { type: 'matchupUseSavedTeam'; teamId: string }
   /** A roster edit for the opponent's roster only (the same edits the user's roster has); removing a player keeps their ids in the opponent's lineups so a departure stays detectable. */
   | { type: 'matchupOpponentRoster'; action: OpponentRosterAction; /** 'me': the same edit on the user's hypothetical working roster (2026-12-21) instead of the opponent's. */ team?: TeamKey }
-  /** Copies the saved My Team roster (with its dated events and log) into `matchup.me` as the hypothetical working roster (2026-12-21). Without `reload` it copies only when there is no copy yet; `reload` replaces the copy, its lineups, availability assumptions and intervals. Never writes My Team. */
+  /** Copies the saved My Team roster (with its dated events and log) into `matchup.me` as the hypothetical working roster (2026-12-21). Without `reload` it copies only when there is no copy yet, or only an untouched copy of an empty My Team that has players now (`awaitsMyTeam`); `reload` replaces the copy, its lineups, availability assumptions and intervals. Never writes My Team. */
   | { type: 'matchupCopyMyTeam'; reload?: boolean }
   /** A player id that now resolves under a different id: rewritten everywhere in `matchup`. */
   | { type: 'matchupReplaceId'; from: string; to: string }
@@ -487,7 +487,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
     case 'matchupClearIntervals':
       return { ...state, matchup: { ...state.matchup, [action.team]: { ...state.matchup[action.team], intervals: [] } } };
     case 'matchupSetOverride': {
-      const team = state.matchup[action.team];
+      const team = action.team === 'me' ? touched(state.matchup.me) : state.matchup.opponent;
       const next = { ...state.matchup, [action.team]: { ...team, overrides: setOverride(team, action.date, action.override) } };
       // The opponent's and the hypothetical My Team's lineups keep a transaction log of the seats the user set by hand (the planner never overrides those); the saved My Team's log lives in `txLog`.
       if (action.team === 'me' && !state.matchup.me.roster) return { ...state, matchup: next };
@@ -519,12 +519,13 @@ export function baseReducer(state: AppState, action: Action): AppState {
       const irAfter = irNow(ran.roster, ran.rosterEvents);
       if (irAfter > state.league.irSlots && irAfter > irNow(opp.roster, opp.events ?? [])) return state;
       const events = ran.rosterEvents !== (opp.events ?? []) && ran.rosterEvents.length ? { events: ran.rosterEvents } : {};
-      const next = { ...state, matchup: { ...state.matchup, [key]: { ...opp, roster: ran.roster, ...events } } };
+      const kept = key === 'me' && (ran.roster !== opp.roster || ran.rosterEvents !== (opp.events ?? [])) ? touched(state.matchup.me) : opp;
+      const next = { ...state, matchup: { ...state.matchup, [key]: { ...kept, roster: ran.roster, ...events } } };
       return action.action.type === 'replacePlayer' ? { ...next, matchup: migrateMatchupId(next.matchup, action.action.from, action.action.to) } : next;
     }
     case 'matchupCopyMyTeam': {
       const me = state.matchup.me;
-      if (me.roster && !action.reload) return state;
+      if (me.roster && !action.reload && !awaitsMyTeam(state.matchup, entriesOn(state.roster, state.rosterEvents, easternToday()))) return state;
       const saved = { roster: state.roster, events: state.rosterEvents, txLog: state.txLog };
       return { ...state, matchup: { ...state.matchup, me: { intervals: [], overrides: {}, vacated: me.vacated, ...myWorkingCopy(saved) } } };
     }
@@ -625,7 +626,7 @@ export function baseReducer(state: AppState, action: Action): AppState {
         const scenario = dropped.size ? { ...state.scenario, drops: state.scenario.drops.filter((d) => !dropped.has(d)) } : state.scenario;
         return { ...state, roster: book, rosterEvents: fx.events, manual: lineups, txLog: fx.log, scenario: action.trade ? EMPTY_SCENARIO : scenario, ...(action.trade ? { tradeSim: null } : {}) };
       }
-      if (action.plan.side === 'mine') return { ...state, matchup: { ...state.matchup, me: { ...state.matchup.me, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
+      if (action.plan.side === 'mine') return { ...state, matchup: { ...state.matchup, me: { ...touched(state.matchup.me), roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
       return { ...state, matchup: { ...state.matchup, opponent: { ...state.matchup.opponent, roster: book, events: fx.events, overrides: lineups, txLog: fx.log } } };
     }
     case 'setTeamName': {

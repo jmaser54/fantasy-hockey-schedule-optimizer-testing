@@ -2812,6 +2812,48 @@ try {
     }
     console.log('Add New Opponent reachability OK: at 390x844, 360x640, 320x568, 390x500 and 560x700 a coordinate tap flips Add New / Select Existing Opponent every time, nothing covers them and the stage does not change');
   }
+  // R1 (2026-12-28): the planner opened while My Team is empty gets My Team's players by itself once there are some, and a working roster the user cleared stays empty.
+  {
+    const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));
+    const names = JSON.parse(await (await fetch(`${base}data/players.json`)).text()).players.filter((p) => p.nhlId !== undefined && !p.positions?.includes('G')).slice(0, 2).map((p) => p.name);
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v)); }, [siteKey, { ...saved, periodsReviewed: true, roster: [], rosterEvents: undefined, txLog: undefined, manual: {}, matchup: undefined, matchupScenarios: undefined, tradeSim: undefined }]);
+    const pg = await ctx.newPage();
+    // Players on My Team / on the planner's copy today: a player dropped by a dated event stays in the saved list.
+    const sizes = (k) => { const s = JSON.parse(localStorage.getItem(k)); const n = (t, ev) => (t ?? []).filter((e) => (ev ?? []).filter((x) => x.playerId === e.playerId).at(-1)?.status !== 'out').length; return `${n(s.roster, s.rosterEvents)}/${n(s.matchup?.me?.roster, s.matchup?.me?.events)}`; };
+    const until = async (want) => {
+      let now;
+      for (let i = 0; i < 60; i++) { now = await pg.evaluate(sizes, siteKey); if (now === want) return; await pg.waitForTimeout(250); }
+      fail(`R1: My Team / planner roster sizes are ${now}, not ${want}`);
+    };
+    const planner = async () => { await pg.evaluate(() => { location.hash = '#matchup'; }); await pg.locator('.mp-side').getByRole('button', { name: 'My Team' }).click({ timeout: 30_000 }); };
+    const addToMyTeam = async (name) => {
+      await pg.evaluate(() => { location.hash = '#roster'; });
+      const box = pg.getByPlaceholder(/Add a player/).first();
+      if (!(await box.isVisible().catch(() => false))) await pg.getByRole('button', { name: 'Add Players', exact: true }).first().click();
+      await box.fill(name);
+      await pg.locator('.suggest li', { hasText: name }).first().click();
+    };
+    await pg.goto(`${base}#matchup`, { waitUntil: 'domcontentloaded' });
+    await until('0/0');
+    await addToMyTeam(names[0]);
+    await until('1/0');
+    await planner();
+    await until('1/1');
+    if (await pg.getByRole('button', { name: 'Sync from My Team' }).count()) fail('R1: Sync from My Team is offered right after the automatic copy');
+    await pg.getByRole('button', { name: 'Clear Roster' }).click();
+    await pg.getByRole('alertdialog').getByRole('button', { name: 'Remove All' }).click();
+    await until('1/0');
+    await addToMyTeam(names[1]);
+    await until('2/0');
+    await planner();
+    await pg.getByRole('button', { name: 'Sync from My Team' }).waitFor({ timeout: 10_000 });
+    await pg.reload({ waitUntil: 'domcontentloaded' });
+    await pg.locator('.mp-side').getByRole('button', { name: 'My Team' }).click({ timeout: 30_000 });
+    await until('2/0');
+    await ctx.close();
+    console.log('matchup empty My Team copy OK: filled by itself once My Team has players; a roster the user cleared stays empty, after a reload too, with Sync offered');
+  }
   // Matchup Planner (2026-12-10, Testing): three stages (opponent roster, opponent daily lineup, results), This Week default, last simulation kept across navigation and refresh. Runs in throwaway
   // browser contexts on this site's own origin; nothing is sent anywhere.
   {

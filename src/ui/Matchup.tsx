@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { easternToday } from '../domain/dates.ts';
 import { STORAGE_KEY } from '../state/appState.ts';
-import { rosterStamp, type TeamKey } from '../state/matchupState.ts';
+import { awaitsMyTeam, rosterStamp, type TeamKey } from '../state/matchupState.ts';
 import { blockedMatchupSide, correctFirstText, overLimit } from '../domain/rosterResolve.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
 import { isLeagueComplete } from '../domain/league.ts';
@@ -105,9 +105,11 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
     return () => cancelAnimationFrame(raf);
   }, [reveal]);
   // The user's hypothetical working roster is a copy of the saved My Team, made once when the planner opens (and again after New Matchup). It is edited here and never written back.
+  // A copy made while My Team was still empty, and never edited, is made again once My Team has players (2026-12-28).
+  const copyDue = !state.matchup.me.roster || awaitsMyTeam(state.matchup, state.roster);
   useEffect(() => {
-    if (!state.matchup.me.roster) dispatch({ type: 'matchupCopyMyTeam' });
-  }, [state.matchup.me.roster, dispatch]);
+    if (copyDue) dispatch({ type: 'matchupCopyMyTeam' });
+  }, [copyDue, dispatch]);
   useEffect(() => {
     if (!sim && stageRaw === 'results') setStage('roster');
   }, [sim, stageRaw]);

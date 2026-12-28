@@ -75,7 +75,8 @@ export function sortScenarios(list: readonly MatchupScenario[], by: ScenarioSort
 export function scenarioSnapshot(m: MatchupState): MatchupState {
   const { scenarioId: _link, draftId: _draft, rate: _rate, ...rest } = m;
   const copy = clone(rest);
-  return { ...copy, me: { ...copy.me, vacated: [] } };
+  const { untouchedEmpty: _u, ...me } = copy.me; // says something about the working copy only
+  return { ...copy, me: { ...me, vacated: [] } };
 }
 
 /** The working matchup for an opened scenario: a deep copy, linked to it, keeping the current vacancy records (they describe the user's live lineups, not the scenario). */

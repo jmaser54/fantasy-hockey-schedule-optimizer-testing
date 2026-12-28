@@ -55,6 +55,8 @@ export interface MatchupMe extends MatchupTeamState {
   txLog?: TxLog;
   /** `rosterStamp` of the saved My Team roster when this copy was made, so the page can tell My Team changed since. */
   stamp?: string;
+  /** This copy was made while My Team had no players and nothing here has been edited since (2026-12-28): the only copy that is refilled without asking (`awaitsMyTeam`). Any edit removes it; a saved scenario never has it. */
+  untouchedEmpty?: true;
 }
 export interface MatchupOpponent extends MatchupTeamState {
   name?: string;
@@ -363,6 +365,7 @@ export function loadMatchup(v: unknown, loaders: MatchupLoaders, manual: Lineups
       ...(Array.isArray(me.roster) && isObj(me.txLog) && JSON.stringify(loadTxLog(me.txLog)) !== JSON.stringify(emptyTxLog()) ? { txLog: loadTxLog(me.txLog) } : {}),
       ...(Array.isArray(me.roster) && typeof me.stamp === 'string' ? { stamp: me.stamp } : {}),
       ...(Array.isArray(me.roster) && me.resolveImport === true ? { resolveImport: true as const } : {}),
+      ...(Array.isArray(me.roster) && me.untouchedEmpty === true ? { untouchedEmpty: true as const } : {}),
     },
     opponent: {
       ...(name ? { name } : {}),
@@ -401,11 +404,28 @@ export function opponentFromSavedTeam(team: { id: string; name: string; roster: 
  * The user's hypothetical working roster, copied from the saved My Team (2026-12-21): a deep copy of the roster, its dated events and its transaction log, and `stamp` so a later change to My Team
  * is detectable. Lineups, availability assumptions and membership intervals of the previous copy are cleared by the caller (they belonged to it). Nothing here ever writes the saved roster.
  */
-export function myWorkingCopy(saved: { roster: readonly RosterEntry[]; events: readonly RosterEvent[]; txLog: TxLog }): Pick<MatchupMe, 'roster' | 'events' | 'txLog' | 'stamp'> {
+export function myWorkingCopy(saved: { roster: readonly RosterEntry[]; events: readonly RosterEvent[]; txLog: TxLog }): Pick<MatchupMe, 'roster' | 'events' | 'txLog' | 'stamp' | 'untouchedEmpty'> {
   const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
   const events = copy(saved.events) as RosterEvent[];
   const log = copy(saved.txLog) as TxLog;
-  return { roster: copy(saved.roster) as RosterEntry[], ...(events.length ? { events } : {}), ...(JSON.stringify(log) !== JSON.stringify(emptyTxLog()) ? { txLog: log } : {}), stamp: rosterStamp(entriesOn(saved.roster, saved.events, easternToday())) }; // today's roster, the one the page compares it with (the book still holds dropped players)
+  const now = entriesOn(saved.roster, saved.events, easternToday()); // today's roster, the one the page compares the copy with (the book still holds dropped players)
+  return { roster: copy(saved.roster) as RosterEntry[], ...(events.length ? { events } : {}), ...(JSON.stringify(log) !== JSON.stringify(emptyTxLog()) ? { txLog: log } : {}), stamp: rosterStamp(now), ...(now.length === 0 ? { untouchedEmpty: true as const } : {}) };
+}
+
+/**
+ * Whether the working roster is still the untouched copy of an empty My Team and My Team has players now (2026-12-28, owner request R1): the planner then copies My Team again by itself. Never for a
+ * roster the user edited or cleared (the marker is gone), nor while a saved scenario is open. `saved` is My Team's roster today.
+ */
+export function awaitsMyTeam(m: MatchupState, saved: readonly RosterEntry[]): boolean {
+  const { me } = m;
+  return !!me.untouchedEmpty && !m.scenarioId && !!me.roster && saved.length > 0 && entriesOn(me.roster, me.events ?? [], easternToday()).length === 0;
+}
+
+/** `me` after the user edited it: no longer an untouched copy. */
+export function touched(me: MatchupMe): MatchupMe {
+  if (!me.untouchedEmpty) return me;
+  const { untouchedEmpty: _gone, ...rest } = me;
+  return rest;
 }
 
 function loadSource(v: unknown): { source?: OpponentSource } {
