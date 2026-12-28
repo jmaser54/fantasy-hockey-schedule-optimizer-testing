@@ -104,8 +104,8 @@ describe('Trade Lab player names include goalies (2026-12-20)', () => {
 
   it('a goalie-only, single-player trade names the goalie on each side, labelled given up / received, beside that side’s own statistic', () => {
     const { container } = renderSummary([inG], [outG], ['g', 'a'], ['svpct']);
-    expect(names(container, 'out')).toEqual(['Out Goalie (G)']);
-    expect(names(container, 'in')).toEqual(['In Goalie (G)']);
+    expect(names(container, 'out')).toEqual(['Out Goalie']);
+    expect(names(container, 'in')).toEqual(['In Goalie']);
     expect(label(container, 'out')).toBe('Giving up');
     expect(label(container, 'in')).toBe('Receiving');
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-ref')).toEqual(['0.900']);
@@ -116,15 +116,15 @@ describe('Trade Lab player names include goalies (2026-12-20)', () => {
   it('a mixed multi-player trade names every skater and goalie on the right side, with each side’s statistics on its own row', () => {
     const outS2 = impact('Out Skater B', 1, { g: 5, a: 5 });
     const { container } = renderSummary([skater(inS), inG], [skater(outS), skater(outS2), outG], ['g', 'a'], ['svpct']);
-    expect(names(container, 'out')).toEqual(['Out Skater', 'Out Skater B', 'Out Goalie (G)']);
-    expect(names(container, 'in')).toEqual(['In Skater', 'In Goalie (G)']);
+    expect(names(container, 'out')).toEqual(['Out Skater', 'Out Skater B', 'Out Goalie']);
+    expect(names(container, 'in')).toEqual(['In Skater', 'In Goalie']);
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-num')).toEqual(['2.5', '6.5', '0.900']); // out: skaters' summed projection, then the goalie's actual SV%
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-num')).toEqual(['6.0', '3.0', '0.933']);
   });
 
   it('a goalie with no games is still named; a trade with a goalie on one side only names the other side’s players and says none for an empty side', () => {
     const { container } = renderSummary([skater(inS)], [outG], ['g'], ['svpct']);
-    expect(names(container, 'out')).toEqual(['Out Goalie (G)']);
+    expect(names(container, 'out')).toEqual(['Out Goalie']);
     expect(names(container, 'in')).toEqual(['In Skater']);
     const empty = renderSummary([], [skater(outS)], ['g'], ['svpct']).container;
     expect(empty.querySelector('tbody tr[data-side="in"] th.tcs-names')!.textContent).toMatch(/No players/);

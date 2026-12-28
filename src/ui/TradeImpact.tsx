@@ -475,7 +475,7 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   const names = (list: TradeEntry[], label: string) => (
     <>
       <span className="tcs-side muted">{label}</span>
-      {list.length === 0 ? <span className="muted">No players</span> : list.map((p) => <span key={p.id} className="tcs-name" data-player={p.id}><Named id={p.id} name={p.name} />{p.goalie ? <span className="muted"> (G)</span> : null}</span>)}
+      {list.length === 0 ? <span className="muted">No players</span> : list.map((p) => <span key={p.id} className="tcs-name" data-player={p.id}><Named id={p.id} name={p.name} /></span>)}
     </>
   );
   const flagged = reference.some((c) => c.outFlag || c.inFlag);
