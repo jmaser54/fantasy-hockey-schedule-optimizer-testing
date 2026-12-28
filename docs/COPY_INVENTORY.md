@@ -519,11 +519,12 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | Type | Current wording | Also on | Style | Recommended |
 |---|---|---|---|---|
 | heading | About Playoff Planner | · | OK |  |
-| text | Playoff Planner enables fantasy hockey managers to make informed roster decisions, improve their teams, and increase their chances of winning it all. | · | OK |  |
-| text | Managers can explore how their rosters align with upcoming NHL schedules across multiple time horizons, compare games by team and date, identify lineup opportunities, and evaluate how their custom roster and league settings shape their options. | · | OK |  |
-| text | The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked. | · | OK |  |
-| text | Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games. | · | OK |  |
-| text | Created by Jeff Maser. | · | OK |  |
+| text | Playoff Planner gives fantasy hockey managers the tools to make smarter roster decisions, from planning around NHL schedules to evaluating players, projections, and potential trades. | · | OK (2026-12-28) |  |
+| text | Compare NHL games by team and date across upcoming time periods, and see how your roster and league settings affect lineup opportunities. | · | OK (2026-12-28) |  |
+| text | Player Rankings and Player Rater provide normalized player comparisons that account for differences in games played. | · | OK (2026-12-28) |  |
+| text | Trade Lab shows how proposed trades affect your lineup and games gained or lost, with projected player production across selectable time periods. | · | OK (2026-12-28) |  |
+| heading | How Our Data Is Updated | · | OK (2026-12-28) |  |
+| text | Player statistics are updated using NHL game data after all games scheduled for the day are final and the statistics are available. Player ratings are recalculated with each update. Games currently in progress are not included. | · | OK (2026-12-28) |  |
 
 ## Copy review gaps (2026-12-22)
 

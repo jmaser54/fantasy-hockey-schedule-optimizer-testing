@@ -88,7 +88,7 @@ All paragraphs were supplied by the owner (2026-11-30; Trade Lab paragraph 2026-
 | AB-04 | `The normalized Player Rankings and Player Rater enable apples-to-apples player comparisons, even when there are significant differences in games played. This gives managers another perspective when evaluating potential trade targets, identifying emerging players, and recognizing production that might otherwise go overlooked.` | About.tsx:14-17 | R | Rewrite (owner decision) | Terminology mismatch: the nav calls this area `Stats Normalizer` with tabs `My Players` / `Player Rankings`; "Player Rater" is not a visible tab name (check Evaluator for use). Use the nav names. |
 | AB-05 | `Trade Lab helps managers evaluate potential trades by showing how proposed moves affect their lineup and games gained or lost. It also projects player production across selectable time periods using each player’s production rate and scheduled games.` | About.tsx:18-20 | R | Keep | Matches the nav name. |
 | AB-06 | (missing) | About.tsx | — | Rewrite (owner decision) | **Matchup Planner and Teams / Opponent Teams are not mentioned at all** on the About page. Add one sentence for the Matchup Planner. |
-| AB-07 | `Created by Jeff Maser.` | About.tsx:21 | E | Keep | |
+| AB-07 | `Created by Jeff Maser.` | About.tsx | E | Removed (owner request 2026-12-28) | |
 
 ### 1.3 Contact form (Contact.tsx, contact.ts)
 
