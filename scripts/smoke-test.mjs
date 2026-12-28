@@ -950,13 +950,13 @@ try {
   const secondary = () => page.locator('.eval-table tbody .ev-actual').count();
   if ((await page.getByRole('button', { name: 'Stat display: Normalized + Regular Stats' }).count()) !== 1) fail('Stat Display does not default to Normalized + Regular Stats');
   if ((await secondary()) === 0) fail('Normalized + Regular Stats shows no actual values');
-  // 2026-12-24: the key sits right of the Display menu on its row, only while both values show, and never widens the page.
+  // 2026-12-24: the key sits right of the Display menu on its row (PP-009, 2026-12-28: beneath it on phones), only while both values show, and never widens the page; the menu's text is one line.
   const key = page.locator('.ev-menus .ev-key');
   const deskSize = page.viewportSize();
   for (const width of [deskSize.width, 390, 360]) {
     await page.setViewportSize({ width, height: 800 });
-    const k = await page.evaluate(() => { const e = document.querySelector('.ev-key'), r = e.getBoundingClientRect(), b = document.querySelector('.ev-display .sort-basis-btn').getBoundingClientRect(), c = document.querySelectorAll('.ev-menus .sort-basis-btn')[1].getBoundingClientRect(); return { text: e.textContent, right: r.left >= b.right, row: r.top >= b.top - 2 && r.bottom <= b.bottom + 2, short: b.height <= 40, fits: r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1, next: c.top >= b.bottom, wide: document.documentElement.scrollWidth - innerWidth }; });
-    if (k.text !== 'Bold = Normalized · Unbolded = Actual' || !k.right || !k.row || !k.short || !k.fits || !k.next || k.wide > 1) fail(`the bold / unbolded key is misplaced at ${width}px: ${JSON.stringify(k)}`);
+    const k = await page.evaluate(() => { const e = document.querySelector('.ev-key'), r = e.getBoundingClientRect(), b = document.querySelector('.ev-display .sort-basis-btn').getBoundingClientRect(), c = document.querySelectorAll('.ev-menus .sort-basis-btn')[1].getBoundingClientRect(); return { text: e.textContent, right: innerWidth <= 600 || r.left >= b.right, row: innerWidth <= 600 ? r.top >= b.bottom : r.top >= b.top - 2 && r.bottom <= b.bottom + 2, short: b.height <= 40, line: (() => { const t = document.createRange(); t.selectNodeContents(document.querySelector('.ev-display .sort-basis-btn').firstChild); return t.getClientRects().length === 1; })(), fits: r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1, next: c.top >= Math.max(b.bottom, innerWidth <= 600 ? r.bottom : 0), wide: document.documentElement.scrollWidth - innerWidth }; });
+    if (k.text !== 'Bold = Normalized · Unbolded = Actual' || !k.right || !k.row || !k.short || !k.line || !k.fits || !k.next || k.wide > 1) fail(`the bold / unbolded key is misplaced at ${width}px: ${JSON.stringify(k)}`);
   }
   await page.setViewportSize(deskSize);
   const rost = () => page.locator('.eval-table thead th', { hasText: '%ROST' }).count();
