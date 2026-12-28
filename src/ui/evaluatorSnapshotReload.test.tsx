@@ -184,14 +184,18 @@ describe('Player Rankings view through a snapshot mismatch reload', () => {
   });
 });
 
-describe('Player Rankings rows shown (Show 50 More; owner decision 2026-12-27)', () => {
+describe('Player Rankings rows shown (Show 50 More; owner decision 2026-12-27)', { timeout: 15_000 }, () => {
   const more = () => screen.queryByRole('button', { name: /^Show \d+ More$/ });
   const showMore = () => fireEvent.click(more()!);
-  /** The current season with its ratings in, ranked by goals: 130 skaters (the 3 goalies have no goals, so that order leaves them out). */
+  /**
+   * The current season with its ratings in, ranked by goals: 130 skaters, then the 3 goalies (they have no goals). The PR7 header shows while the ratings still load; goalie rows
+   * come only from the loaded file, so one in the list is the proof. Without that wait the row count depended on the machine's speed (refresh 52377296603, 2026-12-28).
+   */
   const openByGoals = async () => {
     raterIds = ['S1'];
     const page = await open(CURRENT);
     await waitFor(() => expect(header('PR7')).toBeDefined());
+    await waitFor(() => expect(bodyRows().some((row) => row.textContent!.includes('Goalie not in player data'))).toBe(true), { timeout: 10_000 });
     fireEvent.click(header('G')!);
     return page;
   };
@@ -201,24 +205,24 @@ describe('Player Rankings rows shown (Show 50 More; owner decision 2026-12-27)',
     fireEvent.click(within(document.querySelector<HTMLElement>('.filters-body [aria-label="Position"]')!).getByRole('button', { name }));
   };
 
-  it('starts at 50, appends 50, then the 30 left, and the button goes', async () => {
+  it('starts at 50, appends 50, then the 33 left, and the button goes', async () => {
     await openByGoals();
     const all = byGoals(0, 'desc');
     expect(names()).toEqual(all.slice(0, 50));
     expect(more()!.textContent).toBe('Show 50 More');
     showMore();
     expect(names()).toEqual(all.slice(0, 100));
-    expect(more()!.textContent).toBe('Show 30 More');
+    expect(more()!.textContent).toBe('Show 33 More');
     showMore();
     expect(names()).toEqual(all);
-    expect(bodyRows()).toHaveLength(130);
-    expect(new Set(bodyRows().map((r) => r.textContent)).size).toBe(130);
+    expect(bodyRows()).toHaveLength(133);
+    expect(new Set(bodyRows().map((r) => r.textContent)).size).toBe(133);
     expect(more()).toBeNull();
   });
 
   it('counts only the rows under the pinned ones, so the last click always adds rows', async () => {
-    // 30 pinned players leave exactly 100 to list: no "Show 30 More" that adds nothing.
-    saveEvaluatorPrefs({ ...loadEvaluatorPrefs(), pinned: Array.from({ length: 30 }, (_, i) => 1000 + i) });
+    // 33 pinned players leave exactly 100 to list: no "Show 33 More" that adds nothing.
+    saveEvaluatorPrefs({ ...loadEvaluatorPrefs(), pinned: Array.from({ length: 33 }, (_, i) => 1000 + i) });
     await openByGoals();
     expect([bodyRows().length, more()!.textContent]).toEqual([50, 'Show 50 More']);
     showMore();
