@@ -281,6 +281,8 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     expect(within(bar()).queryByRole('button', { name: 'Save' })).toBeNull();
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
     expect(now()).toBe('ScenarioAUnsaved changes');
+    // PP-007: Saved Scenarios, Save and Save As share one style.
+    expect([...document.querySelectorAll('.mp-sc-actions button')].map((b) => b.className)).toEqual(['btn small', 'btn small', 'btn small']);
     click('Save');
     expect(ids(sc(box.state!, 'a').matchup)).toEqual(['y', 'z']);
     expect(now()).toBe('ScenarioASaved');
