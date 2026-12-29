@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { initialState, reducer, saveToStorage, serialize, storageKeyFor, STORAGE_KEY } from './appState.ts';
+import { initialState, openSavedState, reducer, serialize, storageKeyFor, STORAGE_KEY } from './appState.ts';
 import {
   clearPinned,
   pinPlayer,
@@ -28,9 +28,9 @@ class MemoryStorage {
 
 describe('evaluator preference keys', () => {
   it('are per site and never the saved-roster key', () => {
-    expect(evaluatorPrefsKeyFor('/fantasy-hockey-schedule-optimizer-testing/')).toBe('playoff-evaluator-testing:v1');
-    expect(evaluatorPrefsKeyFor('/fantasy-hockey-schedule-optimizer/')).toBe('playoff-evaluator:v1');
-    expect(evaluatorPrefsKeyFor('/')).toBe('playoff-evaluator:v1');
+    expect(evaluatorPrefsKeyFor('/fantasy-hockey-schedule-optimizer-testing/')).toBe('playoff-evaluator-testing:v2');
+    expect(evaluatorPrefsKeyFor('/fantasy-hockey-schedule-optimizer/')).toBe('playoff-evaluator:v2');
+    expect(evaluatorPrefsKeyFor('/')).toBe('playoff-evaluator:v2');
     for (const base of ['/', '/fantasy-hockey-schedule-optimizer/', '/fantasy-hockey-schedule-optimizer-testing/']) {
       expect(evaluatorPrefsKeyFor(base)).not.toBe(storageKeyFor(base));
     }
@@ -130,7 +130,7 @@ describe('saving and loading evaluator preferences', () => {
 
   it('remembers selections between visits under their own key and leaves the saved roster untouched', () => {
     const state = reducer(initialState(), { type: 'addPlayers', source: 'import', ids: ['nhl-1', 'nhl-2'] });
-    expect(saveToStorage(state)).toBe(true);
+    expect(openSavedState().save(state)).toEqual({});
     const rosterBefore = storage.getItem(STORAGE_KEY);
     expect(rosterBefore).toBe(serialize(state));
 

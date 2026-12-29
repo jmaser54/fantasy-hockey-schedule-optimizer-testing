@@ -87,20 +87,20 @@ describe('persistence (spec case 12)', () => {
     s = reducer(s, { type: 'setManual', date: '2027-03-01', override: { start: ['a'], sit: ['b'] } });
     s = reducer(s, { type: 'updateEntry', id: 'a', patch: { preferred: true } });
     s = reducer(s, { type: 'scenario', scenario: { drops: ['a'], adds: ['c'] } });
-    const { state, notice } = deserialize(serialize(s));
-    expect(notice).toBeUndefined();
+    const { state, problem } = deserialize(serialize(s));
+    expect(problem).toBeUndefined();
     expect(state).toEqual(s);
   });
 
   it('recovers from malformed or partial data without losing valid parts', () => {
-    expect(deserialize('{not json').notice).toBe('Your saved data couldn’t be read, so the app started fresh.');
+    expect(deserialize('{not json').problem).toBe('unreadable');
     const bad = JSON.stringify({ roster: [{ playerId: 'x', onIr: true }, { nope: 1 }, { playerId: 'x' }], league: { slots: 'broken' }, periods: [{ id: 'r1', name: 'R1', start: '2027-02-30', end: '2027-03-01' }] });
-    const { state, notice } = deserialize(bad);
+    const { state, problem } = deserialize(bad);
     expect(state.roster).toEqual([{ playerId: 'x', onIr: true }]);
     // Saved data = an existing user: an unreadable league falls back to the standard defaults, not to blank.
     expect(state.league).toEqual(DEFAULT_LEAGUE);
     expect(state.periods).toEqual(initialState().periods);
-    expect(notice).toMatch(/league settings and playoff dates/);
+    expect(problem).toBe('unreadable'); // so what was stored is not written over (safeStore.test.ts)
   });
 
   it('restores priorities and daily choices after a reload, and upgrades older saved lineups', () => {
@@ -129,8 +129,8 @@ describe('persistence (spec case 12)', () => {
       manual: { '2027-03-05': { start: ['a'], sit: ['d'] } },
       scenario: { drops: ['d'], adds: ['e'] },
     };
-    const { state, notice } = deserialize(JSON.stringify(legacy));
-    expect(notice).toBeUndefined();
+    const { state, problem } = deserialize(JSON.stringify(legacy));
+    expect(problem).toBeUndefined();
     expect(state.league).toEqual({ rosterSize: 18, irSlots: 3, slots: DEFAULT_LEAGUE.slots });
     expect(state.roster).toEqual([
       { playerId: 'a', onIr: false, preferred: true, positionsOverride: ['C', 'LW'] },
@@ -239,10 +239,10 @@ describe('changes saved by another tab', () => {
 
 describe('storage key per site', () => {
   it('the live site and local runs keep the original key; the testing site has its own', () => {
-    expect(storageKeyFor('/fantasy-hockey-schedule-optimizer/')).toBe('playoff-optimizer:v1');
-    expect(storageKeyFor('/')).toBe('playoff-optimizer:v1');
-    expect(storageKeyFor('/fantasy-hockey-schedule-optimizer-testing/')).toBe('playoff-optimizer-testing:v1');
-    expect(STORAGE_KEY).toBe('playoff-optimizer:v1'); // tests run with the default base
+    expect(storageKeyFor('/fantasy-hockey-schedule-optimizer/')).toBe('playoff-optimizer:v2');
+    expect(storageKeyFor('/')).toBe('playoff-optimizer:v2');
+    expect(storageKeyFor('/fantasy-hockey-schedule-optimizer-testing/')).toBe('playoff-optimizer-testing:v2');
+    expect(STORAGE_KEY).toBe('playoff-optimizer:v2'); // tests run with the default base
   });
 });
 
@@ -267,8 +267,8 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
     s = reducer(s, { type: 'setLeague', league: { ...s.league, rosterSize: 18, slots: s.league.slots.map((x) => (x.id === 'C' ? { ...x, count: 3 } : x)) } });
     const raw = serialize(s);
     expect(raw).toContain('"irSlots":null');
-    const { state, notice } = deserialize(raw);
-    expect(notice).toBeUndefined();
+    const { state, problem } = deserialize(raw);
+    expect(problem).toBeUndefined();
     expect(state.league.rosterSize).toBe(18);
     expect(Number.isNaN(state.league.irSlots)).toBe(true);
     expect(state.league.slots.find((x) => x.id === 'C')!.count).toBe(3);
@@ -283,8 +283,8 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
       selection: 'p1',
       roster: [{ playerId: 'a', onIr: false }],
     };
-    const { state, notice } = deserialize(JSON.stringify(saved));
-    expect(notice).toBeUndefined();
+    const { state, problem } = deserialize(JSON.stringify(saved));
+    expect(problem).toBeUndefined();
     expect(state.league).toEqual(saved.league);
     expect(state.periods).toEqual(saved.periods);
     expect(state.roster).toEqual(saved.roster);
@@ -301,7 +301,7 @@ describe('new-user league setup and completion marks (2026-11-26)', () => {
   it('invalid saved values are still rejected (a missing field is not treated as blank)', () => {
     const { rosterSize: _omit, ...noSize } = DEFAULT_LEAGUE;
     expect(deserialize(JSON.stringify({ league: noSize })).state.league).toEqual(DEFAULT_LEAGUE);
-    expect(deserialize(JSON.stringify({ league: { ...DEFAULT_LEAGUE, irSlots: -1 } })).notice).toMatch(/league settings/);
+    expect(deserialize(JSON.stringify({ league: { ...DEFAULT_LEAGUE, irSlots: -1 } })).problem).toBe('unreadable');
   });
 
   it('the two marks clear independently, only by completing their own section', () => {

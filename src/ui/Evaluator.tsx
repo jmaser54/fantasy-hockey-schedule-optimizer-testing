@@ -26,7 +26,7 @@ import { lastDaysWindow, parseWindowDays, resolveStatWindow, windowIssueText, WI
 import { buildWindowedGoalies, buildWindowedStatsFile, goalieRates } from '../domain/windowStats.ts';
 import type { Player, Position } from '../domain/types.ts';
 import { describePosRank, ranksInOrder, type PositionRank } from '../domain/positionRank.ts';
-import { clearPinned, loadEvaluatorPrefs, pinPlayer, POSITION_CODES, type PositionCode, saveEvaluatorPrefs, togglePin, type EvaluatorPrefs, type StatsWindowKind } from '../state/evaluatorPrefs.ts';
+import { clearPinned, openEvaluatorPrefs, pinPlayer, POSITION_CODES, type PositionCode, togglePin, type EvaluatorPrefs, type StatsWindowKind } from '../state/evaluatorPrefs.ts';
 import { useApp } from './context.ts';
 import { useGameLogBatch } from './gameLogs.ts';
 import { useSeasonGames } from './seasonGamesData.ts';
@@ -38,7 +38,8 @@ import { activeConditions, conditionText, filterMeasure, matchesRowFilters, meas
 import { ConditionsField, FiltersPanel, TeamField, sessionStore, useSessionState, type FilterChip } from './FiltersPanel.tsx';
 import { InjuryBadge, PlayerName } from './PlayerCard.tsx';
 import { activePool, OPPONENT_POOL_PREFIX, opponentPool, type PoolId } from '../domain/teamOwnership.ts';
-import { displayTeamName } from '../state/appState.ts';
+import { displayTeamName, SAVE_PROBLEM_NOTICE } from '../state/appState.ts';
+import type { SaveProblem } from '../state/safeStore.ts';
 import { formatRating, formatRostered, raterNotes, resetPlayerRaterCache, usePlayerRater, type RaterView } from './usePlayerRater.ts';
 
 /**
@@ -149,8 +150,10 @@ export function PlayerInfo({ team, positions, nhlId }: { team: string; positions
 }
 
 function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending, rankKept }: { file: SkaterStatsFile; page: EvaluatorPage; onGoRoster: () => void; onSnapshotMismatch: () => void; /** The one refetch after a snapshot mismatch has not been used yet. */ refetchPending: boolean; rankKept: Record<string, unknown> }) {
-  const { state, data, toast, resolve } = useApp();
-  const [prefs, setPrefs] = useState<EvaluatorPrefs>(loadEvaluatorPrefs);
+  const { state, data, toast, resolve, saveProblem } = useApp();
+  const [savedPrefs] = useState(openEvaluatorPrefs);
+  const [prefs, setPrefs] = useState<EvaluatorPrefs>(savedPrefs.initial);
+  const [prefsProblem, setPrefsProblem] = useState<SaveProblem | undefined>(undefined);
   // Which value the column headers sort by; shared by both destinations for this visit (not saved). A visit starts on the REGULAR stats (owner request 2026-12-02).
   // Stat Display and Sort by (owner decision 2026-12-17, Confirmed): Regular Stats Only sets Sort by to Regular Stats, Normalized Stats Only to Normalized Stats, and
   // Normalized + Regular Stats leaves Sort by as it is. Sort by stays user-controlled afterwards (any basis, shown or not). Presentation is separate: the cells always show the
@@ -174,8 +177,10 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending,
   const setRankPositions = (v: PositionCode[]) => setPrefs((p) => ({ ...p, positions: v }));
   const [rosterFilters, setRosterFilters] = useSessionState<RowFilters>('roster:filters', NO_ROW_FILTERS);
   useEffect(() => {
-    saveEvaluatorPrefs(prefs);
-  }, [prefs]);
+    const { problem, value } = savedPrefs.save(prefs);
+    setPrefsProblem(problem);
+    if (value) setPrefs(value); // with what another tab had saved in the meantime
+  }, [prefs, savedPrefs]);
 
   // Season (saved with the preferences; default the current season) or a completed season's static snapshot.
   const season = prefs.season ?? file.season;
@@ -492,6 +497,7 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending,
 
   return (
     <div className="stack evaluator">
+      {prefsProblem && !saveProblem && <div className="notice" role="alert">{SAVE_PROBLEM_NOTICE[prefsProblem]}</div>}
       <div className="eval-head">
         <div className="eval-title-row">
           <h2 className="eval-title">{page === 'roster' ? 'My Players' : 'Player Rankings'}</h2>

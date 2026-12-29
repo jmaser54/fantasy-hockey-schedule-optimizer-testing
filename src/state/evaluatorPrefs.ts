@@ -1,6 +1,7 @@
 import { HISTORICAL_SEASONS } from '../data/format.ts';
 import { WINDOW_DAYS_DEFAULT, parseWindowDays } from '../domain/statWindow.ts';
 import { DEFAULT_BENCHMARK, DEFAULT_RANKING_MIN_GP, SEASON_GAMES, type BenchmarkChoice } from '../domain/evaluator.ts';
+import { openStore, type SafeStore, type SaveProblem } from './safeStore.ts';
 import { CONDITION_OPERATORS, NO_ROW_FILTERS, type RowFilters, type StatCondition } from '../domain/statFilters.ts';
 
 /**
@@ -8,7 +9,7 @@ import { CONDITION_OPERATORS, NO_ROW_FILTERS, type RowFilters, type StatConditio
  * minimum games played, and the selected season with its completed-season benchmark (2026-11-22). Kept in their own
  * browser-storage key, separate from the saved fantasy roster (`playoff-optimizer:v1`), so changing
  * them never touches the roster and the roster's persistence model is unchanged. The live and testing
- * sites share one browser storage, so the testing build uses its own key, as for the app state.
+ * sites share one browser storage, so the testing build uses its own key, as for the app state (and ':v2', as for the app state: safeStore.ts).
  *
  * Benchmarks are stored as the choice (league max, roster max, a player), never as a GP number, so
  * they keep following the data. A custom benchmark is stored as the user's number; its upper limit is
@@ -19,7 +20,7 @@ import { CONDITION_OPERATORS, NO_ROW_FILTERS, type RowFilters, type StatConditio
  * version-1 player and custom choices were explicit and are kept.
  */
 export function evaluatorPrefsKeyFor(baseUrl: string): string {
-  return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-evaluator-testing:v1' : 'playoff-evaluator:v1';
+  return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-evaluator-testing:v2' : 'playoff-evaluator:v2';
 }
 export const EVALUATOR_PREFS_KEY = evaluatorPrefsKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
 /** Version 3 (2026-12-01): the rankings' Min GP default became 0 and 0 is a valid value; a version-2 save always carried the old default 10, so it is not read as a choice. */
@@ -179,19 +180,30 @@ export function serializeEvaluatorPrefs(prefs: SavablePrefs): string {
   });
 }
 
-export function loadEvaluatorPrefs(key = EVALUATOR_PREFS_KEY): EvaluatorPrefs {
+/** Whether the saved text is something other than preferences this version can read; it is then never written over. */
+function prefsProblem(raw: string | null): SaveProblem | undefined {
+  if (raw === null) return undefined;
   try {
-    return parseEvaluatorPrefs(globalThis.localStorage?.getItem(key) ?? null);
+    const data: unknown = JSON.parse(raw);
+    if (!isObj(data)) return 'unreadable';
+    return typeof data.version === 'number' && data.version > EVALUATOR_PREFS_VERSION ? 'newer' : undefined;
   } catch {
-    return defaultEvaluatorPrefs();
+    return 'unreadable';
   }
 }
 
-export function saveEvaluatorPrefs(prefs: EvaluatorPrefs, key = EVALUATOR_PREFS_KEY): boolean {
-  try {
-    globalThis.localStorage?.setItem(key, serializeEvaluatorPrefs(prefs));
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** This page's view of the saved preferences: what was there, and the only way to write them. */
+export const openEvaluatorPrefs = (key = EVALUATOR_PREFS_KEY): SafeStore<EvaluatorPrefs> =>
+  openStore({
+    key,
+    oldKey: key.replace(/2$/, '1'),
+    version: EVALUATOR_PREFS_VERSION,
+    read: (raw) => {
+      const problem = prefsProblem(raw);
+      return { value: parseEvaluatorPrefs(raw), ...(problem ? { problem } : {}) };
+    },
+    write: serializeEvaluatorPrefs,
+  });
+
+export const loadEvaluatorPrefs = (): EvaluatorPrefs => openEvaluatorPrefs().initial;
+export const saveEvaluatorPrefs = (prefs: EvaluatorPrefs): boolean => !openEvaluatorPrefs().save(prefs).problem;

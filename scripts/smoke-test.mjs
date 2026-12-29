@@ -256,8 +256,8 @@ page.on('console', (m) => m.type() === 'error' && browserErrors.push(`console.er
 
 // Storage isolation: the live and testing sites share one domain, so each uses its own key. Seed
 // the other site's key with a different roster; this site must never read, sync from or change it.
-const siteKey = /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(new URL(base).pathname) ? 'playoff-optimizer-testing:v1' : 'playoff-optimizer:v1';
-const otherKey = siteKey === 'playoff-optimizer:v1' ? 'playoff-optimizer-testing:v1' : 'playoff-optimizer:v1';
+const siteKey = /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(new URL(base).pathname) ? 'playoff-optimizer-testing:v2' : 'playoff-optimizer:v2';
+const otherKey = siteKey === 'playoff-optimizer:v2' ? 'playoff-optimizer-testing:v2' : 'playoff-optimizer:v2';
 const otherSiteData = JSON.stringify({ version: 1, roster: [{ playerId: 'nhl-8477492', onIr: false }, { playerId: 'nhl-8478483', onIr: false }] });
 await context.addInitScript(([k, v]) => localStorage.getItem(k) === null && localStorage.setItem(k, v), [otherKey, otherSiteData]);
 
@@ -304,7 +304,7 @@ const until = async (check, msg, ms = 5000) => {
 // on top of this one can't change them. Expectations come from the fetched files (who leads in points,
 // a player's GP), never from fixed rankings, values or timestamps.
 
-const evalKey = /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(new URL(base).pathname) ? 'playoff-evaluator-testing:v1' : 'playoff-evaluator:v1';
+const evalKey = /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(new URL(base).pathname) ? 'playoff-evaluator-testing:v2' : 'playoff-evaluator:v2';
 /** "20242025" → "2024–25", as the app labels seasons. */
 const seasonLabel = (s) => `${s.slice(0, 4)}–${s.slice(6)}`;
 
@@ -4963,8 +4963,35 @@ try {
         await c.close();
       }
     };
-    await Promise.all([quietCase(), rateCase()]);
-    console.log('saved data OK: loaded and kept through a refresh with no recovery message, no copy made or removed; a saved scenario keeps its production rate through refresh and Save');
+    // The app never loses what was saved (safeStore.ts): unreadable data is not written over and the page says so; a field this build does not know survives an edit; an earlier version's save is taken over.
+    const safeCase = async () => {
+      const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      try {
+        const p = await c.newPage();
+        const oldKey = siteKey.replace(/2$/, '1');
+        const read = (k) => p.evaluate((x) => localStorage.getItem(x), k);
+        await p.goto(`${base}#league-settings`);
+        const size = p.getByLabel('Roster Size (excluding IR)');
+        const open = async (items) => { await p.evaluate((x) => { localStorage.clear(); for (const [k, v] of x) localStorage.setItem(k, v); }, items); await p.reload(); await size.waitFor({ timeout: 30_000 }); };
+        const save = async (n) => { await size.fill(n); await p.getByRole('button', { name: 'Save League Settings', exact: true }).click(); };
+        const full = JSON.stringify({ ...saved, futureFeature: { enabled: true } });
+        const broken = full.slice(0, -40);
+        await open([[siteKey, broken]]);
+        await p.getByText('Your saved data couldn’t be read. It has not been changed').waitFor({ timeout: 10_000 });
+        if ((await read(siteKey)) !== broken) fail('saved data that cannot be read was written over');
+        await open([[oldKey, full]]);
+        if (await p.getByText('Your saved data couldn’t be read').count()) fail('good saved data is reported as unreadable');
+        await save('19');
+        await until(async () => JSON.parse(await read(siteKey)).league.rosterSize === 19, 'League Settings were not saved');
+        const now = JSON.parse(await read(siteKey));
+        if (now.futureFeature?.enabled !== true || now.matchupScenarios.items.length !== 1 || now.roster.length !== 1) fail('an edit lost saved data it does not concern');
+        if ((await read(oldKey)) !== full) fail('the save of an earlier version was changed');
+      } finally {
+        await c.close();
+      }
+    };
+    await Promise.all([quietCase(), rateCase(), safeCase()]);
+    console.log('saved data OK: loaded and kept through a refresh with no recovery message, no copy made or removed; a saved scenario keeps its production rate through refresh and Save; unreadable data is left alone, unknown data survives an edit, an earlier version’s save is taken over');
   }
 
   // Report GA4 page views for the initial load plus tab switches.

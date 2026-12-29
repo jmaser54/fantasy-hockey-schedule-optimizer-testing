@@ -13,6 +13,7 @@ import {
 import { editPlan } from '../domain/derivedStats.ts';
 import { matchupOwner, projectionEdit, replaceParts, setProjectionEdit, settleProjections } from './projectionEdits.ts';
 import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, loadSavedRate, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
+import { openStore, type SafeStore, type SaveProblem } from './safeStore.ts';
 import { playerRate, setPlayerRate } from './playerRates.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
 import { rosterAfterPlan } from '../domain/teamRoster.ts';
@@ -25,16 +26,21 @@ import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, t
 /**
  * Browser storage key. The live and testing sites share one domain (jmaser54.github.io) and so one
  * browser storage; the testing build uses its own key so the two never read or overwrite each other's
- * data. The live site (and local runs) keep 'playoff-optimizer:v1'.
+ * data. ':v2' since 2026-12-29: the versions released before it write their whole state over ':v1' (`OLD_STORAGE_KEY`, still read; see safeStore.ts).
  */
 export function storageKeyFor(baseUrl: string): string {
-  return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-optimizer-testing:v1' : 'playoff-optimizer:v1';
+  return /\/fantasy-hockey-schedule-optimizer-testing\/$/.test(baseUrl) ? 'playoff-optimizer-testing:v2' : 'playoff-optimizer:v2';
 }
-/** Start-up and storage notices (2026-12-23). One wording for "the browser will not keep data" whether it showed at start-up or when a save failed. */
-export const UNREADABLE_SAVE_NOTICE = 'Your saved data couldn’t be read, so the app started fresh.';
 export const STORAGE_UNAVAILABLE_NOTICE = 'Your browser’s storage is blocked or full, so changes won’t be saved.';
+/** Shown for as long as changes on this page are not being saved, and why (2026-12-29). */
+export const SAVE_PROBLEM_NOTICE: Record<SaveProblem, string> = {
+  storage: STORAGE_UNAVAILABLE_NOTICE,
+  unreadable: 'Your saved data couldn’t be read. It has not been changed, and changes made here won’t be saved. Reload the page to try again.',
+  newer: 'Playoff Planner has been updated. Reload this page to keep working. Changes made here won’t be saved until you do.',
+};
 
 export const STORAGE_KEY = storageKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
+export const OLD_STORAGE_KEY = STORAGE_KEY.replace(/2$/, '1');
 export const STATE_VERSION = 1;
 
 /** Hypothetical roster change, applied on top of the saved roster. */
@@ -795,7 +801,9 @@ export function reducer(state: AppState, input: Action | UntaggedAddPlayers): Ap
 
 // ---------------------------------------------------------------------------
 // Persistence: tolerant load. Each field is validated independently, so one
-// malformed piece falls back to its default without discarding the rest.
+// malformed piece falls back to its default without discarding the rest. What was
+// stored is not lost by that: saving keeps what loading left out, and a whole
+// section that cannot be read stops saving (`problem`; safeStore.ts).
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPositions = (v: unknown): v is Position[] => Array.isArray(v) && v.every((p) => POSITIONS.includes(p as Position));
@@ -917,23 +925,30 @@ function loadScenario(v: unknown): Scenario {
   return { drops: strs(v.drops), adds: strs(v.adds) };
 }
 
-export function deserialize(raw: string | null): { state: AppState; notice?: string } {
+/** The sections of a save that are there but are not what they should be (null counts as not there). */
+function brokenSections(data: Record<string, unknown>): boolean {
+  const kind = (v: unknown) => (Array.isArray(v) ? 'array' : typeof v);
+  const expected = Object.entries({ ...initialState(), tradeSim: {} });
+  return expected.some(([k, v]) => k !== 'version' && data[k] !== undefined && data[k] !== null && kind(data[k]) !== kind(v) && !(k === 'matchupScenarios' && isObj(data[k])));
+}
+
+export function deserialize(raw: string | null): { state: AppState; problem?: SaveProblem } {
   const base = initialState();
   if (raw === null) return { state: base }; // nothing saved yet; an empty text is a save that cannot be read
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
-    return { state: base, notice: UNREADABLE_SAVE_NOTICE };
+    return { state: base, problem: 'unreadable' };
   }
-  if (!isObj(data)) return { state: base, notice: UNREADABLE_SAVE_NOTICE };
-  const problems: string[] = [];
+  if (!isObj(data)) return { state: base, problem: 'unreadable' };
+  const above = (v: unknown, known: number) => typeof v === 'number' && v > known;
+  if (above(data.version, STATE_VERSION) || (isObj(data.matchupScenarios) && above(data.matchupScenarios.v, SCENARIOS_VERSION))) return { state: base, problem: 'newer' };
   const league = loadLeague(data.league);
-  if (data.league !== undefined && !league) problems.push('league settings');
   const periods = loadPeriods(data.periods);
-  if (data.periods !== undefined && !periods) problems.push('playoff dates');
   const roster = loadRoster(data.roster);
-  if (data.roster !== undefined && !roster) problems.push('roster');
+  const s = data.scoring;
+  const unreadable = brokenSections(data) || (isObj(data.league) && !league) || (Array.isArray(data.periods) && !periods) || (isObj(s) && !(Array.isArray(s.skater) && Array.isArray(s.goalie)));
   const custom =
     isObj(data.custom) && isValidISODate(data.custom.start) && isValidISODate(data.custom.end) && data.custom.start <= data.custom.end
       ? { start: data.custom.start, end: data.custom.end }
@@ -981,7 +996,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
   // Reviewed only by an explicit confirmation (saving League Settings) or by dates that are not the defaults; never inferred from other saved settings (owner decision 2026-12-01).
   state.periodsReviewed = data.periodsReviewed === true || JSON.stringify(state.periods) !== JSON.stringify(DEFAULT_PERIODS);
   if (state.selection !== 'all' && state.selection !== 'custom' && !state.periods.some((p) => p.id === state.selection)) state.selection = 'all';
-  return { state, ...(problems.length ? { notice: `Some saved ${problems.join(' and ')} couldn't be restored and were reset to defaults.` } : {}) };
+  return { state, ...(unreadable ? { problem: 'unreadable' as const } : {}) };
 }
 
 export function serialize(state: AppState): string {
@@ -989,19 +1004,15 @@ export function serialize(state: AppState): string {
   return JSON.stringify({ ...state, matchupScenarios: { v: SCENARIOS_VERSION, items: state.matchupScenarios } });
 }
 
-export function loadFromStorage(): { state: AppState; notice?: string } {
-  try {
-    return deserialize(globalThis.localStorage?.getItem(STORAGE_KEY) ?? null);
-  } catch {
-    return { state: initialState(), notice: STORAGE_UNAVAILABLE_NOTICE };
-  }
-}
-
-export function saveToStorage(state: AppState): boolean {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, serialize(state));
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** This page's view of the saved state: what was there, and the only way to write it. */
+export const openSavedState = (): SafeStore<AppState> =>
+  openStore({
+    key: STORAGE_KEY,
+    oldKey: OLD_STORAGE_KEY,
+    version: STATE_VERSION,
+    read: (raw) => {
+      const { state: value, problem } = deserialize(raw);
+      return { value, ...(problem ? { problem } : {}) };
+    },
+    write: serialize,
+  });

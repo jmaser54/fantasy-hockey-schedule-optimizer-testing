@@ -1,0 +1,388 @@
+// Saved work is never lost by the app (2026-12-29, owner requirement): each case checks what is in the browser's storage afterwards.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LEAGUE } from '../domain/league.ts';
+import { defaultEvaluatorPrefs, EVALUATOR_PREFS_KEY, openEvaluatorPrefs, pinPlayer } from './evaluatorPrefs.ts';
+import { OLD_STORAGE_KEY, STORAGE_KEY, deserialize, initialState, openSavedState, reducer, serialize, type Action, type AppState } from './appState.ts';
+import { complete, mergeSaves, same } from './safeStore.ts';
+
+let data: Map<string, string>;
+let fail: { get?: boolean; set?: boolean };
+beforeEach(() => {
+  data = new Map();
+  fail = {};
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => { if (fail.get) throw new Error('blocked'); return data.get(k) ?? null; },
+    setItem: (k: string, v: string) => { if (fail.set) throw new Error('full'); data.set(k, v); },
+  });
+});
+
+const RATE = { basis: 'days' as const, customDays: 14 };
+const run = (s: AppState, ...actions: Action[]) => actions.reduce(reducer, s);
+/** A save with something in every durable place, as one text. */
+const FULL = serialize(run(
+  { ...initialState(), league: structuredClone(DEFAULT_LEAGUE), injuryOverrides: { 'nhl-9': 'OUT' }, eligibility: { 'nhl-9': ['C'] } },
+  { type: 'addPlayers', ids: ['a', 'b'], source: 'import' },
+  { type: 'setTeamName', name: 'Icemen' },
+  { type: 'setManual', date: '2027-03-01', override: { start: ['a'], sit: ['b'] } },
+  { type: 'addCustomPlayer', player: { id: 'custom-1', name: 'New Guy', team: 'BOS', positions: ['C'], eligibilitySource: 'user' } },
+  { type: 'opponentCreate', id: 'o1', name: 'Rivals' },
+  { type: 'opponentRoster', id: 'o1', action: { type: 'addPlayers', ids: ['x'], source: 'import' } },
+  { type: 'matchupCopyMyTeam' },
+  { type: 'matchupUseSavedTeam', teamId: 'o1' },
+  { type: 'matchupScenarioSaveNew', id: 'sc1', name: 'S1', savedAt: '2026-12-26T00:00:00.000Z', rate: RATE },
+));
+type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const edit = (change: (d: Loose) => void, from = FULL): string => { const d = JSON.parse(from) as Loose; change(d); return JSON.stringify(d); };
+const put = (text: string, key = STORAGE_KEY) => void data.set(key, text);
+const now = (key = STORAGE_KEY): Loose => JSON.parse(data.get(key)!) as Loose;
+/** A page of the app: opened (which saves), then used. */
+function page() {
+  const store = openSavedState();
+  let state = store.initial;
+  const save = () => { const r = store.save(state); if (r.value) state = r.value; return r.problem; };
+  const opened = save();
+  return {
+    opened,
+    get state() { return state; },
+    do: (...actions: Action[]) => { state = run(state, ...actions); return save(); },
+    refresh: () => { const r = store.refresh(state); if (r.value) state = r.value; return r.problem; },
+  };
+}
+const rename = (name: string): Action => ({ type: 'setTeamName', name });
+const add = (id: string): Action => ({ type: 'addPlayers', ids: [id], source: 'import' });
+
+describe('opening the app', () => {
+  it('valid data loads, and opening changes nothing in it', () => {
+    put(FULL);
+    const p = page();
+    expect([p.opened, p.state.teamName, p.state.matchupScenarios[0]!.rate]).toEqual([undefined, 'Icemen', RATE]);
+    expect(now()).toEqual(JSON.parse(FULL));
+  });
+
+  it('nothing saved is a new user', () => {
+    const p = page();
+    expect([p.opened, p.state]).toEqual([undefined, initialState()]);
+    expect(p.do(rename('T'))).toBeUndefined();
+    expect(page().state.teamName).toBe('T');
+  });
+
+  it('data that cannot be read, in whole or in a main section, is never written over, whatever is done on the page; once it can be read, both are there', () => {
+    const bad = ['', '{broken', FULL.slice(0, FULL.length / 2), 'null', '[]', '"x"', ...['league', 'periods', 'roster', 'scoring', 'manual', 'matchup', 'matchupScenarios', 'opponents', 'tradeSim', 'txLog', 'rosterEvents', 'eligibility', 'injuryOverrides', 'customPlayers', 'scenario', 'teamName', 'custom'].map((k) => edit((d) => { d[k] = 7; })), edit((d) => { d.league.rosterSize = -4; }), edit((d) => { d.periods[0].start = 'soon'; })];
+    for (const text of bad) {
+      put(text);
+      const p = page();
+      expect([text.slice(0, 60), p.opened, p.do(add('new'), rename('Mine')), p.refresh()]).toEqual([text.slice(0, 60), 'unreadable', 'unreadable', 'unreadable']);
+      expect([data.size, data.get(STORAGE_KEY)]).toEqual([1, text]);
+      put(FULL);
+      expect(p.do({ type: 'select', selection: 'all' })).toBeUndefined();
+      expect(p.state.roster.map((e) => e.playerId).sort()).toEqual(['a', 'b', 'new']);
+      expect(p.state.matchupScenarios).toHaveLength(1);
+      expect(now().teamName).toBe('Mine');
+      data.clear();
+    }
+  });
+
+  it('a read that fails is not a new user: nothing is written, and the saved data comes back with the changes made meanwhile', () => {
+    put(FULL);
+    fail.get = true;
+    const p = page();
+    expect([p.opened, p.do(add('new'))]).toEqual(['storage', 'storage']);
+    expect(data.get(STORAGE_KEY)).toBe(FULL);
+    fail.get = false;
+    expect(p.do(rename('Mine'))).toBeUndefined();
+    expect(now()).toMatchObject({ teamName: 'Mine', opponents: [{ id: 'o1' }], matchupScenarios: { items: [{ id: 'sc1' }] } });
+    expect(p.state.roster.map((e) => e.playerId).sort()).toEqual(['a', 'b', 'new']);
+  });
+
+  it('a browser without storage never reports a save', () => {
+    vi.stubGlobal('localStorage', null);
+    expect([page().opened, page().do(rename('T'))]).toEqual(['storage', 'storage']);
+  });
+});
+
+describe('older formats', () => {
+  it('a conversion that fails leaves the original', () => {
+    const text = edit((d) => { d.pendingImport = { ids: ['p'] }; });
+    put(text);
+    const parse = JSON.parse;
+    const spy = vi.spyOn(JSON, 'parse').mockImplementation((t, r) => { const v = parse(t, r) as Loose; if (v?.pendingImport) Object.defineProperty(v, 'pendingImport', { get: () => { throw new Error('conversion'); } }); return v; });
+    const p = page();
+    expect([p.opened, p.do(rename('T'))]).toEqual(['unreadable', 'unreadable']);
+    spy.mockRestore();
+    expect(data.get(STORAGE_KEY)).toBe(text);
+  });
+
+  it('a conversion happens once: a player taken over from the old import list and then dropped does not come back', () => {
+    put(edit((d) => { d.pendingImport = { ids: ['p'] }; }));
+    const p = page();
+    expect(p.state.roster.map((e) => e.playerId)).toEqual(['a', 'b', 'p']);
+    expect(now()).not.toHaveProperty('pendingImport');
+    p.do({ type: 'removePlayer', id: 'p' });
+    expect(page().state.roster.map((e) => e.playerId)).toEqual(['a', 'b']);
+  });
+
+  it('a number replaced because the league counts it another way does not come back', () => {
+    const stat = { n1: { g1: { g: 3 } } };
+    put(edit((d) => { d.matchup.projections = stat; d.matchup.projections.n1.g1.ppg = 1; }));
+    page();
+    expect(now().matchup.projections.n1.g1).toEqual({ 'old:g': 3, ppg: 1 });
+  });
+
+  it('old daily choices are converted and can be edited', () => {
+    put(edit((d) => { d.manual = { '2027-03-05': { 'C#0': 'a' } }; }));
+    const p = page();
+    p.do({ type: 'setManual', date: '2027-03-05', override: { start: ['a'], sit: ['b'] } });
+    expect(page().state.manual).toEqual({ '2027-03-05': { start: ['a'], sit: ['b'] } });
+  });
+});
+
+describe('what this version does not know', () => {
+  /** A later version's save: something new at every level, in the same format. */
+  const FUTURE = edit((d) => {
+    d.newTop = { a: [1, { b: 2 }] };
+    d.roster[0].note = 'keep';
+    d.opponents[0].colour = 'red';
+    d.opponents[0].roster[0].note = 'keep';
+    d.matchup.newPart = { z: 1 };
+    d.matchupScenarios.items[0].tags = ['t'];
+    d.matchupScenarios.items[0].matchup.newPart = { z: 2 };
+    d.matchupScenarios.items[0].rate = { basis: 'last-10', customDays: 14 };
+    d.scoring.skater = [...d.scoring.skater, 'newStat'];
+  });
+
+  it('stays through every ordinary edit, also inside the records that are edited', () => {
+    put(FUTURE);
+    const p = page();
+    expect(now()).toEqual(JSON.parse(FUTURE));
+    p.do(
+      add('c'), rename('New'), { type: 'updateEntry', id: 'a', patch: { preferred: true } }, { type: 'opponentRename', id: 'o1', name: 'Foes' }, { type: 'matchupScenarioRename', id: 'sc1', name: 'S2' },
+      { type: 'setScoring', scoring: { ...p.state.scoring, skater: p.state.scoring.skater.filter((x) => x !== 'g') } }, { type: 'matchupSetRate', rate: { basis: 'season', customDays: 14 } },
+    );
+    const want = JSON.parse(FUTURE) as Loose;
+    const d = now();
+    expect(d.newTop).toEqual(want.newTop);
+    expect(d.roster).toEqual([{ ...want.roster[0], preferred: true }, want.roster[1], { playerId: 'c', onIr: false }]);
+    expect(d.opponents).toEqual([{ ...want.opponents[0], name: 'Foes' }]);
+    expect(d.matchup.newPart).toEqual({ z: 1 });
+    expect(d.matchupScenarios.items).toEqual([{ ...want.matchupScenarios.items[0], name: 'S2' }]);
+    expect(d.scoring.skater).toContain('newStat');
+    expect(d.scoring.skater).not.toContain('g');
+  });
+
+  it('a record it cannot read stays when others are added, changed or deleted, and what the user deletes is gone', () => {
+    put(edit((d) => {
+      d.matchupScenarios.items.push({ id: 'q', name: 'Broken', matchup: 'x' });
+      d.opponents.push({ id: 'o9', name: 7 }, 'odd');
+      d.roster.push({ odd: true });
+    }));
+    const p = page();
+    p.do({ type: 'matchupScenarioSaveNew', id: 'sc2', name: 'S2', savedAt: '2026-12-27T00:00:00.000Z' }, { type: 'matchupScenarioDelete', id: 'sc1' }, { type: 'opponentDelete', id: 'o1' }, add('c'));
+    expect(now().matchupScenarios.items.map((s: Loose) => s.id)).toEqual(['sc2', 'q']);
+    expect(now().opponents).toEqual([{ id: 'o9', name: 7 }, 'odd']);
+    expect(now().roster.at(-1)).toEqual({ odd: true });
+    expect(page().state.matchupScenarios.map((s) => s.id)).toEqual(['sc2']);
+  });
+
+  it('a newer format is not touched: the page says it is out of date', () => {
+    for (const text of [edit((d) => { d.version = 2; d.roster = 'other'; }), edit((d) => { d.matchupScenarios = { v: 2, items: {} }; })]) {
+      put(FULL);
+      const open = page();
+      put(text);
+      expect([open.refresh(), open.do(rename('Old tab')), page().opened]).toEqual(['newer', 'newer', 'newer']);
+      expect(data.get(STORAGE_KEY)).toBe(text);
+    }
+  });
+});
+
+describe('several tabs', () => {
+  it('a tab that was not told of another tab’s changes does not undo them, and then shows them', () => {
+    put(FULL);
+    const [a, b] = [page(), page()];
+    b.do(add('new'), { type: 'opponentCreate', id: 'o2', name: 'Foes' }, { type: 'matchupScenarioSaveNew', id: 'sc2', name: 'S2', savedAt: '2026-12-27T00:00:00.000Z' }, { type: 'setManual', date: '2027-03-02', override: { start: ['b'], sit: [] } }, { type: 'removePlayer', id: 'b' });
+    const theirs = now();
+    expect(a.do(rename('From A'))).toBeUndefined();
+    expect(now()).toEqual({ ...theirs, teamName: 'From A' });
+    expect(serialize(a.state)).toBe(serialize(deserialize(data.get(STORAGE_KEY)!).state));
+    b.refresh();
+    expect(b.state.teamName).toBe('From A');
+  });
+
+  it('showing another tab’s changes keeps one that could not be saved yet', () => {
+    put(FULL);
+    const [a, b] = [page(), page()];
+    fail.set = true;
+    expect(a.do(add('mine'))).toBe('storage');
+    fail.set = false;
+    b.do(add('theirs'));
+    a.refresh();
+    expect(a.state.roster.map((e) => e.playerId).sort()).toEqual(['a', 'b', 'mine', 'theirs']);
+    a.do({ type: 'select', selection: 'all' });
+    expect(now().roster).toHaveLength(4);
+  });
+
+  it('work on the screen is not thrown away when the storage is emptied', () => {
+    put(FULL);
+    const p = page();
+    data.clear();
+    p.refresh();
+    p.do(rename('T'));
+    expect(now()).toMatchObject({ teamName: 'T', roster: [{ playerId: 'a' }, { playerId: 'b' }] });
+  });
+});
+
+describe('writes that fail', () => {
+  it('leave what was stored, are reported, and are made up for by the next one that works', () => {
+    put(FULL);
+    const p = page();
+    const before = data.get(STORAGE_KEY);
+    fail.set = true;
+    expect([p.do(add('c')), p.do(rename('T'))]).toEqual(['storage', 'storage']);
+    expect(data.get(STORAGE_KEY)).toBe(before);
+    fail.set = false;
+    expect(p.do({ type: 'select', selection: 'all' })).toBeUndefined();
+    expect(now()).toMatchObject({ teamName: 'T', roster: [{ playerId: 'a' }, { playerId: 'b' }, { playerId: 'c' }] });
+  });
+
+  it('a write the browser silently does not keep is reported too', () => {
+    put(FULL);
+    const p = page();
+    (globalThis.localStorage as unknown as { setItem: () => void }).setItem = () => undefined;
+    expect(p.do(rename('T'))).toBe('storage');
+  });
+
+  it('a first save under the new key that stops halfway leaves the old one, and the next opening starts from it', () => {
+    put(FULL, OLD_STORAGE_KEY);
+    fail.set = true;
+    expect(page().opened).toBe('storage');
+    expect([...data]).toEqual([[OLD_STORAGE_KEY, FULL]]);
+    fail.set = false;
+    // Stopped after the save and before the note of what was taken over.
+    const setItem = globalThis.localStorage.setItem;
+    let n = 0;
+    globalThis.localStorage.setItem = (k, v) => { if (++n > 1) throw new Error('closed'); setItem(k, v); };
+    expect(page().opened).toBeUndefined();
+    globalThis.localStorage.setItem = setItem;
+    expect([now(), data.get(OLD_STORAGE_KEY)]).toEqual([JSON.parse(FULL), FULL]);
+    expect(page().state.teamName).toBe('Icemen');
+  });
+});
+
+describe('versions released before this one', () => {
+  /** What the first public version writes: its own sections, and nothing else. */
+  const v1 = (text: string, change: (d: Loose) => void = () => {}) => edit((d) => { for (const k of ['teamName', 'rosterEvents', 'txLog', 'injuryOverrides', 'tradeSim', 'matchup', 'opponents', 'matchupScenarios']) delete d[k]; change(d); }, text);
+
+  it('their save is taken over and never changed', () => {
+    const old = v1(FULL);
+    put(old, OLD_STORAGE_KEY);
+    const p = page();
+    expect(p.state.roster).toHaveLength(2);
+    p.do(rename('T'));
+    expect(data.get(OLD_STORAGE_KEY)).toBe(old);
+    expect(now().teamName).toBe('T');
+  });
+
+  it('a tab of theirs left open cannot remove anything made since; its own changes are taken over, once', () => {
+    put(v1(FULL), OLD_STORAGE_KEY);
+    const p = page();
+    p.do(add('since'), { type: 'opponentCreate', id: 'o1', name: 'Rivals' }, { type: 'matchupUseSavedTeam', teamId: 'o1' }, { type: 'matchupScenarioSaveNew', id: 'sc1', name: 'S1', savedAt: '2026-12-29T00:00:00.000Z', rate: RATE });
+    const before = now();
+    put(v1(FULL, (d) => { d.roster = [d.roster[0], { playerId: 'fromOld', onIr: false }]; d.league.rosterSize = 21; }), OLD_STORAGE_KEY);
+    p.refresh();
+    expect(p.state.roster.map((e) => e.playerId).sort()).toEqual(['a', 'fromOld', 'since']);
+    expect(p.state.league.rosterSize).toBe(21);
+    for (const k of ['opponents', 'matchup', 'matchupScenarios', 'customPlayers', 'manual']) expect(now()[k]).toEqual(before[k]);
+    p.do({ type: 'removePlayer', id: 'fromOld' });
+    expect(page().state.roster.map((e) => e.playerId).sort()).toEqual(['a', 'since']);
+  });
+
+  it('also when the save taken over already had sections the old tab does not know', () => {
+    put(FULL, OLD_STORAGE_KEY);
+    const p = page();
+    p.do(add('since'));
+    put(v1(FULL, (d) => { d.league.rosterSize = 21; }), OLD_STORAGE_KEY);
+    p.refresh();
+    const want = JSON.parse(FULL) as Loose;
+    expect(now()).toMatchObject({ teamName: 'Icemen', injuryOverrides: want.injuryOverrides, opponents: want.opponents, matchup: want.matchup, matchupScenarios: want.matchupScenarios, league: { rosterSize: 21 } });
+    expect(now().roster).toHaveLength(3);
+  });
+
+  it('nonsense from one changes nothing', () => {
+    put(v1(FULL), OLD_STORAGE_KEY);
+    const p = page();
+    p.do(rename('T'));
+    const before = data.get(STORAGE_KEY);
+    for (const junk of ['{x', '7', '{"roster":4}']) {
+      put(junk, OLD_STORAGE_KEY);
+      p.refresh();
+      expect([page().state.teamName, now()]).toEqual(['T', JSON.parse(before!)]);
+    }
+  });
+});
+
+describe('scenarios, production rates and corrections', () => {
+  it('Trade Lab’s and the Matchup Planner’s stay as they are, each its own, through edits elsewhere and in another tab', () => {
+    const trade = { roster: [{ playerId: 'a', onIr: false }], adds: ['x'], drops: ['a'], period: null, rate: RATE, playerRates: { x: { basis: 'season', customDays: 14 } }, projections: { x: { g1: { hit: 2 } } } };
+    put(edit((d) => {
+      d.tradeSim = trade;
+      d.matchup.projections = { x: { g1: { hit: 5 } } };
+      d.matchup.playerRates = { opponent: { x: { basis: 'last-season', customDays: 14 } } };
+      d.matchupScenarios.items[0].matchup.projections = { x: { g1: { hit: 9 } } };
+    }));
+    const [a, b] = [page(), page()];
+    a.do(add('c'), rename('T'), { type: 'matchupSetRate', rate: { basis: 'season', customDays: 7 } });
+    b.do({ type: 'setCustom', start: '2027-03-01', end: '2027-03-02' });
+    const s = page().state;
+    expect(s.tradeSim).toEqual(trade);
+    expect(s.matchup.projections).toEqual({ x: { g1: { hit: 5 } } });
+    expect(s.matchup.playerRates).toEqual({ opponent: { x: { basis: 'last-season', customDays: 14 } } });
+    expect(s.matchup.rate).toEqual({ basis: 'season', customDays: 7 });
+    expect(s.matchupScenarios[0]).toMatchObject({ rate: RATE, matchup: { projections: { x: { g1: { hit: 9 } } } } });
+    expect([s.custom, s.teamName, s.roster.length]).toEqual([{ start: '2027-03-01', end: '2027-03-02' }, 'T', 3]);
+  });
+});
+
+describe('Stats Normalizer preferences', () => {
+  const K = EVALUATOR_PREFS_KEY;
+  const saved = (extra: object = {}) => JSON.stringify({ ...defaultEvaluatorPrefs(), pinned: [5, 6], pool: 'me', ...extra });
+
+  it('are not written over when unreadable, newer or unread', () => {
+    for (const [text, why] of [['{x', 'unreadable'], ['[]', 'unreadable'], [saved({ version: 4 }), 'newer']] as const) {
+      put(text, K);
+      const p = openEvaluatorPrefs();
+      expect(p.save(pinPlayer(p.initial, 9)).problem).toBe(why);
+      expect(data.get(K)).toBe(text);
+    }
+    put(saved(), K);
+    fail.get = true;
+    const p = openEvaluatorPrefs();
+    expect(p.save(p.initial).problem).toBe('storage');
+    fail.get = false;
+    expect(p.save(pinPlayer(p.initial, 9)).value!.pinned).toEqual([9, 5, 6]);
+  });
+
+  it('keep what this version does not know and what another tab saved', () => {
+    put(saved({ newPref: 1, season: '20402041' }), K);
+    const [a, b] = [openEvaluatorPrefs(), openEvaluatorPrefs()];
+    b.save(pinPlayer(b.initial, 7));
+    expect(a.save({ ...a.initial, minGamesPlayed: 10 }).value!.pinned).toEqual([5, 6, 7]);
+    expect(now(K)).toMatchObject({ newPref: 1, season: '20402041', pinned: [5, 6, 7], minGamesPlayed: 10, pool: 'me' });
+  });
+
+  it('from an older format are converted once, and the converted choice can be made again', () => {
+    put(JSON.stringify({ version: 2, comparisons: [7], pinned: [5], benchmark: { kind: 'league-max' }, minGamesPlayed: 10 }), K);
+    const p = openEvaluatorPrefs();
+    expect([p.initial.pinned, p.initial.minGamesPlayed]).toEqual([[5, 7], 0]);
+    expect(p.save({ ...p.initial, pinned: [5], minGamesPlayed: 10 })).toEqual({});
+    expect([openEvaluatorPrefs().initial.pinned, openEvaluatorPrefs().initial.minGamesPlayed]).toEqual([[5], 10]);
+  });
+});
+
+describe('merging', () => {
+  it('is exact when nobody else saved, for any two states', () => {
+    const read = (t: string) => JSON.parse(serialize(deserialize(t).state)) as Loose;
+    const states = [serialize(initialState()), FULL, edit((d) => { d.roster.reverse(); d.opponents = []; d.manual = {}; d.league.slots.pop(); }), edit((d) => { d.matchupScenarios.items = []; d.matchup = { me: {}, opponent: {} }; d.rosterEvents = [{ playerId: 'a', date: null, status: 'active' }, { playerId: 'a', date: '2027-03-05', status: 'ir' }]; })].map(read);
+    for (const a of states) for (const b of states) expect(mergeSaves(a, b, complete(a, a, false))).toEqual(b);
+    expect(same({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
+    expect(same({ a: undefined }, { b: undefined })).toBe(false);
+  });
+});

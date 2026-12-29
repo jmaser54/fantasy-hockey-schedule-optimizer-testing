@@ -4,7 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeIssue } from '../domain/roster.ts';
 import { limitIssues } from '../domain/rosterTransactions.ts';
-import { STORAGE_UNAVAILABLE_NOTICE, UNREADABLE_SAVE_NOTICE, deserialize, initialState, loadFromStorage } from '../state/appState.ts';
+import { SAVE_PROBLEM_NOTICE, STORAGE_UNAVAILABLE_NOTICE, deserialize, initialState, openSavedState } from '../state/appState.ts';
 import { LoadDiagnostic } from './common.tsx';
 import { RosterView } from './Roster.tsx';
 import { Host } from './simHarness.tsx';
@@ -17,10 +17,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('copy cleanup', () => {
   it('start-up and storage messages', () => {
-    expect(deserialize('{not json').notice).toBe('Your saved data couldn’t be read, so the app started fresh.');
-    expect(UNREADABLE_SAVE_NOTICE).toBe('Your saved data couldn’t be read, so the app started fresh.');
+    expect(SAVE_PROBLEM_NOTICE[deserialize('{not json').problem!]).toBe('Your saved data couldn’t be read. It has not been changed, and changes made here won’t be saved. Reload the page to try again.');
+    expect(SAVE_PROBLEM_NOTICE.newer).toBe('Playoff Planner has been updated. Reload this page to keep working. Changes made here won’t be saved until you do.');
     vi.spyOn(globalThis, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked'); });
-    expect(loadFromStorage().notice).toBe(STORAGE_UNAVAILABLE_NOTICE); // the one wording the save-failed banner also uses
+    expect(SAVE_PROBLEM_NOTICE[openSavedState().save(initialState()).problem!]).toBe(STORAGE_UNAVAILABLE_NOTICE);
     expect(STORAGE_UNAVAILABLE_NOTICE).toMatch(/won’t be saved/);
   });
 

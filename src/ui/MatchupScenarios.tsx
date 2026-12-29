@@ -10,6 +10,7 @@ import { easternToday } from '../domain/dates.ts';
 import { blockedMatchupSide } from '../domain/rosterResolve.ts';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import { matchupHasWork, scenarioChanged, scenarioNameIssue, SCENARIO_NAME_MAX, SCENARIOS_MAX, cleanScenarioName, sortScenarios, type MatchupScenario, type SavedRate, type ScenarioSort } from '../state/matchupScenarios.ts';
+import { SAVE_PROBLEM_NOTICE } from '../state/appState.ts';
 import type { MatchupState } from '../state/matchupState.ts';
 import { loadScenarioSort, saveScenarioSort } from '../state/scenarioSortPref.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -46,7 +47,7 @@ export function suggestName(m: MatchupState, list: readonly MatchupScenario[]): 
 }
 
 export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void; onOpened: (hasSim: boolean) => void }) {
-  const { state, dispatch, restoreMatchupPeriod, storageFailed } = useApp();
+  const { state, dispatch, restoreMatchupPeriod, saveProblem } = useApp();
   const list = state.matchupScenarios;
   const m = state.matchup;
   const open = m.scenarioId ? list.find((s) => s.id === m.scenarioId) : undefined;
@@ -101,7 +102,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
     return null;
   };
   // What the bar says about the open scenario. Never "Saved" while the browser is refusing to store anything.
-  const stateText = !open ? null : storageFailed ? 'Not saved: browser storage unavailable' : changed ? 'Unsaved changes' : 'Saved';
+  const stateText = !open ? null : saveProblem ? 'Not saved' : changed ? 'Unsaved changes' : 'Saved';
 
   return (
     <div className="mp-sc" aria-label="Saved scenarios" role="region">
@@ -123,7 +124,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
         <div className="mp-sc-now">
           <span className="mp-sc-label">Scenario</span>
           <b className="mp-sc-name">{open ? open.name : 'Unsaved matchup'}</b>
-          {stateText && <span className={`mp-sc-state${changed || storageFailed ? ' changed' : ''}`} aria-live="polite">{stateText}</span>}
+          {stateText && <span className={`mp-sc-state${changed || saveProblem ? ' changed' : ''}`} aria-live="polite">{stateText}</span>}
         </div>
         <div className="mp-sc-actions">
           <button type="button" className="btn small" aria-expanded={mode === 'list'} disabled={list.length === 0} onClick={() => setMode(mode === 'list' ? 'idle' : 'list')}>
@@ -135,7 +136,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
           <button type="button" className="btn small" aria-expanded={mode === 'saveAs'} disabled={locked} title={locked ? 'Finish the roster first' : undefined} onClick={() => setMode(mode === 'saveAs' ? 'idle' : 'saveAs')}>{open ? 'Save As' : 'Save'}</button>
         </div>
       </div>
-      {storageFailed && list.length > 0 && <div className="notice small" role="alert">Your browser’s storage is blocked or full, so saved scenarios and changes won’t be kept.</div>}
+      {saveProblem && list.length > 0 && <div className="notice small">{SAVE_PROBLEM_NOTICE[saveProblem]}</div>}
       {mode === 'saveAs' && <NameForm key="saveAs" label="Scenario name" initial={suggestName(m, list)} submit="Save" onSubmit={saveNew} onCancel={() => setMode('idle')} />}
       {mode === 'list' && list.length > 0 && (
         <>

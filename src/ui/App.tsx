@@ -16,7 +16,8 @@ import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
-import { STORAGE_KEY, STORAGE_UNAVAILABLE_NOTICE, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
+import type { SaveProblem } from '../state/safeStore.ts';
+import { OLD_STORAGE_KEY, SAVE_PROBLEM_NOTICE, STORAGE_KEY, openSavedState, reducer, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import { FirstGameReminder } from './FirstGameReminder.tsx';
 import { LoadDiagnostic } from './common.tsx';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -96,7 +97,8 @@ function tabFromHash(): TabId {
 }
 
 export function App() {
-  const [{ state: initial, notice }] = useState(loadFromStorage);
+  const [saved] = useState(openSavedState);
+  const initial = saved.initial;
   const [state, dispatch] = useReducer(reducer, initial);
   const [status, setStatus] = useState<DataStatus>({ state: 'loading' });
   const [tab, setTab] = useState<TabId>(() => {
@@ -114,8 +116,8 @@ export function App() {
   }, []);
   const [about, setAbout] = useState(isAboutHash);
   const [contactOpen, setContactOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [saveProblem, setSaveProblem] = useState<SaveProblem | undefined>(undefined);
 
   useEffect(() => {
     loadDataset()
@@ -123,27 +125,37 @@ export function App() {
       .catch((err: Error) => setStatus({ state: 'error', message: err.message }));
   }, []);
 
-  // State loaded from another tab is already saved; don't write it back.
-  const fromOtherTab = useRef(false);
+  // Every change is saved (only what changed here: safeStore.ts). What another tab had saved in the meantime comes back and is shown; it is saved already, so showing it writes nothing.
+  const latest = useRef(state);
   useEffect(() => {
-    if (fromOtherTab.current) {
-      fromOtherTab.current = false;
-      return;
-    }
-    setSaveFailed(!saveToStorage(state));
-  }, [state]);
+    latest.current = state;
+    const { problem, value } = saved.save(state);
+    setSaveProblem(problem);
+    if (value) dispatch({ type: 'load', state: value });
+  }, [state, saved]);
 
   // Another tab (or the other Playoff Planner site on this domain) saved changes: show them here
-  // at once, so this page never displays, or later re-saves, a stale lineup.
+  // at once, so this page never displays, or later re-saves, a stale lineup. A browser may not tell a
+  // page in the background, so it also looks when it comes back into view.
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== STORAGE_KEY && e.key !== null) return;
-      fromOtherTab.current = true;
-      dispatch({ type: 'load', state: deserialize(e.key === null ? null : e.newValue).state });
+    const refresh = () => {
+      const { problem, value } = saved.refresh(latest.current);
+      if (value) dispatch({ type: 'load', state: value });
+      else if (problem) setSaveProblem(problem);
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || e.key === OLD_STORAGE_KEY) refresh();
+    };
+    const onShow = () => document.visibilityState === 'visible' && refresh();
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+    window.addEventListener('pageshow', onShow);
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onShow);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [saved]);
 
   // GA4: the Google tag counts the initial load; count each later tab change once.
   const trackedTab = useRef(tab);
@@ -317,7 +329,7 @@ export function App() {
       </div>
       <main>
         {!about && <h1 className="sr-only">{AREAS.find((a) => a.id === area)!.label}</h1>}
-        {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>{STORAGE_UNAVAILABLE_NOTICE}</div>}
+        {saveProblem && <div className="notice" role="alert" style={{ marginBottom: 12 }}>{SAVE_PROBLEM_NOTICE[saveProblem]}</div>}
         {/* The panel for the selected tab (only where a tab row exists). display:contents keeps layout unchanged. */}
         <div
           className="tabpanel"
@@ -337,7 +349,7 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
-            saveFailed={saveFailed}
+            saveProblem={saveProblem}
             periodBar={!about && (area === 'planner' || area === 'trades')}
             onTradeLab={!about && tab === 'trades'}
             onMatchup={!about && tab === 'matchup'}
@@ -445,7 +457,7 @@ function Ready(props: {
   data: AppCtx['data'];
   toast: AppCtx['toast'];
   /** The browser refused the last save of the app's data. */
-  saveFailed?: boolean;
+  saveProblem?: SaveProblem | undefined;
   /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
   /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */
@@ -642,7 +654,7 @@ function Ready(props: {
     period: savedPeriod,
     setPeriodMode: setMode,
     restoreMatchupPeriod: (p: SavedPeriod) => restorePick(restoreSavedPeriod(p, { thisWeek: thisWeekWindow, week: weekWindow, rounds: playoffWindows })),
-    storageFailed: props.saveFailed,
+    saveProblem: props.saveProblem,
   };
   const controls: PeriodControls = { mode, setMode, customPeriods, setCustomPeriods, customTotal, setCustomTotal };
   // The Matchup Planner places the period bar itself, at the top of every stage (2026-12-10: the results too; they stay those of the period that was simulated, and changing the period flags them as changed).

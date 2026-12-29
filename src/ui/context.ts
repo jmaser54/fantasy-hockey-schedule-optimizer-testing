@@ -1,5 +1,6 @@
 import { createContext, useContext, type Dispatch, type ReactNode } from 'react';
 import type { SavedPeriod } from '../state/simSnapshot.ts';
+import type { SaveProblem } from '../state/safeStore.ts';
 import type { Dataset } from '../data/load.ts';
 import type { DayOverride, DayResult, LineupPlayer, RangeResult } from '../domain/optimizer.ts';
 import type { ISODate, Player, RosterEntry, Team } from '../domain/types.ts';
@@ -81,8 +82,8 @@ export interface AppCtx {
   setPeriodMode?: (mode: 'thisWeek' | 'week' | 'playoffs' | 'custom') => void;
   /** Puts a saved period back on the period bar as a deliberate choice (opening a saved Matchup scenario). */
   restoreMatchupPeriod?: (period: SavedPeriod) => void;
-  /** True while the browser refuses to store the app's data (blocked or full): nothing shown as "saved" is then actually kept. */
-  storageFailed?: boolean;
+  /** Why changes are not being saved at the moment, while that is so: nothing shown as "saved" is then actually kept. */
+  saveProblem?: SaveProblem | undefined;
   /** The period bar, for the Matchup Planner to place in its stages (the app's own placement is skipped there). */
   periodBar?: ReactNode;
   /** Per-team capabilities of a scoped context (Matchup Planner). Absent in the app's own context. */

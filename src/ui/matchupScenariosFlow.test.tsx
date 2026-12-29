@@ -186,12 +186,12 @@ describe('Saved scenarios on the Matchup Planner page', () => {
   });
 
   it('a storage failure is shown and a scenario is never reported as saved', () => {
-    const box: Partial<HarnessBox> = { storageFailed: true };
+    const box: Partial<HarnessBox> = { saveProblem: 'storage' };
     mount(world(), box);
     saveAs('A');
-    expect(now()).toBe('ScenarioANot saved: browser storage unavailable');
+    expect(now()).toBe('ScenarioANot saved');
     expect(now()).not.toMatch(/Saved$/);
-    expect(within(bar()).getByRole('alert').textContent).toMatch(/storage is blocked or full/);
+    expect(bar().querySelector('.notice')!.textContent).toMatch(/storage is blocked or full/);
   });
 
   it('the working matchup is usable without saving: nothing is created until the user saves', () => {

@@ -9,6 +9,7 @@ import { player, sched, slots } from '../domain/testUtils.ts';
 import { applyInjuries } from '../domain/injury.ts';
 import type { Player, Team } from '../domain/types.ts';
 import { initialState, reducer, type Action, type AppState } from '../state/appState.ts';
+import type { SaveProblem } from '../state/safeStore.ts';
 import { savedPeriodOf } from './periodModes.ts';
 import { Ctx, type AppCtx, type Window } from './context.ts';
 import { planFor } from '../state/rosterRouting.ts';
@@ -57,7 +58,7 @@ export interface HarnessBox {
   /** Opening a saved Matchup scenario puts its period back (spy). */
   restorePeriod: ReturnType<typeof vi.fn>;
   /** Set true to simulate the browser refusing to store data. */
-  storageFailed?: boolean;
+  saveProblem?: SaveProblem;
 }
 
 /** Hosts `children` in an app context whose state is the real reducer's; `box` always holds the latest state. `show` mounts or unmounts the view (navigating away and back). */
@@ -81,7 +82,7 @@ export function Host({ initial, box, show = true, current = false, extra = [], e
       transact: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'me', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       transactOpponent: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'opponent', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
       transactMine: (req: TransactionRequest, extra?: readonly Player[]) => planFor(state, 'mine', { today: easternToday(), schedule, slots: state.league.slots, resolve: (id: string) => dir.get(id) }, req, extra),
-      openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, restoreMatchupPeriod: box.restorePeriod as never, storageFailed: !!box.storageFailed, periodBar: <div data-testid="period-bar" />,
+      openSettings: vi.fn(), period: savedPeriodOf('thisWeek', null, window2), setPeriodMode: box.setPeriodMode as never, restoreMatchupPeriod: box.restorePeriod as never, saveProblem: box.saveProblem, periodBar: <div data-testid="period-bar" />,
     } as unknown as AppCtx;
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   return (

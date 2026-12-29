@@ -1,7 +1,7 @@
 // The saved data in the browser (localStorage): what is written comes back the same, and older saves still load.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LEAGUE } from '../domain/league.ts';
-import { STORAGE_KEY, deserialize, initialState, loadFromStorage, reducer, saveToStorage, serialize, type Action, type AppState } from './appState.ts';
+import { STORAGE_KEY, deserialize, initialState, openSavedState, reducer, serialize, type Action, type AppState } from './appState.ts';
 
 let data: Map<string, string>;
 beforeEach(() => {
@@ -35,12 +35,12 @@ const text = (patch: object = {}) => JSON.stringify({ ...JSON.parse(serialize(fu
 describe('saving and loading', () => {
   it('everything written comes back the same, and nothing else is stored', () => {
     for (const s of [initialState(), full()]) {
-      expect(saveToStorage(s)).toBe(true);
-      const loaded = loadFromStorage();
-      expect(loaded.notice).toBeUndefined();
-      expect(serialize(loaded.state)).toBe(serialize(deserialize(serialize(s)).state));
-      expect(saveToStorage(reducer(loaded.state, { type: 'setTeamName', name: 'New' }))).toBe(true);
-      expect(loadFromStorage().state.teamName).toBe('New');
+      data.clear();
+      expect(openSavedState().save(s)).toEqual({});
+      const page = openSavedState();
+      expect(serialize(page.initial)).toBe(serialize(deserialize(serialize(s)).state));
+      expect(page.save(reducer(page.initial, { type: 'setTeamName', name: 'New' }))).toEqual({});
+      expect(openSavedState().initial.teamName).toBe('New');
       expect([...data.keys()]).toEqual([STORAGE_KEY]);
     }
   });
@@ -48,19 +48,10 @@ describe('saving and loading', () => {
   it('older saves load with their data', () => {
     const { version: _v, ...unversioned } = JSON.parse(text());
     for (const old of [JSON.stringify(unversioned), text({ matchupScenarios: JSON.parse(text()).matchupScenarios.items })]) {
-      const { state, notice } = deserialize(old);
-      expect([notice, state.teamName, state.roster.map((e) => e.playerId), state.matchupScenarios.length]).toEqual([undefined, 'Icemen', ['a', 'b'], 1]);
+      const { state, problem } = deserialize(old);
+      expect([problem, state.teamName, state.roster.map((e) => e.playerId), state.matchupScenarios.length]).toEqual([undefined, 'Icemen', ['a', 'b'], 1]);
     }
     expect(deserialize(text({ pendingImport: { ids: ['p'] } })).state.roster.map((e) => e.playerId)).toContain('p');
-  });
-
-  it('a field this version does not know changes nothing else, with no notice and no copy', () => {
-    data.set(STORAGE_KEY, text({ futureFeature: { enabled: true } }));
-    const { state, notice } = loadFromStorage();
-    expect(notice).toBeUndefined();
-    expect(saveToStorage(state)).toBe(true);
-    expect(data.get(STORAGE_KEY)).toBe(serialize(deserialize(text()).state));
-    expect([...data.keys()]).toEqual([STORAGE_KEY]);
   });
 });
 
