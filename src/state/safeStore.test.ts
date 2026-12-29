@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LEAGUE } from '../domain/league.ts';
 import { defaultEvaluatorPrefs, EVALUATOR_PREFS_KEY, openEvaluatorPrefs, pinPlayer } from './evaluatorPrefs.ts';
 import { OLD_STORAGE_KEY, STORAGE_KEY, deserialize, initialState, openSavedState, reducer, serialize, type Action, type AppState } from './appState.ts';
+import { easternToday } from '../domain/dates.ts';
+import { entriesOn } from '../domain/rosterTimeline.ts';
+import type { TxKind } from '../domain/txLog.ts';
+import type { Player } from '../domain/types.ts';
+import { planFor } from './rosterRouting.ts';
 import { complete, mergeSaves, same } from './safeStore.ts';
 
 let data: Map<string, string>;
@@ -449,6 +454,134 @@ describe('two changes that do not go together (found in review, 2026-12-29)', ()
     expect(data.get(STORAGE_KEY)).toBe(before);
     globalThis.localStorage.setItem = setItem;
     expect(page().state.teamName).toBe('Old tab');
+  });
+});
+
+describe('rosters with dated changes, and dropped players (owner review, 2026-12-29)', () => {
+  const T = easternToday();
+  const env = { today: T, schedule: { seasonStart: '2026-10-01', seasonEnd: '2027-04-15', games: [] } as never, slots: DEFAULT_LEAGUE.slots, resolve: (id: string) => ({ id, name: id, team: 'BOS', positions: ['C'], injuryStatus: 'OUT' }) as unknown as Player };
+  /** A roster change as the app makes it: a planned transaction. */
+  const move = (p: ReturnType<typeof page>, kind: TxKind, playerId: string) => {
+    const plan = planFor(p.state, 'me', env, { type: 'apply', ops: [{ kind, playerId, date: T }] });
+    expect(plan.errors).toEqual([]);
+    expect(p.do({ type: 'rosterTransaction', plan })).toBeUndefined();
+  };
+  const shown = (s: AppState = page().state) => entriesOn(s.roster, s.rosterEvents, T).map((e) => e.playerId + (e.onIr ? ' IR' : '') + (e.preferred ? '*' : ''));
+  const start = (...ids: string[]) => {
+    put(serialize(run(initialState(), { type: 'addPlayers', ids, source: 'import' })), OLD_STORAGE_KEY);
+    return page();
+  };
+  type Entry = AppState['roster'][number];
+  /** What an old tab saves: its own list, which knows nothing of the new version's changes. */
+  const old = (roster: (list: Entry[]) => Entry[], change: (d: Loose) => void = () => {}) => put(edit((d) => { d.roster = roster(d.roster as Entry[]); change(d); }, data.get(OLD_STORAGE_KEY)), OLD_STORAGE_KEY);
+  const ir = (id: string, onIr: boolean) => (l: Entry[]) => l.map((e) => (e.playerId === id ? { ...e, onIr } : e));
+  const events = (s = now()) => (s.rosterEvents as { id: string; playerId: string; status: string; date: string | null }[]);
+
+  it('an IR move in an old tab counts for a player who has dated changes, both ways, and a later one here wins', () => {
+    const p = start('a', 'b');
+    move(p, 'toIr', 'a');
+    move(p, 'activate', 'a');
+    old(ir('a', true));
+    p.refresh();
+    expect(shown(p.state)).toEqual(['a IR', 'b']);
+    expect(events().at(-1)).toMatchObject({ playerId: 'a', status: 'ir', date: T });
+    old(ir('a', false));
+    p.refresh();
+    expect(shown(p.state)).toEqual(['a', 'b']);
+    old(ir('a', true));
+    p.refresh();
+    move(p, 'activate', 'a');
+    expect([shown(p.state), shown()]).toEqual([['a', 'b'], ['a', 'b']]);
+  });
+
+  it('a drop in an old tab is a dated drop: nothing is left of the player who is gone, and they can be added again', () => {
+    const p = start('a', 'b');
+    move(p, 'toIr', 'a');
+    p.do({ type: 'setManual', date: '2020-01-01', override: { start: ['a'], sit: [] } }, { type: 'setManual', date: T, override: { start: ['a', 'b'], sit: [] } });
+    old((l) => l.filter((e) => e.playerId !== 'a'));
+    p.refresh();
+    expect(shown(p.state)).toEqual(['b']);
+    expect(events().filter((e) => !(now().roster as Entry[]).some((r) => r.playerId === e.playerId))).toEqual([]);
+    expect([p.state.manual['2020-01-01']!.start, p.state.manual[T]!.start]).toEqual([['a'], ['b']]);
+    move(p, 'add', 'a');
+    expect(shown()).toEqual(['a', 'b']);
+  });
+
+  it('a player added in an old tab after a drop here is back, with what was set there; a new player is added', () => {
+    const p = start('a');
+    move(p, 'add', 'p');
+    move(p, 'drop', 'p');
+    expect(shown(p.state)).toEqual(['a']);
+    old((l) => [...l, { playerId: 'p', onIr: true, preferred: true }, { playerId: 'q', onIr: false }], (d) => { d.teamName = 'Both'; });
+    p.refresh();
+    expect([shown(p.state), p.state.teamName]).toEqual([['a', 'p IR*', 'q'], 'Both']);
+  });
+
+  it.each([false, true])('a player on IR here who is added in an old tab, which does not have them, stays on IR (dated changes: %s)', (dated) => {
+    const p = start('a');
+    if (dated) {
+      move(p, 'add', 'p');
+      move(p, 'toIr', 'p');
+    } else p.do(add('p'), { type: 'updateEntry', id: 'p', patch: { onIr: true } });
+    old((l) => [...l, { playerId: 'p', onIr: false }]);
+    p.refresh();
+    expect(shown(p.state)).toEqual(['a', 'p IR']);
+  });
+
+  it.each([['without', []], ['with', ['z']]])('a star, positions or an IR move in an old tab do not bring back a dropped player (%s dated changes)', (_n, dated) => {
+    const p = start('a', 'b');
+    for (const id of dated) move(p, 'add', id);
+    if (dated.length) move(p, 'drop', 'b');
+    else p.do({ type: 'removePlayer', id: 'b' });
+    for (const change of [{ preferred: true }, { positionsOverride: ['D'] }, { onIr: true }]) {
+      old((l) => l.map((e) => (e.playerId === 'b' ? ({ ...e, ...change } as Entry) : { ...e, ...(change.preferred ? { preferred: true } : {}) })));
+      p.refresh();
+      expect(shown(p.state)).toEqual(['a*', ...dated]);
+      expect(shown()).toEqual(['a*', ...dated]);
+    }
+  });
+
+  it('nor does an edit in a second tab of this version; an addition does', () => {
+    put(FULL);
+    const [p, q] = [page(), page()];
+    p.do({ type: 'removePlayer', id: 'b' });
+    q.do({ type: 'updateEntry', id: 'b', patch: { preferred: true } });
+    expect(now().roster.map((e: Entry) => e.playerId)).toEqual(['a']);
+    q.do({ type: 'addPlayers', ids: ['b'], source: 'import' });
+    expect(now().roster.map((e: Entry) => e.playerId)).toEqual(['a', 'b']);
+  });
+
+  it('two pages that make a transaction at the same moment both keep it: roster, events and history', () => {
+    start('a', 'b', 'c');
+    const [p, q] = [page(), page()];
+    move(p, 'drop', 'a');
+    move(p, 'toIr', 'c');
+    move(q, 'drop', 'b');
+    move(q, 'add', 'd');
+    p.refresh();
+    for (const s of [p.state, q.state, page().state]) expect(shown(s)).toEqual(['c IR', 'd']);
+    const log = now().txLog as AppState['txLog'];
+    expect([log.seq, log.txs.map((t) => [t.txId, t.ops[0]!.opId, t.ops[0]!.kind, t.ops[0]!.playerId])]).toEqual([4, [['t1', 't1.0', 'drop', 'a'], ['t2', 't2.0', 'toIr', 'c'], ['t3', 't3.0', 'drop', 'b'], ['t4', 't4.0', 'add', 'd']]]);
+    const ids = events().map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(log.txs.every((t) => t.ops.every((o) => o.eventIds.every((id) => ids.includes(id))))).toBe(true);
+    move(p, 'add', 'a');
+    expect([now().txLog.seq, shown()]).toEqual([5, ['a', 'c IR', 'd']]);
+  });
+
+  it('the same for a Matchup Planner opponent, and one player in both: the later change counts', () => {
+    put(edit((d) => { d.matchup.opponent.roster = [{ playerId: 'x', onIr: false }, { playerId: 'y', onIr: false }]; }));
+    const [p, q] = [page(), page()];
+    const opp = (t: ReturnType<typeof page>, kind: TxKind, playerId: string) => t.do({ type: 'rosterTransaction', plan: planFor(t.state, 'opponent', env, { type: 'apply', ops: [{ kind, playerId, date: T }] }) });
+    opp(p, 'drop', 'x');
+    opp(q, 'drop', 'y');
+    const o = page().state.matchup.opponent;
+    expect([entriesOn(o.roster, o.events ?? [], T), o.txLog!.txs.length]).toEqual([[], 2]);
+    put(FULL);
+    const [r, s] = [page(), page()];
+    move(r, 'toIr', 'a');
+    move(s, 'drop', 'a');
+    expect(shown()).toEqual(['b']);
   });
 });
 

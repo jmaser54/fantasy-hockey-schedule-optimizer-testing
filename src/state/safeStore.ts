@@ -99,8 +99,9 @@ export function mergeSaves(base: unknown, mine: unknown, stored: unknown): unkno
       if (k === undefined) unread.push(x);
       else if (!rest.has(k)) rest.set(k, x);
     }
-    // This page's order; what it removed is gone, what it does not have stays, after the rest.
+    // This page's order; what it removed is gone, what it does not have stays, after the rest. A player removed in the meantime stays removed: a star or an IR move here is not an addition.
     const items = [...m].flatMap(([k, x]) => {
+      if (k.startsWith('playerId:') && b.has(k) && !rest.has(k)) return [];
       const v = mergeSaves(b.get(k), x, rest.get(k));
       rest.delete(k);
       return v === undefined ? [] : [v];
@@ -132,6 +133,10 @@ export interface StoreFormat<T> {
   /** Tolerant: always a usable value. `problem`: it is not what was stored, so nothing may be saved over that. */
   read: (raw: string | null) => { value: T; problem?: SaveProblem };
   write: (value: T) => string;
+  /** Changes made in an old tab (`before` → `after`) that this version keeps in another way: made in `stored`, and in `before` so that they are not merged again (rosterMerge.ts). */
+  takeOver?: (before: unknown, after: unknown, stored: unknown) => [before: unknown, stored: unknown];
+  /** `mine`, with the ids it gave to new records changed where `stored` has them for others (rosterMerge.ts). */
+  renumber?: (base: unknown, mine: unknown, stored: unknown) => unknown;
 }
 
 export interface SaveResult<T> {
@@ -169,6 +174,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     storage().setItem(key, text);
     if (storage().getItem(key) !== text) throw new Error('not kept');
   };
+  const merge = (from: unknown, mine: unknown, stored: unknown) => mergeReadable(from, format.renumber?.(from, mine, stored) ?? mine, stored, readable);
   const readable = (v: unknown) => !format.read(JSON.stringify(v)).problem;
   const parse = (text: string) => {
     const data = JSON.parse(text || '{}') as Json;
@@ -190,7 +196,9 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       const before = parse(taken);
       // A section the old version does not have is not one the user removed.
       const after = parse(JSON.stringify({ ...before.data, ...(JSON.parse(old) as Json) }));
-      const next = mergeReadable(before.read, after.read, parse(now).full, readable);
+      const full = parse(now).full;
+      const [from, to] = format.takeOver?.(before.read, after.read, full) ?? [before.read, full];
+      const next = mergeReadable(from, after.read, to, readable);
       if (next === null) return now;
       const text = JSON.stringify(next);
       put(text);
@@ -242,7 +250,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   function refresh(value: T): SaveResult<T> {
     const theirs = sync();
     if (theirs === undefined || doc === undefined) return problem ? { problem } : {}; // (an emptied browser storage does not take the work off the screen)
-    const merged = format.read(JSON.stringify(mergeReadable(base, json(value), doc, readable) ?? doc)).value;
+    const merged = format.read(JSON.stringify(merge(base, json(value), doc) ?? doc)).value;
     setBase(json(theirs));
     return { value: merged };
   }
@@ -252,7 +260,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     if (written && same(mine, base)) return problem ? { problem } : {};
     const theirs = sync();
     if (problem) return { problem };
-    const next = doc === undefined ? mine : mergeReadable(base, mine, doc, readable);
+    const next = doc === undefined ? mine : merge(base, mine, doc);
     if (next === null) return { problem: 'unreadable' };
     const text = JSON.stringify(next);
     try {

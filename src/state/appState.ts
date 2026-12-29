@@ -13,6 +13,7 @@ import {
 import { editPlan } from '../domain/derivedStats.ts';
 import { matchupOwner, projectionEdit, replaceParts, setProjectionEdit, settleProjections } from './projectionEdits.ts';
 import { cleanScenarioName, loadScenarios, openScenario, scenarioNameIssue, scenarioSnapshot, SCENARIOS_MAX, SCENARIOS_VERSION, loadSavedRate, type MatchupScenario, type SavedRate } from './matchupScenarios.ts';
+import { renumber, takeOverRoster } from './rosterMerge.ts';
 import { openStore, type SafeStore, type SaveProblem } from './safeStore.ts';
 import { playerRate, setPlayerRate } from './playerRates.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
@@ -1015,4 +1016,6 @@ export const openSavedState = (): SafeStore<AppState> =>
       return { value, ...(problem ? { problem } : {}) };
     },
     write: serialize,
+    takeOver: (before, after, stored) => takeOverRoster(before, after, stored, withoutPlayerInManual),
+    renumber,
   });
