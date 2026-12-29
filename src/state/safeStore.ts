@@ -5,8 +5,8 @@
  * 1. A page never writes its whole state over the browser's. It applies what the user changed on this page (`base` → now) to what is stored at that moment (`mergeSaves`), so a field, record or value
  *    this version does not know or cannot read, and a change made in another tab, stay as they are.
  * 2. Stored data that cannot be read, or that a newer version wrote in a format this one does not know, is never written over. Saving pauses, says so, and goes on by itself once it can be read.
- * 3. Versions released before this module write their whole state over the key they know. They cannot be changed, so this one has a key of its own; it starts from the old key, which it never changes, and
- *    takes over a change an old tab still makes there.
+ * 3. Versions released before this module write their whole state over the key they know. They cannot be changed, so this one has a key of its own; it starts from the old key and takes over a change an
+ *    old tab still makes there. It writes there only what `legacy` gives (the roster, so that an old tab shows the current one), never anything it has not taken over first.
  *
  * No React here.
  */
@@ -135,6 +135,13 @@ export interface StoreFormat<T> {
   write: (value: T) => string;
   /** Changes made in an old tab (`before` → `after`) that this version keeps in another way: made in `stored`, and in `before` so that they are not merged again (rosterMerge.ts). */
   takeOver?: (before: unknown, after: unknown, stored: unknown) => [before: unknown, stored: unknown];
+  /** What an old tab is told of this version's changes, and how its save is then compared (rosterMerge.ts, `legacyRoster`). */
+  legacy?: {
+    mark: (old: unknown) => number;
+    keep: (old: unknown) => unknown;
+    compare: (before: unknown, after: unknown, kept: unknown) => [before: unknown, after: unknown];
+    give: (old: unknown, stored: unknown, next: number) => unknown;
+  };
   /** `mine`, with the ids it gave to new records changed where `stored` has them for others (rosterMerge.ts). */
   renumber?: (base: unknown, mine: unknown, stored: unknown) => unknown;
 }
@@ -157,6 +164,7 @@ export interface SafeStore<T> {
 export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   const { key, oldKey } = format;
   const takenKey = `${oldKey}:taken`; // the old key's text as it was when it was last taken over ('' : there was none)
+  const givenKey = `${oldKey}:given`; // what the old key was given (`legacy`), by its number; 0: what it had before
   const json = (value: T): unknown => JSON.parse(format.write(value));
   const storage = (): Storage => {
     const s = globalThis.localStorage;
@@ -194,23 +202,64 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     if (old === null || taken === null || old === taken) return now;
     try {
       const before = parse(taken);
+      const theirs = JSON.parse(old) as Json;
+      const mark = format.legacy?.mark(theirs) ?? 0;
+      const given = readGiven();
       // A section the old version does not have is not one the user removed.
-      const after = parse(JSON.stringify({ ...before.data, ...(JSON.parse(old) as Json) }));
+      const after = parse(JSON.stringify({ ...before.data, ...theirs }));
+      const [was, is] = format.legacy?.compare(before.read, after.read, given[mark]) ?? [before.read, after.read];
       const full = parse(now).full;
-      const [from, to] = format.takeOver?.(before.read, after.read, full) ?? [before.read, full];
-      const next = mergeReadable(from, after.read, to, readable);
+      const [from, to] = format.takeOver?.(was, is, full) ?? [was, full];
+      const next = mergeReadable(from, is, to, readable);
       if (next === null) return now;
       const text = JSON.stringify(next);
       put(text);
       try {
+        if (format.legacy && given[mark] !== undefined) s.setItem(givenKey, JSON.stringify({ ...given, [mark]: format.legacy.keep(theirs) }));
         s.setItem(takenKey, old);
       } catch {
         put(now); // not taken over: tried again at the next reading
         return now;
       }
+      give(next); // also when nothing changed: a tab that missed an update is shown it now
       return text;
     } catch {
       return now;
+    }
+  }
+
+  const readGiven = (): Record<number, unknown> => {
+    try {
+      const v: unknown = JSON.parse(storage().getItem(givenKey) ?? '{}');
+      return isObj(v) ? v : {};
+    } catch {
+      return {};
+    }
+  };
+
+  /**
+   * Gives an old tab what it should know of `stored` (`legacy`), when all of its own is taken over. What it gets is noted first, so stopped at any point its next save is still compared with what it
+   * started from. When it cannot be written the old tab only stays behind, as a tab that missed it does.
+   */
+  function give(stored: unknown): void {
+    if (!format.legacy) return;
+    try {
+      const s = storage();
+      const old = s.getItem(oldKey);
+      if (!old || old !== s.getItem(takenKey)) return;
+      const data = JSON.parse(old) as Json;
+      const given = readGiven();
+      const next = Math.max(0, ...Object.keys(given).map(Number)) + 1;
+      const doc = format.legacy.give(data, stored, next);
+      if (!doc) return;
+      const mark = format.legacy.mark(data);
+      const recent = Object.entries(given).filter(([k]) => Number(k) === 0 || Number(k) > next - 100);
+      s.setItem(givenKey, JSON.stringify({ ...Object.fromEntries(recent), [mark]: format.legacy.keep(data), [next]: format.legacy.keep(doc) }));
+      const text = JSON.stringify(doc);
+      s.setItem(oldKey, text);
+      s.setItem(takenKey, text);
+    } catch {
+      // Full or blocked: nothing of this version's own save depends on it.
     }
   }
 
@@ -236,6 +285,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     raw = text;
     const data = text === null ? undefined : (JSON.parse(text) as Json);
     doc = data && complete(data, json(read.value), data.version !== format.version);
+    if (hasKey && doc) give(doc);
     return read.value;
   }
 
@@ -271,6 +321,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       return { problem: 'storage' };
     }
     [raw, doc, hasKey, written] = [text, next, true, true];
+    give(next);
     const shown = theirs === undefined ? value : format.read(text).value;
     setBase(theirs === undefined ? mine : json(shown));
     return theirs === undefined ? {} : { value: shown };

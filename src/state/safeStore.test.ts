@@ -534,10 +534,92 @@ describe('rosters with dated changes, and dropped players (owner review, 2026-12
     if (dated.length) move(p, 'drop', 'b');
     else p.do({ type: 'removePlayer', id: 'b' });
     for (const change of [{ preferred: true }, { positionsOverride: ['D'] }, { onIr: true }]) {
-      old((l) => l.map((e) => (e.playerId === 'b' ? ({ ...e, ...change } as Entry) : { ...e, ...(change.preferred ? { preferred: true } : {}) })));
+      old((l) => l.map((e) => (e.playerId === 'b' ? ({ ...e, ...change } as Entry) : { ...e, ...(change.preferred && e.playerId === 'a' ? { preferred: true } : {}) })));
       p.refresh();
       expect(shown(p.state)).toEqual(['a*', ...dated]);
       expect(shown()).toEqual(['a*', ...dated]);
+    }
+  });
+
+  // Old tabs (owner review, 2026-12-29): they show the roster written to their own save, so what is done there is done to the current one.
+  const oldRoster = () => (JSON.parse(data.get(OLD_STORAGE_KEY)!) as Loose).roster.map((e: Entry) => e.playerId + (e.onIr ? ' IR' : ''));
+  const again = (id: string) => (l: Entry[]) => [...l.filter((e) => e.playerId !== id), { playerId: id, onIr: false }];
+
+  it('the first opening leaves the old save as it is; a roster change here is written there, and nothing else is', () => {
+    const p = start('a', 'b');
+    const before = data.get(OLD_STORAGE_KEY)!;
+    p.do(rename('Icemen'), { type: 'setLeague', league: { ...DEFAULT_LEAGUE, rosterSize: 20 } });
+    expect(data.get(OLD_STORAGE_KEY)).toBe(before);
+    move(p, 'drop', 'b');
+    move(p, 'toIr', 'a');
+    move(p, 'add', 'c');
+    expect(oldRoster()).toEqual(['a IR', 'c']);
+    const [x, y] = [JSON.parse(before) as Loose, JSON.parse(data.get(OLD_STORAGE_KEY)!) as Loose];
+    for (const k of Object.keys(x)) if (k !== 'roster' && k !== 'customPlayers') expect(y[k]).toEqual(x[k]);
+    expect(Object.keys(y)).toEqual(Object.keys(x));
+    // The mark an old tab carries is not one of this version's players.
+    expect([y.customPlayers.length, now().customPlayers, page().state.customPlayers]).toEqual([1, [], []]);
+  });
+
+  it.each(['a', 'b', 'c'])('a player dropped here (%s) and added again in an old tab while this version was closed is back', (id) => {
+    const p = start('a', 'b', 'c');
+    move(p, 'drop', id);
+    old((l) => again(id)(l));
+    expect(shown().sort()).toEqual(['a', 'b', 'c']);
+    // And dropped and added again there, over a player on the roster here: as they were set there.
+    old((l) => again(id)(l));
+    expect(shown().sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it.each([true, false])('an old tab that missed the update: dropped and added again there counts, a star does not (dated changes: %s)', (dated) => {
+    const p = start('a', 'b', 'c');
+    const missed = data.get(OLD_STORAGE_KEY)!;
+    if (dated) move(p, 'drop', 'b');
+    else p.do({ type: 'removePlayer', id: 'b' });
+    move(p, 'add', 'd');
+    const save = (roster: (l: Entry[]) => Entry[]) => put(edit((d) => { d.roster = roster(d.roster as Entry[]); }, missed), OLD_STORAGE_KEY);
+    save((l) => l.map((e) => (e.playerId === 'b' ? { ...e, preferred: true } : e)));
+    p.refresh();
+    expect(shown(p.state)).toEqual(['a', 'c', 'd']);
+    expect(oldRoster().sort()).toEqual(['a', 'c', 'd']);
+    save(again('b'));
+    p.refresh();
+    expect(shown(p.state).sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('stopped at any write while the old save is given the roster: the next opening has the same roster, and an old tab’s change still counts', () => {
+    const setItem = globalThis.localStorage.setItem;
+    for (let stop = 2; stop <= 4; stop++) {
+      data.clear();
+      const p = start('a', 'b', 'c');
+      let n = 0;
+      globalThis.localStorage.setItem = (k, v) => { if (++n >= stop) throw new Error('closed'); setItem(k, v); };
+      const plan = planFor(p.state, 'me', env, { type: 'apply', ops: [{ kind: 'drop', playerId: 'b', date: T }] });
+      expect(p.do({ type: 'rosterTransaction', plan })).toBeUndefined();
+      globalThis.localStorage.setItem = setItem;
+      expect(n).toBeGreaterThanOrEqual(stop);
+      old((l) => l.filter((e) => e.playerId !== 'a'));
+      expect(shown()).toEqual(['c']);
+      expect(oldRoster()).toEqual(['c']);
+      old(again('b'));
+      expect(shown().sort()).toEqual(['b', 'c']);
+    }
+  });
+
+  it('more players on IR in an old tab than the league allows: all of them stay, on IR, through later changes here', () => {
+    for (const used of [false, true]) {
+      data.clear();
+      const p = start('a', 'b', 'c', 'd');
+      if (used) {
+        move(p, 'toIr', 'a');
+        move(p, 'activate', 'a');
+      }
+      old((l) => l.map((e) => ({ ...e, onIr: e.playerId !== 'd' })), (d) => { d.league = { ...DEFAULT_LEAGUE, irSlots: 1 }; });
+      const q = page();
+      expect([q.opened, shown(q.state)]).toEqual([undefined, ['a IR', 'b IR', 'c IR', 'd']]);
+      q.do(rename('Icemen'), { type: 'updateEntry', id: 'd', patch: { preferred: true } });
+      move(q, 'activate', 'b');
+      expect(shown()).toEqual(['a IR', 'b', 'c IR', 'd*']);
     }
   });
 
