@@ -19,7 +19,7 @@ import { rosterAfterPlan } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
-import { loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
+import { keepTradeAdjustments, loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
 import { hasCopy, isNewerSave, keepCopy, losesData, type ProtectedSave } from './saveProtection.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
@@ -212,6 +212,12 @@ export type Action =
   /** Trade Lab (2026-12-10): save the simulated trade as the last result; keep its period in step while its results are shown. Neither touches the roster or the draft trade. */
   | { type: 'tradeSimulate'; sim: TradeSim }
   | { type: 'tradeSimPeriod'; period: SavedPeriod }
+  /** The simulated trade's own adjustments (PP-003), written nowhere else: its timeframe, one player's timeframe (null: the trade's again), one player / game / category value (null: the original projection), and the resets. A player who is not in the simulated trade is refused. */
+  | { type: 'tradeSetRate'; rate: SavedRate }
+  | { type: 'tradeSetPlayerRate'; playerId: string; rate: SavedRate | null }
+  | { type: 'tradeResetPlayerRates' }
+  | { type: 'tradeSetProjection'; playerId: string; gameId: string; category: string; value: number | null }
+  | { type: 'tradeResetProjections'; playerId?: string }
   /** Matchup Planner (2026-12-10): save the simulated matchup; keep the planned period; start over against another opponent (the user's own vacancy records stay). */
   | { type: 'matchupSimulate'; sim: MatchupSim }
   | { type: 'matchupSetPeriod'; period: SavedPeriod }
@@ -634,9 +640,40 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return teamName === state.teamName ? state : { ...state, teamName };
     }
     case 'tradeSimulate':
-      return { ...state, tradeSim: action.sim };
+      return { ...state, tradeSim: keepTradeAdjustments(action.sim, state.tradeSim) };
     case 'tradeSimPeriod':
       return state.tradeSim ? { ...state, tradeSim: { ...state.tradeSim, period: action.period } } : state;
+    case 'tradeSetRate':
+      return state.tradeSim ? { ...state, tradeSim: { ...state.tradeSim, rate: { ...action.rate } } } : state;
+    case 'tradeSetPlayerRate': {
+      const rate = action.rate && (loadSavedRate(action.rate) ?? null);
+      if (!inTrade(state.tradeSim, action.playerId) || (action.rate && !rate?.basis)) return state;
+      const { playerRates: old, ...rest } = state.tradeSim;
+      const { [action.playerId]: his, ...others } = old ?? {};
+      if (JSON.stringify(his ?? null) === JSON.stringify(rate)) return state;
+      const playerRates = rate ? { ...others, [action.playerId]: rate } : others;
+      return { ...state, tradeSim: Object.keys(playerRates).length ? { ...rest, playerRates } : rest };
+    }
+    case 'tradeResetPlayerRates': {
+      if (!state.tradeSim?.playerRates) return state;
+      const { playerRates: _all, ...tradeSim } = state.tradeSim;
+      return { ...state, tradeSim };
+    }
+    case 'tradeSetProjection': {
+      if (!inTrade(state.tradeSim, action.playerId) || (action.value !== null && (!Number.isFinite(action.value) || !editPlan(state.scoring.skater, true).inputs.has(action.category)))) return state;
+      const { projections: old, ...rest } = state.tradeSim;
+      if (projectionEdit(old, action.playerId, action.gameId, action.category) === (action.value ?? undefined)) return state;
+      const projections = setProjectionEdit(action.value === null ? old : replaceParts(old, action.playerId, action.gameId, action.category), action.playerId, action.gameId, action.category, action.value);
+      return { ...state, tradeSim: projections ? { ...rest, projections } : rest };
+    }
+    case 'tradeResetProjections': {
+      if (!state.tradeSim?.projections) return state;
+      const { projections: all, ...tradeSim } = state.tradeSim;
+      if (action.playerId === undefined) return { ...state, tradeSim };
+      if (!Object.hasOwn(all, action.playerId)) return state;
+      const { [action.playerId]: _his, ...projections } = all;
+      return { ...state, tradeSim: Object.keys(projections).length ? { ...tradeSim, projections } : tradeSim };
+    }
     case 'matchupSimulate':
       return { ...state, matchup: { ...state.matchup, sim: action.sim } };
     case 'matchupSetPeriod':
@@ -730,13 +767,18 @@ export function baseReducer(state: AppState, action: Action): AppState {
  */
 export type UntaggedAddPlayers = { type: 'addPlayers'; ids: string[]; date?: ISODate; source?: undefined };
 
-/** Every matchup's manual projection edits brought in line with the league's scoring categories (projectionEdits.ts `settleProjections`). */
+/** Whether a player is part of the simulated trade: only then can an adjustment be his. */
+const inTrade = (sim: TradeSim | null, playerId: string): sim is TradeSim => !!sim && (sim.adds.includes(playerId) || sim.drops.includes(playerId));
+
+/** Every matchup's (and the simulated trade's) manual projection edits brought in line with the league's scoring categories (projectionEdits.ts `settleProjections`). */
 function settleEdits(state: AppState): AppState {
   const settle = (m: MatchupState): MatchupState => {
     const projections = settleProjections(m.projections, state.scoring.skater);
     return projections === m.projections ? m : { ...m, projections };
   };
-  return { ...state, matchup: settle(state.matchup), matchupScenarios: state.matchupScenarios.map((s) => { const matchup = settle(s.matchup); return matchup === s.matchup ? s : { ...s, matchup }; }) };
+  const trade = state.tradeSim;
+  const projections = settleProjections(trade?.projections, state.scoring.skater);
+  return { ...state, ...(trade && projections !== trade.projections ? { tradeSim: { ...trade, projections } } : {}), matchup: settle(state.matchup), matchupScenarios: state.matchupScenarios.map((s) => { const matchup = settle(s.matchup); return matchup === s.matchup ? s : { ...s, matchup }; }) };
 }
 
 export function reducer(state: AppState, input: Action | UntaggedAddPlayers): AppState {
@@ -929,7 +971,7 @@ export function deserialize(raw: string | null): { state: AppState; notice?: str
   };
   if (data.resolveImport === true) state.resolveImport = true;
   migrateStagedImports(state, data);
-  state.tradeSim = loadTradeSim(data.tradeSim, loadRoster);
+  state.tradeSim = loadTradeSim(data.tradeSim, loadRoster, loadSavedRate);
   state.matchup = loadMatchup(data.matchup, { roster: loadRoster, manual: loadManual }, state.manual);
   // The saved scenarios (2026-12-23): a versioned collection `{ v, items }`; an older save has none, and a bare array (an unversioned draft) is read as the same items.
   state.matchupScenarios = loadScenarios(data.matchupScenarios, (v) => loadMatchup(v, { roster: loadRoster, manual: loadManual }, {}));

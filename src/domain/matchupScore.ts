@@ -121,7 +121,7 @@ function originalOf(team: TeamScoreInput, pid: string, id: string): N {
 }
 
 /** One projected game's value of a category when the scenario's edits change it (its own edit, a changed part, or a cap by Goals); undefined: the rate stands. */
-function gameEdit(team: TeamScoreInput, pid: string, gameId: string, id: string): number | undefined {
+export function gameEdit(team: TeamScoreInput, pid: string, gameId: string, id: string): number | undefined {
   if (!team.edited) return undefined;
   const d = team.isDefenseman(pid);
   return gameValue(id, editPlan(team.scored ?? [], d), (x) => originalOf(team, pid, x), (x) => team.edited!(pid, gameId, x), d);

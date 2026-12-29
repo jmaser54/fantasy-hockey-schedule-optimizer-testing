@@ -2505,7 +2505,7 @@ try {
         if (pres.h !== 'Projected Production' || !pres.hs.includes('Projection Breakdown') || pres.hs.filter((h) => h === 'Projected Production').length !== 1) fail(`trade lab at ${width}px: section headings ${JSON.stringify(pres.hs)}`);
         if (!sm.aligned) fail(`trade lab at ${width}px: the summary's headings, totals and impact figures are not aligned`);
         if (sm.tables !== 1 || sm.overflowPage) fail(`trade lab at ${width}px: the summary is ${sm.tables} tables or the page scrolls sideways (${sm.overflowPage})`);
-        if (sm.names.map((t) => t.replace(/^(giving up|receiving)\s*/i, '').trim()).join('|') !== `${nameOf(sk[0])}|${nameOf(sk[2])}` || !/^giving up/i.test(sm.names[0]) || !/^receiving/i.test(sm.names[1])) fail(`trade lab at ${width}px: the summary names ${JSON.stringify(sm.names)}`);
+        if (sm.names.map((t) => t.replace(/^(outgoing players|incoming players)\s*/i, '').trim()).join('|') !== `${nameOf(sk[0])}|${nameOf(sk[2])}` || !/^outgoing players/i.test(sm.names[0]) || !/^incoming players/i.test(sm.names[1])) fail(`trade lab at ${width}px: the summary names ${JSON.stringify(sm.names)}`);
       }
       if (await pg.getByText('Production per Game').count() || await pg.locator('.info-btn, .infotip').count()) fail('trade lab: a removed element is back');
       if (!/Season rate \(\d{4}–\d{2}\) × games remaining in/.test(await pg.locator('.impact-basis').innerText()) || /from [A-Z][a-z]{2} \d/.test(await pg.locator('.impact-basis').innerText())) fail(`trade lab: the basis line reads ${JSON.stringify(await pg.locator('.impact-basis').innerText())}`);
@@ -2638,6 +2638,62 @@ try {
       // Goalie categories (2026-12-20) appear only as reference columns (actual totals, marked not projected); nothing is projected for a goalie.
       if (await pg.locator('.tl-results').getByText(/est\./).count()) fail('trade lab: goalie production is projected');
       if (!(await pg.locator('.tl-results [data-goalie-note]').count()) || !(await pg.locator('.tl-results [data-not-projected]').count())) fail('trade lab: goalie categories are not shown as not-projected reference columns');
+      // Player adjustments (PP-003, 2026-12-28): one pencil per skater and none for a goalie, every scheduled game listed, a correction and a rate of his own that change only the simulated trade, survive a reload, and are reset apart from each other.
+      {
+        await pg.getByRole('button', { name: 'Playoffs', exact: true }).click();
+        await pg.getByRole('button', { name: 'Full Playoffs', exact: true }).click();
+        await pg.waitForFunction(() => document.querySelector('.impact-basis')?.textContent?.includes('remaining in Full Playoffs') && !document.querySelector('[aria-busy="true"]'), null, { timeout: 30_000 });
+        const at = `trade lab adjustments at ${width}px`;
+        const heads = await pg.locator('.ts-label').allInnerTexts();
+        if (heads.join('|').toLowerCase() !== 'outgoing players|incoming players') fail(`${at}: the sides are named ${heads}`);
+        if ((await pg.locator('.trade-summary .mp-open').count()) !== 4) fail(`${at}: expected a pencil for each of the four skaters and none for the goalies`);
+        const store = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), siteKey);
+        const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : Array.isArray(v) ? v.map(sorted) : v);
+        const others = async () => JSON.stringify(sorted({ ...(await store()), tradeSim: 0 }));
+        const until = async (ok, what) => { for (let i = 0; i < 40; i++) { if (ok((await store()).tradeSim)) return; await pg.waitForTimeout(100); } fail(`${at}: ${what}`); };
+        const wide = async (what) => { if ((await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) > 0) fail(`${at}: ${what} scrolls sideways`); };
+        const outG = () => pg.locator('tbody tr[data-side="out"] td[data-cat="G"]').innerText();
+        const before = await others(), was = await outG();
+        await wide('the results');
+        // a correction of one game: goals of the first of all his scheduled games
+        await pg.getByRole('button', { name: `Edit Projections for ${nameOf(sk[0])}`, exact: true }).click();
+        await pg.locator('.mpj-game.open .mpj-tile').first().waitFor({ timeout: 30_000 });
+        const listed = await pg.locator('.mpj-game').count(), all = teamGames(sk[0], { start: '2027-02-22', end: '2027-04-04' }).filter((d) => d >= from).length;
+        if (listed !== all) fail(`${at}: ${listed} games are listed, the schedule has ${all}`);
+        if (await pg.locator('.periodbar').isVisible()) fail(`${at}: the period selector is shown over an adjustments page`);
+        await wide('the corrections page');
+        await pg.locator('.mpj-game.open .mpj-tile[data-cat="g"] .mpj-open').click();
+        await pg.locator('.mpj-tile.editing input').fill('40.25');
+        await pg.locator('.mpj-commit').click();
+        await pg.locator('.mpj-back').click();
+        await pg.locator('.pp-row').first().waitFor({ timeout: 30_000 });
+        const fixed = await outG();
+        if (!(num(fixed) > num(was) + 30)) fail(`${at}: the total did not follow the correction (${was} → ${fixed})`);
+        // a rate of his own, staged while the other side is looked at
+        await pg.getByRole('button', { name: 'Set Player Production Rates', exact: true }).click();
+        await pg.getByLabel(`Production Timeframe for ${nameOf(sk[0])}`).selectOption('last-season');
+        await wide('the rates page');
+        await pg.getByRole('button', { name: 'Incoming Players', exact: true }).click();
+        if ((await pg.locator('.ipa-row').count()) !== 2) fail(`${at}: the incoming skaters are not listed`);
+        await pg.getByRole('button', { name: 'Outgoing Players', exact: true }).click();
+        if ((await pg.getByLabel(`Production Timeframe for ${nameOf(sk[0])}`).inputValue()) !== 'last-season') fail(`${at}: an unsaved rate was lost by switching sides`);
+        await pg.locator('.mpj-back').click();
+        const ask = pg.getByRole('alertdialog');
+        if (!(await ask.innerText()).includes('Your player production rate adjustments have not been saved.')) fail(`${at}: the unsaved question is wrong`);
+        await ask.getByRole('button', { name: 'Save', exact: true }).click();
+        await until((t) => t.playerRates && t.projections, 'the adjustments were not saved');
+        if ((await others()) !== before) fail(`${at}: an adjustment changed something other than the simulated trade`);
+        await pg.reload({ waitUntil: 'domcontentloaded' });
+        await pg.locator('.pp-row').first().waitFor({ timeout: 60_000 });
+        await until((t) => t.playerRates && t.projections, 'the adjustments were not kept after a reload');
+        for (const [name, gone, kept] of [['Reset Player Production Rates', 'playerRates', 'projections'], ['Reset All Stat Adjustments', 'projections', null]]) {
+          await pg.getByRole('button', { name, exact: true }).click();
+          await ask.getByRole('button', { name: 'Reset', exact: true }).click();
+          await until((t) => !t[gone] && (!kept || t[kept]), `${name} cleared the wrong adjustments`);
+        }
+        await pg.waitForFunction((v) => document.querySelector('tbody tr[data-side="out"] td[data-cat="G"]')?.innerText === v, was, { timeout: 30_000 }).catch(() => fail(`${at}: the resets did not bring the original total back`));
+        console.log(`${at} OK: ${was} → ${fixed} → ${was} goals, ${listed} games listed`);
+      }
       // A goalie-only trade has nothing to project.
       await pg.getByRole('button', { name: 'Edit Trade' }).click();
       await pg.locator('.tl-build-grid').waitFor({ timeout: 10_000 });

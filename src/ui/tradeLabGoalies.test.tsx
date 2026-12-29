@@ -102,12 +102,12 @@ describe('Trade Lab player names include goalies (2026-12-20)', () => {
   const names = (c: ParentNode, side: string) => [...c.querySelectorAll(`tbody tr[data-side="${side}"] th.tcs-names .tcs-name`)].map((e) => e.textContent);
   const label = (c: ParentNode, side: string) => c.querySelector(`tbody tr[data-side="${side}"] th.tcs-names .tcs-side`)!.textContent;
 
-  it('a goalie-only, single-player trade names the goalie on each side, labelled given up / received, beside that side’s own statistic', () => {
+  it('a goalie-only, single-player trade names the goalie on each side, labelled Outgoing / Incoming Players, beside that side’s own statistic', () => {
     const { container } = renderSummary([inG], [outG], ['g', 'a'], ['svpct']);
     expect(names(container, 'out')).toEqual(['Out Goalie']);
     expect(names(container, 'in')).toEqual(['In Goalie']);
-    expect(label(container, 'out')).toBe('Giving up');
-    expect(label(container, 'in')).toBe('Receiving');
+    expect(label(container, 'out')).toBe('Outgoing Players');
+    expect(label(container, 'in')).toBe('Incoming Players');
     expect(cells(container, 'tbody tr[data-side="out"] td.tcs-ref')).toEqual(['0.900']);
     expect(cells(container, 'tbody tr[data-side="in"] td.tcs-ref')).toEqual(['0.933']);
     expect(container.querySelectorAll('[data-goalie-note]')).toHaveLength(1);

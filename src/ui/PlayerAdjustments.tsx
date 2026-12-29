@@ -1,8 +1,8 @@
 /**
- * Individual Player Production Rates (owner request 2026-12-24; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Player timeframes"): every skater of the matchup with the production timeframe his projections use,
+ * Individual Player Production Rates of a matchup or, since PP-003, a simulated trade (owner request 2026-12-24; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Player timeframes"): every skater of the matchup with the production timeframe his projections use,
  * the matchup's or one of his own. A page of its own, built on the Player Stat Corrections page (MatchupProjections.tsx, `.mpj`; docs/APPROVED_UI_DESIGN_PATTERNS.md); it replaces the results until Back.
  *
- * Changes are staged here and written only by Save. The reset of every player's timeframe is on the results page (`MatchupResets`). Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
+ * Changes are staged here and written only by Save. The reset of every player's timeframe is on the results page (`AdjustmentResets`). Presentational: MatchupResults.tsx owns the state and every write; manual corrections are never touched.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { RateBasis } from '../domain/productionRate.ts';
@@ -35,7 +35,10 @@ const same = (a: SavedRate | null, b: SavedRate | null) =>
   a === b || (!!a && !!b && a.basis === b.basis && (a.basis !== 'days' || a.customDays === b.customDays) && (a.basis !== 'range' || (a.from === b.from && a.to === b.to)));
 
 export interface PlayerAdjustmentsProps {
-  teams: { side: Side; label: string; players: AdjustedPlayer[] }[];
+  /** The first one is listed first and shown on opening. `card`: the matchup team his Player Card is read for; Trade Lab has none. */
+  teams: { side: Side; label: string; players: AdjustedPlayer[]; card?: 'me' | 'opponent' }[];
+  /** Trade Lab's own words; the Matchup Planner's by default. */
+  scope?: 'matchup' | 'trade';
   /** The matchup's own timeframe: a player's first choice starts from its day count and dates. */
   matchup: SavedRate;
   bases: readonly RateBasis[];
@@ -45,10 +48,10 @@ export interface PlayerAdjustmentsProps {
   leaveGuard?: LeaveGuard;
 }
 
-export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBack, leaveGuard }: PlayerAdjustmentsProps) {
+export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBack, leaveGuard, scope = 'matchup' }: PlayerAdjustmentsProps) {
   const [staged, setStaged] = useState<Record<string, SavedRate | null>>({});
   // The team listed below the switch. Both teams' changes are staged and saved together whichever one is shown.
-  const [shown, setShown] = useState<Side>('in');
+  const [shown, setShown] = useState<Side>(teams[0]!.side);
   const team = teams.find((t) => t.side === shown)!;
   const [asking, setAsking] = useState(false);
   const heading = useRef<HTMLHeadingElement | null>(null);
@@ -93,17 +96,17 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBac
         <h2 id="ipa-title" className="mpj-player" ref={heading} tabIndex={-1}>Individual Player Production Rates</h2>
         <div className="mpj-context">Choose a production rate timeframe to apply to all projected statistics for the selected player.</div>
       </header>
-      <div className="segmented ipa-teams" role="group" aria-label="Team">
+      <div className="segmented ipa-teams" role="group" aria-label={scope === 'trade' ? 'Players' : 'Team'}>
         {teams.map((t) => <button key={t.side} type="button" aria-pressed={t.side === shown} onClick={() => setShown(t.side)}>{t.label}</button>)}
       </div>
       <section className="mpj-game ipa-team" data-side={team.side} aria-label={team.label}>
-        {team.players.length === 0 && <div className="small muted ipa-row">No skaters on this roster.</div>}
+        {team.players.length === 0 && <div className="small muted ipa-row">{scope === 'trade' ? 'No skaters on this side of the trade.' : 'No skaters on this roster.'}</div>}
         {team.players.map((p) => {
           const own = rateOf(team.side, p);
           return (
             <div key={keyOf(team.side, p.id)} className="ipa-row" role="group" aria-label={p.name} data-player={p.id}>
-              <span className="ipa-name"><PlayerName nhlId={p.nhlId} name={p.name} team={team.side === 'in' ? 'me' : 'opponent'} readOnly /></span>
-              <PlayerRateControl name={p.name} own={own} rate={own && infoOf(own)} matchup={matchup} bases={bases} onChange={(next) => setStaged((s) => ({ ...s, [keyOf(team.side, p.id)]: next }))} />
+              <span className="ipa-name"><PlayerName nhlId={p.nhlId} name={p.name} {...(team.card ? { team: team.card } : {})} readOnly /></span>
+              <PlayerRateControl name={p.name} own={own} rate={own && infoOf(own)} matchup={matchup} defaultLabel={scope === 'trade' ? 'Trade default' : 'Matchup default'} bases={bases} onChange={(next) => setStaged((s) => ({ ...s, [keyOf(team.side, p.id)]: next }))} />
             </div>
           );
         })}

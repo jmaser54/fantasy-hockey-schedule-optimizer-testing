@@ -40,6 +40,7 @@ const OMITTED_WHEN_BLANK: Record<string, readonly string[]> = {
   ops: ['createdEntry'],
   generated: ['userSet'],
   sim: ['opponentName'],
+  tradeSim: ['rate', 'playerRates', 'projections'],
   playerRates: ['me', 'opponent'],
   items: ['createdAt', 'rate'], // saved scenarios
   rate: ['from', 'to'],

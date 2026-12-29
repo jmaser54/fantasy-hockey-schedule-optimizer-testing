@@ -1,16 +1,26 @@
 import { PlayerName } from './PlayerCard.tsx';
 import { isLeagueComplete } from '../domain/league.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatRange } from '../domain/dates.ts';
+import { projectedGames, projectionWrites, withChanges } from '../domain/matchupScore.ts';
 import { optimizeDates } from '../domain/optimizer.ts';
 import { describeIssue, describeTradeCapacity, describeTradeIssue, newOrWorseIssues, toLineupPlayers, tradeCapacity, validateRoster } from '../domain/roster.ts';
 import { overLimit } from '../domain/rosterResolve.ts';
 import type { Player } from '../domain/types.ts';
+import { teamOnDate } from '../domain/schedule.ts';
+import { isScoringComplete } from '../domain/scoring.ts';
+import type { Game, ISODate } from '../domain/types.ts';
 import { proposedRoster } from '../state/appState.ts';
-import { sameTradeInputs } from '../state/simSnapshot.ts';
+import { hasProjectionEdits } from '../state/projectionEdits.ts';
+import { sameTradeInputs, type TradeSim } from '../state/simSnapshot.ts';
+import { AdjustmentResets } from './AdjustmentControls.tsx';
 import { useApp } from './context.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
-import { CategorySummary, ProjectedProduction, TradeSummary, useTradeEntries, type RateChoice } from './TradeImpact.tsx';
+import { MatchupProjections } from './MatchupProjections.tsx';
+import { PlayerAdjustments, type AdjustedPlayer } from './PlayerAdjustments.tsx';
+import { CategorySummary, ProjectedProduction, SIDE_LABEL, TradeSummary, useTradeEntries, type RateChoice, type TradeEntry } from './TradeImpact.tsx';
+import type { LeaveGuard } from './useLeaveGuard.ts';
 
 /**
  * Before/after comparison of games that fit optimal lineups. Both sides use the
@@ -18,7 +28,7 @@ import { CategorySummary, ProjectedProduction, TradeSummary, useTradeEntries, ty
  * "Current" is always the saved roster. Tested moves change it only through
  * "Update Roster", after the user confirms the listed changes.
  */
-export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
+export function TradesView({ onGoRoster, leaveGuard }: { onGoRoster: () => void; /** The app's check before leaving a page with unsaved changes. */ leaveGuard?: LeaveGuard }) {
   const { state, dispatch, resolve, data, windows, selected, summarizeWindow, openSettings, period } = useApp();
   const scenario = state.scenario;
   const sim = state.tradeSim;
@@ -26,7 +36,13 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   // trade (2026-12-10): the results are a saved snapshot (`state.tradeSim`) that editing the trade does not touch; only "Simulate Trade" replaces it.
   const [view, setView] = useState<'build' | 'results'>(() => (sim ? 'results' : 'build'));
   // The production basis (Season / Last Season / Custom): null until chosen (the default depends on the season) and the Custom day count, kept while the basis changes.
-  const [rateChoice, setRateChoice] = useState<RateChoice>({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
+  // A choice made on the results is saved with the simulated trade (PP-003), like the players' own timeframes that inherit it.
+  const [visitChoice, setVisitChoice] = useState<RateChoice | undefined>();
+  const rateChoice: RateChoice = sim?.rate ?? visitChoice ?? { basis: null, customDays: CUSTOM_DAYS_DEFAULT };
+  const setRateChoice = (rate: RateChoice) => {
+    setVisitChoice(rate);
+    dispatch({ type: 'tradeSetRate', rate });
+  };
   const ready = scenario.adds.length > 0 && scenario.drops.length > 0;
   useEffect(() => {
     if (!sim) setView('build');
@@ -116,11 +132,15 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   };
 
   const selRow = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
-  const gameDates = (id: string, side: 'in' | 'out') => (side === 'in' ? selRow.after : selRow.before).days.filter((d) => d.players.some((p) => p.playerId === id && p.game)).map((d) => d.date);
+  const scheduleOf = (id: string, side: 'in' | 'out') =>
+    (side === 'in' ? selRow.after : selRow.before).days.flatMap((d) => {
+      const game = d.players.find((p) => p.playerId === id)?.game;
+      return game ? [{ date: d.date, game }] : [];
+    });
 
   // Simulate: the trade as it stands now becomes the saved result, with the period it is shown for.
   const simulate = () => {
-    dispatch({ type: 'tradeSimulate', sim: { roster: state.roster, adds: scenario.adds, drops: scenario.drops, period: period ?? null } });
+    dispatch({ type: 'tradeSimulate', sim: { roster: state.roster, adds: scenario.adds, drops: scenario.drops, period: period ?? null, ...(visitChoice ? { rate: rateChoice } : {}) } });
     setView('results');
   };
   // Update Roster applies the trade in the builder; from the results only while they are that trade (a changed trade is simulated again first).
@@ -152,9 +172,8 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   );
 
   if (results) {
-    return (
-      <div className="stack trade-lab tl-results">
-        <section className="tl-top">
+    const head = (
+      <>
           <div className="tl-top-head">
             <h2>Trade Results</h2>
             <div className="tl-top-actions">
@@ -174,10 +193,9 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
           )}
           {savedNotice}
           {issues}
-          <ResultsBody scenario={trade} gameDates={gameDates} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} />
-        </section>
-      </div>
+      </>
     );
+    return <TradeResults head={head} sim={sim} scheduleOf={scheduleOf} rateChoice={rateChoice} setRateChoice={setRateChoice} selected={selected} rows={rows} leaveGuard={leaveGuard} />;
   }
 
   const nSel = scenario.drops.length, nAdd = scenario.adds.length;
@@ -268,23 +286,113 @@ export function TradesView({ onGoRoster }: { onGoRoster: () => void }) {
   );
 }
 
-/** The results: who is traded, the games in the lineup, then projected production. */
-function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected, rows }: {
-  scenario: { adds: string[]; drops: string[] };
-  gameDates: (id: string, side: 'in' | 'out') => string[];
+/**
+ * The results: who is traded, the games in the lineup, then projected production. The two pages for player adjustments (PP-003: a timeframe of his own, and corrections of single games) replace
+ * them until Back. Both belong to the simulated trade (`state.tradeSim`) and to nothing else.
+ */
+function TradeResults({ head, sim, scheduleOf, rateChoice, setRateChoice, selected, rows, leaveGuard }: {
+  /** The title row and the notices. */
+  head: ReactNode;
+  sim: TradeSim;
+  scheduleOf: (id: string, side: 'in' | 'out') => { date: ISODate; game: Game }[];
+  leaveGuard: LeaveGuard | undefined;
   rateChoice: RateChoice;
   setRateChoice: (c: RateChoice) => void;
-  selected: { id: string; name: string; end: string };
+  selected: { id: string; name: string; start: string; end: string };
   rows: { w: { id: string; name: string }; before: { usable: number }; after: { usable: number } }[];
 }) {
-  const { ins, outs, rater, rate, periodOver } = useTradeEntries(scenario.adds, scenario.drops, gameDates, rateChoice, selected.end);
+  const { state, dispatch, resolve } = useApp();
+  const { ins, outs, rater, rate, periodOver, games, score, infoOf } = useTradeEntries(sim.adds, sim.drops, scheduleOf, rateChoice, selected.end, sim);
+  const skaters = [...outs, ...ins].filter((e) => e.impact);
+  const canAdjust = skaters.length > 0 && isScoringComplete(state.scoring) && !(rater.ready && !rater.file);
+
+  const [page, setPage] = useState<{ scrollY: number; edit?: { id: string; side: 'in' | 'out' } } | null>(null);
+  const editing = page?.edit && skaters.some((e) => e.id === page.edit!.id) ? page.edit : undefined;
+  const open = !!page && canAdjust && (!page.edit || !!editing);
+  // Back puts the page where it was, on the control that was used.
+  const from = useRef<typeof page>(null);
+  const rates = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (page && !open) setPage(null); // the trade is no longer the one it was opened for
+  }, [page, open]);
+  useEffect(() => {
+    const was = from.current;
+    if (page || !was) return;
+    from.current = null;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = was.scrollY;
+    const pencil = was.edit && [...document.querySelectorAll<HTMLElement>('.trade-summary [data-projections]')].find((e) => e.dataset.projections === was.edit!.id);
+    (pencil ?? rates.current)?.focus({ preventScroll: true });
+  }, [page]);
+  const back = () => {
+    from.current = page;
+    setPage(null);
+  };
+
+  if (open && !editing) {
+    const side = (kind: 'out' | 'in', list: TradeEntry[]) => ({
+      side: kind, label: SIDE_LABEL[kind],
+      players: list.flatMap((e): AdjustedPlayer[] => (e.impact ? [{ id: e.id, nhlId: resolve(e.id)?.nhlId, name: e.name, saved: sim.playerRates?.[e.id] }] : [])),
+    });
+    return (
+      <div className="stack tl-adjusting">
+        <PlayerAdjustments
+          scope="trade"
+          teams={[side('out', outs), side('in', ins)]}
+          matchup={{ ...rateChoice, basis: rate.basis }}
+          bases={rate.bases}
+          infoOf={infoOf}
+          onSave={(changes) => {
+            for (const c of changes) dispatch({ type: 'tradeSetPlayerRate', playerId: c.id, rate: c.rate });
+          }}
+          onBack={back}
+          leaveGuard={leaveGuard}
+        />
+      </div>
+    );
+  }
+  if (open && editing) {
+    const { id, side } = editing;
+    const pl = resolve(id);
+    const his = games.get(id) ?? [];
+    const edits = sim.projections?.[id];
+    return (
+      <div className="stack tl-adjusting">
+        <MatchupProjections
+          key={id}
+          scope="trade"
+          player={pl?.name ?? id}
+          context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${SIDE_LABEL[side]}`}
+          scenario={`${selected.name} · ${formatRange(selected.start, selected.end)}`}
+          games={rater.ready && rate.ready ? projectedGames(score, id, his) : null}
+          preview={(changes) => projectedGames(withChanges(score, id, changes), id, his)}
+          opponentOf={(g) => (pl && teamOnDate(pl, g.date) === g.game.away ? `@ ${g.game.home}` : `vs ${g.game.away}`)}
+          onSave={(changes) => {
+            for (const [gameId, values] of Object.entries(changes)) for (const w of projectionWrites(score, id, gameId, values)) dispatch({ type: 'tradeSetProjection', playerId: id, gameId, ...w });
+          }}
+          onReset={edits && hasProjectionEdits({ [id]: edits }) ? () => dispatch({ type: 'tradeResetProjections', playerId: id }) : null}
+          onBack={back}
+          leaveGuard={leaveGuard}
+        />
+      </div>
+    );
+  }
+
   const cur = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
   const diff = cur.after.usable - cur.before.usable;
   return (
-    <>
-      <TradeSummary ins={ins} outs={outs} />
+    <div className="stack trade-lab tl-results">
+    <section className="tl-top">
+      {head}
+      <TradeSummary ins={ins} outs={outs} {...(canAdjust ? { onEdit: (id, side) => setPage({ scrollY: window.scrollY, edit: { id, side } }) } : {})} />
+      {canAdjust && (
+        <AdjustmentResets
+          scope="trade"
+          onRates={sim.playerRates ? () => dispatch({ type: 'tradeResetPlayerRates' }) : null}
+          onStats={hasProjectionEdits(sim.projections) ? () => dispatch({ type: 'tradeResetProjections' }) : null}
+        />
+      )}
 
-      <CategorySummary ins={ins} outs={outs} rater={rater} rate={rate} onBasis={(basis: RateBasis) => setRateChoice({ ...rateChoice, basis })} onCustomDays={(customDays: number) => setRateChoice({ ...rateChoice, customDays })} onRange={(from: string, to: string) => setRateChoice({ ...rateChoice, from, to })} periodOver={periodOver} />
+      <CategorySummary action={canAdjust && <button ref={rates} type="button" className="btn mp-adjust mp-soft" onClick={() => setPage({ scrollY: window.scrollY })}>Set Player Production Rates</button>} ins={ins} outs={outs} rater={rater} rate={rate} onBasis={(basis: RateBasis) => setRateChoice({ ...rateChoice, basis })} onCustomDays={(customDays: number) => setRateChoice({ ...rateChoice, customDays })} onRange={(from: string, to: string) => setRateChoice({ ...rateChoice, from, to })} periodOver={periodOver} />
 
       <section className="tl-card tl-lineup">
         <div className="tl-card-head">
@@ -335,6 +443,7 @@ function ResultsBody({ scenario, gameDates, rateChoice, setRateChoice, selected,
       </section>
 
       <ProjectedProduction ins={ins} outs={outs} rater={rater} rate={rate} periodName={selected.name} periodOver={periodOver} />
-    </>
+    </section>
+    </div>
   );
 }

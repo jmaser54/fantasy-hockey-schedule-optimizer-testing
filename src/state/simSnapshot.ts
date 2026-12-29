@@ -8,6 +8,8 @@
  */
 import { isValidISODate } from '../domain/dates.ts';
 import type { ISODate, RosterEntry } from '../domain/types.ts';
+import type { SavedRate } from './matchupScenarios.ts';
+import { loadProjectionEdits, type ProjectionEdits } from './projectionEdits.ts';
 
 /** A period as the period bar had it: the mode and round to put back, and the dates and name to show or to fall back on. */
 export interface SavedPeriod {
@@ -41,17 +43,39 @@ export interface TradeSim {
   adds: string[];
   drops: string[];
   period: SavedPeriod | null;
+  /** The trade's own adjustments (PP-003, 2026-12-28), read nowhere outside Trade Lab. They are not inputs of the simulation, so changing one never marks the results as changed. `rate`: the timeframe of the whole trade, once chosen. */
+  rate?: SavedRate;
+  /** player id → a timeframe of his own, for all his projected statistics; no record: the trade's. */
+  playerRates?: Record<string, SavedRate>;
+  /** Manual values by player, NHL game and category, on top of whatever rate applies (projectionEdits.ts). */
+  projections?: ProjectionEdits;
+}
+
+/** A newly simulated trade with the adjustments of the previous one: the timeframe, and those of every player who is still in the trade. */
+export function keepTradeAdjustments(sim: TradeSim, before: TradeSim | null): TradeSim {
+  if (!before) return sim;
+  const still = new Set([...sim.adds, ...sim.drops]);
+  const kept = <T>(all: Record<string, T> | undefined): Record<string, T> | undefined => {
+    const list = Object.entries(all ?? {}).filter(([id]) => still.has(id));
+    return list.length ? Object.fromEntries(list) : undefined;
+  };
+  const playerRates = kept(before.playerRates);
+  const projections = kept(before.projections);
+  return { ...(before.rate ? { rate: before.rate } : {}), ...(playerRates ? { playerRates } : {}), ...(projections ? { projections } : {}), ...sim };
 }
 
 const strs = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
 
-export function loadTradeSim(v: unknown, loadRoster: (v: unknown) => RosterEntry[] | undefined): TradeSim | null {
+export function loadTradeSim(v: unknown, loadRoster: (v: unknown) => RosterEntry[] | undefined, loadRate: (v: unknown) => SavedRate | undefined): TradeSim | null {
   if (!isObj(v)) return null;
   const roster = loadRoster(v.roster);
   const adds = strs(v.adds);
   const drops = strs(v.drops);
   if (!roster || adds.length === 0 || drops.length === 0) return null;
-  return { roster, adds, drops, period: loadSavedPeriod(v.period) };
+  const rate = loadRate(v.rate);
+  const own = isObj(v.playerRates) ? Object.entries(v.playerRates).flatMap(([id, x]): [string, SavedRate][] => { const r = loadRate(x); return id && r && r.basis !== null ? [[id, r]] : []; }) : [];
+  const projections = loadProjectionEdits(v.projections);
+  return { roster, adds, drops, period: loadSavedPeriod(v.period), ...(rate ? { rate } : {}), ...(own.length ? { playerRates: Object.fromEntries(own) } : {}), ...(projections ? { projections } : {}) };
 }
 
 const sorted = (a: readonly string[]) => [...a].sort();

@@ -363,7 +363,7 @@ export function App() {
             {!about && tab === 'roster' && <div style={{ display: guided.guidedId ? 'none' : 'contents' }}><TeamsView onGoLineup={() => go('lineup')} /></div>}
             {!about && tab === 'league-settings' && <LeagueSettingsPage leaveGuard={leaveGuard} />}
             {!about && tab === 'lineup' && <LineupView onGoRoster={() => go('roster')} />}
-            {!about && tab === 'trades' && <TradesView onGoRoster={() => go('roster')} />}
+            {!about && tab === 'trades' && <TradesView leaveGuard={leaveGuard} onGoRoster={() => go('roster')} />}
             {!about && tab === 'matchup' && <MatchupView onGoSettings={() => go('league-settings')} rateChoice={mpRate} onRateChoice={setMpRate} leaveGuard={leaveGuard} />}
             {/* One element for both destinations, so the shared state survives switching between them. */}
             {!about && isEvaluatorTab(tab) && <EvaluatorView page="rankings" onGoRoster={() => go('roster')} />}

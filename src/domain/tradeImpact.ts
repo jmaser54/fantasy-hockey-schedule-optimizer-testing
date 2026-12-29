@@ -48,6 +48,8 @@ export interface ImpactPlayer {
   periodGames?: number;
   /** The player's production in the selected rate window; undefined when he played no game in it (or has no row). */
   rate?: Sample;
+  /** The values of his remaining games that the user's corrections change, for a category (PP-003); none: every game keeps the rate. */
+  edited?: (category: string) => readonly number[];
 }
 
 // ----- remaining games -----
@@ -151,6 +153,8 @@ export interface PlayerLine {
   games: number;
   /** rate x games; null when the rate is unavailable, and always null for ATOI (an average has no total). */
   value: N;
+  /** His corrected games: how many, and the sum of their values. The other games keep the rate. For ATOI `rate` is then already the average over all of his games. */
+  edited?: { games: number; sum: number };
 }
 export interface ProjectedRow {
   id: string;
@@ -176,6 +180,14 @@ export interface ProjectedImpact {
 
 const line = (d: CatDef, p: ImpactPlayer): PlayerLine => {
   const rate = perGameValue(d.id, p.rate, p.defenseman);
+  const own = p.edited?.(d.id) ?? [];
+  if (own.length > 0) {
+    // Corrected games count their own values and the rest keep the rate; without a rate, only a player whose every game is corrected has a value.
+    const edited = { games: own.length, sum: own.reduce((t, v) => t + v, 0) };
+    const rest = p.scheduled - edited.games;
+    const value = rest === 0 ? edited.sum : rate === null ? null : rate * rest + edited.sum;
+    return { id: p.id, name: p.name, games: p.scheduled, edited, ...(d.kind === 'average' ? { rate: value === null ? null : value / p.scheduled, value: null } : { rate, value }) };
+  }
   return { id: p.id, name: p.name, rate, games: p.scheduled, value: d.kind === 'average' || rate === null ? null : rate * p.scheduled };
 };
 /** A side's total: the sum of its players' own values, null if any player's is unavailable; nobody on the side is 0. */

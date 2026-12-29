@@ -199,6 +199,8 @@ function DerivedTile({ stat: { id, original, value } }: { stat: ProjectedStat })
 const SPOT = { lineup: null, bench: 'Bench', ir: 'IR' } as const;
 
 export interface MatchupProjectionsProps {
+  /** Trade Lab's own words (PP-003); the Matchup Planner's by default. */
+  scope?: 'matchup' | 'trade';
   player: string;
   /** Where he plays and for which side: "C, EDM · You vs Rivals". */
   context: string;
@@ -217,7 +219,7 @@ export interface MatchupProjectionsProps {
   leaveGuard?: LeaveGuard;
 }
 
-export function MatchupProjections({ player, context, scenario, games: saved, preview, opponentOf, onSave, onReset, onBack, leaveGuard }: MatchupProjectionsProps) {
+export function MatchupProjections({ scope = 'matchup', player, context, scenario, games: saved, preview, opponentOf, onSave, onReset, onBack, leaveGuard }: MatchupProjectionsProps) {
   const [staged, setStaged] = useState<Staged>({});
   /** The one open editor. */
   const [editing, setEditing] = useState<string | null>(null);
@@ -307,7 +309,7 @@ export function MatchupProjections({ player, context, scenario, games: saved, pr
         </button>
       </div>
       <header className="mpj-head">
-        <h2 id="mpj-title" ref={heading} tabIndex={-1}>Matchup Projections</h2>
+        <h2 id="mpj-title" ref={heading} tabIndex={-1}>{scope === 'trade' ? 'Trade Projections' : 'Matchup Projections'}</h2>
         <div className="mpj-player">{player}</div>
         <div className="mpj-context">{context}</div>
         <div className="mpj-context">{scenario}</div>
@@ -322,7 +324,7 @@ export function MatchupProjections({ player, context, scenario, games: saved, pr
       {now === null ? (
         <div className="small muted" role="status">Loading player statistics…</div>
       ) : now.games.length === 0 ? (
-        <div className="small muted">No projected games in this matchup.</div>
+        <div className="small muted">No projected games in this {scope}.</div>
       ) : (
         now.games.map((g, i) => {
           const open = toggled[g.game.id] ?? i === 0;
@@ -367,7 +369,7 @@ export function MatchupProjections({ player, context, scenario, games: saved, pr
       {asking === 'reset' && (
         <ConfirmDialog
           title={`Reset ${player}’s Stat Adjustments?`}
-          message={`All manual stat changes for ${player} in this matchup will be cleared.`}
+          message={`All manual stat changes for ${player} in this ${scope} will be cleared.`}
           actions={[
             { label: 'Cancel', run: () => { setAsking(null); resetBtn.current?.focus({ preventScroll: true }); } },
             {

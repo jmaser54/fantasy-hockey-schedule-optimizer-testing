@@ -23,7 +23,7 @@ import { buildTeamModel } from './matchupScope.ts';
 import { MatchupProjections } from './MatchupProjections.tsx';
 import { CategoryTable, ProductionControls, type RateChoice, type ReferenceColumn } from './TradeImpact.tsx';
 import { useGameLogs } from './gameLogs.ts';
-import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { AdjustmentResets, EditButton } from './AdjustmentControls.tsx';
 import { PlayerAdjustments, type AdjustedPlayer } from './PlayerAdjustments.tsx';
 import type { LeaveGuard } from './useLeaveGuard.ts';
 import { usePlayerRates, useRateInfo } from './useRateInfo.ts';
@@ -180,8 +180,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
         <PlayerAdjustments
           key={adjusting.owner}
           teams={[
-            { side: 'in', label: myName, players: skaters('me', rosters.in.players, meDays) },
-            { side: 'out', label: oppName, players: skaters('opponent', rosters.out.players, oppDays) },
+            { side: 'in', label: myName, card: 'me', players: skaters('me', rosters.in.players, meDays) },
+            { side: 'out', label: oppName, card: 'opponent', players: skaters('opponent', rosters.out.players, oppDays) },
           ]}
           matchup={{ ...choice, basis: rate.basis }}
           bases={rate.bases}
@@ -244,7 +244,8 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <button className="btn small primary" disabled={!canSimulate} onClick={onSimulateAgain}>Simulate Again</button>
           </div>
         )}
-        <MatchupResets
+        <AdjustmentResets
+          scope="matchup"
           onRates={owner && own ? () => dispatch({ type: 'matchupResetPlayerRates', owner }) : null}
           onStats={owner && hasProjectionEdits(edits) ? () => dispatch({ type: 'matchupResetProjections', owner }) : null}
         />
@@ -369,53 +370,6 @@ function goalieCalc(g: Scoreboard['goalies'][number], line: GoalieLine, basis: '
   if (g.id === 'gaa') return { text: parts.den > 0 ? `${n(s.ga!)} goals against × 3,600 ÷ ${n(parts.den)} s on ice = ${(parts.num / parts.den).toFixed(2)}` : 'No time on ice', muted: parts.den === 0 };
   if (g.unit === 'total') return { text: `${g.title}: ${n(parts.num)}`, muted: false }; // an actual accumulated count: the sum, not a rate
   return { text: parts.den > 0 ? `${g.title}: ${n(parts.num)} ÷ ${n(parts.den)} GP = ${goalieText(g, parts.num / parts.den)} per game` : 'No games played', muted: parts.den === 0 };
-}
-
-/** The pencil at the far right of a skater's row: the only way into his projected games (Player Stat Corrections, PP-001). */
-function EditButton({ id, name, onEdit }: { id: string; name: string; onEdit: () => void }) {
-  const label = `Edit Projections for ${name}`;
-  return (
-    <span className="mp-tools">
-      <button type="button" className="mp-open" data-projections={id} aria-label={label} title={label} onClick={onEdit}>
-        <svg viewBox="2.5 2.5 19 19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 013 0l.5.5a2.1 2.1 0 010 3L8.5 19 4 20zM14 6.5l3.5 3.5" /></svg>
-      </button>
-    </span>
-  );
-}
-
-/**
- * The two resets of the whole matchup, both teams, in one row above the production rate (owner 2026-12-26). Independent: one clears every player's own timeframe, the other every manual stat adjustment,
- * and neither touches anything else. Each asks first; a handler is null while there is nothing to reset. One player's own adjustments are reset on his page.
- */
-function MatchupResets({ onRates, onStats }: { onRates: (() => void) | null; onStats: (() => void) | null }) {
-  const [asking, setAsking] = useState<'rates' | 'stats' | null>(null);
-  const row = useRef<HTMLDivElement | null>(null);
-  const buttons = { rates: useRef<HTMLButtonElement | null>(null), stats: useRef<HTMLButtonElement | null>(null) };
-  const ask = asking && {
-    rates: { title: 'Reset Player Production Rates?', message: 'All individual player production rates will be reset to the overall Matchup production rate.', run: onRates },
-    stats: { title: 'Reset All Manual Stat Adjustments?', message: 'All manual stat changes in this matchup will be cleared.', run: onStats },
-  }[asking];
-  const close = (to: HTMLElement | null) => {
-    setAsking(null);
-    to?.focus({ preventScroll: true });
-  };
-  // On a phone each label breaks before its last two words (`.mp-resets span`), so both stay readable side by side.
-  return (
-    <div ref={row} className="mp-resets" role="group" aria-label="Reset Matchup Adjustments" tabIndex={-1}>
-      <button ref={buttons.rates} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onRates} title={onRates ? undefined : 'Every player uses the matchup default'} onClick={() => setAsking('rates')}>Reset Player <span>Production Rates</span></button>
-      <button ref={buttons.stats} type="button" className="btn small mp-soft" aria-haspopup="dialog" disabled={!onStats} title={onStats ? undefined : 'No manual stat adjustments in this matchup'} onClick={() => setAsking('stats')}>Reset All <span>Stat Adjustments</span></button>
-      {ask && (
-        <ConfirmDialog
-          title={ask.title}
-          message={ask.message}
-          actions={[
-            { label: 'Cancel', run: () => close(buttons[asking].current) },
-            { label: 'Reset', look: 'danger', run: () => { ask.run?.(); close(row.current); } }, // the button is off once nothing is left to reset
-          ]}
-        />
-      )}
-    </div>
-  );
 }
 
 /**

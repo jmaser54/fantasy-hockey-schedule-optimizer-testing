@@ -10,7 +10,6 @@ import { windowIssueText } from '../domain/statWindow.ts';
 import type { SavedRate } from '../state/matchupScenarios.ts';
 import { DaysInput, type RateInfo } from './TradeImpact.tsx';
 
-const DEFAULT_LABEL = 'Matchup default';
 /** Any dates that cannot be used (owner's wording, 2026-12-25; here only, the other pages keep `windowIssueText`). */
 const BAD_RANGE = 'Date range is invalid';
 
@@ -33,7 +32,7 @@ function DatePart({ label, value, max, invalid, describedBy, empty, onChange }: 
   );
 }
 
-export function PlayerRateControl({ name, own, rate, matchup, bases, onChange }: {
+export function PlayerRateControl({ name, own, rate, matchup, defaultLabel, bases, onChange }: {
   name: string;
   /** His own timeframe, or null while he inherits the matchup's. */
   own: SavedRate | null;
@@ -41,6 +40,8 @@ export function PlayerRateControl({ name, own, rate, matchup, bases, onChange }:
   rate: RateInfo | null;
   /** The matchup's own timeframe: a first choice starts from its day count and dates. */
   matchup: SavedRate;
+  /** The option that inherits it: "Matchup default", "Trade default". */
+  defaultLabel: string;
   bases: readonly RateBasis[];
   onChange: (next: SavedRate | null) => void;
 }) {
@@ -51,7 +52,7 @@ export function PlayerRateControl({ name, own, rate, matchup, bases, onChange }:
   return (
     <div className={`ipa-rate${basis ? ' own' : ''}${issue ? ' bad' : ''}`} data-basis={basis ?? 'default'}>
       <select aria-label={`Production Timeframe for ${name}`} value={basis ?? ''} onChange={(e) => onChange(e.target.value ? { ...(own ?? matchup), basis: e.target.value as RateBasis } : null)}>
-        <option value="">{DEFAULT_LABEL}</option>
+        <option value="">{defaultLabel}</option>
         {RATE_BASES.filter((b) => bases.includes(b.id)).map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
       </select>
       <span className="ipa-rate-text">
@@ -68,7 +69,7 @@ export function PlayerRateControl({ name, own, rate, matchup, bases, onChange }:
             <DatePart label="Custom Range: to date" empty="To" value={rate!.to} {...date} onChange={(to) => onChange({ ...own!, from: rate!.from, to })} />
           </>
         ) : (
-          <span aria-hidden="true">{basis ? RATE_BASES.find((b) => b.id === basis)!.label : DEFAULT_LABEL}</span>
+          <span aria-hidden="true">{basis ? RATE_BASES.find((b) => b.id === basis)!.label : defaultLabel}</span>
         )}
       </span>
       <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg>

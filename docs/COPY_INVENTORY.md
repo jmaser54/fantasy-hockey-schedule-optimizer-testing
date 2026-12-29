@@ -384,6 +384,12 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | text | Search for players | · | OK |  |
 | text | Tap players on your roster | · | OK |  |
 | text | Add and drop at least one player to simulate a trade. | · | OK |  |
+| heading | Outgoing Players / Incoming Players | Results: summary, tables, player pages | OK (owner, exact, 2026-12-28) |  |
+| button | Set Player Production Rates | matchup | OK |  |
+| button | Reset Player Production Rates | matchup | OK |  |
+| button | Reset All Stat Adjustments | matchup | OK |  |
+| heading | Trade Projections | · | OK (Matchup Projections on matchup) |  |
+| option | Trade default | · | As approved (Matchup default on matchup) |  |
 
 ### Teams › My Team
 

@@ -4,19 +4,23 @@ import {
   availableBases, effectiveBasis, goalieSampleFor, parseCustomDays, rateSampleFor, rateSelectionOf, RATE_BASES, seasonAvailable, CUSTOM_DAYS_MAX, CUSTOM_DAYS_MIN,
   type GoalieSample, type RateBasis,
 } from '../domain/productionRate.ts';
-import { goalieColumnsFor, type GoalieLine } from '../domain/matchupScore.ts';
+import { gameEdit, goalieColumnsFor, type GoalieLine, type RosterGame, type TeamScoreInput } from '../domain/matchupScore.ts';
 import { isScoringComplete } from '../domain/scoring.ts';
 import { resolveStatWindow, windowIssueText, type ResolvedWindow } from '../domain/statWindow.ts';
 import {
   categorySummary, formatDelta, formatValue, projectedImpact, remainingFrom, remainingGameDates,
-  type CategorySummary, type ImpactPlayer, type PlayerLine, type ProjectedRow,
+  type CategorySummary, type ImpactPlayer, type PlayerLine, type ProjectedRow, type Sample,
 } from '../domain/tradeImpact.ts';
-import type { Player } from '../domain/types.ts';
+import type { Game, ISODate, Player } from '../domain/types.ts';
+import { projectionEdit } from '../state/projectionEdits.ts';
+import type { TradeSim } from '../state/simSnapshot.ts';
+import { EditButton } from './AdjustmentControls.tsx';
 import { PosBadges } from './common.tsx';
 import { useApp } from './context.ts';
 import { goalieReferenceColumns, GOALIE_MISSING_NOTE, GOALIE_NOTE_TRADE } from './goalieReference.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { usePlayerRater } from './usePlayerRater.ts';
+import { usePlayerRates } from './useRateInfo.ts';
 import { useRateSources } from './useRateSources.ts';
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -32,6 +36,8 @@ export interface TradeEntry {
   positions: Player['positions'];
   onIr: boolean;
   impact?: ImpactPlayer;
+  /** He has a production timeframe of his own. */
+  ownRate?: boolean;
   goalie?: { sample: GoalieSample | undefined };
 }
 
@@ -71,9 +77,10 @@ export interface RateInfo {
 /**
  * The players of the tested trade with their remaining scheduled games in the selected period (NHL schedule only: the user's lineup capacity plays no part) and their
  * production rate under the selected production basis (productionRate.ts; the same read for every player of both sides). Games already played never count (`remainingFrom`),
- * so the games that built a rate are never projected again.
+ * so the games that built a rate are never projected again. The simulated trade's own adjustments (PP-003: `adjust`) apply on top: a skater's own timeframe in place of the trade's, then his
+ * manual values for single games. Every remaining game counts, never lineup slots.
  */
-export function useTradeEntries(incoming: string[], outgoing: string[], gameDates: (id: string, side: 'in' | 'out') => string[], choice: RateChoice, periodEnd: string) {
+export function useTradeEntries(incoming: string[], outgoing: string[], scheduleOf: (id: string, side: 'in' | 'out') => { date: ISODate; game: Game }[], choice: RateChoice, periodEnd: string, adjust: Pick<TradeSim, 'playerRates' | 'projections'>) {
   const { resolve, state } = useApp();
   const rater = usePlayerRater();
   const from = remainingFrom(easternToday(), rater.file?.gamesThrough);
@@ -86,19 +93,38 @@ export function useTradeEntries(incoming: string[], outgoing: string[], gameDate
   });
   const sel = rateSelectionOf(choice, basis, rater.file?.gamesThrough);
   const { ready, sources, lastSeason } = useRateSources(sel, rater.file, nhlIds);
+  const ownOf = (id: string) => (adjust.playerRates && Object.hasOwn(adjust.playerRates, id) ? adjust.playerRates[id] : undefined);
+  const own = usePlayerRates([...incoming, ...outgoing].flatMap((id) => (ownOf(id) ? [{ nhlId: resolve(id)?.nhlId, choice: ownOf(id)! }] : [])), rater.file, rater.ready);
+  const isDefenseman = (id: string) => rater.file?.skaters[`nhl-${resolve(id)?.nhlId}`]?.pos === 'D';
+  // `lineup` says only that a game counts: every game of the trade does. What the Player Stat Corrections page and the corrected games are calculated from, by the Matchup Planner's own functions; no lineup is involved, so there are no days.
+  const games = new Map<string, RosterGame[]>();
+  const edits = adjust.projections;
+  const score: TeamScoreInput = {
+    days: [], logs: new Map(), goalieRates: new Map(), rates: new Map(), isDefenseman, isGoalie: () => false, scored: state.scoring.skater,
+    ...(edits ? { edited: (id: string, gameId: string, category: string) => projectionEdit(edits, id, gameId, category) } : {}),
+  };
+  const rates = score.rates as Map<string, Sample | undefined>;
   const entries = (ids: string[], side: 'in' | 'out'): TradeEntry[] =>
     ids.flatMap((id): TradeEntry[] => {
       const p = resolve(id);
       if (!p) return [];
-      const onIr = side === 'out' && state.roster.find((e) => e.playerId === id)?.onIr === true;
+      // His fantasy IR spot: on the user's roster, or on the saved Opponent Team he comes from.
+      const onIr = (side === 'out' ? state.roster : state.opponents.flatMap((t) => t.roster)).some((e) => e.playerId === id && e.onIr);
       if (p.positions.includes('G')) return [{ id, name: p.name, positions: p.positions, onIr, goalie: { sample: goalieSampleFor(sel, sources, p.nhlId) } }];
-      const all = gameDates(id, side);
-      const defenseman = p.nhlId !== undefined && rater.file?.skaters[`nhl-${p.nhlId}`]?.pos === 'D';
-      return [{ id, name: p.name, positions: p.positions, onIr, impact: { id, name: p.name, defenseman, scheduled: remainingGameDates(all, from).length, periodGames: all.length, rate: rateSampleFor(sel, sources, p.nhlId) } }];
+      const all = scheduleOf(id, side);
+      const left = new Set(remainingGameDates(all.map((g) => g.date), from));
+      const his: RosterGame[] = all.filter((g) => left.has(g.date)).map((g) => ({ ...g, spot: 'lineup' }));
+      const choiceOfHis = ownOf(id);
+      const sample = choiceOfHis ? own.sampleOf(choiceOfHis, p.nhlId) : rateSampleFor(sel, sources, p.nhlId);
+      games.set(id, his);
+      rates.set(id, sample);
+      const impact: ImpactPlayer = { id, name: p.name, defenseman: isDefenseman(id), scheduled: his.length, periodGames: all.length, rate: sample };
+      if (edits && Object.hasOwn(edits, id)) impact.edited = (category) => his.flatMap((g) => gameEdit(score, id, g.game.id, category) ?? []);
+      return [{ id, name: p.name, positions: p.positions, onIr, ...(choiceOfHis ? { ownRate: true } : {}), impact }];
     });
   const ins = entries(incoming, 'in'), outs = entries(outgoing, 'out');
-  const rate = rateInfoOf(sel, basis, availableBases(seasonData), seasonData, lastSeason, ready, rater.file?.gamesThrough);
-  return { ins, outs, rater, rate, periodOver: from > periodEnd };
+  const rate = rateInfoOf(sel, basis, availableBases(seasonData), seasonData, lastSeason, ready && own.ready, rater.file?.gamesThrough);
+  return { ins, outs, rater, rate, periodOver: from > periodEnd, games, score, infoOf: own.infoOf };
 }
 
 /** "2 of 3 games left"; a goalie has no text at all, his name is the end of his row. */
@@ -114,18 +140,21 @@ function Named({ id, name }: { id: string; name: string }) {
   return <PlayerName nhlId={resolve(id)?.nhlId} name={name} readOnly />;
 }
 
-/** Who goes out and who comes in. */
-export function TradeSummary({ ins, outs }: { ins: TradeEntry[]; outs: TradeEntry[] }) {
-  const side = (label: 'Out' | 'In', list: TradeEntry[]) => (
-    <div className={`ts-side ts-${label.toLowerCase()}`}>
-      <span className="ts-label">{label}</span>
+/** The two sides of a trade or an add/drop, wherever Trade Lab names them (owner 2026-12-28). */
+export const SIDE_LABEL = { out: 'Outgoing Players', in: 'Incoming Players' } as const;
+
+/** Who goes out and who comes in. `onEdit` gives every skater with games to project a pencil to his Player Stat Corrections; a goalie never has one (reference only). */
+export function TradeSummary({ ins, outs, onEdit }: { ins: TradeEntry[]; outs: TradeEntry[]; onEdit?: (id: string, side: 'out' | 'in') => void }) {
+  const side = (kind: 'out' | 'in', list: TradeEntry[]) => (
+    <div className={`ts-side ts-${kind}`} role="group" aria-label={SIDE_LABEL[kind]}>
+      <span className="ts-label">{SIDE_LABEL[kind]}</span>
       {list.map((e) => {
         const g = gamesText(e);
         return (
           <div key={e.id} className="ts-player">
-            <b><Named id={e.id} name={e.name} /></b> <PosBadges positions={e.positions} />
-            {e.onIr && <span className="badge">IR</span>}
+            <b><Named id={e.id} name={e.name} /></b>{e.onIr && <span className="mp-ir" title="IR">[IR]</span>} <PosBadges positions={e.positions} />
             {g && <span className="muted"> — {g}</span>}
+            {onEdit && e.impact && e.impact.scheduled > 0 && <EditButton id={e.id} name={e.name} onEdit={() => onEdit(e.id, kind)} />}
           </div>
         );
       })}
@@ -133,32 +162,35 @@ export function TradeSummary({ ins, outs }: { ins: TradeEntry[]; outs: TradeEntr
   );
   return (
     <div className="trade-summary">
-      {side('Out', outs)}
+      {side('out', outs)}
       <span className="ts-arrow" aria-hidden="true">→</span>
-      {side('In', ins)}
+      {side('in', ins)}
     </div>
   );
 }
 
-/** One player's own calculation: "0.40 × 2 = 0.8". */
+/** One player's own calculation: "0.40 × 2 = 0.8"; corrected games count their own values: "0.40 × 1 + 1.50 = 1.9". */
 function CalcLine({ row, l }: { row: ProjectedRow; l: PlayerLine }) {
   const avg = row.kind === 'average';
+  const none = avg ? l.rate === null : l.value === null;
+  const rest = l.games - (l.edited?.games ?? 0);
+  const parts = [...(rest > 0 && l.rate !== null ? [`${formatValue(row.id, l.rate, 'rate')} × ${rest}`] : []), ...(l.edited ? [formatValue(row.id, l.edited.sum, 'rate')] : [])];
   return (
     <li className="pp-line">
       <span className="pp-name">{l.name}</span>
-      <span className={`pp-calc${l.rate === null ? ' muted' : ''}`}>
-        {l.rate === null ? 'n/a' : avg ? `${formatValue(row.id, l.rate, 'rate')} per game` : `${formatValue(row.id, l.rate, 'rate')} × ${l.games} = ${formatValue(row.id, l.value ?? 0, 'total')}`}
+      <span className={`pp-calc${none ? ' muted' : ''}${l.edited ? ' mp-edited' : ''}`}>
+        {none ? 'n/a' : avg ? `${formatValue(row.id, l.rate!, 'rate')} per game` : l.edited ? `${parts.join(' + ')} = ${formatValue(row.id, l.value!, 'total')}` : `${formatValue(row.id, l.rate!, 'rate')} × ${l.games} = ${formatValue(row.id, l.value!, 'total')}`}
       </span>
     </li>
   );
 }
 
-function Side({ label, total, row, lines }: { label: string; total: number | null; row: ProjectedRow; lines: PlayerLine[] }) {
+function Side({ kind, total, row, lines }: { kind: 'out' | 'in'; total: number | null; row: ProjectedRow; lines: PlayerLine[] }) {
   const avg = row.kind === 'average';
   return (
-    <div className={`pp-side pp-${label.toLowerCase()}`}>
+    <div className={`pp-side pp-${kind}`}>
       <div className="pp-total">
-        <span className="pp-side-label">{label}</span>
+        <span className="pp-side-label">{SIDE_LABEL[kind]}</span>
         {!avg && <b>{total === null ? <span className="muted">n/a</span> : formatValue(row.id, total, 'total')}</b>}
       </div>
       {lines.length > 0 && (
@@ -265,7 +297,9 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
     : rate.basis === 'last-season' ? seasonLabel(rate.lastSeason) || 'not available'
     : rate.basis === 'days' ? `last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}, ${span}; this season’s games only`
     : `${span}; this season’s games only`;
-  const noRateWhere = rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : rate.basis === 'days' ? `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}` : 'that range';
+  const ownRates = [...ins, ...outs].some((e) => e.ownRate);
+  const corrected = projected.rows.some((r) => [...r.outLines, ...r.inLines].some((l) => l.edited));
+  const noRateWhere = ownRates ? 'the selected production-rate period' : rate.basis === 'season' ? 'this season' : rate.basis === 'last-season' ? 'last season' : rate.basis === 'days' ? `the last ${rate.customDays} ${rate.customDays === 1 ? 'day' : 'days'}` : 'that range';
 
   // The results last shown for this trade. While another basis' statistics load they stay on screen (dimmed) instead of collapsing to a one-line message: that collapse shrank the
   // page and made the browser clamp the scroll position, so tapping Last Season or Custom jumped the screen (2026-12-07).
@@ -314,8 +348,8 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
                   <span className="pp-net">{r.kind === 'average' ? <span className="muted small">per game only</span> : d ? <span className={toneClass(d.tone)}>{d.text}</span> : <span className="muted">n/a</span>}</span>
                 </div>
                 <div className="pp-sides">
-                  <Side label="Out" total={r.out} row={r} lines={r.outLines} />
-                  <Side label="In" total={r.incoming} row={r} lines={r.inLines} />
+                  <Side kind="out" total={r.out} row={r} lines={r.outLines} />
+                  <Side kind="in" total={r.incoming} row={r} lines={r.inLines} />
                 </div>
               </div>
             );
@@ -326,7 +360,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
             {projected.noRate.join(', ')} {projected.noRate.length === 1 ? 'has' : 'have'} no games in {noRateWhere}, so {projected.noRate.length === 1 ? 'that player’s' : 'those players’'} rates are unavailable.
           </div>
         )}
-        <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players.</div>
+        <div className="small muted pp-note">Each line is a player’s per-game rate × their own remaining games. A side’s total is the sum of its players.{corrected && ' Games with manual stat adjustments count their own values.'}</div>
       </>
     );
     body = <div className="pp-body">{results}</div>;
@@ -339,7 +373,7 @@ export function ProjectedProduction({ ins, outs, rater, rate, periodName, period
         <h3>Projection Breakdown</h3>
       </div>
       <div className="small muted impact-basis">
-        <b>{baseLabel}</b> rate ({detail}) × games remaining in {periodName}
+        <b>{baseLabel}</b> rate ({detail}) × games remaining in {periodName}{ownRates && '. Players with their own production rate use that rate instead.'}
       </div>
       {body}
     </section>
@@ -441,7 +475,7 @@ export function CategoryTable({ summary, out, incoming, label = 'Projected Produ
  * the user's total under them and the category record. A presentation of `projectedImpact`, the same function with the same players and categories as Projected Production below:
  * it adds no calculation. Shown only when that section shows its results; while another basis loads the last one stays on screen, dimmed.
  */
-export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays, onRange, periodOver }: { ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void; periodOver: boolean }) {
+export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays, onRange, periodOver, action }: { /** Under the timeframe selector and as wide: the way to the players' own timeframes. */ action?: ReactNode; ins: TradeEntry[]; outs: TradeEntry[]; rater: ReturnType<typeof usePlayerRater>; rate: RateInfo; onBasis: (b: RateBasis) => void; onCustomDays: (n: number) => void; onRange: (from: string, to: string) => void; periodOver: boolean }) {
   const { state } = useApp();
   const scoring = state.scoring;
   const inP = useMemo(() => ins.flatMap((e) => (e.impact ? [e.impact] : [])), [ins]);
@@ -464,7 +498,10 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
     <section className="tcs-section">
       <div className="tl-card-head">
         <h3>Projected Production</h3>
-        <ProductionControls rate={rate} onBasis={onBasis} onCustomDays={onCustomDays} onRange={onRange} />
+        <div className="mp-rate">
+          <ProductionControls rate={rate} onBasis={onBasis} onCustomDays={onCustomDays} onRange={onRange} />
+          {action}
+        </div>
       </div>
       {table}
     </section>
@@ -481,7 +518,7 @@ export function CategorySummary({ ins, outs, rater, rate, onBasis, onCustomDays,
   const flagged = reference.some((c) => c.outFlag || c.inFlag);
   const node = (
     <>
-      <CategoryTable summary={summary} out={names(outs, 'Giving up')} incoming={names(ins, 'Receiving')} reference={reference} />
+      <CategoryTable summary={summary} out={names(outs, SIDE_LABEL.out)} incoming={names(ins, SIDE_LABEL.in)} reference={reference} />
       {reference.length > 0 && (
         <div className="small muted pp-note" role="note" data-goalie-note>
           <span aria-hidden="true">* </span>{GOALIE_NOTE_TRADE}

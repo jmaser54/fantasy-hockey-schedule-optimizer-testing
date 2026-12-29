@@ -1,3 +1,4 @@
+import { loadSavedRate } from './matchupScenarios.ts';
 import { describe, expect, it } from 'vitest';
 import { deserialize, initialState, reducer, serialize, type AppState } from './appState.ts';
 import { matchupIdMigrations, migrateMatchupId } from './matchupState.ts';
@@ -49,7 +50,7 @@ describe('Trade Lab saved simulation', () => {
       raw.tradeSim = bad;
       expect(deserialize(JSON.stringify(raw)).state.tradeSim).toBeNull();
     }
-    expect(loadTradeSim({ ...sim(), period: { mode: 'nope' } }, (v) => (Array.isArray(v) ? [] : undefined))?.period).toBeNull();
+    expect(loadTradeSim({ ...sim(), period: { mode: 'nope' } }, (v) => (Array.isArray(v) ? [] : undefined), loadSavedRate)?.period).toBeNull();
   });
   it('does not touch the roster, lineups or Matchup Planner state', () => {
     const s = base();
