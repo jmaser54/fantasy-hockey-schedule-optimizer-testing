@@ -138,7 +138,7 @@ describe('saving and loading evaluator preferences', () => {
     expect(saveEvaluatorPrefs(prefs)).toBe(true);
     expect(loadEvaluatorPrefs()).toEqual(prefs);
     expect(storage.getItem(STORAGE_KEY)).toBe(rosterBefore);
-    expect([...storage.data.keys()].sort()).toEqual([EVALUATOR_PREFS_KEY, STORAGE_KEY].sort());
+    expect([...storage.data.keys()].sort()).toEqual([EVALUATOR_PREFS_KEY, STORAGE_KEY, ...[EVALUATOR_PREFS_KEY, STORAGE_KEY].map((k) => `${k.replace(/2$/, '1')}:taken`)].sort());
   });
 
   it('falls back to defaults when storage is missing or throws', () => {

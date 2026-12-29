@@ -256,12 +256,20 @@ describe('writes that fail', () => {
     expect(page().opened).toBe('storage');
     expect([...data]).toEqual([[OLD_STORAGE_KEY, FULL]]);
     fail.set = false;
-    // Stopped after the save and before the note of what was taken over.
+    // Stopped at either of its two writes: there is no new save yet, and a change made meanwhile in an old tab is in the one that follows.
     const setItem = globalThis.localStorage.setItem;
-    let n = 0;
-    globalThis.localStorage.setItem = (k, v) => { if (++n > 1) throw new Error('closed'); setItem(k, v); };
-    expect(page().opened).toBeUndefined();
-    globalThis.localStorage.setItem = setItem;
+    for (const stop of [1, 2]) {
+      let n = 0;
+      globalThis.localStorage.setItem = (k, v) => { if (++n === stop) throw new Error('closed'); setItem(k, v); };
+      expect(page().opened).toBe('storage');
+      globalThis.localStorage.setItem = setItem;
+      expect([data.has(STORAGE_KEY), data.get(OLD_STORAGE_KEY)]).toEqual([false, FULL]);
+    }
+    put(edit((d) => { d.teamName = 'Later'; }), OLD_STORAGE_KEY);
+    expect(page().state.teamName).toBe('Later');
+    data.clear();
+    put(FULL, OLD_STORAGE_KEY);
+    page();
     expect([now(), data.get(OLD_STORAGE_KEY)]).toEqual([JSON.parse(FULL), FULL]);
     expect(page().state.teamName).toBe('Icemen');
   });
@@ -374,6 +382,73 @@ describe('Stats Normalizer preferences', () => {
     expect([p.initial.pinned, p.initial.minGamesPlayed]).toEqual([[5, 7], 0]);
     expect(p.save({ ...p.initial, pinned: [5], minGamesPlayed: 10 })).toEqual({});
     expect([openEvaluatorPrefs().initial.pinned, openEvaluatorPrefs().initial.minGamesPlayed]).toEqual([[5], 10]);
+  });
+});
+
+describe('two changes that do not go together (found in review, 2026-12-29)', () => {
+  type League = AppState['league'];
+  const slots = (l: League, extra: number): League => ({ ...l, slots: l.slots.map((s, i) => (i ? s : { ...s, count: s.count + extra })) });
+  const active = (l: League) => l.slots.reduce((n, s) => n + s.count, 0);
+
+  it('fewer roster spots in one tab and more lineup slots in the other: the later league whole, everything else merged, and saving goes on', () => {
+    const L = DEFAULT_LEAGUE;
+    const room = L.rosterSize - active(L);
+    for (const other of ['new', 'old'] as const) {
+      data.clear();
+      put(FULL, OLD_STORAGE_KEY);
+      const [a, b] = [page(), page()];
+      a.do({ type: 'setLeague', league: slots(L, room) }, add('c'));
+      if (other === 'new') b.do({ type: 'setLeague', league: { ...L, rosterSize: L.rosterSize - 1 } }, rename('B'));
+      else put(edit((d) => { d.league.rosterSize = L.rosterSize - 1; d.teamName = 'B'; }), OLD_STORAGE_KEY);
+      a.refresh();
+      expect([a.state.league.rosterSize, active(a.state.league), a.state.teamName, a.state.roster.length]).toEqual([L.rosterSize - 1, active(L), 'B', 3]);
+      expect(a.do(rename('After'))).toBeUndefined();
+      const again = page();
+      expect([again.opened, again.state.teamName, again.state.matchupScenarios.length]).toEqual([undefined, 'After', 1]);
+    }
+  });
+
+  it('dates, a day’s lineup, a player’s positions and a timeframe are taken whole from the later change', () => {
+    put(edit((d) => { d.custom = { start: '2027-03-01', end: '2027-03-10' }; d.manual = { '2027-03-01': { start: [], sit: [], lineup: { C0: 'a', U0: null, D0: null } } }; }));
+    const [a, b] = [page(), page()];
+    a.do({ type: 'setCustom', start: '2027-03-08', end: '2027-03-10' }, { type: 'setManual', date: '2027-03-01', override: { start: [], sit: [], lineup: { C0: null, U0: 'a', D0: null } } }, { type: 'setPeriods', periods: a.state.periods.map((p, i) => (i ? p : { ...p, start: p.end })) }, { type: 'matchupSetRate', rate: { basis: 'range', customDays: 14, from: '2027-01-01', to: '2027-01-05' } }, { type: 'setEligibility', eligibility: { 'nhl-9': ['C', 'D'], 'nhl-1': ['G'] } });
+    b.do({ type: 'setCustom', start: '2027-03-01', end: '2027-03-05' }, { type: 'setManual', date: '2027-03-01', override: { start: [], sit: [], lineup: { C0: null, U0: null, D0: 'a' } } }, { type: 'setPeriods', periods: b.state.periods.map((p, i) => (i ? p : { ...p, end: p.start })) }, { type: 'matchupSetRate', rate: { basis: 'days', customDays: 7 } }, { type: 'setEligibility', eligibility: { 'nhl-9': ['LW'] } });
+    const s = page().state;
+    expect(s.custom).toEqual({ start: '2027-03-01', end: '2027-03-05' });
+    expect(s.manual['2027-03-01']!.lineup).toEqual({ C0: null, U0: null, D0: 'a' });
+    expect(s.periods[0]!.end).toBe(s.periods[0]!.start);
+    expect(s.matchup.rate).toEqual({ basis: 'days', customDays: 7 });
+    expect(s.eligibility).toEqual({ 'nhl-9': ['LW'], 'nhl-1': ['G'] });
+  });
+
+  it('the first corrections made in two tabs are both kept', () => {
+    put(FULL);
+    const [a, b] = [openSavedState(), openSavedState()];
+    const fix = (s: AppState, p: string): AppState => ({ ...s, matchup: { ...s.matchup, projections: { [p]: { g1: { hit: 1 } } } } });
+    a.save(fix(a.initial, 'p1'));
+    b.save(fix(b.initial, 'p2'));
+    expect(now().matchup.projections).toEqual({ p1: { g1: { hit: 1 } }, p2: { g1: { hit: 1 } } });
+  });
+
+  it('an old tab’s first save of its kind, after the new version’s, is taken over', () => {
+    const p = openEvaluatorPrefs();
+    p.save(p.initial);
+    const oldKey = EVALUATOR_PREFS_KEY.replace(/2$/, '1');
+    put(JSON.stringify({ version: 3, pinned: [5], benchmark: { kind: 'league-max' }, minGamesPlayed: 0, season: null, historicalBasis: 'full-season' }), oldKey);
+    expect(openEvaluatorPrefs().initial.pinned).toEqual([5]);
+  });
+
+  it('a takeover that cannot be noted is undone and tried again, never half done', () => {
+    put(FULL, OLD_STORAGE_KEY);
+    page();
+    const before = data.get(STORAGE_KEY);
+    put(edit((d) => { d.teamName = 'Old tab'; }), OLD_STORAGE_KEY);
+    const setItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => { if (k.endsWith(':taken')) throw new Error('full'); setItem(k, v); };
+    expect(page().state.teamName).toBe('Icemen');
+    expect(data.get(STORAGE_KEY)).toBe(before);
+    globalThis.localStorage.setItem = setItem;
+    expect(page().state.teamName).toBe('Old tab');
   });
 });
 

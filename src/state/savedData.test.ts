@@ -1,7 +1,7 @@
 // The saved data in the browser (localStorage): what is written comes back the same, and older saves still load.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LEAGUE } from '../domain/league.ts';
-import { STORAGE_KEY, deserialize, initialState, openSavedState, reducer, serialize, type Action, type AppState } from './appState.ts';
+import { OLD_STORAGE_KEY, deserialize, initialState, openSavedState, reducer, serialize, type Action, type AppState } from './appState.ts';
 
 let data: Map<string, string>;
 beforeEach(() => {
@@ -41,7 +41,8 @@ describe('saving and loading', () => {
       expect(serialize(page.initial)).toBe(serialize(deserialize(serialize(s)).state));
       expect(page.save(reducer(page.initial, { type: 'setTeamName', name: 'New' }))).toEqual({});
       expect(openSavedState().initial.teamName).toBe('New');
-      expect([...data.keys()]).toEqual([STORAGE_KEY]);
+      expect(data.get(`${OLD_STORAGE_KEY}:taken`)).toBe('');
+      expect(data.size).toBe(2);
     }
   });
 

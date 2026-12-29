@@ -73,15 +73,23 @@ export function complete(raw: unknown, read: unknown, migrated: boolean): unknow
   return migrated ? read : raw;
 }
 
+/** Fields of one record that are one choice (a date range, a day's lineup, a timeframe): the later change takes them all, so two changes never mix into something nobody chose. */
+const TOGETHER = ['start', 'end', 'mode', 'round', 'sit', 'lineup', 'notes', 'basis', 'customDays', 'from', 'to'];
+/** A list of positions (a player's, or what a lineup slot takes) is one choice too. */
+const isPosition = (x: unknown) => typeof x === 'string' && /^(C|LW|RW|D|G)$/.test(x);
+
 /** `stored` with the changes made between `base` and `mine`, and nothing else changed. Undefined: removed. */
 export function mergeSaves(base: unknown, mine: unknown, stored: unknown): unknown {
   if (base === stored) return mine; // nothing stored that this page does not have: the usual case, without comparing
   if (same(base, mine)) return stored;
-  if (isObj(base) && isObj(mine) && isObj(stored)) {
-    const merged = [...new Set([...Object.keys(stored), ...Object.keys(mine)])].map((k): [string, unknown] => [k, mergeSaves(own(base, k), own(mine, k), own(stored, k))]);
+  if ((isObj(base) || base === undefined) && isObj(mine) && isObj(stored)) {
+    const before = base ?? {}; // new on both sides
+    const together = TOGETHER.some((k) => !same(own(before, k), own(mine, k)));
+    const merged = [...new Set([...Object.keys(stored), ...Object.keys(mine)])].map((k): [string, unknown] => [k, together && TOGETHER.includes(k) ? own(mine, k) : mergeSaves(own(before, k), own(mine, k), own(stored, k))]);
     return Object.fromEntries(merged.filter(([, v]) => v !== undefined));
   }
   if (Array.isArray(base) && Array.isArray(mine) && Array.isArray(stored)) {
+    if ([...base, ...mine].every(isPosition)) return mine;
     const [b, m] = [byKey(base), byKey(mine)];
     if (!b || !m) return mine;
     const rest = new Map<string, unknown>();
@@ -100,6 +108,19 @@ export function mergeSaves(base: unknown, mine: unknown, stored: unknown): unkno
     return [...items, ...[...rest].filter(([k]) => !b.has(k)).map(([, x]) => x), ...unread];
   }
   return mine;
+}
+
+/**
+ * `mergeSaves` of whole saves, never with a result that cannot be read: two good changes to one section can be impossible together (fewer roster spots here, more lineup slots there). Such a section is
+ * then taken whole from the later change. Null: that does not help either.
+ */
+function mergeReadable(base: unknown, mine: unknown, stored: unknown, readable: (v: unknown) => boolean): unknown {
+  const merged = mergeSaves(base, mine, stored);
+  if (merged === mine || merged === stored || readable(merged)) return merged;
+  if (!isObj(base) || !isObj(mine) || !isObj(stored) || !isObj(merged)) return null;
+  const sections = Object.entries(merged).map(([k, v]): [string, unknown] => [k, Object.hasOwn(mine, k) && !same(base[k], mine[k]) && !readable({ ...stored, [k]: v }) ? mine[k] : v]);
+  const next = Object.fromEntries(sections);
+  return readable(next) ? next : null;
 }
 const own = (o: Json, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
 
@@ -130,7 +151,7 @@ export interface SafeStore<T> {
 /** One page's view of one saved item. */
 export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   const { key, oldKey } = format;
-  const takenKey = `${oldKey}:taken`; // the old key's text as it was when it was last taken over
+  const takenKey = `${oldKey}:taken`; // the old key's text as it was when it was last taken over ('' : there was none)
   const json = (value: T): unknown => JSON.parse(format.write(value));
   const storage = (): Storage => {
     const s = globalThis.localStorage;
@@ -148,9 +169,10 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     storage().setItem(key, text);
     if (storage().getItem(key) !== text) throw new Error('not kept');
   };
+  const readable = (v: unknown) => !format.read(JSON.stringify(v)).problem;
   const parse = (text: string) => {
-    const data = JSON.parse(text) as Json;
-    const read = format.read(text);
+    const data = JSON.parse(text || '{}') as Json;
+    const read = format.read(text || null);
     if (read.problem) throw new Error(read.problem);
     return { data, read: json(read.value), full: complete(data, json(read.value), data.version !== format.version) };
   };
@@ -168,9 +190,16 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       const before = parse(taken);
       // A section the old version does not have is not one the user removed.
       const after = parse(JSON.stringify({ ...before.data, ...(JSON.parse(old) as Json) }));
-      const text = JSON.stringify(mergeSaves(before.read, after.read, parse(now).full));
+      const next = mergeReadable(before.read, after.read, parse(now).full, readable);
+      if (next === null) return now;
+      const text = JSON.stringify(next);
       put(text);
-      s.setItem(takenKey, old);
+      try {
+        s.setItem(takenKey, old);
+      } catch {
+        put(now); // not taken over: tried again at the next reading
+        return now;
+      }
       return text;
     } catch {
       return now;
@@ -213,7 +242,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   function refresh(value: T): SaveResult<T> {
     const theirs = sync();
     if (theirs === undefined || doc === undefined) return problem ? { problem } : {}; // (an emptied browser storage does not take the work off the screen)
-    const merged = format.read(JSON.stringify(mergeSaves(base, json(value), doc))).value;
+    const merged = format.read(JSON.stringify(mergeReadable(base, json(value), doc, readable) ?? doc)).value;
     setBase(json(theirs));
     return { value: merged };
   }
@@ -223,20 +252,15 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     if (written && same(mine, base)) return problem ? { problem } : {};
     const theirs = sync();
     if (problem) return { problem };
-    const next = doc === undefined ? mine : mergeSaves(base, mine, doc);
+    const next = doc === undefined ? mine : mergeReadable(base, mine, doc, readable);
+    if (next === null) return { problem: 'unreadable' };
     const text = JSON.stringify(next);
-    const first = !hasKey;
     try {
+      // Before the first save itself: stopped in between, there is no save under the new key yet, and the next opening starts from the old one again.
+      if (!hasKey) storage().setItem(takenKey, raw ?? '');
       put(text);
     } catch {
       return { problem: 'storage' };
-    }
-    if (first && raw !== null) {
-      try {
-        storage().setItem(takenKey, raw);
-      } catch {
-        // Only a later change in an old tab would not be taken over.
-      }
     }
     [raw, doc, hasKey, written] = [text, next, true, true];
     const shown = theirs === undefined ? value : format.read(text).value;
