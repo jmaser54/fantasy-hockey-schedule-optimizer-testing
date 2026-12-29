@@ -11,7 +11,7 @@ import { Ctx, useApp, type AppCtx } from './context.ts';
 import { MatchupView } from './Matchup.tsx';
 import { PlayerCardHost, PlayerName } from './PlayerCard.tsx';
 import { TradesView } from './Trades.tsx';
-import { Host, league, players, schedule, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, league, players, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -215,8 +215,8 @@ describe('Player Card: read-only surfaces', () => {
     close();
     expect(box.state!.roster.map((e) => e.playerId)).toEqual(['a', 'b', 'c', 'gk']); // exploring changed nothing
     // Update Roster still applies the simulated trade to the real roster
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Update Roster' }));
+    answer('Update Roster');
     expect(box.state!.roster.map((e) => e.playerId)).not.toContain('a');
     expect(box.state!.roster.map((e) => e.playerId)).toContain('x');
     expect(box.state!.scenario).toEqual({ adds: [], drops: [] });

@@ -375,9 +375,10 @@ function HealthStatusReset() {
   // The players the reset changes: those whose manual status is in effect (a manual status equal to the reported one changes nobody and is not in effect). Read from the same directory the rest of the app uses.
   const affected = useMemo(() => data.players.filter((p) => p.injurySource === 'manual').sort((a, b) => a.name.localeCompare(b.name)), [data.players]);
   const count = affected.length;
+  const [asking, setAsking] = useState(false);
+  const [title, message] = resetStatusesConfirm(count).split('\n\n') as [string, string];
   const reset = () => {
-    if (stored === 0) return;
-    if (!confirm(resetStatusesConfirm(count))) return;
+    setAsking(false);
     dispatch({ type: 'setInjuryOverrides', overrides: {} });
   };
   return (
@@ -413,9 +414,10 @@ function HealthStatusReset() {
             </ul>
           )}
           <div>
-            <button type="button" className="btn small" disabled={stored === 0} onClick={reset}>
+            <button type="button" className="btn small" disabled={stored === 0} onClick={() => setAsking(true)}>
               Reset All Custom Health Statuses
             </button>
+            {asking && stored > 0 && <ConfirmDialog title={title} message={message} actions={[{ label: 'Cancel', run: () => setAsking(false) }, { label: count === 0 ? 'Clear' : 'Reset', look: 'danger', run: reset }]} />}
           </div>
         </div>
       )}

@@ -35,17 +35,14 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
   // Sync from My Team (2026-12-21): offered only once the saved My Team differs from what this matchup copied. It replaces the working roster and the hypothetical changes made on it (roster edits, lineups); the saved My Team is only read. The confirmation is asked when there are such changes to lose.
   const me = root.state.matchup.me;
   const stale = mineSide && !!me.roster && me.stamp !== undefined && rosterStamp(root.state.roster) !== me.stamp;
-  const syncRun = !stale ? undefined : () => {
+  const syncNow = (): { run: () => void; confirm?: string } => {
     const rosterMatches = rosterStamp(me.roster!) === rosterStamp(root.state.roster);
     const hypothetical = (me.events?.length ?? 0) !== root.state.rosterEvents.length || Object.keys(me.overrides).length > 0;
     // Already the same as the saved My Team (same roster, nothing hypothetical on top): nothing to replace, so no confirmation and no message: the copy is re-stamped so the button simply goes away.
-    if (rosterMatches && !hypothetical) {
-      root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
-      return;
-    }
+    const run = () => root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
+    if (rosterMatches && !hypothetical) return { run };
     const edited = rosterStamp(me.roster!) !== me.stamp || hypothetical;
-    if (edited && !confirm('Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed.')) return;
-    root.dispatch({ type: 'matchupCopyMyTeam', reload: true });
+    return edited ? { run, confirm: 'This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed.' } : { run };
   };
   // The opponent's roster today: with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
   const oppToday = entriesOn(opp.roster, opp.events ?? [], easternToday());
@@ -80,7 +77,7 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
     transact: mineSide ? root.transactMine : root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),
     days: new Map(),
-    team: { side: key, rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' }, ...(mineSide && syncRun ? { sync: { run: syncRun } } : {}) },
+    team: { side: key, rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' }, ...(stale ? { sync: syncNow() } : {}) },
   };
 }
 

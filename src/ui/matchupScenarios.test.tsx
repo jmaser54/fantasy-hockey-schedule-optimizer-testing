@@ -347,13 +347,13 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     fireEvent.change(within(bar()).getByLabelText('Scenario name'), { target: { value: 'Rivals final' } });
     click('Save');
     expect(sc(box.state!, 'a').name).toBe('Rivals final');
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(screen.getByRole('button', { name: 'Delete Rivals final' }));
-    expect(ask).toHaveBeenCalledWith('Delete the saved scenario “Rivals final”? This cannot be undone. The matchup on screen stays, as an unsaved matchup.');
+    expect(screen.getByRole('alertdialog').textContent).toContain('Delete the saved scenario “Rivals final”?This cannot be undone. The matchup on screen stays, as an unsaved matchup.');
+    answer('Cancel');
     expect(box.state!.matchupScenarios).toHaveLength(1);
-    ask.mockReturnValue(true);
     const matchupOpponent = box.state!.matchup.opponent;
     fireEvent.click(screen.getByRole('button', { name: 'Delete Rivals final' }));
+    answer('Delete');
     expect(box.state!.matchupScenarios).toEqual([]);
     expect(box.state!.matchup.opponent).toBe(matchupOpponent);
     expect(now()).toBe('ScenarioUnsaved matchup');
@@ -361,8 +361,8 @@ describe('Matchup Planner: the saved-scenario bar', () => {
   it('the saved-team picker is still there and separate: choosing a team does not save or change a scenario', () => {
     const { box } = mount(saveNew(base(), 'a', 'A'));
     const before = box.state!.matchupScenarios;
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.change(screen.getByLabelText('Saved Opponent Team'), { target: { value: 's' } });
+    answer('Start');
     expect(ids(box.state!.matchup)).toEqual(['w']);
     expect(box.state!.matchupScenarios).toBe(before);
     expect(now()).toBe('ScenarioAUnsaved changes');

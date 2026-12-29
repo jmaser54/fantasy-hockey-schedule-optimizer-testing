@@ -13,6 +13,7 @@ import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { limitWarnings, overLimit } from '../domain/rosterResolve.ts';
 import { LOOK } from './CardActions.tsx';
 import { PlayerSearch, PosMenu, PosToggles, PreferredToggle, usePlayerIndex } from './common.tsx';
@@ -51,6 +52,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const owner = team?.labels?.owner ?? 'your';
   const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'search');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const [askSync, setAskSync] = useState(false);
+  const sync = team?.sync;
   // Entry tools (2026-11-26): always shown while the roster is empty; once it has players they fold into one
   // "Add Players" button, and reopen until Done or a paste/screenshot import that fully succeeds.
   // The Matchup Planner's working rosters (2026-12-21) always open with the tools folded, empty or not: the search and add controls appear only after Add Players is pressed.
@@ -170,7 +173,8 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                   Add Players
                 </button>
               )}
-              {team?.sync && <button type="button" className="btn small ghost roster-sync" onClick={team.sync.run}>Sync from My Team</button>}
+              {sync && <button type="button" className="btn small ghost roster-sync" onClick={() => (sync.confirm ? setAskSync(true) : sync.run())}>Sync from My Team</button>}
+              {askSync && sync?.confirm && <ConfirmDialog title="Sync from My Team?" message={sync.confirm} actions={[{ label: 'Cancel', run: () => setAskSync(false) }, { label: 'Sync', look: 'primary', run: () => { setAskSync(false); sync.run(); } }]} />}
               <ClearRosterButton />
             </div>
           )}

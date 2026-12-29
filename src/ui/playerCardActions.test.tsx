@@ -10,7 +10,7 @@ import { Ctx, useApp, type AppCtx } from './context.ts';
 import { MatchupView } from './Matchup.tsx';
 import { PlayerCardHost, PlayerCardProvider, PlayerName } from './PlayerCard.tsx';
 import { TradesView } from './Trades.tsx';
-import { D1, Host, league, players, schedule, type HarnessBox } from './simHarness.tsx';
+import { answer, D1, Host, league, players, schedule, type HarnessBox } from './simHarness.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -354,8 +354,8 @@ describe('context isolation: only a normal card can change My Team', () => {
     noActionsCheck();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(box.state!.roster.map((e) => e.playerId)).toEqual(s0.roster.map((e) => e.playerId)); // exploring changed nothing
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Update Roster' }));
+    answer('Update Roster');
     expect(box.state!.roster.map((e) => e.playerId)).toContain('x');
     expect(box.state!.roster.map((e) => e.playerId)).not.toContain('a');
     expect(box.state!.scenario).toEqual({ adds: [], drops: [] });

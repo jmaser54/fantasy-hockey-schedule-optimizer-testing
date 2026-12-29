@@ -79,14 +79,15 @@ Behaviors to protect (existing, not rewritten): Regular mode filters counting st
 | Toast | Added {name} | Matchup.tsx 338 (Lineups-stage search add) | Retained deliberately; the only remaining routine success toast |
 | Toast | Finish your roster before leaving. {resolve text} | rosterResolve.ts `leaveText` | Sentence |
 | Toast | Message sent. Thanks for getting in touch! | App.tsx 351 (Contact) | Sentence |
-| Confirm | Revert lineup changes? | Lineup.tsx 289 | |
+| Confirm (in-app) | Revert lineup changes? (buttons Cancel / Revert) | Lineup.tsx | |
 | Confirm (in-app) | Start a new matchup? This resets the current matchup’s team edits and lineups. Your saved teams and scenarios stay intact. (buttons Cancel / New Matchup) | Matchup.tsx | |
-| Confirm | Start from {team}? This replaces the opponent’s players and lineups in this matchup. {team} itself is not changed. | Matchup.tsx 272 | |
-| Confirm | Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed. | matchupScope.ts 47 | |
-| Confirm (Open / Reopen in-app, buttons Cancel / Open or Reopen; Delete native) | Open / Reopen “{name}”? {losing text} · Delete the saved scenario “{name}”? This cannot be undone. | MatchupScenarios.tsx 85, 94 | |
+| Confirm (in-app) | Start from {team}? This replaces the opponent’s players and lineups in this matchup. {team} itself is not changed. (buttons Cancel / Start) | Matchup.tsx | |
+| Confirm (in-app) | Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed. (buttons Cancel / Sync) | matchupScope.ts, Roster.tsx | |
+| Confirm (in-app; buttons Cancel / Open, Reopen or Delete) | Open / Reopen “{name}”? {losing text} · Delete the saved scenario “{name}”? This cannot be undone. | MatchupScenarios.tsx 85, 94 | |
 | Confirm (in-app) | Save Changes? Your league settings changes have not been saved. (buttons Cancel / Discard / Save). With an error on the page: Discard Changes? … They can’t be saved until the errors on this page are fixed. (Cancel / Discard) | Settings.tsx | New 2026-12-29; not yet reviewed by the owner |
-| Confirm | Reset {N} custom health status(es)? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed. | Settings.tsx 380 | |
-| Confirm | Trade Lab apply confirmation (multi-line summary) | Trades.tsx 110 | |
+| Confirm (in-app) | Reset 1 custom status? / Reset all {N} custom statuses? / Clear the saved custom statuses? Players return to their NHL/ESPN-reported status. Rosters, IR assignments, lineups, and league settings stay unchanged. (buttons Cancel / Reset or Clear) | Settings.tsx `resetStatusesConfirm` | |
+| Confirm (in-app) | Update your saved roster? Add: {names} Drop: {names} (buttons Cancel / Update Roster) | Trades.tsx | |
+| Confirm (in-app) | Put back this saved data? It replaces what the app has now. A copy of your current data is kept first. (buttons Cancel / Restore) · Replace your saved data? Your browser has no room for a copy, so the file you downloaded will be the only one. (buttons Cancel / Continue) | SaveProtectionNotice.tsx | |
 | Confirm (in-app) | Remove all {n} players from your roster? This can’t be undone. Your league settings are kept. (buttons Cancel / Remove All) | Roster.tsx ~712 | |
 | Inline error | Enter a scenario name. / A scenario named “x” already exists. / maximum 20 scenarios | MatchupScenarios.tsx | |
 | Inline error / warning | Roster is full. Drop or move a player to IR. / Roster is full. Drop or move {N} players to IR. | rosterResolve.ts `resolveText` | |

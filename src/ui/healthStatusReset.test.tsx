@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reducer } from '../state/appState.ts';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { LeagueSettingsPage } from './Settings.tsx';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -35,12 +35,11 @@ describe('Reset Custom Player Health Statuses', () => {
     const box = mount();
     const before = { roster: box.state!.roster, league: box.state!.league, eligibility: box.state!.eligibility, manual: box.state!.manual, events: box.state!.rosterEvents };
     open();
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
-    expect(ask).toHaveBeenCalledTimes(1);
+    answer('Cancel');
     expect(Object.keys(box.state!.injuryOverrides)).toHaveLength(3);
-    ask.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
+    answer('Reset');
     expect(box.state!.injuryOverrides).toEqual({});
     expect(box.state!.roster).toBe(before.roster); // membership, IR assignments and position overrides live here
     expect(box.state!.roster.find((e) => e.playerId === 'c')?.positionsOverride).toEqual(['D']);
@@ -98,9 +97,9 @@ describe('Reset Custom Player Health Statuses', () => {
     expect([...document.querySelectorAll('.hs-name')].map((n) => n.textContent)).toEqual([expect.stringContaining('Aaron Able')]);
     act(() => box.dispatch!({ type: 'setInjuryOverrides', overrides: { a: 'OUT', b: 'DAY_TO_DAY' } }));
     expect(document.querySelectorAll('.hs-row')).toHaveLength(2);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const before = { roster: box.state!.roster, league: box.state!.league };
     fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
+    answer('Reset');
     expect(box.state!.injuryOverrides).toEqual({});
     expect(box.state!.roster).toBe(before.roster);
     expect(box.state!.league).toBe(before.league);

@@ -14,6 +14,7 @@ import { proposedRoster } from '../state/appState.ts';
 import { hasProjectionEdits } from '../state/projectionEdits.ts';
 import { sameTradeInputs, type TradeSim } from '../state/simSnapshot.ts';
 import { AdjustmentResets } from './AdjustmentControls.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { useApp } from './context.ts';
 import { CUSTOM_DAYS_DEFAULT, type RateBasis } from '../domain/productionRate.ts';
 import { Delta, PlayerSearch, PosBadges, RosterMismatchNotice } from './common.tsx';
@@ -37,6 +38,7 @@ export function TradesView({ onGoRoster, leaveGuard }: { onGoRoster: () => void;
   const [view, setView] = useState<'build' | 'results'>(() => (sim ? 'results' : 'build'));
   // The production basis (Season / Last Season / Custom): null until chosen (the default depends on the season) and the Custom day count, kept while the basis changes.
   // A choice made on the results is saved with the simulated trade (PP-003), like the players' own timeframes that inherit it.
+  const [askUpdate, setAskUpdate] = useState(false);
   const [visitChoice, setVisitChoice] = useState<RateChoice | undefined>();
   const rateChoice: RateChoice = sim?.rate ?? visitChoice ?? { basis: null, customDays: CUSTOM_DAYS_DEFAULT };
   const setRateChoice = (rate: RateChoice) => {
@@ -121,15 +123,8 @@ export function TradesView({ onGoRoster, leaveGuard }: { onGoRoster: () => void;
   const added = proposed.filter((e) => !onRoster.has(e.playerId)).map((e) => e.playerId);
   const dropped = trade.roster.filter((e) => !proposedIds.has(e.playerId)).map((e) => e.playerId);
   const nameOf = (id: string) => resolve(id)?.name ?? id;
-  const applyProposal = () => {
-    const lines = [
-      'Update your saved roster?',
-      ...(added.length ? ['', `Add: ${added.map(nameOf).join(', ')}`] : []),
-      ...(dropped.length ? ['', `Drop: ${dropped.map(nameOf).join(', ')}`] : []),
-    ];
-    if (!confirm(lines.join('\n'))) return;
-    dispatch({ type: 'scenarioApply' });
-  };
+  const cannotUpdate = (added.length === 0 && dropped.length === 0) || noRoom;
+  const updateSummary = [...(added.length ? [`Add: ${added.map(nameOf).join(', ')}`] : []), ...(dropped.length ? [`Drop: ${dropped.map(nameOf).join(', ')}`] : [])].join('\n\n');
 
   const selRow = rows.find((r) => r.w.id === selected.id) ?? rows[0]!;
   const scheduleOf = (id: string, side: 'in' | 'out') =>
@@ -145,9 +140,18 @@ export function TradesView({ onGoRoster, leaveGuard }: { onGoRoster: () => void;
   };
   // Update Roster applies the trade in the builder; from the results only while they are that trade (a changed trade is simulated again first).
   const updateButton = (
-    <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={(added.length === 0 && dropped.length === 0) || noRoom} title="Apply the tested adds and drops to your saved roster" onClick={applyProposal}>
-      Update Roster
-    </button>
+    <>
+      <button className={`btn small${added.length > 0 || dropped.length > 0 ? ' apply' : ''}`} disabled={cannotUpdate} title="Apply the tested adds and drops to your saved roster" onClick={() => setAskUpdate(true)}>
+        Update Roster
+      </button>
+      {askUpdate && !cannotUpdate && (
+        <ConfirmDialog
+          title="Update your saved roster?"
+          message={updateSummary}
+          actions={[{ label: 'Cancel', run: () => setAskUpdate(false) }, { label: 'Update Roster', look: 'primary', run: () => { setAskUpdate(false); dispatch({ type: 'scenarioApply' }); } }]}
+        />
+      )}
+    </>
   );
   const roomNotice = noRoom && (
     <div className="notice" role="alert">

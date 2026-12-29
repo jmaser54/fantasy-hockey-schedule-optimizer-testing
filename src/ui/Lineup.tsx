@@ -24,6 +24,7 @@ import { canPlaySeat, expandSeats, type DayResult, type LineupPlayer } from '../
 import { opponent } from '../domain/schedule.ts';
 import type { Game, ISODate } from '../domain/types.ts';
 import { lineupGroupTotals } from '../domain/capacity.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { useApp, type Window } from './context.ts';
 import { PosBadges, PreferredToggle, RosterMismatchNotice } from './common.tsx';
 import { validateRoster } from '../domain/roster.ts';
@@ -272,6 +273,7 @@ export function FitSummary({ window: w, owner }: { window: Window; owner: string
  */
 export function PeriodOverview({ window: w, date, onDate, part, switcher }: { window: Window; date?: ISODate; onDate: (d: ISODate) => void; part: 'summary' | 'calendar'; switcher?: ReactNode }) {
   const { days, summarizeWindow, lineupPlayers, bookPlayers, rosterOn, dispatch, team } = useApp();
+  const [asking, setAsking] = useState(false);
   const seats = useSeats();
   const summary = summarizeWindow(w);
   const t = lineupGroupTotals(summary.players, bookPlayers ?? lineupPlayers, rosterOn ? summary.days : undefined);
@@ -316,12 +318,16 @@ export function PeriodOverview({ window: w, date, onDate, part, switcher }: { wi
           )}
           <button
             className="btn small"
-            onClick={() => {
-              if (confirm('Revert lineup changes?')) dispatch({ type: 'clearManual', dates: manualDates });
-            }}
+            onClick={() => setAsking(true)}
           >
             Reset {w.name} to Optimal
           </button>
+          {asking && (
+            <ConfirmDialog
+              title="Revert lineup changes?"
+              actions={[{ label: 'Cancel', run: () => setAsking(false) }, { label: 'Revert', look: 'danger', run: () => { setAsking(false); dispatch({ type: 'clearManual', dates: manualDates }); } }]}
+            />
+          )}
         </div>
       )}
     </section>

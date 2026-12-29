@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
 import { rosterStamp } from '../state/matchupState.ts';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -132,8 +132,8 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     act(() => box.dispatch!({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
     expect(screen.getByRole('button', { name: 'Reload saved roster' })).toBeTruthy(); // edited: Reload is offered
     expect(team(box.state!, 'r')).toBe(saved);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Reload saved roster' }));
+    answer('Start');
     expect(ids(box.state!)).toEqual(['x', 'y', 'z']);
     expect(screen.queryByRole('button', { name: 'Reload saved roster' })).toBeNull();
   });
@@ -143,8 +143,8 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     act(() => box.dispatch!({ type: 'opponentRoster', id: 'r', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } }));
     expect(ids(box.state!)).toEqual(['x', 'y', 'z']);
     expect(status()).toContain('Rivals has changed on Opponent Teams since it was loaded.');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Reload saved roster' }));
+    answer('Start');
     expect(ids(box.state!)).toEqual(['x', 'y', 'z', 'gx']);
     expect(status()).not.toContain('has changed');
   });
@@ -152,12 +152,13 @@ describe('Matchup Planner: choosing a saved Opponent Team', () => {
     const { box } = mount();
     choose('r');
     const before = box.state!.matchup;
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     choose('s');
-    expect(ask).toHaveBeenCalledWith(expect.stringContaining('Start from Sharks? This replaces the opponent’s players and lineups in this matchup. Sharks itself is not changed.'));
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/^Start from Sharks\?This replaces the opponent’s players and lineups in this matchup\. Sharks itself is not changed\./);
+    answer('Cancel');
+    expect(picker().value).toBe('r');
     expect(box.state!.matchup).toBe(before);
-    ask.mockReturnValue(true);
     choose('s');
+    answer('Start');
     expect(ids(box.state!)).toEqual(['w']);
     expect(picker().value).toBe('s');
   });

@@ -100,11 +100,11 @@ describe('Saved scenarios on the Matchup Planner page', () => {
     saveAs('B');
     act(() => box.dispatch({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'x' } }));
     click('Save');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('Saved Scenarios (2)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
     click('Saved Scenarios (2)');
     fireEvent.click(screen.getByRole('button', { name: 'Delete A' }));
+    answer('Delete');
     expect(outside(box.state)).toBe(before);
   });
 
@@ -131,7 +131,6 @@ describe('Saved scenarios on the Matchup Planner page', () => {
     saveAs('A');
     saveAs('B');
     const copies = JSON.stringify(box.state.matchupScenarios);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('Saved Scenarios (2)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
     act(() => box.dispatch({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id: 'z' } }));
@@ -178,12 +177,11 @@ describe('Saved scenarios on the Matchup Planner page', () => {
     const { box } = mount();
     saveAs('A');
     click('Saved Scenarios (1)');
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(screen.getByRole('button', { name: 'Delete A' }));
-    expect(ask).toHaveBeenCalled();
+    answer('Cancel');
     expect(box.state.matchupScenarios).toHaveLength(1);
-    ask.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Delete A' }));
+    answer('Delete');
     expect(box.state.matchupScenarios).toEqual([]);
   });
 
@@ -271,7 +269,6 @@ describe('older saves', () => {
     const buttons = () => [...bar().querySelectorAll('.mp-sc-actions button')].map((b) => b.textContent);
     const edit = (id: string) => act(() => box.dispatch({ type: 'matchupOpponentRoster', action: { type: 'removePlayer', id } }));
     const openIt = (name: string) => { click(/^Saved Scenarios/); fireEvent.click(screen.getByRole('button', { name: `Open ${name}` })); };
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     expect(buttons()).toEqual(['Saved Scenarios (0)', 'Save']); // it has an opponent name and lineups, and was never saved
     edit('w');
     expect(buttons()).toEqual(['Saved Scenarios (0)', 'Save']);
@@ -295,6 +292,7 @@ describe('older saves', () => {
     openIt('B');
     click('Saved Scenarios (2)');
     fireEvent.click(screen.getByRole('button', { name: 'Delete B' }));
+    answer('Delete');
     expect(buttons()).toEqual(['Saved Scenarios (1)', 'Save']); // the matchup stays on screen; no saved scenario holds it
   });
 });

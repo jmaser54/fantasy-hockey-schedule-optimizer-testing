@@ -81,12 +81,12 @@ describe('My Team working copy', () => {
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // the saved My Team changes
     const sync = screen.getByRole('button', { name: 'Sync from My Team' });
     expect(sync.closest('.roster-actions')).toBeTruthy(); // beside Add Players / Clear Roster, not a page-level control
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(sync);
-    expect(ask).toHaveBeenCalledWith(expect.stringMatching(/replaces this matchup’s roster, edits and lineups with your current saved My Team\. Your saved My Team is not changed/));
+    expect(screen.getByRole('alertdialog').textContent).toEqual(expect.stringMatching(/^Sync from My Team\?This replaces this matchup’s roster, edits and lineups with your current saved My Team\. Your saved My Team is not changed/));
+    answer('Cancel');
     expect(ids(box.state!.matchup.me.roster)).toContain('x'); // declined: unchanged
-    ask.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' }));
+    answer('Sync');
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk', 'z']);
     expect(ids(box.state!.roster as never)).toEqual(['a', 'b', 'c', 'gk', 'z']); // the saved roster was only read
     expect(screen.queryByRole('button', { name: 'Sync from My Team' })).toBeNull(); // in step again
@@ -96,10 +96,9 @@ describe('My Team working copy', () => {
     const { box } = mount();
     click('My Team');
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['z'] })); // saved My Team changes; the working copy is untouched
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Sync from My Team' })); // a real sync
     expect(box.toast).not.toHaveBeenCalledWith('Synced from My Team'); // no routine success message: the roster itself shows the result
-    expect(ask).not.toHaveBeenCalled(); // nothing hypothetical to lose
+    expect(screen.queryByRole('alertdialog')).toBeNull(); // nothing hypothetical to lose
     // Same roster in the copy as the saved one, but the saved timeline moved on: the button is shown, and a click changes nothing.
     act(() => box.dispatch!({ type: 'addPlayers', source: 'import', ids: ['y'] }));
     addMine(box, 'y');

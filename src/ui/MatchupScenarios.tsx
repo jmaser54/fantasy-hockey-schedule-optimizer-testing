@@ -92,11 +92,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
     setMode('idle');
     onOpened(!!s.matchup.sim);
   };
-  const remove = (s: MatchupScenario) => {
-    const note = s.id === open?.id ? ' The matchup on screen stays, as an unsaved matchup.' : '';
-    if (!confirm(`Delete the saved scenario “${s.name}”? This cannot be undone.${note}`)) return;
-    dispatch({ type: 'matchupScenarioDelete', id: s.id });
-  };
+  const [deleting, setDeleting] = useState<MatchupScenario | null>(null);
   const rename = (s: MatchupScenario, name: string): string | null => {
     if (cleanScenarioName(name) === s.name) return null;
     const problem = nameProblem(name, s.id);
@@ -114,6 +110,13 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
           title={`${opening.s.id === open?.id ? 'Reopen' : 'Open'} “${opening.s.name}”?`}
           message={opening.losing}
           actions={[{ label: 'Cancel', run: () => setOpening(null) }, { label: opening.s.id === open?.id ? 'Reopen' : 'Open', look: 'primary', run: () => openOne(opening.s, true) }]}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete the saved scenario “${deleting.name}”?`}
+          message={`This cannot be undone.${deleting.id === open?.id ? ' The matchup on screen stays, as an unsaved matchup.' : ''}`}
+          actions={[{ label: 'Cancel', run: () => setDeleting(null) }, { label: 'Delete', look: 'danger', run: () => { setDeleting(null); dispatch({ type: 'matchupScenarioDelete', id: deleting.id }); } }]}
         />
       )}
       <div className="mp-sc-bar">
@@ -170,7 +173,7 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
                   <button type="button" className="opp-icon" aria-label={`Rename ${s.name}`} title="Rename" onClick={() => setRenaming(s.id)}>
                     <Icon d={PENCIL} />
                   </button>
-                  <button type="button" className="opp-icon opp-delete" aria-label={`Delete ${s.name}`} title="Delete" onClick={() => remove(s)}>
+                  <button type="button" className="opp-icon opp-delete" aria-label={`Delete ${s.name}`} title="Delete" onClick={() => setDeleting(s)}>
                     <Icon d={TRASH} />
                   </button>
                 </>

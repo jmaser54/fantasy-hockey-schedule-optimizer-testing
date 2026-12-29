@@ -280,7 +280,6 @@ await context.route(/google-analytics\.com\/(g|[a-z]\/)?collect/, (route) => {
 });
 const errors = [];
 const dialogs = [];
-let dismissNextDialog = false;
 // Failed loads from Google's analytics hosts are expected on networks that block the tag;
 // they are not app errors.
 const isAnalytics = (url = '') => /googletagmanager\.com|google-analytics\.com/.test(url);
@@ -288,12 +287,10 @@ const watch = (p) => {
   p.on('pageerror', (e) => errors.push(String(e)));
   p.on('console', (m) => m.type() === 'error' && !isAnalytics(m.location().url) && errors.push(m.text()));
   p.on('dialog', (d) => {
-    dialogs.push(d.message());
-    if (dismissNextDialog) {
-      dismissNextDialog = false;
-      d.dismiss();
-    } else d.accept();
-  }); // Reset <period> to Optimal asks for confirmation
+    // The app asks in the page itself: a browser may block these pop-ups (2026-12-29). Only the browser's own "leave this page?" is expected.
+    if (d.type() !== 'beforeunload') dialogs.push(d.message());
+    d.accept();
+  });
 };
 watch(page);
 /** Poll until check() is true, or fail with msg. */
@@ -1323,7 +1320,11 @@ try {
     await p.locator('.sheet').getByRole('button', { name: /^Move to Bench/ }).click();
     await p.locator('.sheet').waitFor({ state: 'detached', timeout: 10_000 });
   };
-  const resetPeriod = (p) => p.getByRole('button', { name: /^Reset (?!Day ).+ to Optimal$/ }).click();
+  const resetPeriod = async (p) => {
+    await p.getByRole('button', { name: /^Reset (?!Day ).+ to Optimal$/ }).click();
+    const ask = p.getByRole('alertdialog', { name: 'Revert lineup changes?', exact: true });
+    await ask.getByRole('button', { name: 'Revert', exact: true }).click();
+  };
   if (day < 0) {
     console.log('reset check skipped: Connor McDavid has no game in the selected week');
   } else {
@@ -1331,7 +1332,6 @@ try {
     if ((await inLineup(page)) || (await savedDays(page)) !== 1) fail('manual removal from the lineup was not applied');
     await resetPeriod(page);
     await until(async () => (await inLineup(page)) && (await savedDays(page)) === 0, 'Reset to Optimal did not update the lineup on screen and in saved data');
-    if (dialogs.at(-1) !== 'Revert lineup changes?') fail(`reset confirmation wording: ${JSON.stringify(dialogs.at(-1))}`);
     console.log('reset OK: lineup and saved data updated at once; confirmation "Revert lineup changes?"');
 
     const other = await context.newPage();
@@ -5018,6 +5018,7 @@ try {
 } finally {
   await browser.close();
 }
+if (dialogs.length) fail(`the browser’s own pop-up was used: ${dialogs.join(' | ')}`);
 if (errors.length) fail(`browser errors:\n${errors.join('\n')}`);
 console.log(`snapshot mismatches outside the forced scenarios: ${snapshotMismatches.length ? `${snapshotMismatches.length}\n  ${snapshotMismatches.join('\n  ')}` : 'none'}`);
 console.log(`PASS ${base}`);

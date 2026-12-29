@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEY, initialState, serialize } from '../state/appState.ts';
 import { keptCopies } from '../state/saveProtection.ts';
 import { App } from './App.tsx';
+import { answer } from './simHarness.tsx';
 
 /** The real app shell; the NHL data never arrives, which the saved data does not depend on. */
 const open = () => render(<App />);
@@ -21,7 +22,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
   vi.stubGlobal('scrollTo', vi.fn());
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.spyOn(window, 'confirm').mockReturnValue(false); // as a browser that blocks pop-ups
   URL.createObjectURL = vi.fn(() => 'blob:x');
   URL.revokeObjectURL = vi.fn();
   HTMLAnchorElement.prototype.click = vi.fn();
@@ -108,6 +109,15 @@ describe('saved data the app must not replace', () => {
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
     click('Download Copy');
     click('Continue');
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/^Replace your saved data\?Your browser has no room for a copy, so the file you downloaded will be the only one\./);
+    answer('Cancel');
+    expect(stored()).toBe('{broken');
+    // Another tab stores something else that cannot be read: it has not been downloaded, so the earlier download does not count for it.
+    otherTab('{other');
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
+    otherTab('{broken');
+    click('Continue');
+    answer('Continue');
     expect(JSON.parse(stored()!).version).toBe(1);
     full.mockRestore();
   });
@@ -128,9 +138,60 @@ describe('saved data the app must not replace', () => {
     localStorage.setItem(`${STORAGE_KEY}:kept:2026-01-01T00:00:00.000Z`, good('Earlier'));
     open();
     const now = stored();
+    const before = copies();
     click('Restore');
+    expect([...screen.getByRole('alertdialog').querySelectorAll('h2, p')].map((e) => e.textContent)).toEqual(['Put back this saved data?', 'It replaces what the app has now. A copy of your current data is kept first.']);
+    answer('Cancel');
+    expect([stored(), copies()]).toEqual([now, before]);
+    click('Restore');
+    answer('Restore');
     expect(JSON.parse(stored()!).teamName).toBe('Earlier');
-    expect(copies()).toContain(now);
+    expect(copies()).toEqual([...before, now]);
+    // After the reload the data that was replaced is the copy on offer: a restore can be undone.
+    cleanup();
+    open();
+    click('Restore');
+    answer('Restore');
+    expect(JSON.parse(stored()!).teamName).toBe('Now');
+    expect(copies()).toEqual(expect.arrayContaining([...before, now]));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Restore keeps work saved in another tab while the question was open, and puts back the copy that was asked about', () => {
+    localStorage.setItem(STORAGE_KEY, good('Now'));
+    localStorage.setItem(`${STORAGE_KEY}:kept:2026-01-01T00:00:00.000Z`, good('Earlier'));
+    open();
+    click('Restore');
+    localStorage.setItem(`${STORAGE_KEY}:kept:2026-02-01T00:00:00.000Z`, good('Another copy'));
+    otherTab(good('Newest'));
+    answer('Restore');
+    expect(JSON.parse(stored()!).teamName).toBe('Earlier');
+    expect(copies().map((c) => JSON.parse(c!).teamName).sort()).toEqual(['Another copy', 'Earlier', 'Newest']);
+  });
+
+  it('Restore changes nothing when the current data cannot be copied first', () => {
+    localStorage.setItem(STORAGE_KEY, good('Now'));
+    localStorage.setItem(`${STORAGE_KEY}:kept:2026-01-01T00:00:00.000Z`, good('Earlier'));
+    open();
+    const now = stored();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    click('Restore');
+    answer('Restore');
+    expect([stored(), copies()]).toEqual([now, [good('Earlier')]]);
+    screen.getByText('Your browser has no room for a copy of your current data, so nothing was changed.');
+  });
+
+  it('Download Copy hands over the kept text exactly and Dismiss only hides the notice: neither asks or changes the data', async () => {
+    const kept = good('Earlier');
+    localStorage.setItem(STORAGE_KEY, good('Now'));
+    localStorage.setItem(`${STORAGE_KEY}:kept:2026-01-01T00:00:00.000Z`, kept);
+    open();
+    const now = stored();
+    click('Download Copy');
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]![0] as Blob;
+    expect(await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsText(blob); })).toBe(kept);
+    click('Dismiss');
+    expect([screen.queryByRole('alertdialog'), screen.queryByRole('button', { name: 'Restore' }), stored(), copies()]).toEqual([null, null, now, [kept]]);
   });
 
   it('newer data written by another tab is not replaced, and readable data from it resumes saving', () => {

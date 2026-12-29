@@ -810,7 +810,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .confirm-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--bad-soft); color: var(--bad); }
 .confirm-text { min-width: 0; }
 .confirm-title { margin: 2px 0 6px; padding: 0; font-size: 18px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
-.confirm-msg { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.confirm-msg { margin: 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 .confirm-actions .btn { min-height: 42px; min-width: 110px; padding: 0 18px; border-radius: 10px; font-size: 14.5px; font-weight: 600; }
 @media (max-width: 480px) { .confirm-modal { padding: 20px 18px 18px; } .confirm-body { gap: 12px; } .confirm-icon { width: 40px; height: 40px; } .confirm-actions .btn { flex: 1 1 0; min-width: 0; } }

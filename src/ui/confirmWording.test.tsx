@@ -73,10 +73,10 @@ describe('Reset custom health statuses', () => {
     const box: Partial<HarnessBox> = {};
     render(<Host initial={initial} box={box} espn={{ b: 'OUT' }}><LeagueSettingsPage leaveGuard={{ current: null }} /></Host>);
     fireEvent.click(screen.getByRole('button', { name: /Reset Custom Player Health Statuses/ }));
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const before = box.state!;
     fireEvent.click(screen.getByRole('button', { name: 'Reset All Custom Health Statuses' }));
-    expect(ask).toHaveBeenCalledWith('Reset all 3 custom statuses?\n\nPlayers return to their NHL/ESPN-reported status. Rosters, IR assignments, lineups, and league settings stay unchanged.');
+    expect([...screen.getByRole('alertdialog').querySelectorAll('h2, p')].map((e) => e.textContent)).toEqual(['Reset all 3 custom statuses?', 'Players return to their NHL/ESPN-reported status. Rosters, IR assignments, lineups, and league settings stay unchanged.']);
+    answer('Reset');
     expect(box.state!.injuryOverrides).toEqual({});
     expect(box.state!.roster).toBe(before.roster);
     expect(box.state!.league).toBe(before.league);

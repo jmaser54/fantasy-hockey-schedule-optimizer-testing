@@ -315,18 +315,29 @@ function SavedTeamPicker({ onUsed }: { onUsed?: () => void }) {
   const teams = state.opponents;
   const src = opp.source;
   const srcTeam = src ? teams.find((t) => t.id === src.teamId) : undefined;
-  if (teams.length === 0 && !src) return <p className="small muted mp-saved-hint">Save your league’s teams in Teams › Opponent Teams to start from one here.</p>;
   const edited = !!src && (rosterStamp(opp.roster) !== src.stamp || (opp.events?.length ?? 0) > 0);
   const savedChanged = !!src && !!srcTeam && rosterStamp(srcTeam.roster) !== src.stamp;
-  const use = (id: string) => {
+  /** A saved team waiting for the answer to "the opponent's players will be replaced". */
+  const [asking, setAsking] = useState<string | null>(null);
+  const askingTeam = teams.find((t) => t.id === asking);
+  const use = (id: string, sure = false) => {
     const team = teams.find((t) => t.id === id);
-    if (!team || team.roster.length === 0) return;
-    if (opp.roster.length > 0 && !confirm(`Start from ${team.name}? This replaces the opponent’s players and lineups in this matchup. ${team.name} itself is not changed.`)) return;
+    if (!team || team.roster.length === 0) return setAsking(null);
+    if (opp.roster.length > 0 && !sure) return setAsking(id);
+    setAsking(null);
     dispatch({ type: 'matchupUseSavedTeam', teamId: team.id });
     onUsed?.();
   };
+  if (teams.length === 0 && !src) return <p className="small muted mp-saved-hint">Save your league’s teams in Teams › Opponent Teams to start from one here.</p>;
   return (
     <div className="mp-saved">
+      {askingTeam && (
+        <ConfirmDialog
+          title={`Start from ${askingTeam.name}?`}
+          message={`This replaces the opponent’s players and lineups in this matchup. ${askingTeam.name} itself is not changed.`}
+          actions={[{ label: 'Cancel', run: () => setAsking(null) }, { label: 'Start', look: 'primary', run: () => use(askingTeam.id, true) }]}
+        />
+      )}
       {teams.length > 0 && (
         <select aria-label="Saved Opponent Team" value={srcTeam ? srcTeam.id : ''} onChange={(e) => use(e.target.value)}>
           <option value="" disabled>Start from a saved team…</option>
