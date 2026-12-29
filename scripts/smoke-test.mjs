@@ -2250,6 +2250,30 @@ try {
     console.log('navigation OK: six areas on one row at 16px (desktop), 14px (800px) and 12px (390px) and 11px (360px), no page overflow; the My Team name saves, shows "My Team" by default and leaves the roster alone');
   }
 
+  // Saves of another tab that arrive faster than the page redraws (2026-12-29): the page once put back the state before the first of them (§G 38).
+  {
+    const saved = await page.evaluate((k) => localStorage.getItem(k), siteKey);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(([k, v]) => { if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, [siteKey, saved]);
+    const pg = await ctx.newPage();
+    await pg.goto(`${base}#roster`, { waitUntil: 'domcontentloaded' });
+    await pg.locator('.r-name .name-link').first().waitFor({ timeout: 30_000 });
+    await pg.evaluate((k) => {
+      for (const [name, size] of [['Quick', 21], ['Quicker', 22], ['Quickest', 23]]) {
+        const oldValue = localStorage.getItem(k);
+        const s = JSON.parse(oldValue);
+        const newValue = JSON.stringify({ ...s, teamName: name, league: { ...s.league, rosterSize: size } });
+        localStorage.setItem(k, newValue);
+        window.dispatchEvent(new StorageEvent('storage', { key: k, oldValue, newValue }));
+      }
+    }, siteKey);
+    await sleep(500);
+    const got = await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); return `${s.teamName} ${s.league.rosterSize}`; }, siteKey);
+    if (got !== 'Quickest 23') fail(`three quick saves of another tab ended as "${got}"`);
+    await ctx.close();
+    console.log('quick saves of another tab OK: the last one stays');
+  }
+
   // Player Card roster actions (2026-12-14, Batch 2): the card of a normal page changes My Team only, through a review (Cancel changes nothing, Confirm commits once); Matchup Planner and Trade Lab cards never do.
   {
     const saved = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), siteKey));

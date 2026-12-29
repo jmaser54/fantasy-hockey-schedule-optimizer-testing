@@ -140,7 +140,7 @@ export interface StoreFormat<T> {
     mark: (old: unknown) => number;
     keep: (old: unknown) => unknown;
     compare: (before: unknown, after: unknown, kept: unknown) => [before: unknown, after: unknown];
-    give: (old: unknown, stored: unknown, next: number) => unknown;
+    give: (old: unknown, stored: unknown, next: number, always?: boolean) => unknown;
   };
   /** `mine`, with the ids it gave to new records changed where `stored` has them for others (rosterMerge.ts). */
   renumber?: (base: unknown, mine: unknown, stored: unknown) => unknown;
@@ -157,8 +157,13 @@ export interface SafeStore<T> {
   initial: T;
   save: (value: T) => SaveResult<T>;
   /** What another tab saved since this page last read or wrote; `value` absent: nothing. */
-  refresh: (value: T) => SaveResult<T>;
+  refresh: (value: T, oldWrite?: OldWrite) => SaveResult<T>;
+  /** Shows an old tab the changes made or taken over here (`give`). For a quiet moment: a busy page does not see yet what an old tab has just saved, and would write over it. */
+  tell: () => void;
 }
+
+/** The browser's notice that an old tab wrote its save: what it replaced and what it wrote. */
+export type OldWrite = Pick<StorageEvent, 'oldValue' | 'newValue'>;
 
 /** One page's view of one saved item. */
 export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
@@ -177,6 +182,9 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   let problem: SaveProblem | undefined;
   let hasKey = false; // the new key has been there
   let written = false; // this page has saved
+  let due = true; // something for `tell`; at first: what an interruption left undone
+  const replaced: string[] = []; // the old key's texts that this page last wrote over (`give`)
+  const noteReplaced = (text: string) => void (replaced.push(text) > 10 && replaced.shift());
 
   const put = (text: string) => {
     storage().setItem(key, text);
@@ -200,6 +208,14 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     hasKey = true;
     const taken = s.getItem(takenKey);
     if (old === null || taken === null || old === taken) return now;
+    return takeOver(now, taken, old);
+  }
+
+  /**
+   * `now` with what an old tab changed between `taken` and `old`. `lost`: this page wrote over `old` before the browser showed it (`refresh`), so the old key gets it back, with what it has now.
+   */
+  function takeOver(now: string, taken: string, old: string, lost = false): string {
+    const s = storage();
     try {
       const before = parse(taken);
       const theirs = JSON.parse(old) as Json;
@@ -208,6 +224,7 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       // A section the old version does not have is not one the user removed.
       const after = parse(JSON.stringify({ ...before.data, ...theirs }));
       const [was, is] = format.legacy?.compare(before.read, after.read, given[mark]) ?? [before.read, after.read];
+      if (lost && same(was, is)) return now; // not an old tab's: another page's `give`
       const full = parse(now).full;
       const [from, to] = format.takeOver?.(was, is, full) ?? [was, full];
       const next = mergeReadable(from, is, to, readable);
@@ -216,12 +233,13 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       put(text);
       try {
         if (format.legacy && given[mark] !== undefined) s.setItem(givenKey, JSON.stringify({ ...given, [mark]: format.legacy.keep(theirs) }));
-        s.setItem(takenKey, old);
+        if (!lost) s.setItem(takenKey, old);
       } catch {
         put(now); // not taken over: tried again at the next reading
         return now;
       }
-      give(next); // also when nothing changed: a tab that missed an update is shown it now
+      if (lost) give(next, mergeSaves(before.data, theirs, JSON.parse(s.getItem(oldKey) ?? old)));
+      else due = true; // also when nothing changed: a tab that missed an update is shown it now
       return text;
     } catch {
       return now;
@@ -241,22 +259,23 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
    * Gives an old tab what it should know of `stored` (`legacy`), when all of its own is taken over. What it gets is noted first, so stopped at any point its next save is still compared with what it
    * started from. When it cannot be written the old tab only stays behind, as a tab that missed it does.
    */
-  function give(stored: unknown): void {
+  function give(stored: unknown, from?: unknown): void {
     if (!format.legacy) return;
     try {
       const s = storage();
       const old = s.getItem(oldKey);
       if (!old || old !== s.getItem(takenKey)) return;
-      const data = JSON.parse(old) as Json;
+      const data = (from ?? JSON.parse(old)) as Json;
       const given = readGiven();
       const next = Math.max(0, ...Object.keys(given).map(Number)) + 1;
-      const doc = format.legacy.give(data, stored, next);
+      const doc = format.legacy.give(data, stored, next, from !== undefined);
       if (!doc) return;
       const mark = format.legacy.mark(data);
       const recent = Object.entries(given).filter(([k]) => Number(k) === 0 || Number(k) > next - 100);
-      s.setItem(givenKey, JSON.stringify({ ...Object.fromEntries(recent), [mark]: format.legacy.keep(data), [next]: format.legacy.keep(doc) }));
+      s.setItem(givenKey, JSON.stringify({ ...Object.fromEntries(recent), ...(from === undefined ? { [mark]: format.legacy.keep(data) } : {}), [next]: format.legacy.keep(doc) }));
       const text = JSON.stringify(doc);
       s.setItem(oldKey, text);
+      noteReplaced(old);
       s.setItem(takenKey, text);
     } catch {
       // Full or blocked: nothing of this version's own save depends on it.
@@ -285,7 +304,6 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
     raw = text;
     const data = text === null ? undefined : (JSON.parse(text) as Json);
     doc = data && complete(data, json(read.value), data.version !== format.version);
-    if (hasKey && doc) give(doc);
     return read.value;
   }
 
@@ -297,12 +315,33 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
   };
   setBase(json(initial));
 
-  function refresh(value: T): SaveResult<T> {
+  function refresh(value: T, oldWrite?: OldWrite): SaveResult<T> {
+    // Tabs do not see each other's writes at once. An old tab that saved over the very text this page then replaced was written over unseen; the notice of its write still has it.
+    if (oldWrite?.newValue && oldWrite.oldValue && replaced.includes(oldWrite.oldValue) && !replaced.includes(oldWrite.newValue)) {
+      try {
+        const now = current();
+        if (now !== null) takeOver(now, oldWrite.oldValue, oldWrite.newValue, true);
+        noteReplaced(oldWrite.newValue); // the next notice may be of a save over that one
+      } catch {
+        // No storage: said below.
+      }
+    }
     const theirs = sync();
     if (theirs === undefined || doc === undefined) return problem ? { problem } : {}; // (an emptied browser storage does not take the work off the screen)
     const merged = format.read(JSON.stringify(merge(base, json(value), doc) ?? doc)).value;
     setBase(json(theirs));
     return { value: merged };
+  }
+
+  /** Only the page that made or took over a change does this: pages that answered each other's writes would write over them. */
+  function tell(): void {
+    try {
+      if (!due || !hasKey || !doc || storage().getItem(key) !== raw) return; // (something unseen: `refresh` is about to come)
+      due = false;
+      give(doc);
+    } catch {
+      // No storage: nobody to tell.
+    }
   }
 
   function save(value: T): SaveResult<T> {
@@ -321,11 +360,11 @@ export function openStore<T>(format: StoreFormat<T>): SafeStore<T> {
       return { problem: 'storage' };
     }
     [raw, doc, hasKey, written] = [text, next, true, true];
-    give(next);
+    due = true;
     const shown = theirs === undefined ? value : format.read(text).value;
     setBase(theirs === undefined ? mine : json(shown));
     return theirs === undefined ? {} : { value: shown };
   }
 
-  return { initial, save, refresh };
+  return { initial, save, refresh, tell };
 }

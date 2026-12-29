@@ -1,5 +1,6 @@
 import { CUSTOM_TOTAL_ID, DEFAULT_PERIOD_MODE, FULL_PLAYOFFS_ID, PERIOD_MODES, periodSelection, periodsOverlap, restoreSavedPeriod, roundChosen, savedPeriodOf, type PeriodMode } from './periodModes.ts';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { trackTabView } from '../analytics.ts';
 import { pageTitle } from './pageTitle.ts';
 import { applyEligibility } from '../domain/eligibility.ts';
@@ -17,7 +18,7 @@ import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
 import type { SaveProblem } from '../state/safeStore.ts';
-import { OLD_STORAGE_KEY, SAVE_PROBLEM_NOTICE, STORAGE_KEY, openSavedState, reducer, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
+import { OLD_STORAGE_KEY, SAVE_PROBLEM_NOTICE, STORAGE_KEY, openSavedState, reducer, type Action, type AppState, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import { FirstGameReminder } from './FirstGameReminder.tsx';
 import { LoadDiagnostic } from './common.tsx';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -127,35 +128,48 @@ export function App() {
 
   // Every change is saved (only what changed here: safeStore.ts). What another tab had saved in the meantime comes back and is shown; it is saved already, so showing it writes nothing.
   const latest = useRef(state);
+  // At once: whatever comes next (another tab's next save, a click) must start from it, or saving that would undo what is shown here.
+  const show = useCallback((value: AppState) => flushSync(() => dispatch({ type: 'load', state: value })), []);
+  // Tabs of the old version are shown it once nothing has changed for a moment, or as this page is left.
+  const telling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const tellSoon = useCallback(() => {
+    clearTimeout(telling.current);
+    telling.current = setTimeout(saved.tell, 300);
+  }, [saved]);
   useEffect(() => {
     latest.current = state;
     const { problem, value } = saved.save(state);
     setSaveProblem(problem);
-    if (value) dispatch({ type: 'load', state: value });
-  }, [state, saved]);
+    if (value) queueMicrotask(() => show(value)); // (not while React is still drawing)
+    tellSoon();
+  }, [state, saved, show, tellSoon]);
 
   // Another tab (or the other Playoff Planner site on this domain) saved changes: show them here
   // at once, so this page never displays, or later re-saves, a stale lineup. A browser may not tell a
   // page in the background, so it also looks when it comes back into view.
   useEffect(() => {
-    const refresh = () => {
-      const { problem, value } = saved.refresh(latest.current);
-      if (value) dispatch({ type: 'load', state: value });
+    const refresh = (write?: StorageEvent) => {
+      const { problem, value } = saved.refresh(latest.current, write);
+      if (value) show(value);
       else if (problem) setSaveProblem(problem);
+      tellSoon();
     };
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY || e.key === OLD_STORAGE_KEY) refresh();
+      if (e.key === STORAGE_KEY || e.key === OLD_STORAGE_KEY) refresh(e.key === OLD_STORAGE_KEY ? e : undefined);
     };
-    const onShow = () => document.visibilityState === 'visible' && refresh();
+    const onShow = () => (document.visibilityState === 'visible' ? refresh() : saved.tell());
     window.addEventListener('storage', onStorage);
     window.addEventListener('pageshow', onShow);
+    window.addEventListener('pagehide', saved.tell);
     document.addEventListener('visibilitychange', onShow);
     return () => {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pageshow', onShow);
+      window.removeEventListener('pagehide', saved.tell);
+      clearTimeout(telling.current);
       document.removeEventListener('visibilitychange', onShow);
     };
-  }, [saved]);
+  }, [saved, show, tellSoon]);
 
   // GA4: the Google tag counts the initial load; count each later tab change once.
   const trackedTab = useRef(tab);

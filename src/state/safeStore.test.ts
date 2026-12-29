@@ -8,7 +8,7 @@ import { entriesOn } from '../domain/rosterTimeline.ts';
 import type { TxKind } from '../domain/txLog.ts';
 import type { Player } from '../domain/types.ts';
 import { planFor } from './rosterRouting.ts';
-import { complete, mergeSaves, same } from './safeStore.ts';
+import { complete, mergeSaves, same, type OldWrite } from './safeStore.ts';
 
 let data: Map<string, string>;
 let fail: { get?: boolean; set?: boolean };
@@ -44,13 +44,13 @@ const now = (key = STORAGE_KEY): Loose => JSON.parse(data.get(key)!) as Loose;
 function page() {
   const store = openSavedState();
   let state = store.initial;
-  const save = () => { const r = store.save(state); if (r.value) state = r.value; return r.problem; };
+  const save = () => { const r = store.save(state); if (r.value) state = r.value; store.tell(); return r.problem; };
   const opened = save();
   return {
     opened,
     get state() { return state; },
     do: (...actions: Action[]) => { state = run(state, ...actions); return save(); },
-    refresh: () => { const r = store.refresh(state); if (r.value) state = r.value; return r.problem; },
+    refresh: (oldWrite?: OldWrite) => { const r = store.refresh(state, oldWrite); if (r.value) state = r.value; store.tell(); return r.problem; },
   };
 }
 const rename = (name: string): Action => ({ type: 'setTeamName', name });
@@ -585,6 +585,59 @@ describe('rosters with dated changes, and dropped players (owner review, 2026-12
     save(again('b'));
     p.refresh();
     expect(shown(p.state).sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('a roster change here writes only the roster to the old save, every time: all else in it stays to the letter, known or not', () => {
+    put(edit((d) => { d.later = { x: [1, { y: null }] }; d.customPlayers = [{ id: 'custom-1', name: 'My Guy', team: 'BOS', positions: ['C'], eligibilitySource: 'user' }]; }), OLD_STORAGE_KEY);
+    const rest = () => { const { roster: _r, customPlayers, ...others } = JSON.parse(data.get(OLD_STORAGE_KEY)!) as Loose; return JSON.stringify([others, customPlayers.filter((c: Loose) => !c.id.startsWith('sent:'))]); };
+    const before = rest();
+    const p = page();
+    for (let i = 0; i < 12; i++) {
+      move(p, i % 2 ? 'activate' : 'toIr', 'a');
+      expect([rest(), oldRoster()[0]]).toEqual([before, i % 2 ? 'a' : 'a IR']);
+    }
+    expect((JSON.parse(data.get(OLD_STORAGE_KEY)!) as Loose).customPlayers.length).toBe(2);
+  });
+
+  it('an old save is written only when the page is told to (`tell`), so what the old tab saved meanwhile is taken over, not written over', () => {
+    start('a', 'b', 'c');
+    const store = openSavedState();
+    const was = data.get(OLD_STORAGE_KEY);
+    let state = run(store.initial, rename('Icemen'), { type: 'rosterTransaction', plan: planFor(store.initial, 'me', env, { type: 'apply', ops: [{ kind: 'drop', playerId: 'b', date: T }] }) });
+    store.save(state);
+    expect([shown(state), data.get(OLD_STORAGE_KEY)]).toEqual([['a', 'c'], was]);
+    old(ir('a', true));
+    store.tell(); // that is not seen yet: not now
+    expect(oldRoster()).toEqual(['a IR', 'b', 'c']);
+    state = store.refresh(state).value!;
+    store.tell();
+    expect([shown(state), oldRoster(), state.teamName]).toEqual([['a IR', 'c'], ['a IR', 'c'], 'Icemen']);
+    const given = data.get(OLD_STORAGE_KEY);
+    store.tell(); // nothing new to tell
+    expect(data.get(OLD_STORAGE_KEY)).toBe(given);
+  });
+
+  it('an old tab that saved in the moment this page wrote over its save, unseen: its changes are recovered from the notice of its writes', () => {
+    const p = start('a', 'b', 'c');
+    const was = data.get(OLD_STORAGE_KEY)!;
+    // Two saves of the old tab, one over the other, both under this page's.
+    const one = edit((d) => { d.roster = d.roster.filter((e: Entry) => e.playerId !== 'b'); }, was);
+    const two = edit((d) => { d.roster.push({ playerId: 'd', onIr: false }); d.league = { ...DEFAULT_LEAGUE, rosterSize: 19 }; }, one);
+    move(p, 'toIr', 'a');
+    p.refresh({ oldValue: was, newValue: one });
+    expect([shown(p.state), oldRoster()]).toEqual([['a IR', 'c'], ['a IR', 'c']]);
+    p.refresh({ oldValue: one, newValue: two });
+    expect([shown(p.state), shown(), oldRoster(), p.state.league.rosterSize]).toEqual([['a IR', 'c', 'd'], ['a IR', 'c', 'd'], ['a IR', 'c', 'd'], 19]);
+    // The old tab shows its save again, so that has its own change back too.
+    expect((JSON.parse(data.get(OLD_STORAGE_KEY)!) as Loose).league.rosterSize).toBe(19);
+    // Told again, or of saves already seen: nothing.
+    const now1 = data.get(STORAGE_KEY);
+    p.refresh({ oldValue: was, newValue: one });
+    p.refresh({ oldValue: one, newValue: two });
+    old((l) => l.filter((e) => e.playerId !== 'c'));
+    const seen = data.get(OLD_STORAGE_KEY)!;
+    p.refresh({ oldValue: was, newValue: seen });
+    expect([data.get(STORAGE_KEY) === now1, shown(p.state)]).toEqual([false, ['a IR', 'd']]);
   });
 
   it('stopped at any write while the old save is given the roster: the next opening has the same roster, and an old tab’s change still counts', () => {

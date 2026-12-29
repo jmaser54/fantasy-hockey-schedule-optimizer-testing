@@ -94,13 +94,13 @@ export const legacyRoster = {
       { ...after, customPlayers: [...now, ...custom.filter((p) => !now.some((n) => id(n) === id(p)))] },
     ];
   },
-  /** The old save with the roster of `stored`, marked `next`; null: it has that roster already. */
-  give: (old: unknown, stored: unknown, next: number): unknown => {
+  /** The old save with the roster of `stored`, marked `next`; null: it has that roster already (`always`: written all the same). */
+  give: (old: unknown, stored: unknown, next: number, always = false): unknown => {
     if (!isObj(old) || !isObj(stored)) return null;
     const roster = entriesOn(entries(stored.roster), loadEvents(stored.rosterEvents), easternToday()).map(plain);
     const had = entries(old.roster).map(plain);
     const of = (l: RosterEntry[], id: string) => l.find((e) => e.playerId === id);
-    if (roster.length === had.length && roster.every((e) => same(e, of(had, e.playerId)))) return null;
+    if (!always && roster.length === had.length && roster.every((e) => same(e, of(had, e.playerId)))) return null;
     const mine = list(stored.customPlayers).filter((p) => !isMark(p));
     const custom = list(old.customPlayers).filter((p) => !isMark(p) && !mine.some((s) => isObj(s) && isObj(p) && s.id === p.id));
     return {
