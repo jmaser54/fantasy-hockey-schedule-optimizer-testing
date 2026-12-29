@@ -16,7 +16,7 @@ import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
 import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
-import { STORAGE_KEY, STORAGE_UNAVAILABLE_NOTICE, deserialize, loadFromStorage, reducer, saveToStorage, storedIssue, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
+import { STORAGE_KEY, STORAGE_UNAVAILABLE_NOTICE, deserialize, loadFromStorage, reducer, saveToStorage, type Action, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
 import { FirstGameReminder } from './FirstGameReminder.tsx';
 import { LoadDiagnostic } from './common.tsx';
 import brandMark from '../assets/calendarstick-mark.svg';
@@ -37,7 +37,6 @@ import { LeagueSettingsPage } from './Settings.tsx';
 import { TradesView } from './Trades.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
-import { KeptCopyNotice, PausedNotice } from './SaveProtectionNotice.tsx';
 import type { RateChoice } from './TradeImpact.tsx';
 import { useAutoPeriod } from './useAutoPeriod.ts';
 import { samePeriod, type SavedPeriod } from '../state/simSnapshot.ts';
@@ -87,14 +86,6 @@ export const AREAS: { id: AreaId; label: string; first: TabId }[] = [
 export const AREA_TABS: Record<AreaId, readonly { id: TabId; label: string }[]> = { planner: TABS, evaluator: EVALUATOR_TABS, matchup: MATCHUP_TABS, trades: TRADE_TABS, teams: TEAMS_TABS, settings: SETTINGS_TABS };
 export const areaOf = (t: TabId): AreaId => (isEvaluatorTab(t) ? 'evaluator' : isTeamsTab(t) ? 'teams' : isSettingsTab(t) ? 'settings' : isTradeTab(t) ? 'trades' : isMatchupTab(t) ? 'matchup' : 'planner');
 
-/** `storedIssue` when the browser may refuse to be read at all. */
-const protectedNow = () => {
-  try {
-    return storedIssue();
-  } catch {
-    return undefined;
-  }
-};
 const isAboutHash = () => globalThis.location?.hash === '#about';
 
 function tabFromHash(): TabId {
@@ -105,7 +96,7 @@ function tabFromHash(): TabId {
 }
 
 export function App() {
-  const [{ state: initial, notice, protect }] = useState(loadFromStorage);
+  const [{ state: initial, notice }] = useState(loadFromStorage);
   const [state, dispatch] = useReducer(reducer, initial);
   const [status, setStatus] = useState<DataStatus>({ state: 'loading' });
   const [tab, setTab] = useState<TabId>(() => {
@@ -125,8 +116,6 @@ export function App() {
   const [contactOpen, setContactOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(notice ?? null);
   const [saveFailed, setSaveFailed] = useState(false);
-  // Saved data this build must not replace (unreadable, or from a newer version): nothing is saved until the user chooses in `SaveProtectionNotice`.
-  const [held, setHeld] = useState(protect);
 
   useEffect(() => {
     loadDataset()
@@ -141,25 +130,16 @@ export function App() {
       fromOtherTab.current = false;
       return;
     }
-    if (held) return;
-    const saved = saveToStorage(state);
-    const found = saved ? undefined : protectedNow();
-    if (found) setHeld(found);
-    else setSaveFailed(!saved);
-  }, [state, held]);
+    setSaveFailed(!saveToStorage(state));
+  }, [state]);
 
   // Another tab (or the other Playoff Planner site on this domain) saved changes: show them here
   // at once, so this page never displays, or later re-saves, a stale lineup.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY && e.key !== null) return;
-      const raw = e.key === null ? null : e.newValue;
-      // Another tab (a newer build, say) wrote something this page must not replace: keep what is shown and stop saving.
-      const found = storedIssue(raw);
-      setHeld(found);
-      if (found) return;
       fromOtherTab.current = true;
-      dispatch({ type: 'load', state: deserialize(raw).state });
+      dispatch({ type: 'load', state: deserialize(e.key === null ? null : e.newValue).state });
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -337,8 +317,7 @@ export function App() {
       </div>
       <main>
         {!about && <h1 className="sr-only">{AREAS.find((a) => a.id === area)!.label}</h1>}
-        {held ? <PausedNotice held={held} onReleased={() => setHeld(undefined)} /> : <KeptCopyNotice onRestored={() => globalThis.location.reload()} />}
-        {saveFailed && !held && <div className="notice" style={{ marginBottom: 12 }}>{STORAGE_UNAVAILABLE_NOTICE}</div>}
+        {saveFailed && <div className="notice" style={{ marginBottom: 12 }}>{STORAGE_UNAVAILABLE_NOTICE}</div>}
         {/* The panel for the selected tab (only where a tab row exists). display:contents keeps layout unchanged. */}
         <div
           className="tabpanel"
@@ -358,7 +337,7 @@ export function App() {
             dispatch={dispatch}
             data={status.data}
             toast={toast}
-            saveFailed={held ? 'paused' : saveFailed}
+            saveFailed={saveFailed}
             periodBar={!about && (area === 'planner' || area === 'trades')}
             onTradeLab={!about && tab === 'trades'}
             onMatchup={!about && tab === 'matchup'}
@@ -466,7 +445,7 @@ function Ready(props: {
   data: AppCtx['data'];
   toast: AppCtx['toast'];
   /** The browser refused the last save of the app's data. */
-  saveFailed?: AppCtx['storageFailed'];
+  saveFailed?: boolean;
   /** Games Optimizer destinations only (not Stats Normalizer, My Team or About). */
   periodBar: boolean;
   /** Trade Lab is the destination being shown (it opens on Playoffs → Full Playoffs; see periodModes.ts). */

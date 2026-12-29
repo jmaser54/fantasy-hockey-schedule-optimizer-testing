@@ -20,7 +20,6 @@ import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
 import { keepTradeAdjustments, loadTradeSim, type MatchupSim, type SavedPeriod, type TradeSim } from './simSnapshot.ts';
-import { hasCopy, isNewerSave, keepCopy, losesData, type ProtectedSave } from './saveProtection.ts';
 import { POSITIONS, type ISODate, type LeagueConfig, type Period, type Player, type Position, type RosterEntry } from '../domain/types.ts';
 
 /**
@@ -36,11 +35,6 @@ export const UNREADABLE_SAVE_NOTICE = 'Your saved data couldn’t be read, so th
 export const STORAGE_UNAVAILABLE_NOTICE = 'Your browser’s storage is blocked or full, so changes won’t be saved.';
 
 export const STORAGE_KEY = storageKeyFor((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/');
-/**
- * The version of the saved data. Raise it whenever a build that does not know the change would misread or lose something the user cares about: builds since 2026-12-26 then refuse to overwrite such a
- * save (saveProtection.ts), and `deserialize` converts older versions before its field loaders run. Not needed for an addition that is safe to lose. Builds from before 2026-12-26 ignore it, so a
- * change they must not touch also needs a new storage key.
- */
 export const STATE_VERSION = 1;
 
 /** Hypothetical roster change, applied on top of the saved roster. */
@@ -995,59 +989,17 @@ export function serialize(state: AppState): string {
   return JSON.stringify({ ...state, matchupScenarios: { v: SCENARIOS_VERSION, items: state.matchupScenarios } });
 }
 
-/** What a stored text means to this build: the state to show, and why the text must not simply be replaced (`protect`), if it must not. */
-export function readSave(raw: string | null): { state: AppState; notice?: string; protect?: ProtectedSave } {
-  if (raw === null) return deserialize(raw);
-  const unreadable = () => ({ state: initialState(), protect: { reason: 'unreadable' as const, raw } });
+export function loadFromStorage(): { state: AppState; notice?: string } {
   try {
-    const data: unknown = JSON.parse(raw);
-    if (!isObj(data)) return unreadable();
-    if (isNewerSave(data, STATE_VERSION, SCENARIOS_VERSION)) return { state: deserialize(raw).state, protect: { reason: 'newer', raw } };
-    const loaded = deserialize(raw);
-    return loaded.notice || losesData(data, JSON.parse(serialize(loaded.state)) as Record<string, unknown>) ? { ...loaded, protect: { reason: 'partial', raw } } : loaded;
-  } catch {
-    return unreadable();
-  }
-}
-
-/** The stored text last found safe to replace (read in full, written by this page, or released by the user), so an ordinary save does not read it again. */
-let replaceable: string | null = null;
-
-/** Why the text now in storage must not be replaced, if so. A partly readable save is copied here, and is a problem only when the copy could not be kept. */
-export function storedIssue(raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null): ProtectedSave | undefined {
-  if (raw === null || raw === replaceable) return undefined;
-  const { protect } = readSave(raw);
-  if (protect && !(protect.reason === 'partial' && keepCopy(STORAGE_KEY, raw))) return protect;
-  replaceable = raw;
-  return undefined;
-}
-
-/** The user chose to go on without the protected save: it may be replaced once a copy of it is kept, or, with `withoutCopy`, as it is. False: no copy could be kept and nothing changed. */
-export function releaseStored(raw: string, withoutCopy = false): boolean {
-  if (!withoutCopy && !(hasCopy(STORAGE_KEY, raw) || keepCopy(STORAGE_KEY, raw))) return false;
-  replaceable = raw;
-  return true;
-}
-
-export function loadFromStorage(): { state: AppState; notice?: string; protect?: ProtectedSave } {
-  let raw: string | null;
-  try {
-    raw = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+    return deserialize(globalThis.localStorage?.getItem(STORAGE_KEY) ?? null);
   } catch {
     return { state: initialState(), notice: STORAGE_UNAVAILABLE_NOTICE };
   }
-  const { state, notice } = readSave(raw);
-  const protect = storedIssue(raw);
-  return { state, ...(notice ? { notice } : {}), ...(protect ? { protect } : {}) };
 }
 
-/** Save the whole state. False when it was not saved: the browser refused, or what is stored must not be replaced (`storedIssue`, checked at every save because another tab may have written it). */
 export function saveToStorage(state: AppState): boolean {
   try {
-    if (storedIssue()) return false;
-    const text = serialize(state);
-    globalThis.localStorage?.setItem(STORAGE_KEY, text);
-    replaceable = text;
+    globalThis.localStorage?.setItem(STORAGE_KEY, serialize(state));
     return true;
   } catch {
     return false;

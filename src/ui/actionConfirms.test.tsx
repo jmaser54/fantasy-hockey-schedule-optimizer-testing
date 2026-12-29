@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The actions that ask first, with the browser's own pop-ups blocked (confirm() answers "no" without showing anything; docs/PROJECT_SOURCE_OF_TRUTH.md §G 37). Each asks in the page: Cancel, Escape
-// and the backdrop change nothing; the action runs once, however often it is clicked. Saved-data recovery is in saveProtection.test.tsx.
+// and the backdrop change nothing; the action runs once, however often it is clicked.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';

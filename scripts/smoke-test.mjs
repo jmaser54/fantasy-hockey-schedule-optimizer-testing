@@ -4913,38 +4913,9 @@ try {
     console.log('document structure OK: one visually hidden H1 per destination (Games Optimizer, Stats Normalizer, Trade Lab, Teams, Settings), destination-first titles (About too), tabs carry ids and the selected one controls a labelled tabpanel');
   }
 
-  // Saved data this build cannot read, or from a newer version, is never replaced (2026-12-26); and an open saved scenario keeps its production rate through a refresh.
+  // Saved data is loaded and kept without any "earlier saved data" message (the recovery feature was removed 2026-12-29); and an open saved scenario keeps its production rate through a refresh.
   {
-    const strays = await page.evaluate((k) => Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)), siteKey);
-    if (strays.length) fail(`ordinary use left a copy of "unreadable" data: ${strays}`);
     const ids = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), siteKey)) ?? '{}');
-    const protectedCase = async (name, raw, wording) => {
-      const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
-      try {
-        const p = await c.newPage();
-        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, raw]);
-        const now = () => p.evaluate((k) => localStorage.getItem(k), siteKey);
-        const alert = p.getByRole('alert').filter({ hasText: wording });
-        await p.goto(`${base}#roster`);
-        await alert.waitFor({ timeout: 30_000 });
-        // Editing, moving around and refreshing: nothing may be written.
-        await p.getByRole('button', { name: 'Trade Lab', exact: true }).click();
-        await p.reload();
-        await alert.waitFor({ timeout: 30_000 });
-        if ((await now()) !== raw) fail(`${name}: the stored data was replaced`);
-        if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail(`${name}: the notice makes the page scroll sideways at 390px`);
-        await p.getByRole('button', { name: 'Keep a Copy and Continue' }).click();
-        await alert.waitFor({ state: 'detached', timeout: 10_000 });
-        const after = await p.evaluate((k) => ({ main: localStorage.getItem(k), copies: Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)).map((x) => localStorage.getItem(x)) }), siteKey);
-        if (after.copies.length !== 1 || after.copies[0] !== raw) fail(`${name}: the original was not kept exactly`);
-        if (JSON.parse(after.main).version !== 1) fail(`${name}: saving did not resume`);
-        await p.reload();
-        await p.getByRole('button', { name: 'Dismiss' }).waitFor({ timeout: 30_000 });
-        if (await alert.count()) fail(`${name}: still held after continuing`);
-      } finally {
-        await c.close();
-      }
-    };
     const roster = [{ playerId: 'nhl-8478402', onIr: false }];
     const other = [{ playerId: 'nhl-8477492', onIr: false }];
     const team = (r) => ({ intervals: [], overrides: {}, roster: r });
@@ -4974,29 +4945,26 @@ try {
         await c.close();
       }
     };
-    // A field this build does not know, even holding only false, is copied before the first save drops it.
-    const unknownCase = async () => {
-      const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    // What made the recovery message appear: a copy an earlier version kept, or a field this build does not know.
+    const quietCase = async () => {
+      const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
       try {
         const p = await c.newPage();
-        const raw = JSON.stringify({ ...saved, futureFeature: { enabled: false } });
-        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, raw]);
-        await p.goto(`${base}#roster`);
-        await p.getByRole('button', { name: 'Download Copy' }).waitFor({ timeout: 30_000 });
-        const kept = await p.evaluate((k) => Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)).map((x) => localStorage.getItem(x)), siteKey);
-        if (kept.length !== 1 || kept[0] !== raw) fail('an unknown field holding false was dropped without keeping the original');
+        await p.addInitScript(([k, v]) => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(k, v); localStorage.setItem(`${k}:kept:2026-12-29T03:40:00.000Z`, v); sessionStorage.setItem('seeded', '1'); } }, [siteKey, JSON.stringify({ ...saved, teamName: 'Icemen', futureFeature: { enabled: false } })]);
+        for (const visit of ['opened', 'refreshed']) {
+          if (visit === 'opened') await p.goto(`${base}#roster`);
+          else await p.reload();
+          await p.locator('main').getByText('Connor McDavid').first().waitFor({ timeout: 30_000 });
+          if (/saved data|Saving is paused|Download Copy/i.test(await p.locator('body').innerText())) fail(`saved data, ${visit}: a recovery message is shown`);
+          const now = await p.evaluate((k) => [JSON.parse(localStorage.getItem(k)).teamName, localStorage.getItem(`${k}:kept:2026-12-29T03:40:00.000Z`) !== null, Object.keys(localStorage).filter((x) => x.startsWith(`${k}:kept:`)).length], siteKey);
+          if (JSON.stringify(now) !== '["Icemen",true,1]') fail(`saved data, ${visit}: ${JSON.stringify(now)}`);
+        }
       } finally {
         await c.close();
       }
     };
-    await Promise.all([
-      protectedCase('empty saved data', '', /couldn’t be read/),
-      unknownCase(),
-      protectedCase('unreadable saved data', '{"version":1,"roster":[{"playerId":"nhl-847', /couldn’t be read/),
-      protectedCase('newer saved data', JSON.stringify({ ...saved, version: 2, draftBoard: { picks: ['nhl-8478402'] } }), /newer version/),
-      rateCase(),
-    ]);
-    console.log('saved-data protection OK: empty, unreadable and newer data are never replaced, kept exactly on continuing; an unknown field holding false is copied first; a saved scenario keeps its production rate through refresh and Save');
+    await Promise.all([quietCase(), rateCase()]);
+    console.log('saved data OK: loaded and kept through a refresh with no recovery message, no copy made or removed; a saved scenario keeps its production rate through refresh and Save');
   }
 
   // Report GA4 page views for the initial load plus tab switches.

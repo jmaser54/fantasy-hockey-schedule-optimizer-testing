@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerRaterFile } from '../data/format.ts';
-import { deserialize, readSave, reducer, serialize, type Action, type AppState } from '../state/appState.ts';
+import { deserialize, reducer, serialize, type Action, type AppState } from '../state/appState.ts';
 import type { TradeSim } from '../state/simSnapshot.ts';
 import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { TradesView } from './Trades.tsx';
@@ -88,11 +88,10 @@ describe('state: the adjustments belong to the simulated trade', () => {
     expect(again.tradeSim).toEqual({ roster: s.roster, adds: ['x'], drops: ['a'], period: null, rate: days(9), projections: { a: { [A1]: { g: 1 } } } });
     expect(run(again, { type: 'scenarioApply' }).tradeSim).toBeNull();
   });
-  it('survives a reload unchanged with no protected copy; a save without adjustments loads as before; unusable ones are dropped', () => {
+  it('survives a reload unchanged; a save without adjustments loads as before; unusable ones are dropped', () => {
     const s = run(start(), edit(1.5), { type: 'tradeSetPlayerRate', playerId: 'a', rate: LS }, { type: 'tradeSetRate', rate: { basis: 'range', customDays: 30, from: '2027-01-01', to: '2027-02-01' } });
-    const back = readSave(serialize(s));
+    const back = deserialize(serialize(s));
     expect(back.state.tradeSim).toEqual(s.tradeSim);
-    expect(back.protect).toBeUndefined();
     expect(deserialize(serialize(start())).state.tradeSim).toEqual(start().tradeSim);
     const raw = JSON.parse(serialize(start())) as { tradeSim: Record<string, unknown> };
     Object.assign(raw.tradeSim, { rate: 'x', playerRates: { a: { basis: 'nope', customDays: 3 }, x: 4 }, projections: { a: { [A1]: { g: 'x', pts: 3 } } } });
