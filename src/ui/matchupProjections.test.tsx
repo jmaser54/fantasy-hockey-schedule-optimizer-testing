@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Manual projection edits (PP-001; docs/PROJECT_SOURCE_OF_TRUTH.md §P "Manual projection edits"): exact scenario ownership, calculation, and the Matchup Projections view.
+import type { LeaveGuard } from './useLeaveGuard.ts';
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +8,7 @@ import type { PlayerRaterFile } from '../data/format.ts';
 import { deserialize, reducer, serialize, type Action, type AppState } from '../state/appState.ts';
 import { scenarioChanged } from '../state/matchupScenarios.ts';
 import { matchupOwner, projectionEdit, type ProjectionEdits } from '../state/projectionEdits.ts';
-import { Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, schedule, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { readProjection } from './MatchupProjections.tsx';
 import { PlayerCardHost } from './PlayerCard.tsx';
@@ -507,16 +508,18 @@ describe('staged editing: one editor, one Save (owner 2026-12-25)', () => {
   });
 
   it('leaving some other way asks too, but only while something is unsaved', () => {
-    const guard: { current: (() => boolean) | null } = { current: null };
+    const guard: LeaveGuard = { current: null };
     render(<Host initial={base()} box={{}}><MatchupView onGoSettings={() => {}} leaveGuard={guard} /></Host>);
     click('Lineups');
     click('Simulate Matchup');
     click(AARON);
     expect(guard.current).toBeNull();
     type('g', '');
-    const ask = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
-    expect(guard.current!()).toBe(false);
-    expect(ask).toHaveBeenCalledWith('Your manual stat adjustments have not been saved.\n\nLeave without saving?');
+    const leave = vi.fn();
+    act(() => guard.current!(leave));
+    expect(screen.getByRole('alertdialog').querySelector('p')!.textContent).toBe('Your manual stat adjustments have not been saved.');
+    answer('Save'); // the blank value cannot be saved, so the user stays with it
+    expect([leave.mock.calls.length, screen.queryByRole('alertdialog')]).toEqual([0, null]);
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
     change('2');
     click('Save');

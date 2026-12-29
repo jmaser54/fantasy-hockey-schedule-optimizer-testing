@@ -1,5 +1,6 @@
 // Test helper (not part of the app): a stateful host for the Matchup Planner and Trade Lab views over the real reducer, so tests can drive real clicks and watch the whole app state.
 import { useMemo, useReducer, type ReactNode } from 'react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { DEFAULT_LEAGUE } from '../domain/league.ts';
 import { optimizeDates, summarize } from '../domain/optimizer.ts';
@@ -44,6 +45,9 @@ export function shownTable(): HTMLTableElement {
   if (tables.length !== 1) throw new Error(`expected one shown table, found ${tables.length}`);
   return tables[0]!;
 }
+
+/** Answers the app's open question (ConfirmDialog). */
+export const answer = (name: string) => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }));
 
 export interface HarnessBox {
   state: AppState;

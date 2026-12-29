@@ -29,6 +29,7 @@ import { PlayerCardHost, PlayerCardProvider } from './PlayerCard.tsx';
 import { GuidedAdd } from './GuidedAdd.tsx';
 import { TradeTargetCtx } from './tradeContext.ts';
 import { GuidedAddCtx, IrSwapCtx } from './guidedAddContext.ts';
+import type { LeaveGuard } from './useLeaveGuard.ts';
 import { useGuidedAddFlow, useIrSwapFlow } from './guidedAddFlow.ts';
 import { LineupView } from './Lineup.tsx';
 import { GridView, RankingsView } from './Rankings.tsx';
@@ -177,8 +178,8 @@ export function App() {
     document.title = pageTitle(about ? 'About' : ALL_TABS.find((t) => t.id === tab)!.label);
   }, [about, tab]);
 
-  // League Settings and Individual Player Production Rates register a check here while they have unsaved edits; leaving asks first.
-  const leaveGuard = useRef<(() => boolean) | null>(null);
+  // League Settings, Individual Player Production Rates and Player Stat Corrections register here while they have unsaved edits: they ask, and then run the navigation the user chose.
+  const leaveGuard: LeaveGuard = useRef(null);
   // An import that left a roster over the league's limit: the roster page cannot be left until the ordinary Drop / Move to IR controls make it fit (`src/domain/rosterResolve.ts`).
   const lockRef = useRef<Blocked | null>(null);
   lockRef.current = blockedRoster(state, easternToday());
@@ -201,13 +202,18 @@ export function App() {
         history.replaceState(null, '', `#${lockRef.current.tab}`);
         return;
       }
-      if (leaveGuard.current && !leaveGuard.current()) {
-        history.replaceState(null, '', `#${tabNow.current}`);
-        return;
-      }
-      if (isAboutHash()) return setAbout(true);
-      setAbout(false);
-      setTab(tabFromHash());
+      const hash = location.hash, toAbout = isAboutHash(), to = tabFromHash();
+      const open = () => {
+        setAbout(toAbout);
+        if (!toAbout) setTab(to);
+      };
+      if (!leaveGuard.current || (!toAbout && to === tabNow.current)) return open();
+      // The address stays on this page until the user has answered.
+      history.replaceState(null, '', `#${tabNow.current}`);
+      leaveGuard.current(() => {
+        history.replaceState(null, '', hash);
+        open();
+      });
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -226,10 +232,13 @@ export function App() {
   lastTab.current[area] = tab;
   const go = (id: TabId) => {
     if (lockedAway(id)) return;
-    if (id !== tab && leaveGuard.current && !leaveGuard.current()) return;
-    history.replaceState(null, '', `#${id}`);
-    setTab(id);
-    setAbout(false);
+    const open = () => {
+      history.replaceState(null, '', `#${id}`);
+      setTab(id);
+      setAbout(false);
+    };
+    if (id !== tab && leaveGuard.current) leaveGuard.current(open);
+    else open();
   };
   const guided = useGuidedAddFlow<TabId>(tab, about, go, 'roster');
   const irSwap = useIrSwapFlow<TabId>(tab, about, go, 'roster');
@@ -289,7 +298,7 @@ export function App() {
                 title={areaHint(a.id) || undefined}
                 aria-describedby={areaHint(a.id) ? (a.id === 'teams' ? 'needs-roster' : 'needs-league') : undefined}
                 aria-current={area === a.id ? 'true' : undefined}
-                onClick={() => area !== a.id && go(lastTab.current[a.id] ?? a.first)}
+                onClick={() => (about || area !== a.id) && go(lastTab.current[a.id] ?? a.first)}
               >
                 {a.label}
                 {((a.id === 'teams' && needs.roster) || (a.id === 'settings' && needs.league)) && <NeedsMark />}

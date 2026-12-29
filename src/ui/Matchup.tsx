@@ -18,6 +18,7 @@ import { liveInputs, snapshotTeam } from '../domain/matchupSim.ts';
 import { expandSeats, type Seat } from '../domain/optimizer.ts';
 import { sameMatchupInputs } from '../state/simSnapshot.ts';
 import type { ISODate } from '../domain/types.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { PlayerSearch } from './common.tsx';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import type { RateChoice } from './TradeImpact.tsx';
@@ -93,6 +94,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
   }, [lock]);
   // The opponent screen opens on two choices until an opponent is selected or a new one is started (a pool with players or a saved-team source counts as selected).
   const [pick, setPick] = useState<'new' | 'existing' | null>(null);
+  const [askNew, setAskNew] = useState(false);
   // Feedback for choosing an opponent (2026-12-22): the roster / entry area appears lower on the page, so after the render that shows it the page scrolls there unless it is already clearly in view.
   const [reveal, setReveal] = useState<{ what: 'entry' | 'roster'; n: number } | null>(null);
   const choiceRef = useRef<HTMLDivElement>(null);
@@ -152,8 +154,9 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
     });
     setStage('results');
   };
+  const [newTitle, newMessage] = START_NEW_MATCHUP_CONFIRM.split('\n\n') as [string, string];
   const startNew = () => {
-    if (!confirm(START_NEW_MATCHUP_CONFIRM)) return;
+    setAskNew(false);
     dispatch({ type: 'matchupNew' });
     setPeriodMode?.('thisWeek');
     onRateChoice?.({ basis: null, customDays: CUSTOM_DAYS_DEFAULT });
@@ -172,7 +175,12 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
       ))}
     </div>
   );
-  const newButton = <button type="button" className="btn small mp-new" onClick={startNew}>New Matchup</button>;
+  const newButton = (
+    <>
+      <button type="button" className="btn small mp-new" onClick={() => setAskNew(true)}>New Matchup</button>
+      {askNew && <ConfirmDialog title={newTitle} message={newMessage} actions={[{ label: 'Cancel', run: () => setAskNew(false) }, { label: 'New Matchup', look: 'primary', run: startNew }]} />}
+    </>
+  );
   const scenarios = <ScenarioBar rateChoice={rateChoice} onRateChoice={onRateChoice} onOpened={(hasSim) => { setPick(null); setStage(hasSim ? 'results' : 'roster'); }} />;
   const nav = (
     <>

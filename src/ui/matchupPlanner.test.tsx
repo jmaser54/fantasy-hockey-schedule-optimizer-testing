@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, serialize, type AppState } from '../state/appState.ts';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -198,8 +198,8 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     click('Matchup Projections');
     click('Rosters');
     expect(heading()[0]).toBe('Matchup Planner');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
+    answer('New Matchup');
     expect(box.state!.matchup.sim).toBeUndefined();
     expect(box.state!.matchup.opponent.roster).toEqual([]);
     expect(box.setPeriodMode).toHaveBeenCalledWith('thisWeek');
@@ -209,8 +209,8 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
   it('declining the New Matchup confirmation changes nothing', () => {
     const { box } = simulated();
     const sim = JSON.stringify(box.state!.matchup.sim);
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
     click('New Matchup');
+    answer('Cancel');
     expect(JSON.stringify(box.state!.matchup.sim)).toBe(sim);
     expect(heading()[0]).toBe('Matchup Projections');
   });
@@ -223,8 +223,8 @@ describe('Matchup Planner: simulate, results and persistence of the last simulat
     click('Rosters');
     addToOpponent(box, 'z');
     expect(mine(box.state!)).toBe(before);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
+    answer('New Matchup');
     expect(mine(box.state!)).toBe(before);
   });
   it('cannot simulate without an opponent or without the user\'s own roster', () => {

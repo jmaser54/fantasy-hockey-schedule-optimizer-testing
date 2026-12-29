@@ -80,11 +80,11 @@ Behaviors to protect (existing, not rewritten): Regular mode filters counting st
 | Toast | Finish your roster before leaving. {resolve text} | rosterResolve.ts `leaveText` | Sentence |
 | Toast | Message sent. Thanks for getting in touch! | App.tsx 351 (Contact) | Sentence |
 | Confirm | Revert lineup changes? | Lineup.tsx 289 | |
-| Confirm | Start a new matchup? This clears both teams’ edits and lineups and the saved results. My Team and your saved teams are not changed. [Your saved scenarios are kept.] | Matchup.tsx 116 | |
+| Confirm (in-app) | Start a new matchup? This resets the current matchup’s team edits and lineups. Your saved teams and scenarios stay intact. (buttons Cancel / New Matchup) | Matchup.tsx | |
 | Confirm | Start from {team}? This replaces the opponent’s players and lineups in this matchup. {team} itself is not changed. | Matchup.tsx 272 | |
 | Confirm | Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed. | matchupScope.ts 47 | |
-| Confirm | Open / Reopen “{name}”? {losing text} · Delete the saved scenario “{name}”? This cannot be undone. | MatchupScenarios.tsx 85, 94 | |
-| Confirm | Discard your unsaved league settings changes? | Settings.tsx 41 | |
+| Confirm (Open / Reopen in-app, buttons Cancel / Open or Reopen; Delete native) | Open / Reopen “{name}”? {losing text} · Delete the saved scenario “{name}”? This cannot be undone. | MatchupScenarios.tsx 85, 94 | |
+| Confirm (in-app) | Save Changes? Your league settings changes have not been saved. (buttons Cancel / Discard / Save). With an error on the page: Discard Changes? … They can’t be saved until the errors on this page are fixed. (Cancel / Discard) | Settings.tsx | New 2026-12-29; not yet reviewed by the owner |
 | Confirm | Reset {N} custom health status(es)? Each player returns to the status reported by NHL / ESPN data. Rosters, IR assignments, lineups and league settings are not changed. | Settings.tsx 380 | |
 | Confirm | Trade Lab apply confirmation (multi-line summary) | Trades.tsx 110 | |
 | Confirm (in-app) | Remove all {n} players from your roster? This can’t be undone. Your league settings are kept. (buttons Cancel / Remove All) | Roster.tsx ~712 | |

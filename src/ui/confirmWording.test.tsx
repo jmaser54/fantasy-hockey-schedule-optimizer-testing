@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reducer, type AppState } from '../state/appState.ts';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView, START_NEW_MATCHUP_CONFIRM } from './Matchup.tsx';
 import { LeagueSettingsPage, resetStatusesConfirm } from './Settings.tsx';
 
@@ -37,17 +37,19 @@ describe('Start a new matchup', () => {
     expect(START_NEW_MATCHUP_CONFIRM).toBe('Start a new matchup?\n\nThis resets the current matchup’s team edits and lineups. Your saved teams and scenarios stay intact.');
     expect(START_NEW_MATCHUP_CONFIRM).not.toMatch(/saved results/i);
     const box = mount();
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
-    expect(ask).toHaveBeenCalledWith(START_NEW_MATCHUP_CONFIRM);
+    const ask = screen.getByRole('alertdialog');
+    expect(`${ask.querySelector('h2')!.textContent}\n\n${ask.querySelector('p')!.textContent}`).toBe(START_NEW_MATCHUP_CONFIRM);
+    answer('Cancel');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(box.state.matchup.opponent.roster.length).toBeGreaterThan(0); // declining changes nothing
   });
 
   it('confirming clears only the current matchup: My Team, the saved teams and the saved scenarios are untouched', () => {
     const box = mount();
     const before = box.state;
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    answer('New Matchup');
     expect(box.state.matchup.opponent.roster).toHaveLength(0);
     expect(box.state.roster).toBe(before.roster);
     expect(box.state.rosterEvents).toBe(before.rosterEvents);

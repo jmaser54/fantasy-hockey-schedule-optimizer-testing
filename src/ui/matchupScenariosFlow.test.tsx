@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, initialState, reducer, serialize, type AppState } from '../state/appState.ts';
 import { scenarioSnapshot } from '../state/matchupScenarios.ts';
-import { D1, Host, league as harnessLeague, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, D1, Host, league as harnessLeague, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -80,8 +80,8 @@ describe('Saved scenarios on the Matchup Planner page', () => {
     expect(saved.matchup.me.overrides[D1]!.lineup).toEqual({ C1: 'b' });
     const before = JSON.stringify(scenarioSnapshot(box.state.matchup));
     // The working matchup is then started over (New Matchup keeps the saved scenario) and the scenario reopened.
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    answer('New Matchup');
     expect(box.state.matchup.opponent.roster).toEqual([]);
     expect(box.state.matchupScenarios).toHaveLength(1); // New Matchup does not delete saved scenarios
     expect(now()).toBe('ScenarioUnsaved matchup');
@@ -212,8 +212,8 @@ describe('simulation and roster limits after reopening', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simulate Matchup' }));
     expect(box.state.matchup.sim!.opponentName).toBe('Rivals FC');
     saveAs('Simulated');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    answer('New Matchup');
     click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open Simulated' }));
     expect(screen.getByRole('heading', { name: 'Matchup Projections' })).toBeTruthy(); // lands on the results of the saved inputs
@@ -290,6 +290,7 @@ describe('older saves', () => {
     openIt('A');
     expect(buttons()).toEqual(['Saved Scenarios (2)', 'Save As']);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    answer('New Matchup');
     expect(buttons()).toEqual(['Saved Scenarios (2)', 'Save']);
     openIt('B');
     click('Saved Scenarios (2)');

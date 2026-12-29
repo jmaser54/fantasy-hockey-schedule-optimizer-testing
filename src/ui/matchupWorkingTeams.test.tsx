@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -122,8 +122,8 @@ describe('My Team working copy', () => {
   it('New Matchup clears the hypothetical copy and makes a fresh one from the saved roster', () => {
     const { box } = mount();
     addMine(box, 'x');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
+    answer('New Matchup');
     expect(ids(box.state!.matchup.me.roster)).toEqual(['a', 'b', 'c', 'gk']);
   });
 

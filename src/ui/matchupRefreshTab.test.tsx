@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
 import { MatchupView } from './Matchup.tsx';
-import { D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -223,8 +223,8 @@ describe('Matchup Planner team after a browser refresh', () => {
     r.rerender(page(true));
     expect(team()).toBe(OPP);
     pickTeam(MINE);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'New Matchup' }));
+    answer('New Matchup');
     refresh(box as HarnessBox);
     expect(team()).not.toBe(MINE);
     expect(tab()).toBe(ROSTERS);

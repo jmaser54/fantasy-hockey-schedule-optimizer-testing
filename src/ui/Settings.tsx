@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { defaultPositionsOf, draftPositions, eligibilityKey, searchDirectory, setOverride, SKATER_POSITIONS, isGoaliePositions, type EligibilityOverrides } from '../domain/eligibility.ts';
 import { leagueGaps, stillNeededMessage } from '../domain/setupGaps.ts';
 import { DEFAULT_LEAGUE, DEFAULT_PERIODS, hasNoPositionSlots, isLeagueComplete, validateLeague, validatePeriod } from '../domain/league.ts';
@@ -7,10 +7,9 @@ import type { LeagueConfig, Period, Player } from '../domain/types.ts';
 import { injuryLabel } from '../domain/injury.ts';
 import { useApp } from './context.ts';
 import { PosToggles } from './common.tsx';
+import { ConfirmDialog, type ConfirmAction } from './ConfirmDialog.tsx';
 import { enterNext } from './enterNext.ts';
-
-/** Asks before leaving the page with unsaved edits: true when it's fine to leave. */
-export type LeaveGuard = MutableRefObject<(() => boolean) | null>;
+import { useLeaveGuard, type LeaveGuard, type Leaving } from './useLeaveGuard.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -37,21 +36,8 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     setEligibility(structuredClone(state.eligibility));
     setBase({ league: state.league, periods: state.periods, scoring: state.scoring, eligibility: state.eligibility });
   }, [state.league, state.periods, state.scoring, state.eligibility]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    leaveGuard.current = () => !dirty || globalThis.confirm('Discard your unsaved league settings changes?');
-    return () => {
-      leaveGuard.current = null;
-    };
-  }, [dirty, leaveGuard]);
-  useEffect(() => {
-    if (!dirty) return;
-    const onUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
-  }, [dirty]);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  useLeaveGuard(dirty, leaveGuard, setLeaving);
   // Blank fields may be saved (a new user can change playoff rounds first); invalid values may not.
   const leagueErrors = validateLeague(league, { allowBlank: true });
   const filledActive = league.slots.reduce((n, s) => n + (Number.isNaN(s.count) ? 0 : s.count), 0);
@@ -65,18 +51,19 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
   const hasErrors = leagueErrors.length > 0 || periodErrors.some(Boolean) || periods.length === 0 || !!scoringError;
 
   // Saving confirms the scoring categories shown (the user has reviewed them on this page).
-  const [flexAsk, setFlexAsk] = useState(false);
+  /** The flex-only question, with where the user was going if Save was chosen on the way out. */
+  const [flexAsk, setFlexAsk] = useState<{ then?: (() => void) | undefined } | null>(null);
   // A blank slot count is zero (2026-12-10). A usable league is saved with its blanks as 0; an unfinished draft keeps them blank, as before.
   const usableLeague = (l: LeagueConfig): LeagueConfig => (isLeagueComplete(l) ? { ...l, slots: l.slots.map((s) => (Number.isNaN(s.count) ? { ...s, count: 0 } : s)) } : l);
   const effective = (l: LeagueConfig) => JSON.stringify(l.slots.map((s) => [s.id, Number.isNaN(s.count) ? 0 : s.count, s.accepts]));
   // Confirm once, when a usable league with no position-specific slot is about to be saved (a flex-only league, or the whole section overlooked). Saving the same slots again, or a draft, does not ask.
   const needsFlexConfirm = isLeagueComplete(league) && hasNoPositionSlots(league) && !(isLeagueComplete(base.league) && effective(base.league) === effective(league));
-  const save = (skipConfirm = false) => {
+  const save = (skipConfirm = false, then?: () => void) => {
     if (!skipConfirm && needsFlexConfirm) {
-      setFlexAsk(true);
+      setFlexAsk({ then });
       return;
     }
-    setFlexAsk(false);
+    setFlexAsk(null);
     const toSave = usableLeague(league);
     setLeague(toSave);
     const confirmed = { ...scoring, confirmed: true };
@@ -86,6 +73,7 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
     if (!same(eligibility, state.eligibility)) dispatch({ type: 'setEligibility', eligibility });
     setScoring(confirmed);
     setBase({ league: toSave, periods, scoring: confirmed, eligibility });
+    then?.();
   };
   const discard = () => {
     setLeague(structuredClone(base.league));
@@ -261,7 +249,19 @@ export function LeagueSettingsPage({ leaveGuard }: { leaveGuard: LeaveGuard }) {
             Save League Settings
           </button>
         </div>
-        {flexAsk && <FlexOnlyDialog onBack={() => setFlexAsk(false)} onContinue={() => save(true)} />}
+        {flexAsk && <FlexOnlyDialog onBack={() => setFlexAsk(null)} onContinue={() => save(true, flexAsk.then)} />}
+        {/* Going to another tab with unsaved changes. Save is offered only when the page's own Save would work. */}
+        {leaving && (
+          <ConfirmDialog
+            title={hasErrors ? 'Discard Changes?' : 'Save Changes?'}
+            message={`Your league settings changes have not been saved.${hasErrors ? ' They can’t be saved until the errors on this page are fixed.' : ''}`}
+            actions={[
+              { label: 'Cancel', run: () => { setLeaving(null); leaving.from?.focus({ preventScroll: true }); } },
+              { label: 'Discard', run: leaving.leave },
+              ...(hasErrors ? [] : [{ label: 'Save', look: 'primary', run: () => { setLeaving(null); save(false, leaving.leave); } } satisfies ConfirmAction]),
+            ]}
+          />
+        )}
       </section>
     </div>
   );

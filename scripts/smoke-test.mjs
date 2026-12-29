@@ -293,7 +293,7 @@ const watch = (p) => {
       dismissNextDialog = false;
       d.dismiss();
     } else d.accept();
-  }); // Reset <period> to Optimal and leaving unsaved League Settings ask for confirmation
+  }); // Reset <period> to Optimal asks for confirmation
 };
 watch(page);
 /** Poll until check() is true, or fail with msg. */
@@ -873,9 +873,11 @@ try {
   if ((await page.locator('#rs').inputValue()) !== '') fail('Discard Changes did not restore the saved roster size');
   // Leaving with unsaved edits asks; Cancel keeps the page and the edits.
   await page.locator('#rs').fill('18');
-  dismissNextDialog = true;
+  const natives = dialogs.length;
+  const leaving = page.getByRole('alertdialog');
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
-  if (dialogs.at(-1) !== 'Discard your unsaved league settings changes?') fail(`unsaved-changes prompt: ${JSON.stringify(dialogs.at(-1))}`);
+  if (!(await leaving.innerText()).includes('Your league settings changes have not been saved.') || dialogs.length !== natives) fail('leaving unsaved League Settings does not show the app’s own question');
+  await leaving.getByRole('button', { name: 'Cancel', exact: true }).click();
   if (!page.url().endsWith('#league-settings') || (await page.locator('#rs').inputValue()) !== '18') fail('cancelling the unsaved-changes prompt did not keep League Settings and its edits');
   // Save keeps the user on the page and clears the marks.
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
@@ -886,6 +888,7 @@ try {
   // Confirming the prompt discards the edits and navigates.
   await page.locator('#ir').fill('5');
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
+  await leaving.getByRole('button', { name: 'Discard', exact: true }).click();
   if (!page.url().endsWith('#roster') || !(await page.getByLabel('Team', { exact: true }).isVisible())) fail('confirming the unsaved-changes prompt did not navigate');
   // Teams (real page): Add Team opens the New team form, the selector lists My Team first, and the old #opponent-teams link opens the same page.
   if ((await page.getByText(/Coming soon/).count()) > 0 || !(await page.getByRole('button', { name: 'Add Team' }).isVisible())) fail('Teams is missing its Add Team button (or still shows the placeholder)');
@@ -2677,8 +2680,14 @@ try {
         if ((await pg.locator('.ipa-row').count()) !== 2) fail(`${at}: the incoming skaters are not listed`);
         await pg.getByRole('button', { name: 'Outgoing Players', exact: true }).click();
         if ((await pg.getByLabel(`Production Timeframe for ${nameOf(sk[0])}`).inputValue()) !== 'last-season') fail(`${at}: an unsaved rate was lost by switching sides`);
-        await pg.locator('.mpj-back').click();
+        // Another tab asks in the page itself, never in a browser pop-up (which a browser may suppress: the tab then did nothing, 2026-12-29); Cancel stays with the unsaved rate.
         const ask = pg.getByRole('alertdialog');
+        await pg.evaluate(() => { window.confirm = () => false; });
+        await pg.locator('.areas .area', { hasText: 'Teams' }).click();
+        if (!(await ask.innerText()).includes('Your player production rate adjustments have not been saved.')) fail(`${at}: going to another tab did not ask about the unsaved rate`);
+        await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
+        if (!pg.url().endsWith('#trades') || (await pg.getByLabel(`Production Timeframe for ${nameOf(sk[0])}`).inputValue()) !== 'last-season') fail(`${at}: staying lost the page or the unsaved rate`);
+        await pg.locator('.mpj-back').click();
         if (!(await ask.innerText()).includes('Your player production rate adjustments have not been saved.')) fail(`${at}: the unsaved question is wrong`);
         await ask.getByRole('button', { name: 'Save', exact: true }).click();
         await until((t) => t.playerRates && t.projections, 'the adjustments were not saved');

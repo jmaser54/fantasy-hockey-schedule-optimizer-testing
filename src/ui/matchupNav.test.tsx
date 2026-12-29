@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { RosterView } from './Roster.tsx';
 
@@ -60,8 +60,8 @@ describe('Matchup Planner navigation', () => {
     const { box } = mount();
     expect((screen.getByRole('button', { name: 'Matchup Projections' }) as HTMLButtonElement).disabled).toBe(true);
     addOpp(box);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
+    answer('New Matchup');
     expect(box.state!.matchup.opponent.roster).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Add New Opponent' })).toBeTruthy();
   });

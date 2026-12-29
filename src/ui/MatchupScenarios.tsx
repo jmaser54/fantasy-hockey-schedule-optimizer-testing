@@ -12,6 +12,7 @@ import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import { matchupHasWork, scenarioChanged, scenarioNameIssue, SCENARIO_NAME_MAX, SCENARIOS_MAX, cleanScenarioName, sortScenarios, type MatchupScenario, type SavedRate, type ScenarioSort } from '../state/matchupScenarios.ts';
 import type { MatchupState } from '../state/matchupState.ts';
 import { loadScenarioSort, saveScenarioSort } from '../state/scenarioSortPref.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { useApp } from './context.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 
@@ -75,13 +76,16 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
     if (!open) return;
     dispatch({ type: 'matchupScenarioSave', savedAt: new Date().toISOString(), ...(rate ? { rate } : {}) });
   };
-  const openOne = (s: MatchupScenario) => {
+  /** A scenario waiting for the answer to "what is on screen will be lost" (the app's own dialog: a browser can suppress `confirm()` and the click would do nothing). */
+  const [opening, setOpening] = useState<{ s: MatchupScenario; losing: string } | null>(null);
+  const openOne = (s: MatchupScenario, sure = false) => {
     if (s.id === open?.id && !changed) {
       setMode('idle');
       return;
     }
     const losing = s.id === open?.id ? 'Your unsaved changes to it will be lost.' : open ? (changed ? `Unsaved changes to “${open.name}” will be lost.` : '') : matchupHasWork(m) ? 'The current matchup is not saved and will be replaced.' : '';
-    if (losing && !confirm(`${s.id === open?.id ? 'Reopen' : 'Open'} “${s.name}”? ${losing}`)) return;
+    if (losing && !sure) return setOpening({ s, losing });
+    setOpening(null);
     dispatch({ type: 'matchupScenarioOpen', id: s.id });
     if (s.matchup.period) restoreMatchupPeriod?.(s.matchup.period);
     onRateChoice?.(s.rate ? { ...s.rate } : { basis: null, customDays: CUSTOM_DAYS_DEFAULT });
@@ -105,6 +109,13 @@ export function ScenarioBar({ rateChoice, onRateChoice, onOpened }: { rateChoice
 
   return (
     <div className="mp-sc" aria-label="Saved scenarios" role="region">
+      {opening && (
+        <ConfirmDialog
+          title={`${opening.s.id === open?.id ? 'Reopen' : 'Open'} “${opening.s.name}”?`}
+          message={opening.losing}
+          actions={[{ label: 'Cancel', run: () => setOpening(null) }, { label: opening.s.id === open?.id ? 'Reopen' : 'Open', look: 'primary', run: () => openOne(opening.s, true) }]}
+        />
+      )}
       <div className="mp-sc-bar">
         <div className="mp-sc-now">
           <span className="mp-sc-label">Scenario</span>

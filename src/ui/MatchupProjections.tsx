@@ -14,7 +14,7 @@ import type { ProjectedGame, ProjectedStat } from '../domain/matchupScore.ts';
 import { SKATER_CATEGORIES } from '../domain/scoring.ts';
 import { formatValue } from '../domain/tradeImpact.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
-import { useLeaveGuard, type LeaveGuard } from './useLeaveGuard.ts';
+import { useLeaveGuard, type LeaveGuard, type Leaving } from './useLeaveGuard.ts';
 
 /** The category's name on a tile: the League Settings label without its parenthetical; one game's ice time is not an average. */
 const NAMES = new Map<string, string>([...SKATER_CATEGORIES.map((c): [string, string] => [c.id, c.id === 'atoi' ? 'Time on Ice' : c.label.replace(/ \(.*\)$/, '')]), ['evg', 'Even-Strength Goals'], ['eva', 'Even-Strength Assists']]);
@@ -225,7 +225,7 @@ export function MatchupProjections({ scope = 'matchup', player, context, scenari
   const [editing, setEditing] = useState<string | null>(null);
   // The values that were unusable when Save was last pressed. Only they are marked, and each only until it is corrected, so nothing is called wrong while it is being typed.
   const [flagged, setFlagged] = useState<ReadonlySet<string>>(new Set());
-  const [asking, setAsking] = useState<'reset' | 'leave' | null>(null);
+  const [asking, setAsking] = useState<'reset' | Leaving | null>(null);
   /** The invalid value to show, once its game and editor are open; a new object each time. */
   const [goTo, setGoTo] = useState<{ key: string } | null>(null);
   const page = useRef<HTMLElement | null>(null);
@@ -247,7 +247,7 @@ export function MatchupProjections({ scope = 'matchup', player, context, scenari
 
   const now = saved && evaluate(saved, staged, preview);
   const dirty = now ? now.dirty : Object.keys(staged).length > 0;
-  useLeaveGuard(dirty, UNSAVED, leaveGuard);
+  useLeaveGuard(dirty, leaveGuard, setAsking);
   const errorId = (key: string) => `mpj-error-${key.replace('|', '-')}`;
   const problems = (now?.games ?? []).flatMap((g) =>
     g.categories.flatMap((c) => {
@@ -295,7 +295,7 @@ export function MatchupProjections({ scope = 'matchup', player, context, scenari
   return (
     <section className="mpj" aria-labelledby="mpj-title" ref={page}>
       <div className="mpj-bar">
-        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking('leave') : onBack())}><span aria-hidden="true">‹</span> Back</button>
+        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking({ leave: onBack, from: backBtn.current }) : onBack())}><span aria-hidden="true">‹</span> Back</button>
         <button ref={resetBtn} type="button" className="btn small mpj-reset mp-soft" aria-haspopup="dialog" disabled={!onReset && !dirty} title={onReset || dirty ? undefined : 'No manual stat adjustments for this player'} onClick={() => setAsking('reset')}>Reset Stat Adjustments</button>
         <button
           type="button"
@@ -387,14 +387,14 @@ export function MatchupProjections({ scope = 'matchup', player, context, scenari
           ]}
         />
       )}
-      {asking === 'leave' && (
+      {asking && asking !== 'reset' && (
         <ConfirmDialog
           title="Save Changes?"
           message={UNSAVED}
           actions={[
-            { label: 'Cancel', run: () => { setAsking(null); backBtn.current?.focus({ preventScroll: true }); } },
-            { label: 'Discard', run: onBack },
-            { label: 'Save', look: 'primary', run: () => { setAsking(null); if (save()) onBack(); } },
+            { label: 'Cancel', run: () => { setAsking(null); asking.from?.focus({ preventScroll: true }); } },
+            { label: 'Discard', run: asking.leave },
+            { label: 'Save', look: 'primary', run: () => { setAsking(null); if (save()) asking.leave(); } },
           ]}
         />
       )}

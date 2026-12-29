@@ -494,7 +494,7 @@ describe('Individual Player Production Rates', () => {
   });
 
   it('leaving some other way asks too, but only while something is unsaved', async () => {
-    const guard: { current: (() => boolean) | null } = { current: null };
+    const guard: LeaveGuard = { current: null };
     render(<App initial={base()} box={{}} leaveGuard={guard} />);
     await settle();
     await click('Lineups');
@@ -502,10 +502,11 @@ describe('Individual Player Production Rates', () => {
     await adjust();
     expect(guard.current).toBeNull();
     stage('Aaron Able', 'Last Season');
-    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(false);
-    expect(guard.current!()).toBe(false);
-    expect(confirm).toHaveBeenCalledWith(`${UNSAVED}\n\nLeave without saving?`);
-    confirm.mockRestore();
+    const leave = vi.fn();
+    act(() => guard.current!(leave));
+    expect(ask()!.querySelector('.confirm-msg')!.textContent).toBe(UNSAVED);
+    await click('Cancel', ask()!);
+    expect([leave.mock.calls.length, ask()]).toEqual([0, null]);
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false); // a refresh is held back too
     await savePage();
     expect(guard.current).toBeNull();

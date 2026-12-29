@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, reducer, serialize, type AppState } from '../state/appState.ts';
 import { createdFromId, scenarioChanged, SCENARIOS_MAX, sortScenarios, type MatchupScenario } from '../state/matchupScenarios.ts';
-import { D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
+import { answer, D1, Host, seeded, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { suggestName } from './MatchupScenarios.tsx';
 import { SCENARIO_SORT_KEY } from '../state/scenarioSortPref.ts';
@@ -250,6 +250,9 @@ const bar = () => screen.getByRole('region', { name: 'Saved scenarios' });
 const now = () => bar().querySelector('.mp-sc-now')?.textContent ?? '';
 const click = (name: string | RegExp) => fireEvent.click(within(bar()).getByRole('button', { name }));
 
+/** The app's open question: its title and text. */
+const question = () => [...screen.getByRole('alertdialog').querySelectorAll('h2, p')].map((e) => e.textContent).join(' ');
+
 describe('Matchup Planner: the saved-scenario bar', () => {
   it('a new matchup is "Unsaved"; Save offers the opponent and period as the name and saves it', () => {
     const { box } = mount();
@@ -307,12 +310,12 @@ describe('Matchup Planner: the saved-scenario bar', () => {
     click('Saved Scenarios (2)');
     const list = screen.getByRole('list', { name: 'Saved scenarios list' });
     expect(within(list).getByRole('button', { name: 'Open A' }).textContent).toBe('ACreated Dec 18 · Saved Dec 18'); // no opponent, no matchup dates
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     fireEvent.click(within(list).getByRole('button', { name: 'Open A' }));
-    expect(ask).toHaveBeenCalledWith('Open “A”? Unsaved changes to “B” will be lost.');
+    expect(question()).toBe('Open “A”? Unsaved changes to “B” will be lost.');
+    answer('Cancel');
     expect(box.state!.matchup.scenarioId).toBe('b');
-    ask.mockReturnValue(true);
     fireEvent.click(within(list).getByRole('button', { name: 'Open A' }));
+    answer('Open');
     expect(box.state!.matchup.scenarioId).toBe('a');
     expect(ids(box.state!.matchup)).toEqual(['x', 'y', 'z']);
     expect(box.restorePeriod).toHaveBeenCalledWith(WEEK);
@@ -323,18 +326,18 @@ describe('Matchup Planner: the saved-scenario bar', () => {
   });
   it('opening over an unsaved matchup with work asks; over an empty one it does not', () => {
     const withA = reducer(saveNew(base(), 'a', 'A'), { type: 'matchupNew' });
-    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { box } = mount(withA);
     click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
-    expect(ask).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(box.state!.matchup.scenarioId).toBe('a');
     cleanup();
     const busy = reducer(withA, { type: 'matchupOpponentRoster', action: { type: 'addPlayers', source: 'import', ids: ['gx'] } });
     const m2 = mount(busy);
     click('Saved Scenarios (1)');
     fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
-    expect(ask).toHaveBeenCalledWith('Open “A”? The current matchup is not saved and will be replaced.');
+    expect(question()).toBe('Open “A”? The current matchup is not saved and will be replaced.');
+    answer('Open');
     expect(m2.box.state!.matchup.scenarioId).toBe('a');
   });
   it('Rename from the list; Delete asks first and keeps the matchup on screen as unsaved', () => {

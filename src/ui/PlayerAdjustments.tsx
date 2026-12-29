@@ -11,7 +11,7 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { PlayerName } from './PlayerCard.tsx';
 import { PlayerRateControl } from './PlayerRateControl.tsx';
 import type { RateInfo } from './TradeImpact.tsx';
-import { useLeaveGuard, type LeaveGuard } from './useLeaveGuard.ts';
+import { useLeaveGuard, type LeaveGuard, type Leaving } from './useLeaveGuard.ts';
 
 type Side = 'in' | 'out';
 export interface AdjustedPlayer {
@@ -27,7 +27,7 @@ export interface RateChange {
   /** Null: inherits the matchup's again. */
   rate: SavedRate | null;
 }
-/** Shown before leaving with unsaved changes, by Back and by the check for another tab (owner's wording, 2026-12-24). */
+/** Shown before leaving with unsaved changes, by Back and by another tab (owner's wording, 2026-12-24). */
 const UNSAVED = 'Your player production rate adjustments have not been saved.';
 
 /** Two choices that give the same rate: a day count or dates left over from another option do not count. */
@@ -53,7 +53,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBac
   // The team listed below the switch. Both teams' changes are staged and saved together whichever one is shown.
   const [shown, setShown] = useState<Side>(teams[0]!.side);
   const team = teams.find((t) => t.side === shown)!;
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Leaving | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
   const backBtn = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -74,12 +74,12 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBac
     setStaged({});
   };
 
-  useLeaveGuard(dirty, UNSAVED, leaveGuard);
+  useLeaveGuard(dirty, leaveGuard, setAsking);
 
   return (
     <section className="mpj ipa" aria-labelledby="ipa-title">
       <div className="mpj-bar">
-        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking(true) : onBack())}><span aria-hidden="true">‹</span> Back</button>
+        <button ref={backBtn} type="button" className="mpj-back" onClick={() => (dirty ? setAsking({ leave: onBack, from: backBtn.current }) : onBack())}><span aria-hidden="true">‹</span> Back</button>
         <button
           type="button"
           className="btn small primary mpj-commit"
@@ -116,9 +116,9 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBac
           title="Save Changes?"
           message={UNSAVED}
           actions={[
-            { label: 'Cancel', run: () => { setAsking(false); backBtn.current?.focus({ preventScroll: true }); } },
-            { label: 'Discard', run: onBack },
-            { label: 'Save', look: 'primary', run: () => { save(); onBack(); } },
+            { label: 'Cancel', run: () => { setAsking(null); asking.from?.focus({ preventScroll: true }); } },
+            { label: 'Discard', run: asking.leave },
+            { label: 'Save', look: 'primary', run: () => { save(); asking.leave(); } },
           ]}
         />
       )}

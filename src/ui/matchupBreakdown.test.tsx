@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameLogFile, GameLogRow, PlayerRaterFile } from '../data/format.ts';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
-import { Host, league, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, league, type HarnessBox } from './simHarness.tsx';
 import { MatchupView } from './Matchup.tsx';
 import { GOALIE_NOTE_MATCHUP, GOALIE_NOTE_REFERENCE, INCOMPLETE_NOTE } from './MatchupResults.tsx';
 import type { RateChoice } from './TradeImpact.tsx';
@@ -356,8 +356,8 @@ describe('period bar and the kept production-rate choice', () => {
     expect((screen.getByLabelText('Custom Range: from date') as HTMLInputElement).value).toBe('2027-02-10');
     expect((screen.getByLabelText('Custom Range: to date') as HTMLInputElement).value).toBe('2027-02-20');
     // a genuinely new matchup returns to the default
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     click('New Matchup');
+    answer('New Matchup');
     expect(held).toEqual({ basis: null, customDays: 30 });
   });
 
