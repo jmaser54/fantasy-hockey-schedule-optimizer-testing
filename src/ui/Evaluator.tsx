@@ -424,7 +424,8 @@ function Evaluator({ file, page, onGoRoster, onSnapshotMismatch, refetchPending,
   const teamName = (id: string) => data.teams.find((t) => t.id === id)?.name ?? id;
   const chips: FilterChip[] = [
     ...(page === 'rankings' && pool !== 'all' ? [{ key: 'pool', text: poolName, onClear: () => setPrefs((p) => ({ ...p, pool: 'all' })) }] : []),
-    ...positions.map((code) => ({ key: `position-${code}`, text: POSITION_FILTERS.find((p) => p.id === code)!.label, onClear: () => setPositions(positions.filter((x) => x !== code)) })),
+    // The selected positions are one filter (PP-008, owner 2026-12-28): one bubble, counted once, cleared together. A single one is taken out with its own button.
+    ...(positions.length > 0 ? [{ key: 'positions', text: POSITION_FILTERS.filter((p) => positions.some((code) => code === p.id)).map((p) => p.label).join(', '), onClear: () => setPositions([]) }] : []),
     ...(rowFilters.team ? [{ key: 'team', text: teamName(rowFilters.team), onClear: () => setRowFilters((f) => ({ ...f, team: null })) }] : []),
     ...applied.conditions.map((c) => ({ key: c.id, text: conditionText(c, measure), onClear: () => setRowFilters((f) => ({ ...f, conditions: f.conditions.filter((x) => x.id !== c.id) })) })),
   ];

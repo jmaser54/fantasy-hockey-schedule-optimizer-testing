@@ -81,7 +81,7 @@ describe('Position multi-select', () => {
     press('D');
     expect(pressed()).toEqual(['RW', 'D']);
     expect(names()).toEqual(['Dan Defense', 'Ray Right', 'Rita Rightson']);
-    expect(chips()).toEqual(['RW', 'D']);
+    expect(chips()).toEqual(['RW, D']);
   });
 
   it('G alone shows the goalies (every matching goalie) and no skaters', async () => {
@@ -147,14 +147,42 @@ describe('Position multi-select', () => {
     expect(css).toMatch(/\.segmented\.pos-seg button \{[^}]*min-height: 36px[^}]*border: 1px solid/);
   });
 
-  it('each selected position has its own chip, and removing a chip removes only that position', async () => {
+  const count = () => document.querySelector('.filters-count')?.textContent;
+
+  it('the selected positions share one bubble, in the order of the buttons, counted as one filter', async () => {
+    mount();
+    await ready();
+    press('D');
+    expect(chips()).toEqual(['D']);
+    expect(count()).toBe('1');
+    press('RW');
+    press('C');
+    press('LW');
+    expect(chips()).toEqual(['C, LW, RW, D']);
+    expect(count()).toBe('1');
+    press('LW'); // a single position is taken out with its own button
+    expect(chips()).toEqual(['C, RW, D']);
+    expect(pressed()).toEqual(['C', 'RW', 'D']);
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
+    expect(chips()).toHaveLength(2);
+    expect(count()).toBe('2');
+  });
+
+  it('the bubble’s × clears every selected position and leaves the other filters', async () => {
     mount();
     await ready();
     press('RW');
     press('D');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: RW' }));
-    expect(pressed()).toEqual(['D']);
-    expect(names()).toEqual(['Dan Defense']);
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: 'AAA' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: RW, D' }));
+    expect(pressed()).toEqual(['All']);
+    expect(chips()).toHaveLength(1);
+    expect(count()).toBe('1');
+    expect(loadEvaluatorPrefs().positions).toEqual([]);
+    fireEvent.change(screen.getByLabelText('NHL Team'), { target: { value: '' } });
+    expect(chips()).toEqual([]);
+    expect(count()).toBeUndefined();
+    expect(names()).toEqual(expect.arrayContaining([...SKATERS, ...GOALIES]));
   });
 });
 
