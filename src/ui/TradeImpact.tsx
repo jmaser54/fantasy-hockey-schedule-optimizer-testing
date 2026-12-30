@@ -188,7 +188,7 @@ function CalcLine({ row, l }: { row: ProjectedRow; l: PlayerLine }) {
 function Side({ kind, total, row, lines }: { kind: 'out' | 'in'; total: number | null; row: ProjectedRow; lines: PlayerLine[] }) {
   const avg = row.kind === 'average';
   return (
-    <div className={`pp-side pp-${kind}`}>
+    <div className={`pp-side pp-${kind} tl-bubble`}>
       <span className="sr-only">{SIDE_LABEL[kind]}</span>
       <div className="pp-total">
         {!avg && <b>{total === null ? <span className="muted">n/a</span> : formatValue(row.id, total, 'total')}</b>}
