@@ -1620,6 +1620,31 @@ html.card-open, html.card-open body { overflow: hidden; }
   .card-review { margin: 0 10px 6px; }
 }
 
+/* Phone in landscape (2026-12-30): the header parts share one wrapping row and the ratings become one short line, so the game log gets the height. Touch screens only; portrait and desktop are
+ * unchanged (`.card-top` and the two header boxes have no box of their own here). The game log itself is not restyled. */
+.card-top { display: contents; }
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .card-backdrop { padding: 4px 8px; }
+  .player-card { width: min(900px, 100%); max-height: calc(100vh - 8px); max-height: calc(100dvh - 8px); }
+  .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex: none; padding: 5px 10px 4px 12px; }
+  .card-head, .card-rank { display: contents; }
+  .card-id { order: 1; flex: 1 1 0; min-width: 150px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding-top: 0; }
+  .card-id h2 { font-size: 16px; }
+  .card-sub { margin-top: 0; align-items: center; }
+  .card-rost { margin-top: 0; }
+  .card-sub, .card-rost, .card-top .inj-chip, .card-top .card-chip { font-size: 13px; }
+  .card-status { order: 2; max-width: min(240px, 22vw); padding: 0; }
+  .card-top .card-chip { border-radius: 10px; line-height: 1.3; }
+  .card-top .card-actions { order: 3; padding: 0; }
+  .card-rk { order: 4; width: auto; flex-direction: row; align-items: center; gap: 6px; padding: 4px 8px; }
+  .card-rk-v, .card-rk-v[data-n] { font-size: 13px; line-height: 24px; height: 24px; flex-wrap: nowrap; }
+  .card-close { order: 5; }
+  .card-top .card-review { order: 6; flex-basis: 100%; margin: 0; }
+  .card-metrics { padding: 0 12px 4px; }
+  .card-metric { flex-direction: row; justify-content: center; align-items: baseline; gap: 6px; padding: 1px 2px; }
+  .card-metric-v { font-size: 14px; }
+}
+
 /* Team name field (2026-12-14): one compact line above the roster on Teams › My Team. */
 .team-name { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .team-name label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }

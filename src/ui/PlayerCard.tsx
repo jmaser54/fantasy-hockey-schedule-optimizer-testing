@@ -240,65 +240,67 @@ function PlayerCardModal({ card, onClose }: { card: OpenCard; onClose: () => voi
   return (
     <div className="backdrop card-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="panel modal player-card" role="dialog" aria-modal="true" aria-label={`${card.name}`} ref={dialog} data-team={card.team} data-read-only={card.readOnly ? 'true' : 'false'} data-target={card.target ?? 'none'}>
-        <div className="card-head">
-          <div className="card-id">
-            <h2>{card.name}</h2>
-            {player && (
-              <div className="card-sub">
-                <span className="card-team">{player.team}</span>
-                {positions.length > 0 && <span className="card-pos">{positions.join(', ')}</span>}
-                <InjuryEditor player={player} />
+        <div className="card-top">
+          <div className="card-head">
+            <div className="card-id">
+              <h2>{card.name}</h2>
+              {player && (
+                <div className="card-sub">
+                  <span className="card-team">{player.team}</span>
+                  {positions.length > 0 && <span className="card-pos">{positions.join(', ')}</span>}
+                  <InjuryEditor player={player} />
+                </div>
+              )}
+              <div className="card-rost" title="Percent of ESPN leagues that roster this player">
+                <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
+                {rater.ready && rost !== null ? '%' : ''}
+                <span className="card-gp" title="Games played this season">
+                  <b>GP</b> {!rater.ready ? '…' : seasonGp === undefined || seasonGp === null ? '—' : seasonGp}
+                </span>
               </div>
-            )}
-            <div className="card-rost" title="Percent of ESPN leagues that roster this player">
-              <b>ROST</b> {!rater.ready ? '…' : formatRostered(rost)}
-              {rater.ready && rost !== null ? '%' : ''}
-              <span className="card-gp" title="Games played this season">
-                <b>GP</b> {!rater.ready ? '…' : seasonGp === undefined || seasonGp === null ? '—' : seasonGp}
-              </span>
+            </div>
+            <div className="card-rank">
+              <button type="button" className="card-close" aria-label="Close" onClick={onClose} ref={closeBtn}>
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                  <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
+              <div className="card-rk" title={rank ? describePosRank(rank) : 'No position rank yet'}>
+                <span className="card-rk-l">POS RK</span>
+                {/* Every eligible position's rank (C, LW, RW, D, G order). One and two positions are one line in the standard bubble; only three positions may wrap (smaller text, taller bubble). */}
+                <span className="card-rk-v" data-n={rank ? rank.all.length : 1}>
+                  {!rater.ready ? '…' : rank ? rank.all.map((e, i) => (
+                    <span key={e.pos} className="card-rk-i">
+                      {formatPosRank(e)}
+                      {i < rank.all.length - 1 ? ',' : ''}
+                    </span>
+                  )) : '—'}
+                </span>
+              </div>
             </div>
           </div>
-          <div className="card-rank">
-            <button type="button" className="card-close" aria-label="Close" onClick={onClose} ref={closeBtn}>
-              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
-            <div className="card-rk" title={rank ? describePosRank(rank) : 'No position rank yet'}>
-              <span className="card-rk-l">POS RK</span>
-              {/* Every eligible position's rank (C, LW, RW, D, G order). One and two positions are one line in the standard bubble; only three positions may wrap (smaller text, taller bubble). */}
-              <span className="card-rk-v" data-n={rank ? rank.all.length : 1}>
-                {!rater.ready ? '…' : rank ? rank.all.map((e, i) => (
-                  <span key={e.pos} className="card-rk-i">
-                    {formatPosRank(e)}
-                    {i < rank.all.length - 1 ? ',' : ''}
-                  </span>
-                )) : '—'}
-              </span>
+          {(card.team === 'opponent' || labels.current || labels.scheduled || oppTeam) && (
+            <div className="card-status" aria-label="Team ownership">
+              {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
+              {labels.current && <span className={`card-chip card-chip-${card.team === 'opponent' ? owner.status : 'mine'}`}>{labels.current}</span>}
+              {oppTeam && <span className="card-chip card-chip-team" title="One of your Opponent Teams">{oppTeam.name}</span>}
+              {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
             </div>
-          </div>
+          )}
+          {card.target === 'my-team' && player && card.team === 'me' && oppTeam && trade && (
+            <div className="card-actions" role="group" aria-label={`${oppTeam.name} player`}>
+              <button type="button" className="btn small act-trade" onClick={() => { trade.start(player.id); onClose(); }}>
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                  <path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Trade
+              </button>
+            </div>
+          )}
+          {card.target === 'my-team' && player && card.team === 'me' && !oppTeam && (
+            <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} teamName={myName} onDone={onClose} />
+          )}
         </div>
-        {(card.team === 'opponent' || labels.current || labels.scheduled || oppTeam) && (
-          <div className="card-status" aria-label="Team ownership">
-            {card.team === 'opponent' && <span className="card-chip card-chip-opp" title="This card is for the opponent’s team in the Matchup Planner">Opponent’s team</span>}
-            {labels.current && <span className={`card-chip card-chip-${card.team === 'opponent' ? owner.status : 'mine'}`}>{labels.current}</span>}
-            {oppTeam && <span className="card-chip card-chip-team" title="One of your Opponent Teams">{oppTeam.name}</span>}
-            {labels.scheduled && <span className="card-chip card-chip-sched">{labels.scheduled}</span>}
-          </div>
-        )}
-        {card.target === 'my-team' && player && card.team === 'me' && oppTeam && trade && (
-          <div className="card-actions" role="group" aria-label={`${oppTeam.name} player`}>
-            <button type="button" className="btn small act-trade" onClick={() => { trade.start(player.id); onClose(); }}>
-              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                <path d="M2 5.5h11M10 2.5l3 3-3 3M14 10.5H3M6 7.5l-3 3 3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Trade
-            </button>
-          </div>
-        )}
-        {card.target === 'my-team' && player && card.team === 'me' && !oppTeam && (
-          <CardActions name={card.name} playerId={owner.entry?.playerId ?? player.id} status={owner.status} teamName={myName} onDone={onClose} />
-        )}
         <div className="card-metrics">
           {metrics.map((m) => (
             <div key={m.key} className="card-metric" title={m.title}>
