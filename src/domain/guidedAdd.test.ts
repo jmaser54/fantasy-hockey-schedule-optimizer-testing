@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { guidedRequest, guidedSummary, otherErrors, togglePick } from './guidedAdd.ts';
+import { guidedQuestion, guidedRequest, otherErrors } from './guidedAdd.ts';
 import type { TransactionPlan } from './rosterTransactions.ts';
-
-describe('togglePick: one choice per player', () => {
-  it('selects, clears on the same choice, and replaces on the other (no contradictory pair)', () => {
-    let p = togglePick({}, 'a', 'drop');
-    expect(p).toEqual({ a: 'drop' });
-    p = togglePick(p, 'a', 'ir');
-    expect(p).toEqual({ a: 'ir' });
-    p = togglePick(p, 'a', 'ir');
-    expect(p).toEqual({});
-  });
-});
 
 describe('guidedRequest: one planner request, limits enforced', () => {
   it('drops, then IR moves, then the add, all on the same date', () => {
@@ -28,13 +17,16 @@ describe('guidedRequest: one planner request, limits enforced', () => {
   });
 });
 
-describe('guidedSummary', () => {
-  it('names the incoming player and every change, and nothing else', () => {
-    const names: Record<string, string> = { a: 'Aaron Able', b: 'Bruno Baker' };
-    expect(guidedSummary('Nick New', { a: 'ir', b: 'drop' }, (id) => names[id]!, 'The Podfather II')).toEqual({
-      title: 'Make these changes to The Podfather II?',
-      lines: ['Add Nick New', 'Drop Bruno Baker', 'Move Aaron Able to IR'],
-    });
+describe('guidedQuestion', () => {
+  it('Drop has the owner’s exact wording, for an Add and an Activate alike', () => {
+    expect(guidedQuestion('drop', 'Aaron Able', 'Nick New', 'add')).toEqual({ title: 'Drop player?', message: 'Drop Aaron Able for Nick New?' });
+    expect(guidedQuestion('drop', 'Aaron Able', 'Nick New', 'activate').message).toBe('Drop Aaron Able for Nick New?');
+  });
+  it('Move to IR and Activate name every player whose place changes', () => {
+    expect(guidedQuestion('ir', 'Aaron Able', 'Nick New', 'add')).toEqual({ title: 'Move player to IR?', message: 'Move Aaron Able to IR and add Nick New?' });
+    expect(guidedQuestion('ir', 'Aaron Able', 'Nick New', 'activate').message).toBe('Move Aaron Able to IR and activate Nick New?');
+    expect(guidedQuestion('activate', 'Bruno Baker', 'Nick New', 'add', 'Aaron Able')).toEqual({ title: 'Activate player?', message: 'Activate Bruno Baker and move Aaron Able to IR?\nThe roster will still be full, so Nick New is not added yet.' });
+    expect(guidedQuestion('activate', 'Bruno Baker', 'Nick New', 'add').message).toBe('Activate Bruno Baker?');
   });
 });
 

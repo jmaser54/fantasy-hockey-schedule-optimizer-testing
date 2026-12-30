@@ -47,6 +47,11 @@ export function shownTable(): HTMLTableElement {
   return tables[0]!;
 }
 
+/** Lets the full-roster screen's double-tap guard pass (GuidedAdd ignores an answer that comes at once after the tap that asked). */
+export const settle = () => {
+  const at = performance.now() + 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => at);
+};
 /** Answers the app's open question (ConfirmDialog). */
 export const answer = (name: string) => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }));
 

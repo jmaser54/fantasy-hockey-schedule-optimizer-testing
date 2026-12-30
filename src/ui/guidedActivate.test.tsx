@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { easternToday } from '../domain/dates.ts';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
 import { planFor } from '../state/rosterRouting.ts';
 import { GuidedAdd } from './GuidedAdd.tsx';
 import { GuidedAddCtx } from './guidedAddContext.ts';
 import { PlayerCardHost, PlayerName } from './PlayerCard.tsx';
-import { Host, league, players, schedule, type HarnessBox } from './simHarness.tsx';
+import { answer, Host, league, players, schedule, type HarnessBox } from './simHarness.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
   ...(await orig<typeof import('./usePlayerRater.ts')>()),
@@ -18,6 +18,12 @@ vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSo
 vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
 vi.mock('../data/load.ts', async (orig) => ({ ...(await orig<typeof import('../data/load.ts')>()), loadGameLog: () => new Promise(() => {}) }));
 
+/** Every tap is a second after the one before (GuidedAdd ignores an answer that belongs to a double tap; guidedAdd.test.tsx covers it). */
+let now = 0;
+beforeEach(() => {
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+  window.scrollTo = vi.fn() as never;
+});
 afterEach(cleanup);
 
 const TODAY = easternToday();
@@ -51,10 +57,9 @@ const activate = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Bruno Baker' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Activate' }));
 };
-const row = (name: string) => screen.getByText(name).closest('li') as HTMLElement;
-const pick = (name: string, label: 'Drop' | 'Move to IR') => fireEvent.click(within(row(name)).getByRole('button', { name: label }));
-const update = () => screen.getByRole('button', { name: 'Update Roster' }) as HTMLButtonElement;
-const region = () => screen.getByRole('region', { name: 'Confirm roster changes' });
+const row = (name: string) => screen.getByText(name, { selector: '.guided-name' }).closest('li') as HTMLElement;
+const tap = (name: string, label: 'Drop' | 'Move to IR') => fireEvent.click(within(row(name)).getByRole('button', { name: label }));
+const dialog = () => screen.getByRole('alertdialog');
 const last = (s: AppState, id: string) => s.rosterEvents.filter((e) => e.playerId === id).at(-1);
 const onIr = (s: AppState, id: string) => s.roster.find((e) => e.playerId === id)!.onIr;
 
@@ -67,27 +72,27 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(onIr(box.state, 'b')).toBe(false);
   });
-  it('a full roster opens the guided screen with the activating player already chosen: he is not listed, and no planner error is shown', () => {
+  it('a full roster opens the guided screen with the activating player already chosen: listed under On IR without actions, and no planner error is shown', () => {
     const s0 = team();
     const box = mount(s0);
     activate();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Activating Bruno Baker')).toBeTruthy();
     expect(screen.getByText('Roster is full. Drop or move a player to IR.')).toBeTruthy();
-    expect(screen.queryByText('Bruno Baker', { selector: '.guided-name' })).toBeNull(); // cannot be picked for Drop or Move to IR
+    expect(row('Bruno Baker').textContent).toBe('Bruno BakerBBB · C[O]Activating'); // part of the roster, but cannot be dropped or moved
+    expect(within(row('Bruno Baker')).queryAllByRole('button')).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/would have|limit is/i);
-    expect(update().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull(); // no way to activate without making room
     expect(box.state).toBe(s0); // nothing activated first
   });
   it('a Drop resolves it: one confirmation, then the drop and the activation commit together as one transaction', () => {
     const s0 = reducer(team(), { type: 'setTeamName', name: 'The Podfather II' });
     const box = mount(s0);
     activate();
-    pick('Carl Cole', 'Drop');
-    fireEvent.click(update());
+    tap('Carl Cole', 'Drop');
     expect(box.state).toBe(s0);
-    expect(region().textContent).toBe('Make these changes to The Podfather II?Activate Bruno BakerDrop Carl ColeConfirmCancel');
-    fireEvent.click(within(region()).getByRole('button', { name: 'Confirm' }));
+    expect(dialog().textContent).toBe('Drop player?Drop Carl Cole for Bruno Baker?CancelConfirm');
+    answer('Confirm');
     expect(screen.getByTestId('my-team')).toBeTruthy();
     expect(last(box.state, 'b')).toMatchObject({ date: TODAY, status: 'active' });
     expect(last(box.state, 'c')).toMatchObject({ date: TODAY, status: 'out' });
@@ -102,52 +107,44 @@ describe('Activate with a full active roster: the guided screen (My Team)', () =
     const btn = within(row('Aaron Able')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement;
     expect(btn.disabled).toBe(false); // b leaves the one IR slot in the same transaction
     fireEvent.click(btn);
-    fireEvent.click(update());
-    fireEvent.click(within(region()).getByRole('button', { name: 'Confirm' }));
+    expect(dialog().textContent).toBe('Move player to IR?Move Aaron Able to IR and activate Bruno Baker?CancelConfirm');
+    answer('Confirm');
     expect(onIr(box.state, 'b')).toBe(false);
     expect(onIr(box.state, 'a')).toBe(true);
     expect(box.state.roster.filter((e) => e.onIr)).toHaveLength(1); // the IR limit holds on the final roster
     expect(last(box.state, 'a')).toMatchObject({ status: 'ir' });
   });
-  it('a player without a designation cannot be moved to IR, and only one freed slot can be used', () => {
+  it('a player without a designation is not offered Move to IR; the eligible ones are', () => {
     mount(team(3, 1));
     activate();
-    const carl = within(row('Carl Cole')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement;
-    expect(carl.disabled).toBe(true); // Day-to-day: not eligible
-    expect(carl.title).toMatch(/Out, IR or Suspended/);
-    pick('Aaron Able', 'Move to IR');
-    expect((within(row('Gus Keeper')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement).disabled).toBe(true); // the one slot is taken
-    expect((within(row('Gus Keeper')).getByRole('button', { name: 'Drop' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(row('Carl Cole')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Drop']); // Day-to-day: not eligible
+    for (const n of ['Aaron Able', 'Gus Keeper']) expect((within(row(n)).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement).disabled).toBe(false);
   });
-  it('Cancel at either stage leaves the roster unchanged and returns to My Team', () => {
+  it('Cancel, in the question and on the screen, leaves the roster unchanged; leaving returns to My Team', () => {
     const s0 = team();
     const box = mount(s0);
     activate();
-    pick('Carl Cole', 'Drop');
+    tap('Carl Cole', 'Drop');
+    answer('Cancel');
+    expect(screen.getByText('Activating Bruno Baker')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByTestId('my-team')).toBeTruthy();
-    activate();
-    pick('Carl Cole', 'Drop');
-    fireEvent.click(update());
-    fireEvent.click(within(region()).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByTestId('my-team')).toBeTruthy();
     expect(box.state).toBe(s0);
   });
   it('a change under the open confirmation is not committed (stale plan): it asks again; a combination that became invalid is refused whole', () => {
     const box = mount(team(3, 3));
     activate();
-    pick('Aaron Able', 'Drop');
-    fireEvent.click(update());
+    tap('Aaron Able', 'Drop');
     act(() => box.dispatch({ type: 'rosterTransaction', plan: planFor(box.state, 'me', env, { type: 'apply', ops: [{ kind: 'drop', playerId: 'gk', date: TODAY }], enforceLimits: false }) }));
     const before = box.state;
-    fireEvent.click(within(region()).getByRole('button', { name: 'Confirm' }));
+    answer('Confirm');
     expect(box.state).toBe(before);
-    expect(region().textContent).toMatch(/Your roster changed\. Please confirm again\./);
+    expect(dialog().textContent).toMatch(/Your roster changed\. Please confirm again\./);
     act(() => box.dispatch({ type: 'rosterTransaction', plan: planFor(box.state, 'me', env, { type: 'apply', ops: [{ kind: 'drop', playerId: 'a', date: TODAY }], enforceLimits: false }) })); // the chosen player is gone
     const mid = box.state;
-    fireEvent.click(within(region()).getByRole('button', { name: 'Confirm' }));
+    answer('Confirm');
     expect(box.state).toBe(mid);
-    expect(within(region()).queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(within(dialog()).queryByRole('button', { name: 'Confirm' })).toBeNull();
     expect(onIr(box.state, 'b')).toBe(true);
   });
 });

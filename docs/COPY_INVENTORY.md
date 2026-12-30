@@ -80,6 +80,8 @@ Behaviors to protect (existing, not rewritten): Regular mode filters counting st
 | Toast | Finish your roster before leaving. {resolve text} | rosterResolve.ts `leaveText` | Sentence |
 | Toast | Message sent. Thanks for getting in touch! | App.tsx 351 (Contact) | Sentence |
 | Confirm (in-app) | Revert lineup changes? (buttons Cancel / Revert) | Lineup.tsx | |
+| Confirm (in-app; buttons Cancel / Confirm) | Drop player? Drop {player} for {incoming}? · Move player to IR? Move {player} to IR and add (activate) {incoming}? · Activate player? Activate {player} and move {other} to IR? The roster will still be full, so {incoming} is not added yet. · Add player? Add {incoming}? | guidedAdd.ts `guidedQuestion` | Drop: exact owner wording 2026-12-30; the others follow it and are not yet reviewed |
+| Message (in-app; button Close) | Roster not changed. {player} is on IR, so dropping this player would not open a roster spot for {incoming}. / {plan error message} | GuidedAdd.tsx | New 2026-12-30; not yet reviewed by the owner |
 | Confirm (in-app) | Start a new matchup? This resets the current matchup’s team edits and lineups. Your saved teams and scenarios stay intact. (buttons Cancel / New Matchup) | Matchup.tsx | |
 | Confirm (in-app) | Start from {team}? This replaces the opponent’s players and lineups in this matchup. {team} itself is not changed. (buttons Cancel / Start) | Matchup.tsx | |
 | Confirm (in-app) | Sync from My Team? This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed. (buttons Cancel / Sync) | matchupScope.ts, Roster.tsx | |

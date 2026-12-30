@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
 import { selectTeam } from './teamsTestUtil.ts';
-import { Host, league as harnessLeague, type HarnessBox, players } from './simHarness.tsx';
+import { answer, Host, league as harnessLeague, type HarnessBox, players, settle } from './simHarness.tsx';
 import { TeamsView } from './Teams.tsx';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -13,7 +13,10 @@ vi.mock('./usePlayerRater.ts', async (orig) => ({
 beforeEach(() => {
   window.scrollTo = vi.fn() as never; // the guided screen opens at the top of the page
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 /** Fantasy IR needs an explicit injury designation (injuryIrEligibility.test.ts covers the rule): these tests are about limits and confirmations, so every player is reported OUT. */
 const ALL_OUT = Object.fromEntries(players.map((q) => [q.id, 'OUT']));
 
@@ -46,6 +49,11 @@ const searchAdd = (name: string) => {
 };
 const alpha = (box: HarnessBox) => box.state.opponents.find((t) => t.id === 'alpha')!.roster.map((e) => `${e.playerId}${e.onIr ? '*' : ''}`);
 const guidedRow = (name: string) => screen.getByText(name).closest('li') as HTMLElement;
+/** Confirms the open question, past the double-tap guard. */
+const confirm = () => {
+  settle();
+  answer('Confirm');
+};
 const FULL = 'Roster is full. Drop or move a player to IR.';
 
 describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
@@ -64,7 +72,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     expect(screen.getByText(FULL)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Adding Walt West' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Make room on this team’s roster' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Update Roster' }) as HTMLButtonElement).disabled).toBe(true); // nothing chosen yet: not allowed
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull(); // not without making room
     expect(box.state).toBe(before);
     expect(alpha(box)).toEqual(['x', 'y', 'z']);
   });
@@ -83,12 +91,9 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     const box = mount(world());
     searchAdd('Walt');
     fireEvent.click(within(guidedRow('Yuri Young')).getByRole('button', { name: /Drop/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Update Roster' }));
-    expect(screen.getByText('Make these changes to Alpha?')).toBeTruthy();
-    expect(screen.getByText('Add Walt West')).toBeTruthy();
-    expect(screen.getByText('Drop Yuri Young')).toBeTruthy();
+    expect(screen.getByRole('alertdialog').textContent).toBe('Drop player?Drop Yuri Young for Walt West?CancelConfirm');
     expect(alpha(box)).toEqual(['x', 'y', 'z']); // nothing written before Confirm
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    confirm();
     expect(alpha(box)).toEqual(['x', 'z', 'w']);
     expect(box.toast).not.toHaveBeenCalled();
     expect(screen.queryByText(FULL)).toBeNull(); // back on the roster page
@@ -98,26 +103,34 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     const box = mount(world(1));
     searchAdd('Walt');
     fireEvent.click(within(guidedRow('Zane Zed')).getByRole('button', { name: /Move to IR/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Update Roster' }));
-    expect(screen.getByText('Move Zane Zed to IR')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByText('Move Zane Zed to IR and add Walt West?')).toBeTruthy();
+    confirm();
     expect(alpha(box)).toEqual(['x', 'y', 'z*', 'w']);
   });
 
-  it('no IR slot: Move to IR is not selectable, so a full roster can only be resolved by a drop', () => {
+  it('a league without IR: Move to IR is not offered (as in the roster list), so a full roster can only be resolved by a drop', () => {
     const box = mount(world(0));
     searchAdd('Walt');
-    for (const n of ['Xavier Xu', 'Yuri Young', 'Zane Zed']) expect((within(guidedRow(n)).getByRole('button', { name: /Move to IR/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Update Roster' }) as HTMLButtonElement).disabled).toBe(true);
+    for (const n of ['Xavier Xu', 'Yuri Young', 'Zane Zed']) expect(within(guidedRow(n)).getAllByRole('button').map((b) => b.textContent)).toEqual(['Drop']);
     expect(alpha(box)).toEqual(['x', 'y', 'z']);
   });
 
-  it('IR slot taken: a second Move to IR is disabled while the first stays selectable', () => {
-    mount(world(1));
+  it('a full IR: Move to IR stays available, asks whom to activate, and the swap changes only this team', () => {
+    let s = world(1, ['x', 'y', 'z', 'gx']);
+    s = reducer(s, { type: 'opponentRoster', id: 'alpha', action: { type: 'updateEntry', id: 'gx', patch: { onIr: true } } });
+    const box = mount(s);
+    const mine = box.state.roster;
     searchAdd('Walt');
-    fireEvent.click(within(guidedRow('Xavier Xu')).getByRole('button', { name: /Move to IR/ }));
-    expect((within(guidedRow('Yuri Young')).getByRole('button', { name: /Move to IR/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(guidedRow('Xavier Xu')).getByRole('button', { name: /Move to IR/ }) as HTMLButtonElement).disabled).toBe(false);
+    const ir = within(guidedRow('Yuri Young')).getByRole('button', { name: 'Move to IR' }) as HTMLButtonElement;
+    expect(ir.disabled).toBe(false);
+    fireEvent.click(ir);
+    expect(screen.getByText('IR is full. Select a player to activate from IR.')).toBeTruthy();
+    expect(alpha(box)).toEqual(['x', 'y', 'z', 'gx*']);
+    fireEvent.click(within(guidedRow('Gil Xeno')).getByRole('button', { name: 'Activate' }));
+    confirm();
+    expect(alpha(box)).toEqual(['x', 'y*', 'z', 'gx']);
+    expect(screen.getByRole('heading', { name: 'Adding Walt West' })).toBeTruthy(); // Walt still needs a spot
+    expect(box.state.roster).toBe(mine);
   });
 
   it('a Drop or Move to IR from the team’s list is confirmed, and an IR move with no slot left opens the full-IR swap', () => {
@@ -168,8 +181,7 @@ describe('Opponent Team roster capacity (owner request 2026-12-16)', () => {
     const before = { roster: box.state.roster, events: box.state.rosterEvents, log: box.state.txLog, manual: box.state.manual, matchup: box.state.matchup, beta: box.state.opponents[1], scenario: box.state.scenario };
     searchAdd('Walt');
     fireEvent.click(within(guidedRow('Yuri Young')).getByRole('button', { name: /Drop/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Update Roster' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    confirm();
     expect(alpha(box)).toEqual(['x', 'z', 'w']);
     expect(box.state.roster).toBe(before.roster);
     expect(box.state.rosterEvents).toBe(before.events);

@@ -17,6 +17,7 @@ import { addDays, easternToday, eachDate, nextWeek, thisWeek } from '../src/doma
 import { rateLeague } from '../src/domain/playerRater.ts';
 import { positionRanks, ranksInOrder } from '../src/domain/positionRank.ts';
 import { remainingFrom } from '../src/domain/tradeImpact.ts';
+import { checkFullRoster } from './fullRosterCheck.mjs';
 import { thinRankingFilter } from './thinRanking.ts';
 
 /** The Stats Normalizer's Filters panel (2026-12-17) holds the player pool, season / window, position, team and the statistical conditions, collapsed by default: open it before using one. */
@@ -5021,6 +5022,8 @@ try {
     await Promise.all([quietCase(), rateCase(), safeCase()]);
     console.log('saved data OK: loaded and kept through a refresh with no recovery message, no copy made or removed; a saved scenario keeps its production rate through refresh and Save; unreadable data is left alone, unknown data survives an edit, an earlier version’s save is taken over');
   }
+
+  await checkFullRoster(browser, base, siteKey, fail);
 
   // Report GA4 page views for the initial load plus tab switches.
   // gtag keeps a connection busy, so wait for 'load' rather than network idle.

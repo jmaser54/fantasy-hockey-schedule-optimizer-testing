@@ -40,10 +40,17 @@ export function InjuryBadge({ nhlId, lead = '' }: { nhlId: number | undefined; /
   return (
     <>
       {lead}
-      <span className="inj-badge" data-out={isOutStatus(p.injuryStatus) ? 'true' : 'false'} title={injuryLabel(p.injuryStatus)}>
-        {injuryTag(p.injuryStatus)}
-      </span>
+      <InjuryTag status={p.injuryStatus} />
     </>
+  );
+}
+/** The badge itself, for a view that already has the player (also one without an NHL id): nothing when healthy. */
+export function InjuryTag({ status }: { status: string | undefined }) {
+  if (!status) return null;
+  return (
+    <span className="inj-badge" data-out={isOutStatus(status) ? 'true' : 'false'} title={injuryLabel(status)}>
+      {injuryTag(status)}
+    </span>
   );
 }
 

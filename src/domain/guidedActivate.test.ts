@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialState, reducer, type AppState } from '../state/appState.ts';
 import { planFor, type RouteEnv } from '../state/rosterRouting.ts';
-import { guidedRequest, guidedSummary, irBlocked, refusedOnlyForFullRoster } from './guidedAdd.ts';
+import { guidedRequest, refusedOnlyForFullRoster } from './guidedAdd.ts';
 import { applyInjuries } from './injury.ts';
 import { planTeamRoster, rosterAfterPlan } from './teamRoster.ts';
 import { player, sched, slots } from './testUtils.ts';
@@ -44,8 +44,7 @@ describe('the activation request (planner, persistent Opponent Team roster)', ()
     const after = rosterAfterPlan(roster, league(3, 1), TODAY, p)!;
     expect(after.filter((e) => e.onIr).map((e) => e.playerId)).toEqual(['a']);
     expect(after.filter((e) => !e.onIr)).toHaveLength(3);
-    expect(irBlocked((r) => planTeamRoster(roster, league(3, 1), TODAY, resolve, r), {}, 'a', TODAY, { kind: 'activate', playerId: 'b' })).toBe(false);
-    expect(irBlocked((r) => planTeamRoster(roster, league(3, 1), TODAY, resolve, r), {}, 'a', TODAY)).toBe(true); // without the activation the slot would be taken
+    expect(codes(planTeamRoster(roster, league(3, 1), TODAY, resolve, { type: 'apply', ops: [{ kind: 'toIr', playerId: 'a', date: TODAY }], enforceLimits: true }))).toEqual(['over-ir']); // without the activation the slot would be taken
   });
   it('two Move to IR picks need two slots: the second is over the IR limit and the whole transaction is refused', () => {
     expect(codes(plan({ a: 'ir', d: 'ir' }))).toContain('over-ir');
@@ -67,9 +66,6 @@ describe('the activation request (planner, persistent Opponent Team roster)', ()
   });
   it('with room, a plain Activate is valid with no choices (existing behaviour)', () => {
     expect(planTeamRoster(roster, league(4, 1), TODAY, resolve, act({})).valid).toBe(true);
-  });
-  it('the confirmation lists the activation first', () => {
-    expect(guidedSummary('Bruno', { d: 'drop' }, (id) => id, 'Alpha', 'activate').lines).toEqual(['Activate Bruno', 'Drop d']);
   });
 });
 
