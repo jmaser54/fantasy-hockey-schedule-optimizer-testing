@@ -791,6 +791,7 @@ textarea { min-height: 140px; resize: vertical; font-family: inherit; }
 .pp-in { background: var(--good-soft); }
 .pp-total { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
 .pp-total b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.pp-total > b:first-child { margin-left: auto; } /* Trade Lab bubbles have no label: keep the number at the right */
 .pp-side-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .pp-out .pp-side-label { color: var(--bad); }
 .pp-in .pp-side-label { color: var(--good); }

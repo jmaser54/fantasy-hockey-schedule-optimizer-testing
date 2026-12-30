@@ -189,8 +189,8 @@ function Side({ kind, total, row, lines }: { kind: 'out' | 'in'; total: number |
   const avg = row.kind === 'average';
   return (
     <div className={`pp-side pp-${kind}`}>
+      <span className="sr-only">{SIDE_LABEL[kind]}</span>
       <div className="pp-total">
-        <span className="pp-side-label">{SIDE_LABEL[kind]}</span>
         {!avg && <b>{total === null ? <span className="muted">n/a</span> : formatValue(row.id, total, 'total')}</b>}
       </div>
       {lines.length > 0 && (

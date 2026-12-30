@@ -109,7 +109,7 @@ describe('Trade Results', () => {
     mount(start());
     expect([...document.querySelectorAll('.ts-label')].map((e) => e.textContent)).toEqual(['Outgoing Players', 'Incoming Players']);
     expect([...document.querySelectorAll('.tcs-side')].map((e) => e.textContent)).toEqual(['Outgoing Players', 'Incoming Players']);
-    expect([...document.querySelectorAll('.pp-row[data-cat="G"] .pp-side-label')].map((e) => e.textContent)).toEqual(['Outgoing Players', 'Incoming Players']);
+    expect(document.querySelectorAll('.pp-side-label')).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/Giving up|Receiving|\bYou\b/);
   });
   it('without adjustments every figure is rate × remaining games, and both resets are off', () => {
