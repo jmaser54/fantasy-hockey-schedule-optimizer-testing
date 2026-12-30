@@ -393,7 +393,7 @@ Columns: Type = element kind; Also on = other pages carrying the same string; St
 | button | Reset Player Production Rates | matchup | OK |  |
 | button | Reset All Stat Adjustments | matchup | OK |  |
 | heading | Trade Projections | · | OK (Matchup Projections on matchup) |  |
-| option | Trade default | · | As approved (Matchup default on matchup) |  |
+| option | Trade Default | · | As approved (Matchup default on matchup) |  |
 
 ### Teams › My Team
 

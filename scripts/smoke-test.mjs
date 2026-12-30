@@ -3151,7 +3151,8 @@ try {
         const bd = await pg.locator('#mp-breakdown .pp-cat').innerText();
         if (!bd.endsWith('*') || !(await pg.locator('#mp-breakdown').innerText()).includes('Not projected')) fail(`matchup ${w}px: a goalie category did not open its breakdown (${bd})`);
         const sides = await pg.locator('.tcs-table tbody tr[data-side] th.tcs-names').allInnerTexts();
-        if (sides[0].trim() !== 'You') fail(`matchup ${w}px: the user's team is not listed first: ${sides}`);
+        const myName = (await pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).teamName, siteKey)) || 'My Team';
+        if (sides[0].trim() !== myName) fail(`matchup ${w}px: the user's team is not listed first: ${sides}`);
         await overflow('results with a breakdown open');
         // 2026-12-11: the scoreboard needs no scrolling where it fits (it is wide enough to fit from ~850px; phones use the stacked layout), the breakdown is side by side on a desktop and stacked on a phone, and the record counts every category.
         {

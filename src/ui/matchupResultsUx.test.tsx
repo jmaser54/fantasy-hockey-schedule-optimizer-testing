@@ -214,12 +214,30 @@ describe('Matchup Planner interface (2026-12-10)', () => {
     simulate();
     run();
     expect(document.querySelectorAll('.tcs-table tbody tr[data-side]')).toHaveLength(2);
-    expect([...document.querySelectorAll('.tcs-table tbody tr[data-side] th.tcs-names')].map((e) => e.textContent)).toEqual(['You', 'Opponent']); // the user's team first (left column on a phone, top row on a desktop)
+    expect([...document.querySelectorAll('.tcs-table tbody tr[data-side] th.tcs-names')].map((e) => e.textContent)).toEqual(['My Team', 'Opponent']); // the user's team first (left column on a phone, top row on a desktop)
     expect(document.querySelector('.mp-teams, .mp-team, .mp-board')).toBeNull();
     expect(screen.queryByText(/won–lost–tied/)).toBeNull();
     expect(document.querySelector('[data-record]')).not.toBeNull();
     expect(cell('in', 'G')).toBe(cell('out', 'G')); // a tie: neither is bold (winner styling is covered by the Last season zero test)
     expect(cellEl('in', 'G')?.querySelector('b')).toBeNull();
+  });
+
+  it('names the user’s side by the saved team name, else "My Team": the switch, the scoreboard, the number labels; never "You"', () => {
+    rater.current = file(season);
+    rater.last = file(season);
+    const box = simulate();
+    const side = () => screen.getByRole('group', { name: 'Team' }).querySelector('button')!.textContent;
+    const heading = () => document.querySelector('.tcs-table tbody tr[data-side="in"] th.tcs-names')!.textContent;
+    const label = () => document.querySelector('.tcs-table tr[data-side="in"] td.tcs-num button')!.getAttribute('aria-label');
+    expect(side()).toBe('My Team');
+    act(() => box.dispatch!({ type: 'setTeamName', name: 'Puck Dynasty' }));
+    expect(side()).toBe('Puck Dynasty');
+    run();
+    expect(heading()).toBe('Puck Dynasty');
+    expect(label()).toMatch(/^Puck Dynasty [\d.]+: Show how /);
+    expect(document.body.textContent).not.toMatch(/\bYou\b|Your team/);
+    act(() => box.dispatch!({ type: 'setTeamName', name: '   ' }));
+    expect(heading()).toBe('My Team');
   });
 
   it('the production selector is modestly smaller on a desktop and a phone, with its four choices; no empty row is reserved under it', () => {

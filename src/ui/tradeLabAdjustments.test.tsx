@@ -154,7 +154,7 @@ describe('Set Player Production Rates', () => {
     expect(document.activeElement?.textContent).toBe('Individual Player Production Rates');
     expect(document.querySelector('.tl-results')).toBeNull();
     expect(screen.getByRole('button', { name: 'Outgoing Players' }).getAttribute('aria-pressed')).toBe('true');
-    expect(rate('Aaron Able').selectedOptions[0]!.textContent).toBe('Trade default');
+    expect(rate('Aaron Able').selectedOptions[0]!.textContent).toBe('Trade Default');
     expect(document.body.textContent).not.toContain('Matchup default');
     pick('Aaron Able', 'last-season');
     expect(sim(box).playerRates).toBeUndefined(); // staged

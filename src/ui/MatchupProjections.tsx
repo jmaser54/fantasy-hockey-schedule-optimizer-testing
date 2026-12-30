@@ -202,7 +202,7 @@ export interface MatchupProjectionsProps {
   /** Trade Lab's own words (PP-003); the Matchup Planner's by default. */
   scope?: 'matchup' | 'trade';
   player: string;
-  /** Where he plays and for which side: "C, EDM · You vs Rivals". */
+  /** Where he plays and for which side: "C, EDM · My Team vs Rivals". */
   context: string;
   /** The simulated period and the scenario the edits belong to. */
   scenario: string;

@@ -1849,7 +1849,7 @@ html.card-open, html.card-open body { overflow: hidden; }
 /* Matchup Planner opponent name (2026-12-22): compact field under the two choices; the team switcher shows the name, ellipsised on narrow screens. */
 .mp-choice .mp-opp-name { display: grid; gap: 4px; margin-top: 12px; }
 .mp-side button { min-width: 0; }
-.mp-side .mp-side-opp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-side button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Saved Matchup scenarios (2026-12-18): one quiet line under the stage navigation; the save form and the saved list open beneath it. */
 .mp-sc { display: grid; gap: 6px; min-width: 0; }
 .mp-sc-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; padding: 6px 8px 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); min-width: 0; }

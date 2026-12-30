@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { easternToday } from '../domain/dates.ts';
-import { STORAGE_KEY } from '../state/appState.ts';
+import { displayTeamName, STORAGE_KEY } from '../state/appState.ts';
 import { awaitsMyTeam, rosterStamp, type TeamKey } from '../state/matchupState.ts';
 import { blockedMatchupSide, correctFirstText, overLimit } from '../domain/rosterResolve.ts';
 import { entriesOn } from '../domain/rosterTimeline.ts';
@@ -141,8 +141,9 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
   const myCount = me.roster ? entriesOn(me.roster, me.events ?? [], easternToday()).length : state.roster.length;
   // Either working roster over the current league limits (2026-12-22): judged live on today's roster, so a roster made or restored before the settings changed counts too. Such a roster is not planned or simulated with; nothing on it is changed.
   const oppLabel = opp.name?.trim() || 'Opponent';
+  const myName = displayTeamName(state);
   const over = { me: overLimit(me.roster ? entriesOn(me.roster, me.events ?? [], easternToday()) : state.roster, state.league), opponent: overLimit(entriesOn(opp.roster, opp.events ?? [], easternToday()), state.league) };
-  const blocked = over.me || over.opponent ? correctFirstText([...(over.me ? ['My Team'] : []), ...(over.opponent ? [oppLabel] : [])]) : null;
+  const blocked = over.me || over.opponent ? correctFirstText([...(over.me ? [myName] : []), ...(over.opponent ? [oppLabel] : [])]) : null;
   const canSimulate = poolSize > 0 && myCount > 0 && dates.length > 0 && !!period && !blocked;
   const pending = !!sim && !!period && !sameMatchupInputs(sim, liveInputs(meDays, oppDays, opp.name?.trim() || undefined, period));
   const simulate = () => {
@@ -198,7 +199,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
   // The My Team / Opponent switch: the same control, in the same place (directly under the stage navigation), on Rosters and on Lineups. It changes the team shown in place.
   const switcher = (
     <div className="segmented mp-side" role="group" aria-label="Team">
-      <button type="button" aria-pressed={side === 'me'} disabled={lock === 'opponent'} onClick={() => setSide('me')}>My Team</button>
+      <button type="button" aria-pressed={side === 'me'} disabled={lock === 'opponent'} title={myName} onClick={() => setSide('me')}>{myName}</button>
       <button type="button" className="mp-side-opp" aria-pressed={side === 'opponent'} disabled={lock === 'me'} title={oppName} onClick={() => setSide('opponent')}>{oppName}</button>
     </div>
   );
@@ -252,7 +253,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
             )}
           </>
         )}
-        {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 || !!lock }, lock ? 'Finish this roster to continue.' : poolSize === 0 ? 'Add the opponent’s players to continue.' : `Your team ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
+        {cta({ label: 'Set Lineups', go: () => setStage('lineup'), disabled: poolSize === 0 || !!lock }, lock ? 'Finish this roster to continue.' : poolSize === 0 ? 'Add the opponent’s players to continue.' : `${myName} ${myCount} · ${oppName} ${poolSize} ${poolSize === 1 ? 'player' : 'players'}`)}
       </div>
     );
   }

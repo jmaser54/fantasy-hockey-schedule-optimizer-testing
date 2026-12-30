@@ -208,7 +208,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
         <MatchupProjections
           key={`${editor.owner}|${editor.side}|${editor.id}`}
           player={pl?.name ?? editor.id}
-          context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${editor.side === 'in' ? `You vs ${oppName}` : `${oppName} vs You`}`}
+          context={`${pl ? `${pl.positions.join('/')}, ${pl.team} · ` : ''}${editor.side === 'in' ? `${myName} vs ${oppName}` : `${oppName} vs ${myName}`}`}
           scenario={`${formatRange(sim.period.start, sim.period.end)} · ${saved ?? 'Unsaved matchup'}`}
           games={calc && projectedGames(team!, editor.id, his)}
           preview={(changes) => projectedGames(withChanges(team!, editor.id, changes), editor.id, his)}
@@ -266,7 +266,7 @@ export function MatchupResults({ sim, pending, canSimulate, blocked, onSimulateA
             <div className="small muted pp-note">No skater scoring categories apply.</div>
           ) : (
             <>
-              <CategoryTable first="in" summary={shown.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">You</span>} partial={shown.partial} reference={shown.board.goalies.length > 0 ? goalieColumns(shown.board) : []} sideNames={{ in: 'You', out: oppName }} onPick={pick} pickedId={picked ?? undefined} notProjected={shown.board.record.notProjected} />
+              <CategoryTable first="in" summary={shown.board.summary} out={<span className="tcs-name">{oppName}</span>} incoming={<span className="tcs-name">{myName}</span>} partial={shown.partial} reference={shown.board.goalies.length > 0 ? goalieColumns(shown.board) : []} sideNames={{ in: myName, out: oppName }} onPick={pick} pickedId={picked ?? undefined} notProjected={shown.board.record.notProjected} />
               <div className="small muted mp-hint" role={calc ? undefined : 'status'}>{calc ? 'Select a category or a number to see how it is calculated.' : 'Loading player statistics…'}{calc && calc.board.record.notProjected > 0 && ' NP = not projected.'}</div>
               {shown.notes.missing && <div className="small muted pp-note pp-missing" role="note"><em>{shown.notes.missing}</em></div>}
               {shown.board.goalies.length > 0 && (

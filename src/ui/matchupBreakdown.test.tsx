@@ -182,9 +182,9 @@ describe('category breakdowns', () => {
   it('numbers say what they are and where they lead', () => {
     simulate('2027-02-28');
     const label = (side: string) => document.querySelector(`.tcs-table tr[data-side="${side}"] td.tcs-num button`)!.getAttribute('aria-label');
-    expect(label('in')).toMatch(/^You [\d.]+: Show how .+ is calculated$/);
+    expect(label('in')).toMatch(/^My Team [\d.]+: Show how .+ is calculated$/);
     expect(label('out')).toMatch(/^.+ [\d.]+: Show how .+ is calculated$/);
-    expect(label('out')).not.toMatch(/^You /);
+    expect(label('out')).not.toMatch(/^My Team /);
   });
 
   it('every category of the scoreboard can be selected, goalie categories included', () => {
