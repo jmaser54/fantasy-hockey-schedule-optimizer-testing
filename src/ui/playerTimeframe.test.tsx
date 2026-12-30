@@ -183,7 +183,7 @@ const pick = async (name: string, option: string) => {
   await savePage();
   await back();
 };
-const DEFAULT = 'Matchup default';
+const DEFAULT = 'Matchup Default';
 const RESET = 'Reset Player Production Rates';
 const ask = () => screen.queryByRole('alertdialog');
 /** On the main page. */
@@ -251,7 +251,7 @@ describe('the player timeframe in Matchup Projections', () => {
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: LAST_SEASON } });
   });
 
-  it('choosing the timeframe the matchup already has is still his own; Matchup default gives it back', async () => {
+  it('choosing the timeframe the matchup already has is still his own; Matchup Default gives it back', async () => {
     const { box } = await mount();
     await pick('Aaron Able', 'Season');
     expect(box.state!.matchup.playerRates).toEqual({ me: { a: SEASON } });

@@ -91,7 +91,7 @@ The owner specified the behavior and a muted, softened red (`PROJECT_SOURCE_OF_T
   - **Team switch** (`.segmented.ipa-teams`): two equal halves with the teams' names. A long name wraps; it is never cut.
 - **Also new, Unreviewed:**
   - One action row: Back at the left; Save (small, primary) at the right.
-  - A player with his own timeframe has an `--accent` outline and text on his dropdown; one on Matchup default is muted.
+  - A player with his own timeframe has an `--accent` outline and text on his dropdown; one on Matchup Default is muted.
   - An unusable range turns the dropdown red, with the reason in a small note over the next row while the dropdown is in use.
   - Three buttons in the unsaved-changes dialog: Cancel, Discard, Save.
 - **The button that opens it** (`.mp-adjust`, under the matchup's timeframe selector): exactly as wide as the selector.

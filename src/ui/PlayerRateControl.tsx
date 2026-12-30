@@ -40,7 +40,7 @@ export function PlayerRateControl({ name, own, rate, matchup, defaultLabel, base
   rate: RateInfo | null;
   /** The matchup's own timeframe: a first choice starts from its day count and dates. */
   matchup: SavedRate;
-  /** The option that inherits it: "Matchup default", "Trade Default". */
+  /** The option that inherits it: "Matchup Default", "Trade Default". */
   defaultLabel: string;
   bases: readonly RateBasis[];
   onChange: (next: SavedRate | null) => void;

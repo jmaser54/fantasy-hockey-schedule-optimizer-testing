@@ -106,7 +106,7 @@ export function PlayerAdjustments({ teams, matchup, bases, infoOf, onSave, onBac
           return (
             <div key={keyOf(team.side, p.id)} className="ipa-row" role="group" aria-label={p.name} data-player={p.id}>
               <span className="ipa-name"><PlayerName nhlId={p.nhlId} name={p.name} {...(team.card ? { team: team.card } : {})} readOnly /></span>
-              <PlayerRateControl name={p.name} own={own} rate={own && infoOf(own)} matchup={matchup} defaultLabel={scope === 'trade' ? 'Trade Default' : 'Matchup default'} bases={bases} onChange={(next) => setStaged((s) => ({ ...s, [keyOf(team.side, p.id)]: next }))} />
+              <PlayerRateControl name={p.name} own={own} rate={own && infoOf(own)} matchup={matchup} defaultLabel={scope === 'trade' ? 'Trade Default' : 'Matchup Default'} bases={bases} onChange={(next) => setStaged((s) => ({ ...s, [keyOf(team.side, p.id)]: next }))} />
             </div>
           );
         })}

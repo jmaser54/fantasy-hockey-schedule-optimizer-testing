@@ -3314,7 +3314,7 @@ try {
             const home = () => pg.locator('#mp-breakdown').waitFor({ timeout: 60_000 });
             await open();
             if ((await pg.locator('.mpj-bar button').allInnerTexts()).join() !== '‹ Back,Save') fail(`player adjustments ${w}px: the action row is wrong`);
-            if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
+            if ((await mine.locator('option').allInnerTexts()).join() !== 'Matchup Default,Season,Last Season,Last X Days,Custom Range') fail(`player adjustments ${w}px: the options are wrong`);
             const teams = pg.locator('.ipa-teams button');
             const names = await teams.allInnerTexts();
             if (names[0] !== ((await store()).teamName || 'My Team') || (await teams.nth(0).getAttribute('aria-pressed')) !== 'true') fail(`player adjustments ${w}px: the user's team is not first and selected: ${names}`);
