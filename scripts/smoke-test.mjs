@@ -4377,10 +4377,14 @@ try {
         await pg.waitForTimeout(400);
         const got = await names();
         if (got.length !== n || new Set(got).size < n - 5) fail(`rows shown at ${w}px, ${when}: ${got.length} rows (${new Set(got).size} names), expected ${n}`);
+        // The page ends with its footer: the hidden width-measuring copy (`.sh-cap`) is taller than 50 rows and once left some 750px of blank page to scroll into (2026-12-30).
+        const blank = await pg.evaluate(() => Math.round(document.documentElement.scrollHeight - (document.querySelector('footer').getBoundingClientRect().bottom + scrollY)));
+        if (blank > 40) fail(`rankings page at ${w}px, ${when}: ${blank}px of blank page below the footer`);
         return got;
       };
       await ready();
       await pg.waitForTimeout(1500); // the ratings, which decide the first order
+      await pg.locator('.sh-cap').waitFor({ state: 'attached', timeout: 10_000 }); // so the check for blank page below the footer sees it
       const first = await expectRows(50, 'first load');
       await more.click();
       const second = await expectRows(100, 'after one click');

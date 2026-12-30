@@ -179,7 +179,8 @@ th.sortable:last-child[aria-sort]::after { content: none; }
 th.sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Sort stability (StickyHeadTable freezeKey): fixed layout at the frozen widths; on phones the numeric columns' padding is shared out equally (--frz-pad). */
 table.frz-pad :is(th, td).n:not(.rk) { padding-left: var(--frz-pad); padding-right: var(--frz-pad); }
-.sh-cap { position: absolute; left: -10000px; top: 0; width: auto; visibility: hidden; pointer-events: none; }
+/* Fixed, not absolute: only its widths are read, and an absolute copy taller than the table made the page scroll on into blank space (2026-12-30). */
+.sh-cap { position: fixed; left: -10000px; top: 0; width: auto; visibility: hidden; pointer-events: none; }
 th.active { color: var(--accent); }
 /* NHL Team Schedules (2026-11-25): the sorted column keeps the plain header colour; its arrow shows the sort. */
 table.team-table th.sortable.active { color: var(--muted); }

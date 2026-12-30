@@ -22,4 +22,9 @@ describe('src/styles.css', () => {
     });
     expect({ strayClosingBraceOnLines: strays, unclosedBlocks: depth }).toEqual({ strayClosingBraceOnLines: [], unclosedBlocks: 0 });
   });
+
+  it('keeps the hidden width-measuring table out of the page height', () => {
+    // It is taller than the first 50 Player Rankings rows; positioned absolutely, it let the page scroll on into blank space (2026-12-30). The smoke test measures the page itself.
+    expect(/^\.sh-cap \{([^}]*)\}/m.exec(css)?.[1]).toContain('position: fixed;');
+  });
 });
