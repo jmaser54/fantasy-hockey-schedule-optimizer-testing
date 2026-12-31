@@ -1752,7 +1752,7 @@ try {
       if (!r) fail(`${where}: no row for ${name}; pinned ids ${JSON.stringify(await pinnedNow())}; pinned rows: ${JSON.stringify(await g.evaluate(() => [...document.querySelectorAll('.eval-table tbody.pinned-rows tr')].map((r) => r.querySelector('.ev-name')?.textContent.trim())))}; url ${g.url()}`);
       if (r.blue !== shaded || r.th !== shaded) fail(`${where}: ${name} is ${r.blue ? 'blue' : 'white'}, expected ${shaded ? 'blue' : 'white'}`);
     };
-    const pinnedNow = () => g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); return k ? JSON.parse(localStorage.getItem(k)).pinned : []; });
+    const pinnedNow = () => g.evaluate((k) => { const v = localStorage.getItem(k); return v === null ? [] : JSON.parse(v).pinned; }, evalKey);
     const pin = async (name) => {
       const search = g.getByLabel('Add a comparison player');
       const before = (await pinnedNow()).length;
@@ -1769,7 +1769,7 @@ try {
       await g.goto(`${base}#${route}`, { waitUntil: 'domcontentloaded' });
       await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
       await setMinGp(g, '0');
-      await g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); if (k) { const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); } });
+      await g.evaluate((k) => { if (localStorage.getItem(k) !== null) { const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); } }, evalKey);
       await g.reload({ waitUntil: 'domcontentloaded' });
       await g.locator('.eval-table tbody tr').first().waitFor({ timeout: 30_000 });
       await setMinGp(g, '0');
@@ -1786,7 +1786,7 @@ try {
       await expectShade(`${tab} G view pinned`, nameOf(otherId), false, !blueIfRostered);
       if (tab === 'Player Rankings') {
         // an unpinned rostered / non-rostered goalie in the table body
-        await g.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^playoff-evaluator/.test(x)); const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); });
+        await g.evaluate((k) => { const v = JSON.parse(localStorage.getItem(k)); v.pinned = []; localStorage.setItem(k, JSON.stringify(v)); }, evalKey);
         await g.reload({ waitUntil: 'domcontentloaded' });
         await g.locator('.rank-table tbody tr').first().waitFor({ timeout: 30_000 });
         await onlyPosition(g, 'G');
