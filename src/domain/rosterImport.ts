@@ -247,7 +247,8 @@ function lineTokens(line: string): string[] {
     // phrase either: "0. Power Play" is a stat beside ESPN's legend, not Owen Power. (A lower-case o only counts as a separate word.)
     .replace(/(^|\s)([0|©°o])(?=[.:,]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, pre: string, ch: string, next?: string) =>
       next && PAGE_WORDS.has(next.toLowerCase()) ? m : `${pre}${ch === '|' ? 'I' : 'O'}`)
-    .replace(/(?<=[A-Z])([0©°])(?=[.:,]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, _ch: string, next?: string) => (next && PAGE_WORDS.has(next.toLowerCase()) ? m : 'O'))
+    // (The capital is captured, not looked behind for: Safari before 16.4 cannot read a lookbehind, and every import failed there.)
+    .replace(/([A-Z])[0©°](?=[.:,]\s*[A-ZÀ-Þ][A-Za-zÀ-ÿ'’-]*(?:\s+([A-Za-z]+))?)/g, (m, pre: string, next?: string) => (next && PAGE_WORDS.has(next.toLowerCase()) ? m : `${pre}O`))
     // …and its dot as a colon ("S: Gostisbehere"): a lone capital + colon before a name word is an initial.
     .replace(/(^|\s)([A-Z]):(?=\s*[A-ZÀ-Þ][a-zà-ÿ])/g, '$1$2.')
     // …or as a hyphen ("Co S-Gostisbehere", "T-Stutzle", seen on an ESPN screenshot 2026-11-27): a single

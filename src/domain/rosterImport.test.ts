@@ -275,6 +275,25 @@ describe('extractRosterNames (whole roster pages, pasted or from screenshots)', 
     expect(ids(many.matched)).toEqual(['15']);
   });
 
+  it('a look-alike O run into a slot pill is read on every line, and never before a page phrase', () => {
+    const idx = buildPlayerIndex([...players, P('15', 'Owen Power', 'BUF', ['D']), P('16', 'Owen Tippett', 'PHI', ['RW'])]);
+    const t = new Set([...teams, 'BUF', 'PHI']);
+    for (const pill of ['C', 'LW', 'RW', 'D', 'BN', 'IR']) for (const o of ['0', '©', '°']) for (const dot of ['.', ':', ',']) {
+      const line = `${pill}${o}${dot} Power BUF`;
+      const r = extractRosterNames(line, idx, t);
+      expect([line, ids(r.matched), r.review, r.unrecognized]).toEqual([line, ['15'], [], []]);
+      const phrase = `${pill}${o}${dot} Power Play`;
+      expect([phrase, extractRosterNames(phrase, idx, t).matched]).toEqual([phrase, []]);
+    }
+    expect(ids(extractRosterNames('D0. Power BUF\nRW0. Tippett PHI', idx, t).matched).sort()).toEqual(['15', '16']);
+    // Only right after a capital: a digit, a lower-case letter or another look-alike before it is not a slot pill.
+    for (const line of ['10. Power', 'd0. Power', 'D00. Power']) expect([line, extractRosterNames(line, idx, t).matched]).toEqual([line, []]);
+  });
+
+  it('uses no regular expression lookbehind: Safari before 16.4 throws on one, so paste and screenshot imports both added nothing (2026-12-31)', () => {
+    expect(readFileSync('src/domain/rosterImport.ts', 'utf8')).not.toMatch(/\(\?<[=!]/);
+  });
+
   it('look-alike initials still make no false matches: no dot, a page phrase, another surname, stats or lists', () => {
     const idx = buildPlayerIndex([...players, P('15', 'Owen Power', 'BUF', ['D']), P('16', 'Owen Tippett', 'PHI', ['RW'])]);
     const t = new Set([...teams, 'BUF', 'PHI']);
