@@ -28,7 +28,9 @@ import { MatchupResults } from './MatchupResults.tsx';
 import type { LeaveGuard } from './useLeaveGuard.ts';
 import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
-import { useRosterFullNotice } from './useRosterFullNotice.ts';
+import { GuidedAdd } from './GuidedAdd.tsx';
+import { GuidedAddCtx } from './guidedAddContext.ts';
+import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';
 
 export type Stage = 'roster' | 'lineup' | 'results';
@@ -59,10 +61,37 @@ function remember(key: string, value: string | null) {
 }
 
 /**
+ * The Matchup Planner page with the guided full-roster Add (2027-01-02): the same screen Teams shows when an Add meets a full roster (`GuidedAdd`), in the context of the working roster the player
+ * was being added to. The incoming player lives here (in memory only). The screen replaces the planner, which stays mounted but hidden so its search, import review and date come back as they
+ * were; no other planner control can be used meanwhile, and leaving the planner ends it, so the waiting player can never reach another roster or matchup.
+ */
+export function MatchupView(props: MatchupProps) {
+  const root = useApp();
+  const [incoming, setIncoming] = useState<{ side: TeamKey; id: string } | null>(null);
+  useEffect(() => {
+    if (incoming) window.scrollTo(0, 0);
+  }, [incoming]);
+  return (
+    <>
+      {incoming && (
+        <Ctx.Provider value={teamRosterCtx(root, incoming.side)}>
+          <GuidedAdd incomingId={incoming.id} onDone={() => setIncoming(null)} onCancel={() => setIncoming(null)} />
+        </Ctx.Provider>
+      )}
+      <div style={{ display: incoming ? 'none' : 'contents' }}>
+        <MatchupPlanner {...props} onFull={(side, id) => setIncoming({ side, id })} />
+      </div>
+    </>
+  );
+}
+
+interface MatchupProps { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void; leaveGuard?: LeaveGuard }
+
+/**
  * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
  * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
  */
-export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard }: { onGoSettings: () => void; rateChoice?: RateChoice; onRateChoice?: (c: RateChoice) => void; leaveGuard?: LeaveGuard }) {
+function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, onFull }: MatchupProps & { /** An Add to this side's full working roster: opens the guided Add for the player. */ onFull: (side: TeamKey, playerId: string) => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
@@ -238,7 +267,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
         {side === 'me' ? (
           <>
             <Ctx.Provider value={teamRosterCtx(root, 'me')}>
-              <RosterView key="me" />
+              <GuidedAddCtx.Provider value={{ start: (id) => onFull('me', id) }}><RosterView key="me" /></GuidedAddCtx.Provider>
             </Ctx.Provider>
           </>
         ) : (
@@ -248,7 +277,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
             {mode !== null && !(mode === 'existing' && !opp.source && poolSize === 0) && (
               <div ref={rosterRef} className="mp-roster-area">
                 <Ctx.Provider value={opponentRosterCtx(root)}>
-                  <RosterView key="opponent" />
+                  <GuidedAddCtx.Provider value={{ start: (id) => onFull('opponent', id) }}><RosterView key="opponent" /></GuidedAddCtx.Provider>
                 </Ctx.Provider>
               </div>
             )}
@@ -280,7 +309,7 @@ export function MatchupView({ onGoSettings, rateChoice, onRateChoice, leaveGuard
           </div>
         </div>
       ) : (
-        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} />
+        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} onFull={(id) => onFull(side, id)} />
       )}
       {cta(null, myCount === 0 ? 'Add your players on Rosters to simulate.' : 'Set the lineups, then simulate.')}
     </div>
@@ -372,7 +401,7 @@ function SavedTeamPicker({ onUsed }: { onUsed?: () => void }) {
 }
 
 /** One team's day editor: add a player to its working roster, pick a date, edit the lineup (Set Lineup's editor, scoped to the team shown). */
-function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamKey; dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; teamName: string }) {
+function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { side: TeamKey; dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; teamName: string; onFull: (playerId: string) => void }) {
   const root = useApp();
   const { state, dispatch, selected, toast } = root;
   const today = easternToday();
@@ -381,9 +410,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
   const [sheet, setSheet] = useState<{ kind: 'player'; id: string } | { kind: 'fill'; seatKey: string } | null>(null);
   const ctx = teamEditorCtx(root, model, days, seats);
   const pool = side === 'me' ? { roster: state.matchup.me.roster ?? [], events: state.matchup.me.events } : state.matchup.opponent;
-  const current = useMemo(() => entriesOn(pool.roster, pool.events ?? [], today), [pool.roster, pool.events, today]);
-  const exclude = useMemo(() => new Set(current.map((e) => e.playerId)), [current]);
-  const rosterFull = useRosterFullNotice(current, state.league);
+  const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], today).map((e) => e.playerId)), [pool.roster, pool.events, today]);
   const edited = dates.some((d) => model.input.overrides[d]);
   return (
     <Ctx.Provider value={ctx}>
@@ -397,16 +424,15 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
           placeholder="Find a player to add…"
           alreadyIn={`on ${side === 'me' ? 'your' : `${teamName}’s`} roster.`}
           onPick={(p) => {
-            // The team's own working roster (the league's limits apply): a search addition is a transaction, not an import. A full roster shows the yellow warning below.
+            // The team's own working roster (the league's limits apply): a search addition is a transaction, not an import. A full roster opens the guided Add with this player.
             const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date: easternToday() }] };
             const plan = side === 'me' ? root.transactMine(req) : root.transactOpponent(req);
-            if (rosterFull.refuse(plan)) return;
+            if (refusedOnlyForFullRoster(plan)) return onFull(p.id);
             if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             dispatch({ type: 'rosterTransaction', plan });
             toast(`Added ${p.name}`);
           }}
         />
-        {rosterFull.text && <div className="notice small roster-limit" role="alert">{rosterFull.text}</div>}
       </section>
       <div className="lu">
         <FitSummary window={{ ...selected, dates }} owner={side === 'me' ? 'your' : `${teamName}’s`} />

@@ -102,11 +102,13 @@ describe('a full roster starts the guided Add (Batch A)', () => {
     expect(start).not.toHaveBeenCalled();
     expect(box.toast).toHaveBeenCalledWith('msg over-roster');
   });
-  it('the opponent’s scoped roster never starts a guided Add; a refusal the roster-full warning cannot explain (there is room today) keeps its notification', () => {
+  it('a Matchup Planner working roster starts it too (2027-01-02), and nothing is committed', () => {
     const box = open(5, { guided: true, scope: (root) => ({ ...opponentRosterCtx(root), transact: () => plan(['over-roster']) }) });
+    const before = box.state;
     searchFor('Dmitri');
-    expect(start).not.toHaveBeenCalled();
-    expect(box.toast).toHaveBeenCalledWith('msg over-roster');
+    expect(start).toHaveBeenCalledWith('d');
+    expect(box.toast).not.toHaveBeenCalled();
+    expect(box.state).toBe(before);
   });
   it('the opponent’s own search adds to the scenario pool, never to My Team', () => {
     const box = open(4, { guided: true, scope: opponentRosterCtx });
