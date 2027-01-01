@@ -2984,7 +2984,7 @@ try {
       }
       {
         const bt = await pg.evaluate(() => { const r = [...document.querySelectorAll('.mp-choice-actions button')].map((b) => { const x = b.getBoundingClientRect(); const c = getComputedStyle(b); return { text: b.textContent, top: Math.round(x.top), w: Math.round(x.width), bg: c.backgroundColor, border: c.borderTopWidth }; }); return r; });
-        if (bt.length !== 2 || bt[0].text !== 'Add New Opponent' || bt[1].text !== 'Select Existing Opponent') fail(`matchup ${w}px: the opponent choices are ${JSON.stringify(bt)}`);
+        if (bt.length !== 2 || bt[0].text !== 'Select Existing Opponent' || bt[1].text !== 'Add New Opponent') fail(`matchup ${w}px: the opponent choices are ${JSON.stringify(bt)}`);
         if (bt[0].top !== bt[1].top || Math.abs(bt[0].w - bt[1].w) > 1 || bt[0].bg !== bt[1].bg || bt[0].border === '0px') fail(`matchup ${w}px: the opponent choices are not equal outlined buttons on one row: ${JSON.stringify(bt)}`);
         if (bt[0].bg === 'rgb(11, 107, 203)') fail(`matchup ${w}px: the opponent choices are filled with the primary colour: ${bt[0].bg}`);
       }
