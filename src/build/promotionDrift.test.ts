@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { compareTrees, guards, report, type Tree } from '../../scripts/check-promotion-drift.ts';
+import { compareTrees, guards, report, type Rule, type Tree } from '../../scripts/check-promotion-drift.ts';
 
 const tree = (files: Record<string, string>): Tree => ({ files: new Set(Object.keys(files)), read: (p) => files[p]! });
 const HTML = '<html><head><title>x</title>\n</head></html>';
@@ -31,6 +32,16 @@ describe('promotion drift check', () => {
   it('index.html may differ by the analytics tag only: any other change is unexpected', () => {
     expect(unexpected({ 'index.html': HTML }, { 'index.html': LIVE_HTML })).toEqual([]);
     expect(unexpected({ 'index.html': HTML.replace('<title>x', '<title>y') }, { 'index.html': LIVE_HTML })).toEqual(['differs index.html']);
+  });
+  it('an approved pair of versions is allowed, and any other change on either side is not', () => {
+    const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+    const T = 'testing version\n', L = 'live version\n';
+    const rule: Rule = { path: 'src/x.test.ts', kind: 'differs', reason: 'approved pair', approved: { testing: sha(T), live: sha(L) } };
+    const unexpectedWith = (t: string, l: string) => compareTrees(tree({ 'src/x.test.ts': t }), tree({ 'src/x.test.ts': l }), [rule]).filter((f) => !f.rule).map((f) => `${f.kind} ${f.path}`);
+    expect(unexpectedWith(T, L)).toEqual([]);
+    expect(unexpectedWith(T, L + ' ')).toEqual(['differs src/x.test.ts']); // one character more on Live
+    expect(unexpectedWith(T + ' ', L)).toEqual(['differs src/x.test.ts']); // one character more on Testing
+    expect(unexpectedWith(T, 'another live version\n')).toEqual(['differs src/x.test.ts']);
   });
   it('guards: Live must keep its analytics tag and not be noindexed; Testing must not carry analytics', () => {
     expect(guards(tree({ 'index.html': HTML }), tree({ 'index.html': LIVE_HTML }))).toEqual([]);

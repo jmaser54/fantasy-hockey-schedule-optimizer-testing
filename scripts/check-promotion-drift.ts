@@ -9,6 +9,7 @@
  * Each rule allows exactly one KIND of difference ('live-only', 'testing-only' or 'differs'), so an allowlisted file that appears in the wrong place still fails. Files tracked in
  * both and identical never need a rule. Run it before a promotion (to see what is missing) and again after (it must be clean).
  */
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,6 +23,8 @@ export interface Rule {
   reason: string;
   /** 'differs' only: compare after removing the intentional difference, so any OTHER change in the file still fails. */
   normalize?: 'package-json-without-scripts' | 'index-html-without-analytics';
+  /** 'differs' only: the SHA-256 of each side's approved content. The difference is allowed only while both files are exactly these versions, so any other change, on either side, still fails. */
+  approved?: { testing: string; live: string };
 }
 
 const LIVE_GA_ID = 'G-NYB64MVCVE';
@@ -63,6 +66,8 @@ export const ALLOWLIST: Rule[] = [
   { path: 'src/build/siteUrl.test.ts', kind: 'differs', reason: "Testing asserts no analytics tag; Live asserts its one tag" },
   { path: 'src/data/pipeline/releaseManifest.test.ts', kind: 'differs', reason: "Live skips the cases that need Testing's refresh-data.yml" },
   { path: 'src/data/pipeline/snapshotArtifact.test.ts', kind: 'differs', reason: "Live skips the case that needs Testing's refresh-data.yml" },
+  { path: 'src/data/pipeline/freshnessRuns.test.ts', kind: 'differs', reason: "Live-specific variant (R34, owner-approved): Live skips the two cases that need Testing's refresh-data.yml and check-freshness.ts; allowed only as exactly these two approved versions",
+    approved: { testing: 'd84a7f3a1d1b125cb256cf949dd739b322749e2ed5e9ab01c52e7aebc47defe2', live: '1e824b41ff2cf655f66baaaeb6bb45a5a03324785d67cdb74302df14b3b127b5' } },
   // ---- Data: produced on Testing, consumed by Live's sync, so Live may lag by a snapshot
   { path: 'public/data/', kind: 'differs', reason: "data snapshot files: Live receives them through its sync and may be one snapshot behind" },
   { path: 'public/data/', kind: 'testing-only', reason: 'files of a newer snapshot Live has not synced yet' },
@@ -82,6 +87,10 @@ export interface Finding {
   /** The rule that allows it, or undefined: unexpected. */
   rule?: Rule;
 }
+
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+/** True when both sides are exactly the rule's approved versions. */
+const approvedPair = (rule: Rule, a: string, b: string) => rule.approved !== undefined && sha256(a) === rule.approved.testing && sha256(b) === rule.approved.live;
 
 const matches = (rule: Rule, path: string) => (rule.path.endsWith('/') ? path.startsWith(rule.path) : path === rule.path);
 
@@ -111,8 +120,8 @@ export function compareTrees(testing: Tree, live: Tree, rules: readonly Rule[] =
     }
     const a = testing.read(path), b = live.read(path);
     if (a === b) continue;
-    // Check each candidate rule (a file can match a directory rule and a file rule): allowed when some rule's normalized forms agree, or the rule has no normalizer.
-    const rule = rules.find((r) => r.kind === 'differs' && matches(r, path) && (!r.normalize || normalized(r, a) === normalized(r, b)));
+    // Check each candidate rule (a file can match a directory rule and a file rule): allowed when some rule's normalized forms agree (or the rule has no normalizer) and, for an approved pair, both sides are exactly the approved versions.
+    const rule = rules.find((r) => r.kind === 'differs' && matches(r, path) && (!r.normalize || normalized(r, a) === normalized(r, b)) && (!r.approved || approvedPair(r, a, b)));
     out.push({ path, kind: 'differs', rule });
   }
   return out;
