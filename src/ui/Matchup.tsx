@@ -292,8 +292,8 @@ function OpponentChoice({ mode, onPick, choiceRef, name, onName }: { mode: 'new'
     <section className="panel mp-choice" aria-label="Choose an opponent">
       <div ref={choiceRef} className="mp-choice-anchor" />
       <div className="mp-choice-actions">
-        <button type="button" className="btn" aria-pressed={mode === 'new'} onClick={() => onPick('new')}>Add New Opponent</button>
         <button type="button" className="btn" aria-pressed={mode === 'existing'} onClick={() => onPick('existing')}>Select Existing Opponent</button>
+        <button type="button" className="btn" aria-pressed={mode === 'new'} onClick={() => onPick('new')}>Add New Opponent</button>
       </div>
       {mode === 'new' && (
         <label className="mp-opp-name">
