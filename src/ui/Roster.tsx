@@ -11,6 +11,7 @@ import type { Player, Position, RosterEntry } from '../domain/types.ts';
 import { useApp } from './context.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
+import { useRosterFullNotice } from './useRosterFullNotice.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
 import { ActionConfirm } from './ActionConfirm.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -49,6 +50,7 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const { state, dispatch, resolve, toast, team, transact } = useApp();
   const guided = useGuidedAdd();
+  const rosterFull = useRosterFullNotice(state.roster, state.league);
   const owner = team?.labels?.owner ?? 'your';
   const [mode, setMode] = useState<InputMode>(team?.entryMode ?? 'search');
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
@@ -119,8 +121,9 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
     }
     // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers` (on My Team).
     const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
-    // My Team and persistent Opponent Teams: a full roster opens the guided Add with this player instead of a notification. The Matchup Planner's opponent scenario pool keeps its own handling.
+    // My Team and persistent Opponent Teams: a full roster opens the guided Add with this player instead of a notification. The Matchup Planner's working rosters keep their own handling: the yellow warning above the player list.
     if ((!team || persistent) && guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
+    if (folded && rosterFull.refuse(plan)) return;
     if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
     dispatch({ type: 'rosterTransaction', plan }); // the player is visibly a new row: no toast
   };
@@ -233,6 +236,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
                 }}
                 onRoster={onRoster}
                 unresolved={unresolved}
+                refuseFull={folded ? rosterFull.refuse : undefined}
               />
             )}
             </>
@@ -257,7 +261,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
           Search above, paste {owner} roster, or upload a screenshot from {team ? 'the league site' : 'your league site'}.
         </div>
       ) : (
-        <RosterTable />
+        <RosterTable fullText={rosterFull.text} />
       )}
     </div>
   );
@@ -395,6 +399,8 @@ function ImportReview(props: {
   onRoster: ReadonlySet<string>;
   /** The import left the roster over the league's limit: it is not finished, so there is no "Done" here until the roster is resolved. */
   unresolved?: boolean;
+  /** Explains a full roster where the guided Add is not used (the Matchup Planner's working rosters); true when it did. */
+  refuseFull?: ((plan: TransactionPlan) => boolean) | undefined;
 }) {
   const { teams, dispatch, toast, transact, team } = useApp();
   const guided = useGuidedAdd();
@@ -426,7 +432,7 @@ function ImportReview(props: {
               if (plan.valid) {
                 dispatch({ type: 'rosterTransaction', plan });
               } else if ((!team || team.persistent) && guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
-              else toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
+              else if (!props.refuseFull?.(plan)) toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             }
             setCreating(null);
           }}
@@ -553,7 +559,7 @@ function CustomPlayerForm(props: { initialName: string; initialTeam?: string; te
   );
 }
 
-function RosterTable() {
+function RosterTable({ fullText }: { fullText: string | null }) {
   const { state, dispatch, resolve, teams, team, transact, toast } = useApp();
   const [pending, setPending] = useState<{ id: string; action: CardAction; plan: TransactionPlan } | null>(null);
   const mine = !team || !!team.persistent; // the user's own roster and a persistent Opponent Team: planner transactions with confirmation (limits enforced). A scoped scenario pool (the Matchup opponent's) keeps its own scenario-only actions.
@@ -620,6 +626,7 @@ function RosterTable() {
       {limitWarnings(state.roster, state.league).map((text) => (
         <div key={text} className="notice small roster-limit" role="alert">{text}</div>
       ))}
+      {fullText && <div className="notice small roster-limit" role="alert">{fullText}</div>}
       <ul className="roster-list">
         {rows.map(({ e, p }) => {
           if (!p) {

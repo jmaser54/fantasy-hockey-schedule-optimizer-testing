@@ -28,6 +28,7 @@ import { MatchupResults } from './MatchupResults.tsx';
 import type { LeaveGuard } from './useLeaveGuard.ts';
 import { ScenarioBar } from './MatchupScenarios.tsx';
 import { RosterView } from './Roster.tsx';
+import { useRosterFullNotice } from './useRosterFullNotice.ts';
 import { buildTeamModel, opponentRosterCtx, teamEditorCtx, teamRosterCtx, type TeamModel } from './matchupScope.ts';
 
 export type Stage = 'roster' | 'lineup' | 'results';
@@ -380,7 +381,9 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
   const [sheet, setSheet] = useState<{ kind: 'player'; id: string } | { kind: 'fill'; seatKey: string } | null>(null);
   const ctx = teamEditorCtx(root, model, days, seats);
   const pool = side === 'me' ? { roster: state.matchup.me.roster ?? [], events: state.matchup.me.events } : state.matchup.opponent;
-  const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], today).map((e) => e.playerId)), [pool.roster, pool.events, today]);
+  const current = useMemo(() => entriesOn(pool.roster, pool.events ?? [], today), [pool.roster, pool.events, today]);
+  const exclude = useMemo(() => new Set(current.map((e) => e.playerId)), [current]);
+  const rosterFull = useRosterFullNotice(current, state.league);
   const edited = dates.some((d) => model.input.overrides[d]);
   return (
     <Ctx.Provider value={ctx}>
@@ -394,14 +397,16 @@ function TeamLineup({ side, dates, model, days, seats, teamName }: { side: TeamK
           placeholder="Find a player to add…"
           alreadyIn={`on ${side === 'me' ? 'your' : `${teamName}’s`} roster.`}
           onPick={(p) => {
-            // The team's own working roster (no roster limit applies to a scenario pool): a search addition is a transaction, not an import.
+            // The team's own working roster (the league's limits apply): a search addition is a transaction, not an import. A full roster shows the yellow warning below.
             const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date: easternToday() }] };
             const plan = side === 'me' ? root.transactMine(req) : root.transactOpponent(req);
+            if (rosterFull.refuse(plan)) return;
             if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             dispatch({ type: 'rosterTransaction', plan });
             toast(`Added ${p.name}`);
           }}
         />
+        {rosterFull.text && <div className="notice small roster-limit" role="alert">{rosterFull.text}</div>}
       </section>
       <div className="lu">
         <FitSummary window={{ ...selected, dates }} owner={side === 'me' ? 'your' : `${teamName}’s`} />

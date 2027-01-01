@@ -50,6 +50,15 @@ const apply = (...ops: ReturnType<typeof op>[]): TransactionRequest => ({ type: 
 const seat = (s: AppState, date: string, key: string) => s.manual[date]?.lineup?.[key];
 
 describe('planner: transaction types and effective dates', () => {
+  it('a rostered player who is no longer in the player data can be dropped, also through the routed X, but not moved to IR (2027-01-01)', () => {
+    const s = mk({ roster: [...mk().roster.slice(0, 3), { playerId: 'zzz', onIr: false }] });
+    const dated = run(s, apply(op('drop', 'a', TODAY))).next;
+    expect(plan(dated, apply(op('toIr', 'zzz', TODAY))).errors[0]!.code).toBe('unknown-player');
+    const routed = routeRosterAction(dated, { type: 'removePlayer', id: 'zzz' }, env)!;
+    expect(routed).toHaveLength(1);
+    const next = reducer(dated, { ...routed[0]!, today: TODAY } as never);
+    expect(entriesOn(next.roster, next.rosterEvents, TODAY).map((e) => e.playerId)).toEqual(['b', 'c']);
+  });
   it('a drop effective today empties the seat from today on and fills it with the bench player; earlier days are untouched', () => {
     const { p, next } = run(mk(), apply(op('drop', 'a', TODAY)));
     expect(p.status).toBe('now');
@@ -112,6 +121,8 @@ describe('planner: transaction types and effective dates', () => {
     expect(plan(s, apply(op('toIr', 'zzz', TODAY))).errors[0]!.code).toBe('unknown-player');
     const dropped = run(s, apply(op('drop', 'a', TODAY))).next;
     expect(plan(dropped, apply(op('drop', 'a', TODAY))).errors[0]!.code).toBe('not-rostered');
+    expect(plan(s, apply(op('add', 'zzz', TODAY))).errors[0]!.code).toBe('unknown-player');
+    expect(plan(s, apply(op('drop', 'zzz', TODAY))).errors[0]!.code).toBe('not-rostered'); // not on the roster, so nothing to drop
     expect(plan(dropped, apply(op('toIr', 'a', TODAY))).errors[0]!.code).toBe('not-active');
     expect(plan(s, apply(op('drop', 'a', TODAY), op('toIr', 'a', TODAY))).errors[0]!.code).toBe('duplicate-op');
     expect(plan(s, { type: 'apply', ops: [] }).errors[0]!.code).toBe('empty');

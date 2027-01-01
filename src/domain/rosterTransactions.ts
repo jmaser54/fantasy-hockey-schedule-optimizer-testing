@@ -231,7 +231,8 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
         errors.push(issue('bad-date', 'The date is not valid.', { playerId: p.playerId, date: p.date }));
         return;
       }
-      if (resolve && !resolve(p.playerId)) {
+      // A drop needs no player data: a rostered player who left the data must stay removable (an add or IR move of one is refused).
+      if (p.kind !== 'drop' && resolve && !resolve(p.playerId)) {
         errors.push(issue('unknown-player', 'That player is not in the player data.', { playerId: p.playerId }));
         return;
       }
