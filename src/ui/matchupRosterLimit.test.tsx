@@ -156,7 +156,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     expect(disabled('Lineups')).toBe(false);
   });
 
-  it('only IR-eligible players (Out, NHL IR, Suspended) are offered Move to IR; Healthy, ACTIVE, Day-To-Day and Questionable are not', () => {
+  it('only IR-eligible players (Out, NHL IR) are offered Move to IR; Healthy, ACTIVE, Day-To-Day and Questionable are not', () => {
     opponentOver();
     for (const n of [1, 2, 4, 5, 6, 7, 8]) expect(within(row(n)).queryByRole('button', { name: 'Move to IR' }), nameOf(n)).toBeNull();
     for (const n of [3, 9]) expect(within(row(n)).getByRole('button', { name: 'Move to IR' })).toBeTruthy();

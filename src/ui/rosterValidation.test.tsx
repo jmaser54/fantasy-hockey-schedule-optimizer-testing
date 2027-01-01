@@ -234,11 +234,11 @@ describe('nothing is corrected for the user', () => {
     expect(after.rosterEvents).toBe(before.events);
   });
 
-  it('IR placement and health status stay separate: only Out, IR and Suspended players are offered Move to IR, over the limit or not', () => {
+  it('IR placement and health status stay separate: only Out and IR players are offered Move to IR, over the limit or not', () => {
     const box = teams(world(limits(3, 1), entries('m', 5)));
     expect(warnings()).toEqual([OVER]);
     const offered = [...document.querySelectorAll('.rrow')].filter((r) => r.querySelector('.r-act-ir')).map((r) => r.textContent!.match(/M Player[A-H]/)![0]);
-    expect(offered.sort()).toEqual(['M PlayerA', 'M PlayerB', 'M PlayerC']); // not the Day-to-day or the healthy player
+    expect(offered.sort()).toEqual(['M PlayerA', 'M PlayerB']); // not the Day-to-day, Suspended (M PlayerC) or healthy player
     // A healthy player already on IR stays there, is counted against the slots, and keeps his status.
     act(() => box.dispatch({ type: 'load', state: world(limits(4, 0), [...entries('m', 3).slice(1), { playerId: 'm5', onIr: true }]) }));
     expect(warnings()).toEqual([IR]);

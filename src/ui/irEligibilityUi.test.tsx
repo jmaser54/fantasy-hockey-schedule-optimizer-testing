@@ -25,12 +25,18 @@ function offered(espn: Record<string, string>, overrides: Record<string, string>
 }
 
 describe('Move to IR is offered only with an explicit injury designation', () => {
-  it('ESPN statuses: Out, NHL injured reserve and Suspended qualify; healthy, Day-to-day and unknown do not', () => {
+  it('ESPN statuses: Out and NHL injured reserve qualify; healthy, Day-to-day, Suspended and unknown do not', () => {
     const has = offered({ a: 'OUT', b: 'DAY_TO_DAY', c: 'SOMETHING_NEW', gk: 'INJURY_RESERVE' });
     expect([has('Aaron Able'), has('Bruno Baker'), has('Carl Cole'), has('Gus Keeper')]).toEqual([true, false, false, true]);
   });
+  it('a Suspended player is not offered Move to IR, whether ESPN reports it', () => {
+    expect(offered({ a: 'SUSPENSION' })('Aaron Able')).toBe(false);
+  });
+  it('a Suspended player is not offered Move to IR, whether the user sets it', () => {
+    expect(offered({}, { a: 'SUSPENSION' })('Aaron Able')).toBe(false);
+  });
   it('a manual status counts like ESPN’s: Healthy removes the offer, a qualifying one adds it', () => {
-    const has = offered({ a: 'OUT' }, { a: 'ACTIVE', b: 'SUSPENSION' });
+    const has = offered({ a: 'OUT' }, { a: 'ACTIVE', b: 'OUT' });
     expect([has('Aaron Able'), has('Bruno Baker'), has('Carl Cole')]).toEqual([false, true, false]);
   });
 });

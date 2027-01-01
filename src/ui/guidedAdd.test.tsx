@@ -323,6 +323,6 @@ describe('Move to IR and Activate', () => {
     const before = box.state;
     answer('Confirm');
     expect(box.state).toBe(before);
-    expect(dialog().textContent).toMatch(/Out, IR or Suspended/);
+    expect(dialog().textContent).toMatch(/Out or IR/);
   });
 });

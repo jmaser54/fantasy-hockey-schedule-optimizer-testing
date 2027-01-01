@@ -28,8 +28,9 @@ const mine = (over: Partial<AppState> = {}): AppState => ({ ...initialState(), l
 const opp = (s: AppState): AppState => ({ ...s, matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster: entries(['a', 'b', 'c']), overrides: {} } } });
 const code = (p: TransactionPlan) => p.errors.map((e) => e.code);
 
-const QUALIFYING = ['OUT', 'INJURY_RESERVE', 'SUSPENSION'];
-const NOT_QUALIFYING = [HEALTHY, 'DAY_TO_DAY', 'QUESTIONABLE', 'DOUBTFUL', 'PROBABLE', 'SOMETHING_NEW', 'TEN_DAY_DL', ''];
+const QUALIFYING = ['OUT', 'INJURY_RESERVE'];
+// SUSPENSION is not eligible (owner correction): a suspended player is not injured, so he cannot be placed on fantasy IR.
+const NOT_QUALIFYING = [HEALTHY, 'DAY_TO_DAY', 'QUESTIONABLE', 'DOUBTFUL', 'PROBABLE', 'SOMETHING_NEW', 'TEN_DAY_DL', 'SUSPENSION', ''];
 
 describe('the eligibility mapping', () => {
   it.each(QUALIFYING)('%s qualifies', (s) => {
@@ -58,7 +59,7 @@ describe('the planner (Opponent Team roster: side "team")', () => {
     const p = run(s === 'none' ? {} : { a: s });
     expect(p.valid).toBe(false);
     expect(code(p)).toEqual(['not-ir-eligible']);
-    expect(p.errors[0]!.message).toMatch(/can’t move to IR: only a player with an Out, IR or Suspended designation can\.$/);
+    expect(p.errors[0]!.message).toMatch(/can’t move to IR: only a player with an Out or IR designation can\.$/);
     expect(p.effects.events).toEqual([]);
   });
   it('a manual qualifying status counts exactly like ESPN’s, even over a healthy report', () => {
@@ -172,7 +173,9 @@ describe('My Team (side "me") end to end', () => {
     const s = mine({ roster: entries(['a', 'b', 'c', 'd', 'e']) });
     const req = (id: string): TransactionRequest => ({ type: 'apply', enforceLimits: true, ops: [{ kind: 'toIr', playerId: id, date: TODAY }, { kind: 'drop', playerId: 'c', date: TODAY }] });
     expect(code(planFor(s, 'me', envOf(directory({})), req('a')))).toEqual(['not-ir-eligible']);
-    expect(planFor(s, 'me', envOf(directory({ a: 'SUSPENSION' })), req('a')).valid).toBe(true);
+    const suspended = planFor(s, 'me', envOf(directory({ a: 'SUSPENSION' })), req('a'));
+    expect(code(suspended)).toEqual(['not-ir-eligible']); // a suspended player is refused the whole transaction
+    expect(planFor(s, 'me', envOf(directory({ a: 'OUT' })), req('a')).valid).toBe(true);
   });
   it('IR-slot capacity applies to My Team', () => {
     const s = mine({ roster: entries(['a', 'b', 'c'], ['b']) });

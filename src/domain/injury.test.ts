@@ -56,7 +56,7 @@ describe('injury status: ESPN and the user’s manual status', () => {
     expect(injuryBadge('INJURY_RESERVE')).toBe('IR'); // the Player Card chip
     expect([injuryBadge('OUT'), injuryBadge('DAY_TO_DAY'), injuryBadge('SUSPENSION')]).toEqual(['Out', 'Day-to-day', 'Suspended']);
     expect(injuryLabel('INJURY_RESERVE')).toBe('IR'); // one word everywhere: menu, tooltip, ARIA label, health-reset preview (2026-12-22)
-    expect(IR_INELIGIBLE_HINT).toBe('Only a player with an Out, IR or Suspended designation can move to IR.');
+    expect(IR_INELIGIBLE_HINT).toBe('Only a player with an Out or IR designation can move to IR.');
     expect(injuryLabel('SOMETHING_NEW')).toBe('Something new');
   });
 });
