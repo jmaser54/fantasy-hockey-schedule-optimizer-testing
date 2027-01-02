@@ -72,7 +72,7 @@ const ENTRIES = (['me', 'opponent'] as const).flatMap((side) => [
   { entry: `${side}, Lineups Add Player`, side, add: () => { show(side, 'Lineups'); type('Find a player to add…', 'Walt West'); } },
 ]);
 
-describe.each(ENTRIES)('a full roster: $entry', ({ side, add }) => {
+describe.each(ENTRIES)('a full roster: $entry', ({ entry, side, add }) => {
   const [outId, outName] = OUTGOING[side];
   const other: Side = side === 'me' ? 'opponent' : 'me';
 
@@ -84,7 +84,7 @@ describe.each(ENTRIES)('a full roster: $entry', ({ side, add }) => {
     expect(screen.getByText(FULL).classList.contains('notice')).toBe(true);
     expect(box.toast).not.toHaveBeenCalled();
     tap(outName, 'Drop');
-    expect(screen.getByRole('alertdialog').textContent).toBe(`Drop player?Drop ${outName} for Walt West?CancelConfirm`);
+    expect(screen.getByRole('alertdialog').textContent).toBe(`Drop player?Drop ${outName} for Walt West?${entry.includes('Lineups') ? '\nEffective Mon Mar 1.' : ''}CancelConfirm`);
     expect(box.state).toBe(before);
     reply('Cancel');
     expect(box.state).toBe(before);

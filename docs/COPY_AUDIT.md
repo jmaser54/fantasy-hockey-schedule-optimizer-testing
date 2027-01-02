@@ -145,7 +145,7 @@ File: `src/ui/Lineup.tsx`. Smoke-test blast radius: the headline regex `of \d+ s
 |---|---|---|---|---|---|
 | LN-11 | `Lineup for {Mon} {Mon d}` + ` · {n} of {m} games fit` | Daily panel heading, Lineup.tsx:409-412 | E | Keep | Same fact as the period headline but per day; fine. |
 | LN-12 | Badge `Your Changes` / `Optimized` | Daily head, Lineup.tsx:415 | E | Keep | Matchup Planner overrides via `team.labels`. |
-| LN-13 | `Some of your saved choices for this day can’t be used: {issues} The app is ignoring them and has not deleted your saved lineup. To clear this message, choose {reset}.` | Notice, Lineup.tsx:418 | E | Keep | |
+| LN-13 | `{one line per reason}` then `{reset} replaces your saved choices for {day date} only, with {the optimizer’s / Games Optimizer / automatic} lineup.` | Notice, Lineup.tsx:418 | E | Keep | |
 | LN-14 | `This day keeps your saved lineup; starring or unstarring players won’t change it. Choose Reset Day to Optimal to follow current stars.` | Under the badge when the day is manual, Lineup.tsx:421 | U | Rewrite | Long; and "starring/stars" vs the tooltip word "Preferred" (CM-06). Proposal: `This day keeps your saved lineup, so starring players won’t change it. Reset Day to Optimal to follow your stars again.` |
 | LN-15 | `Reset Day to Optimal` | Button, Lineup.tsx:423 | E | Keep | |
 | LN-16 | `Open spots` (h3) · `{name} {matchup}` · ` · fits at {seat}` · button `Add` (aria `Add {name} at {seat}`) | Open spots list, Lineup.tsx:429-441 | E | Keep | |

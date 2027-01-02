@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { requestFor } from '../domain/cardActions.ts';
 import { irEligible } from '../domain/injury.ts';
-import { easternToday } from '../domain/dates.ts';
+import { easternToday, formatShort, weekday } from '../domain/dates.ts';
 import { effectivePositions } from '../domain/roster.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr, ROSTER_FULL_MESSAGE } from '../domain/irSwap.ts';
 import { guidedQuestion, guidedRequest, otherErrors, type GuidedAction, type IncomingKind } from '../domain/guidedAdd.ts';
@@ -39,6 +39,7 @@ export function GuidedAdd({ incomingId, allDates = false, date, onDone, onCancel
 
   const today = date ?? easternToday();
   const dated = date !== undefined;
+  const when = date ? `${weekday(date)} ${formatShort(date)}` : '';
   const nameOf = (id: string) => resolve(id)?.name ?? id;
   const incoming = nameOf(incomingId);
   // A player on IR whose Activate found the active roster full: the same screen; the planner request ends with `activate` instead of `add`.
@@ -52,7 +53,10 @@ export function GuidedAdd({ incomingId, allDates = false, date, onDone, onCancel
 
   const requestOf = (a: Pick<Ask, 'action' | 'id' | 'swapFor'>) => {
     const day = date ?? easternToday();
-    if (a.action === 'activate') return a.swapFor ? irSwapRequest(a.swapFor, a.id, day) : requestFor('activate', a.id, day);
+    if (a.action === 'activate') {
+      const req = a.swapFor ? irSwapRequest(a.swapFor, a.id, day) : requestFor('activate', a.id, day);
+      return dated && req.type === 'apply' ? { ...req, ops: req.ops.map((o) => ({ ...o, fromLineup: true })) } : req;
+    }
     return guidedRequest(incomingId, a.action === 'incoming' ? {} : { [a.id]: a.action }, day, kind, allDates, dated);
   };
   /** Why the planner refuses it, in the site's words. */
@@ -109,6 +113,7 @@ export function GuidedAdd({ incomingId, allDates = false, date, onDone, onCancel
     <section className="guided" aria-label={`Make room on ${scope?.labels?.owner ?? 'your'} roster`}>
       <div className="guided-head">
         <h2 className="guided-title">{kind === 'activate' ? 'Activating' : 'Adding'} {incoming}</h2>
+        {date && <p className="small muted guided-date">Effective {when}</p>}
         <div className="guided-buttons">
           {/* Only when room appeared meanwhile (a player dropped in another tab, or an activation there). */}
           {base.valid && <button type="button" className="btn small primary" onClick={() => choose('incoming')}>{kind === 'activate' ? 'Activate' : 'Add'}</button>}
@@ -158,7 +163,7 @@ export function GuidedAdd({ incomingId, allDates = false, date, onDone, onCancel
       {ask && question && (
         <ConfirmDialog
           title={question.title}
-          message={`${ask.updated ? 'Your roster changed. Please confirm again.\n' : ''}${question.message}`}
+          message={`${ask.updated ? 'Your roster changed. Please confirm again.\n' : ''}${question.message}${date ? `\nEffective ${when}.` : ''}`}
           actions={[{ label: 'Cancel', run: answered(() => setAsk(null)) }, { label: 'Confirm', look: 'primary', run: answered(confirm) }]}
         />
       )}

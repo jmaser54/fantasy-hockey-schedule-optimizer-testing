@@ -273,7 +273,7 @@ export function FitSummary({ window: w, owner }: { window: Window; owner: string
 
 /** The warning for days whose saved choices can't all be used: how many, and which. */
 const unusableText = (dates: readonly ISODate[]) =>
-  `Part of your saved lineup can’t be used on ${dates.length} day${dates.length === 1 ? '' : 's'}: ${dates.slice(0, 3).map(formatShort).join(', ')}${dates.length > 3 ? ` and ${dates.length - 3} more` : ''}`;
+  `Part of your saved lineup can’t be used on ${dates.length} day${dates.length === 1 ? '' : 's'}: ${dates.map(formatShort).join(', ')}`;
 
 /**
  * The period summary (headline, facts, the Team Schedule / Set Lineup switcher passed in as `switcher`, and the
@@ -399,7 +399,7 @@ function useRosterOn(date: ISODate): LineupPlayer[] {
 }
 
 export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer: (id: string, el: HTMLElement) => void; onFill: (seatKey: string, el: HTMLElement) => void }) {
-  const { days, dispatch, data, teams, team } = useApp();
+  const { days, dispatch, data, teams, team, resolve, lineupPlayers } = useApp();
   const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
@@ -412,6 +412,14 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
   bench.sort((a, b) => Number(!matchupOf(day, a.id).game) - Number(!matchupOf(day, b.id).game));
   const ir = roster.filter((p) => p.onIr);
   const players = new Map(roster.map((p) => [p.id, p]));
+  // The optimizer has no name for a saved player who isn't on the roster; the page does.
+  const issueTexts = day.manualIssues.map((m, i) => {
+    const gone = day.missing?.find((x) => x.issue === i);
+    const name = gone && resolve(gone.playerId)?.name;
+    if (!gone || !name) return m;
+    const whose = team?.side === 'opponent' ? 'the opponent’s' : 'your';
+    return `${name} ${lineupPlayers.some((p) => p.id === gone.playerId) ? `isn’t on ${whose} roster on this date` : `is no longer on ${whose} roster`}, so he won’t be included in this lineup.`;
+  });
   const open = day.manual
     ? bench.filter((p) => gameKind(day, p.id, players, seats) === 'opportunity').map((p) => ({ p, option: addOptions(day, p.id, roster, seats).find((o) => o.kind === 'open') }))
     : [];
@@ -460,7 +468,12 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
       </div>
       <div className="panel-body lu-daily-body">
         {day.manualIssues.length > 0 && <div className="notice">
-            Some of your saved choices for this day can’t be used: {day.manualIssues.join(' ')} The app is ignoring them and has not deleted your saved lineup. To clear this message, choose {team?.labels?.reset ?? 'Reset Day to Optimal'}.
+            {issueTexts.map((m, i) => (
+              <div key={i}>{m}</div>
+            ))}
+            <div className="small">
+              {team?.labels?.reset ?? 'Reset Day to Optimal'} replaces your saved choices for {weekday(date)} {formatShort(date)} only, with {team ? (team.side === 'opponent' ? 'the automatic lineup' : 'the Games Optimizer lineup') : 'the optimizer’s lineup'}.
+            </div>
           </div>}
         {day.manual && (
           <div className="lu-manual-note">

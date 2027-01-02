@@ -415,7 +415,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
   // Drop from a lineup day (2027-01-02): dated at the day being viewed, so earlier days keep the player and later dated changes stand.
   const drop: LineupDrop = {
     teamName: side === 'me' ? state.teamName || 'Your Team' : teamName,
-    request: (playerId) => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date, holdDay: true }] }),
+    request: (playerId) => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date, fromLineup: true }] }),
     transact: side === 'me' ? root.transactMine : root.transactOpponent,
     commit: root.dispatch,
   };
@@ -432,7 +432,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
           alreadyIn={`on ${side === 'me' ? 'your' : `${teamName}’s`} roster.`}
           onPick={(p) => {
             // The team's own working roster (the league's limits apply): a search addition is a transaction dated on the day being viewed, not an import. A full roster opens the guided Add with this player.
-            const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date, holdDay: true }] };
+            const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date, fromLineup: true }] };
             const plan = side === 'me' ? root.transactMine(req) : root.transactOpponent(req);
             if (refusedOnlyForFullRoster(plan)) return onFull(p.id, date);
             if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);

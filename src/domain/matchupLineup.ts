@@ -4,8 +4,9 @@
  * opponent: automatic) is replaced by the matchup's own lineup for the date when there is one; vacancies are repaired; then `optimizeDay` produces the day.
  * Repair is derived and never stored. Games Optimizer's own behavior is not changed by any of this.
  */
-import { canPlaySeat, isEmptyOverride, optimizeDay, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
-import type { ScheduleIndex } from './schedule.ts';
+import { canPlaySeat, isEmptyOverride, isOutOn, optimizeDay, type DayOverride, type DayResult, type LineupPlayer, type Seat } from './optimizer.ts';
+import { playerGameOn, type ScheduleIndex } from './schedule.ts';
+import { lineupOf } from './lineupActions.ts';
 import type { ISODate } from './types.ts';
 import { intervalsContain, type MembershipInterval, type VacatedSeat } from '../state/matchupState.ts';
 
@@ -102,6 +103,8 @@ export interface TeamDayInput {
   overrides: Readonly<Record<ISODate, DayOverride>>;
   /** Vacancy provenance (my team only; applies to the inherited lineup, never to a matchup lineup, whose empty seats are always intentional). */
   vacated?: readonly VacatedSeat[];
+  /** Lineups tab Adds and Drops in force on a date (`lineupMovesOn`): the players held empty that day, and those added. */
+  moves?: (date: ISODate) => { held: readonly LineupPlayer[]; added: ReadonlySet<string> };
 }
 
 export type DaySource = 'matchup' | 'base' | 'automatic';
@@ -117,17 +120,45 @@ export interface TeamDay {
   effectiveLineup?: Lineup;
 }
 
-/** The team's day: the matchup lineup if there is one, else the inherited lineup, else automatic; exact lineups repaired; then `optimizeDay`. */
+/**
+ * The team's day: the matchup lineup if there is one, else the inherited lineup, else automatic; exact lineups repaired; then `optimizeDay`.
+ * Lineups tab changes are applied as the day is read, never copied into a saved day. Without a matchup lineup: a player dropped on this date leaves their seat empty, and a player added takes an
+ * open seat (on an automatic day also one held by a player with no game) without anyone else moving. A matchup lineup is the user's own choice and is shown as saved.
+ */
 export function teamDay(date: ISODate, team: TeamDayInput, seats: readonly Seat[], schedule: ScheduleIndex): TeamDay {
   const members = membersOn(team.roster, date);
   const own = team.overrides[date];
   const inherited = team.base[date];
   const source: DaySource = !isEmptyOverride(own) ? 'matchup' : !isEmptyOverride(inherited) ? 'base' : 'automatic';
   const chosen = source === 'matchup' ? own : source === 'base' ? inherited : undefined;
-  if (!chosen?.lineup) return { date, source, members, result: optimizeDay(date, members, seats, schedule, chosen), changed: [] };
-  const repaired = repairVacancies(date, chosen.lineup, members, seats, source === 'base' ? team.vacated : []);
-  const exact: DayOverride = { start: [], sit: [], lineup: repaired.lineup };
-  return { date, source, members, result: optimizeDay(date, members, seats, schedule, exact), changed: repaired.changed, effectiveLineup: repaired.lineup };
+  const moves = source === 'matchup' ? undefined : team.moves?.(date);
+  const held = (moves?.held ?? []).filter((h) => !members.some((p) => p.id === h.id));
+  // A starred player is the user's own priority, and one a saved lineup already seats is placed by it: the optimizer treats both as usual.
+  const named = new Set(Object.values(chosen?.lineup ?? {}));
+  const joining = members.filter((p) => moves?.added.has(p.id) && !p.preferred && !named.has(p.id));
+  // Everyone else, in roster order (a held player keeps their own priority, so the lineup is the one shown before they left).
+  const back = new Map(held.map((p) => [p.id, p]));
+  const staying = held.length || joining.length ? team.roster.players.flatMap((p) => (back.get(p.id) ?? members.find((m) => m.id === p.id && !joining.includes(m)) ?? [])) : members;
+
+  const repaired = chosen?.lineup ? repairVacancies(date, chosen.lineup, staying, seats, source === 'base' ? team.vacated : []) : undefined;
+  const shown: DayOverride | undefined = repaired ? { start: [], sit: [], lineup: repaired.lineup } : chosen;
+  const plain = optimizeDay(date, staying, seats, schedule, shown);
+  const day = (result: DayResult, lineup: Lineup | undefined): TeamDay => ({ date, source, members, result, changed: repaired?.changed ?? [], ...(lineup ? { effectiveLineup: lineup } : {}) });
+  if (!held.length && !joining.length) return day(plain, repaired?.lineup);
+
+  const lineup = lineupOf(plain);
+  for (const s of seats) if (lineup[s.key] && back.has(lineup[s.key]!)) lineup[s.key] = null;
+  const plays = (id: string) => plain.players.some((x) => x.playerId === id && !!x.game);
+  const available = joining.filter((p) => !p.onIr && !isOutOn(p, date));
+  const games = available.filter((p) => !!playerGameOn(schedule, p, date));
+  for (const p of [...games, ...(source === 'automatic' ? available.filter((q) => !games.includes(q)) : [])]) {
+    const fits = seats.filter((s) => canPlaySeat(p, s));
+    const seat = fits.find((s) => !lineup[s.key]) ?? (source === 'automatic' && games.includes(p) ? fits.find((s) => !plays(lineup[s.key]!) && !games.some((g) => g.id === lineup[s.key])) : undefined);
+    if (seat) lineup[seat.key] = p.id;
+  }
+  const result = optimizeDay(date, members, seats, schedule, { start: [], sit: [], lineup });
+  // Still the optimizer's (or Games Optimizer's) day: only the seats a roster change concerns differ, and nothing about it is saved.
+  return day({ ...result, manual: plain.manual, manualIssues: plain.manualIssues, ...(plain.missing ? { missing: plain.missing } : {}) }, lineup);
 }
 
 /** The team's days over a list of dates. */

@@ -157,7 +157,7 @@ describe('older Start/Sit days keep their warnings when saved as exact lineups',
 
   it('keeps the exact lineup and the "no longer applies" warning', () => {
     const before = optimizeDay('2027-03-01', roster('dStar'), seats, s, legacy);
-    expect(before.manualIssues).toEqual(['dStar is on IR, so they can’t start.']);
+    expect(before.manualIssues).toEqual(['dStar is on IR, so he won’t be included in this lineup.']);
     const frozen = freezeOverride('2027-03-01', roster('dStar'), seats, s, legacy);
     const after = optimizeDay('2027-03-01', roster('dStar'), seats, s, frozen);
     expect(lineup(after)).toEqual(lineup(before));

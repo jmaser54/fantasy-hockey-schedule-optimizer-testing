@@ -359,7 +359,8 @@ describe('a Lineups Drop keeps an inherited Games Optimizer lineup (2027-01-02 d
     settle();
     answer('Confirm');
     expect(lineupOn(box.state, D1)).toEqual(CUSTOM);
-    expect(lineupOn(box.state, D2)).toEqual({ ...CUSTOM, 'C#1': null });
+    // The incoming player takes the seat the drop opened; nobody else moves.
+    expect(lineupOn(box.state, D2)).toEqual({ ...CUSTOM, 'C#1': 'd' });
   });
 });
 
@@ -375,19 +376,19 @@ describe.each(SIDES)('%s: Lineups Add is dated on the day being viewed', (side) 
     ['today', D1, D1],
     ['a past day', D2, D1],
     ['a future day', D1, D2],
-  ])('added on %s: on the roster from that day, not before, and given no seat that day', (_, now, date) => {
+  ])('added on %s: on the roster from that day, not before, and in the open seat from that day with nobody moved', (_, now, date) => {
     today(now);
     const s = thin();
     const box = mount(s);
     const before: Record<string, ReturnType<typeof day>> = { [D1]: day(box.state, side, D1), [D2]: day(box.state, side, D2) };
     addOn(side, date, 'd');
     expect(members(box.state, side, date)).toEqual(['b', 'd', 'gk']);
-    expect(day(box.state, side, date).lineup).toEqual(before[date]!.lineup);
+    const open = Object.keys(before[date]!.lineup).find((k) => before[date]!.lineup[k] === null)!;
+    expect(day(box.state, side, date).lineup).toEqual({ ...before[date]!.lineup, [open]: 'd' });
     if (date === D2) expect(day(box.state, side, D1)).toEqual(before[D1]);
-    else if (now === D1) {
-      expect(members(box.state, side, D2)).toContain('d');
-      expect(Object.values(day(box.state, side, D2).lineup)).toContain('d'); // a later automatic day is optimized as usual
-    } else expect(members(box.state, side, D2)).toContain('d');
+    else expect(day(box.state, side, D2).lineup).toEqual({ ...before[D2]!.lineup, [open]: 'd' });
+    expect(box.state.matchup.me.overrides).toEqual({});
+    expect(box.state.matchup.opponent.overrides).toEqual({}); // no day is saved
     const again = deserialize(serialize(box.state)).state;
     expect(day(again, side, date)).toEqual(day(box.state, side, date));
     expect(pool(again, other(side))).toEqual(pool(box.state, other(side)));
@@ -403,7 +404,7 @@ describe.each(SIDES)('%s: Lineups Add is dated on the day being viewed', (side) 
     expect(members(box.state, side, D2)).not.toContain('d');
   });
 
-  it('after a team-wide Drop, a dated Add does not put the player back into a lineup seat', () => {
+  it('after a team-wide Drop, a dated Add finds the saved matchup lineup as the user left it', () => {
     const box = mount(world());
     showDay(side, D1);
     const seat = { date: D2, player: 'a' };
@@ -416,7 +417,7 @@ describe.each(SIDES)('%s: Lineups Add is dated on the day being viewed', (side) 
     rostersDrop(side, 'a');
     addOn(side, D2, 'a');
     expect(members(second.state, side, D2)).toContain('a');
-    expect(day(second.state, side, D2).lineup).toEqual({ ...lineup, 'C#0': null });
+    expect(day(second.state, side, D2).lineup).toEqual(lineup);
   });
 
   it.each([
@@ -443,5 +444,48 @@ describe.each(SIDES)('%s: Lineups Add is dated on the day being viewed', (side) 
     if (date === D2) expect(members(box.state, side, D1)).toEqual(['a', 'b', 'c', 'gk']);
     else expect(members(box.state, side, D2)).toEqual(['b', 'c', 'd', 'gk']);
     expect(pool(box.state, side).events.filter((e) => e.date !== null).map((e) => `${e.playerId}:${e.date}:${e.status}`).sort()).toEqual([`a:${date}:out`, `d:${date}:active`]);
+  });
+});
+
+describe('a Lineups change copies no day, so the optimizer and Games Optimizer still reach it', () => {
+  const games = (s: AppState, date: string, override: Record<string, string | null>) => reducer(s, { type: 'setManual', date, override: { start: [], sit: [], lineup: override } });
+
+  it('after an Add and a Drop on inherited days, a later Games Optimizer edit still flows into both days', () => {
+    const box = mount(inheritedWorld(6, ['b', 'c', 'gk', 'a']));
+    addOn('me', D1, 'd');
+    lineupsDrop('me', D1, 'b');
+    expect(box.state.matchup.me.overrides).toEqual({});
+    const swapped = games(games(box.state, D1, { 'C#0': 'b', 'C#1': 'a', 'G#0': 'gk' }), D2, { 'C#0': 'a', 'C#1': null, 'G#0': 'gk' });
+    expect(lineupOn(swapped, D1)).toEqual({ 'C#0': 'd', 'C#1': 'a', 'G#0': 'gk' }); // Bruno's new seat is the one left open, and the added player takes it
+    expect(lineupOn(swapped, D2)).toEqual({ 'C#0': 'a', 'C#1': 'd', 'G#0': 'gk' });
+  });
+
+  it('a player added where every seat is taken displaces nobody', () => {
+    const s = inheritedWorld();
+    const box = mount(s);
+    addOn('me', D1, 'd');
+    for (const d of [D1, D2]) expect(lineupOn(box.state, d)).toEqual(CUSTOM);
+    expect(members(box.state, 'me', D2)).toContain('d');
+  });
+
+  it('a dropped player’s seat is empty on that day only, on automatic days, and stays so after a reload and a scenario reopen', () => {
+    const box = mount(world());
+    const before = day(box.state, 'me', D1).lineup;
+    const seat = Object.keys(before).find((k) => before[k] === 'a')!;
+    lineupsDrop('me', D1, 'a');
+    expect(box.state.matchup.me.overrides).toEqual({});
+    let s = reducer(box.state, { type: 'matchupScenarioSaveNew', id: 's1', name: 'Dated', savedAt: '2027-03-01T00:00:00Z' });
+    s = reducer(deserialize(serialize(s)).state, { type: 'matchupScenarioOpen', id: 's1' });
+    for (const state of [box.state, s]) {
+      expect(day(state, 'me', D1).lineup).toEqual({ ...before, [seat]: null });
+      expect(Object.values(day(state, 'me', D2).lineup).filter(Boolean).sort()).toEqual(['b', 'c', 'gk']); // refilled as usual
+    }
+  });
+
+  it('a lineup the user edits afterwards is theirs: filling the emptied seat, or sitting the added player, sticks', () => {
+    const box = mount(world());
+    lineupsDrop('me', D1, 'a');
+    const edited = reducer(box.state, { type: 'matchupSetOverride', team: 'me', date: D1, override: { start: [], sit: [], lineup: { 'C#0': 'c', 'C#1': 'b', 'G#0': null } } });
+    expect(lineupOn(edited, D1)).toEqual({ 'C#0': 'c', 'C#1': 'b', 'G#0': null });
   });
 });

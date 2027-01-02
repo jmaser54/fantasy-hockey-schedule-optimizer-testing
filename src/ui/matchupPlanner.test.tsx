@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deserialize, serialize, type AppState } from '../state/appState.ts';
 import { answer, Host, seeded, type HarnessBox } from './simHarness.tsx';
@@ -91,7 +91,7 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
     expect(saved.matchup.opponent.name).toBe('Rivals FC');
     expect(screen.getByText('Yuri Young')).toBeTruthy();
   });
-  it('quick add: a player found in the lineup stage joins the pool from the day shown, takes no seat that day, and is placed by the automatic lineup on later days', () => {
+  it('quick add: a player found in the lineup stage joins the pool and is placed by the automatic lineup on the days he plays', () => {
     const { box } = mount();
     addToOpponent(box, 'x');
     click('Lineups');
@@ -99,11 +99,9 @@ describe('Matchup Planner: opponent roster and lineup persistence, quick add', (
     fireEvent.change(search, { target: { value: 'Yuri' } });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(box.state!.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['x', 'y']);
-    const seated = () => [...document.querySelectorAll('.lu-starters .lu-row')].map((r) => r.textContent ?? '').join('|');
-    expect(seated()).toContain('Xavier Xu');
-    expect(seated()).not.toContain('Yuri Young'); // on the roster from this day, but no seat is assigned for them (owner requirement 2027-01-02)
-    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.lu-cal button')][1]!);
-    expect(seated()).toContain('Yuri Young'); // a later automatic day: both fit the two centre slots
+    const lineup = within(screen.getByLabelText(/^Lineup for/));
+    expect(lineup.getByText('Xavier Xu')).toBeTruthy();
+    expect(lineup.getByText('Yuri Young')).toBeTruthy(); // both fit the two centre slots
   });
   it('lineup eligibility: a skater never takes the goalie slot, a goalie only the goalie slot, and the user\'s own roster is never used', () => {
     const { box } = mount();

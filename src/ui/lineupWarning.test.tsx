@@ -30,7 +30,7 @@ async function open(state: AppState) {
   expect(document.querySelector('.lu')).toBeTruthy();
 }
 const badge = () => document.querySelector<HTMLButtonElement>('.lu-manual-bar .badge.warn');
-const notice = () => [...document.querySelectorAll('.notice')].map((n) => n.textContent!.trim()).find((t) => t.includes('saved'));
+const notice = () => [...document.querySelectorAll('.lu-daily-body .notice')].map((n) => n.textContent!.trim())[0];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${D1}T17:00:00Z`) });
@@ -59,7 +59,7 @@ describe('the saved-lineup warning', () => {
     expect(badge()!.textContent).toBe('Part of your saved lineup can’t be used on 2 days: Mar 1, Mar 2');
     fireEvent.click(badge()!);
     expect(notice()).toBe(
-      'Some of your saved choices for this day can’t be used: Carl Cole is on IR, so they can’t be in the lineup. Bruno Baker is on IR, so they can’t be in the lineup. The app is ignoring them and has not deleted your saved lineup. To clear this message, choose Reset Day to Optimal.',
+      'Carl Cole is on IR, so he won’t be included in this lineup.Bruno Baker is on IR, so he won’t be included in this lineup.Reset Day to Optimal replaces your saved choices for Mon Mar 1 only, with the optimizer’s lineup.',
     );
     expect(saved().manual).toEqual(state.manual);
   });
@@ -77,10 +77,23 @@ describe('the saved-lineup warning', () => {
     expect(Object.keys(saved().manual)).toEqual([D2]);
   });
 
+  it('names a player who is no longer on the roster', async () => {
+    await open(world((s) => ({ ...s, roster: s.roster.filter((e) => e.playerId !== 'b') })));
+    expect(notice()).toContain('is no longer on your roster, so he won’t be included in this lineup.');
+    expect(badge()!.textContent).toBe('Part of your saved lineup can’t be used on 2 days: Mar 1, Mar 2');
+  });
+
+  it('a position mismatch names the positions', async () => {
+    const state = world((s) => reducer(s, { type: 'updateEntry', id: 'b', patch: { positionsOverride: ['D'] } }));
+    await open(state);
+    expect(notice()).toContain('Bruno Baker plays D, so he can’t fill the C spot saved for him. That spot is left empty.');
+    expect(saved().manual).toEqual(state.manual);
+  });
+
   it('a changed league slot list: the automatic lineup is shown, and the saved one is kept', async () => {
     const state = world((s) => ({ ...s, league: { ...s.league, slots: s.league.slots.map((x) => (x.count === 2 ? { ...x, count: 3 } : x)) } }));
     await open(state);
-    expect(notice()).toContain('Your league’s lineup slots changed since this day was saved, so the automatic lineup is shown.');
+    expect(notice()).toContain('Your league’s lineup spots changed since this lineup was saved, so the optimizer’s lineup is shown instead.');
     expect(saved().manual).toEqual(state.manual);
   });
 });

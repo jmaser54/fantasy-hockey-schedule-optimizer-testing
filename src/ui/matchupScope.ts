@@ -6,7 +6,7 @@
 import { lineupOf, type Lineup } from '../domain/lineupActions.ts';
 import { membersOn, teamDay, type TeamDay, type TeamDayInput, type TeamRoster } from '../domain/matchupLineup.ts';
 import { toLineupPlayers } from '../domain/roster.ts';
-import { entriesOn } from '../domain/rosterTimeline.ts';
+import { entriesOn, lineupMovesOn } from '../domain/rosterTimeline.ts';
 import { summarize, type DayOverride, type LineupPlayer, type Seat } from '../domain/optimizer.ts';
 import type { ScheduleIndex } from '../domain/schedule.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
@@ -123,7 +123,14 @@ export function buildTeamModel(root: AppCtx, key: TeamKey): TeamModel {
   }
   const players = toLineupPlayers([...current, ...former], map);
   const roster: TeamRoster = { players, current: currentIds, intervals: team.intervals, ...(playersOn ? { playersOn } : {}) };
-  return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}) } };
+  const moves = pool?.events.some((e) => e.fromLineup)
+    ? (date: ISODate) => {
+        const { held, added } = lineupMovesOn(pool.events, date);
+        const entries = pool.roster.filter((e) => held.includes(e.playerId)).map((e) => ({ ...e, onIr: false }));
+        return { held: toLineupPlayers(entries, map), added };
+      }
+    : undefined;
+  return { key, players, input: { roster, base: key === 'me' ? root.state.manual : {}, overrides: team.overrides, ...(key === 'me' ? { vacated: m.me.vacated } : {}), ...(moves ? { moves } : {}) } };
 }
 
 const sameLineup = (a: Lineup, b: Lineup) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => (a[k] ?? null) === (b[k] ?? null));

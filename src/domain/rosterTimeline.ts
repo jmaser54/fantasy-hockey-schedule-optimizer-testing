@@ -25,6 +25,8 @@ export interface RosterEvent {
   /** Stable id (Batch 2): events the transaction planner creates carry one, with the id of their transaction. Events from before Batch 2 have neither and cannot be edited by the planner. */
   id?: string;
   txId?: string;
+  /** Made on a Matchup Planner Lineups tab (2027-01-02): see `lineupMovesOn`. */
+  fromLineup?: true;
 }
 
 /** Whether the save has a timeline at all. Without events the roster book is the roster and nothing here changes it. */
@@ -72,6 +74,27 @@ export function entriesOn(book: readonly RosterEntry[], events: readonly RosterE
   return out;
 }
 
+/**
+ * What the Lineups tab's Add and Drop mean for the lineup of `date`, read from the events in force. `held`: players dropped there on exactly this date, whose seat stays empty that day.
+ * `added`: players on the roster through a Lineups Add, who take an open seat where the saved lineup has one and never push anyone out of theirs.
+ */
+export function lineupMovesOn(events: readonly RosterEvent[], date: ISODate): { held: string[]; added: Set<string> } {
+  const inForce = new Map<string, RosterEvent>();
+  for (const e of events) {
+    if (e.date !== null && e.date > date) continue;
+    const best = inForce.get(e.playerId);
+    if (!best || (e.date ?? '') >= (best.date ?? '')) inForce.set(e.playerId, e);
+  }
+  const held: string[] = [];
+  const added = new Set<string>();
+  for (const e of inForce.values()) {
+    if (!e.fromLineup) continue;
+    if (e.status === 'out' && e.date === date) held.push(e.playerId);
+    if (e.status === 'active') added.add(e.playerId);
+  }
+  return { held, added };
+}
+
 /** Whether a player is on the roster (active or IR) on a date. */
 export const isRosteredOn = (book: readonly RosterEntry[], events: readonly RosterEvent[], playerId: string, date: ISODate): boolean =>
   statusOn(events, book.find((e) => e.playerId === playerId), playerId, date) !== 'out';
@@ -113,7 +136,7 @@ export function loadEvents(v: unknown): RosterEvent[] {
     const date = e.date === undefined ? null : e.date;
     if (date !== null && !isDate(date)) continue;
     if (!ROSTER_STATUSES.includes(e.status as RosterStatus)) continue;
-    out.push({ playerId: e.playerId, date, status: e.status as RosterStatus, ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(typeof e.txId === 'string' && e.txId ? { txId: e.txId } : {}) });
+    out.push({ playerId: e.playerId, date, status: e.status as RosterStatus, ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(typeof e.txId === 'string' && e.txId ? { txId: e.txId } : {}), ...(e.fromLineup === true ? { fromLineup: true as const } : {}) });
   }
   return out;
 }

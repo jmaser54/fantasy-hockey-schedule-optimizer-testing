@@ -396,7 +396,7 @@ describe('exact daily lineups (day editor moves)', () => {
   it('is ignored, visibly, when the league’s slots changed', () => {
     const day = optimizeDay('2027-03-01', roster, seats, s, { start: [], sit: [], lineup: { 'C#0': 'C3', 'G#0': null } });
     expect(lineupOf(day)).toEqual(lineupOf(auto));
-    expect(day.manualIssues.join(' ')).toMatch(/slots changed/);
+    expect(day.manualIssues.join(' ')).toMatch(/lineup spots changed/);
   });
 
   it('counts as a manual change even with every seat empty', () => {

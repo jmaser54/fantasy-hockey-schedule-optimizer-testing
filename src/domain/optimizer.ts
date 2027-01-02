@@ -153,6 +153,8 @@ export interface DayResult {
   manual: boolean;
   /** User choices that could not be honored and were ignored. */
   manualIssues: string[];
+  /** Saved players not on the roster: which `manualIssues` entry each is, so the page (which can name them) words it. */
+  missing?: { playerId: string; issue: number }[];
 }
 
 /** The player fills this seat as a goalie (the seat takes G and no other position of theirs). */
@@ -263,12 +265,17 @@ export function optimizeDay(
   let seatPlayer: (string | undefined)[] = new Array(seats.length).fill(undefined);
   const lineup = override?.lineup;
   manualIssues.push(...(override?.notes ?? []));
+  const missing: { playerId: string; issue: number }[] = [];
+  const gone = (playerId: string) => {
+    missing.push({ playerId, issue: manualIssues.length });
+    manualIssues.push('A player in your saved lineup is not on the roster, so he won’t be included in this lineup.');
+  };
 
   if (lineup) {
     // Exact lineup: honored seat by seat, never re-optimized or refilled.
     const fits = Object.keys(lineup).length === seats.length && seats.every((seat) => seat.key in lineup);
     if (!fits) {
-      manualIssues.push('Your league’s lineup slots changed since this day was saved, so the automatic lineup is shown.');
+      manualIssues.push('Your league’s lineup spots changed since this lineup was saved, so the optimizer’s lineup is shown instead.');
       seatPlayer = assignAutomatically(playing, idle, seats);
     } else {
       const used = new Set<string>();
@@ -276,9 +283,12 @@ export function optimizeDay(
         const id = lineup[seat.key];
         if (!id || used.has(id)) return;
         const p = byId.get(id);
-        if (!p) manualIssues.push('A player in your lineup for this day is no longer on the roster.');
-        else if (p.onIr) manualIssues.push(`${p.name} is on IR, so they can’t be in the lineup.`);
-        else if (!canPlaySeat(p, seat)) manualIssues.push(`${p.name} can’t play ${seat.label}.`);
+        if (!p) gone(id);
+        else if (p.onIr) manualIssues.push(`${p.name} is on IR, so he won’t be included in this lineup.`);
+        else if (!canPlaySeat(p, seat)) {
+          const other = roster.some((q) => q.id !== id && !q.onIr && canPlaySeat(q, seat));
+          manualIssues.push(`${p.name} plays ${p.positions.join('/')}, so he can’t fill the ${seat.label} spot saved for him. That spot is left empty.${other ? '' : ' No one on this roster can play it.'}`);
+        }
         else {
           seatPlayer[i] = id;
           used.add(id);
@@ -289,8 +299,8 @@ export function optimizeDay(
     for (const id of override?.sit ?? []) sat.add(id);
     for (const id of override?.start ?? []) {
       const p = byId.get(id);
-      if (!p) manualIssues.push('A player you chose to start is no longer on the roster.');
-      else if (p.onIr) manualIssues.push(`${p.name} is on IR, so they can’t start.`);
+      if (!p) gone(id);
+      else if (p.onIr) manualIssues.push(`${p.name} is on IR, so he won’t be included in this lineup.`);
       else started.add(id);
     }
     for (const id of sat) if (statusById.has(id)) statusById.get(id)!.choice = 'sit';
@@ -303,7 +313,7 @@ export function optimizeDay(
     ordered.forEach((p, i) => {
       const s = assignment[i]!;
       if (s !== -1) seatPlayer[s] = p.id;
-      else if (started.has(p.id)) manualIssues.push(`${p.name} couldn’t be started: every slot they fit holds another player you chose to start.`);
+      else if (started.has(p.id)) manualIssues.push(`${p.name} isn’t starting: every spot he can play holds another player you chose to start.`);
     });
     for (const p of startOrder) if (assignment[ordered.indexOf(p)] !== -1) statusById.get(p.id)!.choice = 'start';
   }
@@ -368,6 +378,7 @@ export function optimizeDay(
     optimalUsable,
     manual: isManual,
     manualIssues,
+    ...(missing.length ? { missing } : {}),
   };
 }
 
