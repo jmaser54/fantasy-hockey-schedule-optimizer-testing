@@ -489,3 +489,83 @@ describe('a Lineups change copies no day, so the optimizer and Games Optimizer s
     expect(lineupOn(edited, D1)).toEqual({ 'C#0': 'c', 'C#1': 'b', 'G#0': null });
   });
 });
+
+describe.each(SIDES)('%s: Lineups Add on days that already have a saved matchup lineup', (side) => {
+  type Line = Record<string, string | null>;
+  const OPEN: Line = { 'C#0': 'c', 'C#1': null, 'G#0': 'gk' }; // Bruno is benched on purpose, one C seat is open
+  const FULL: Line = { 'C#0': 'c', 'C#1': 'b', 'G#0': 'gk' };
+  const exact = (lineup: Line) => ({ start: Object.values(lineup).filter((x): x is string => !!x), sit: [], lineup });
+  /** A side with this roster and these saved matchup days; `star`: Dmitri is a ★ player the user had dropped. Games Optimizer's lineups (my team's inherited days) are `inherited`. */
+  function savedWorld({ roster = ['b', 'c', 'gk'], saved = {} as Record<string, Line>, inherited = {} as Record<string, Line>, star = false, size = 6 } = {}): AppState {
+    let s = world(size);
+    for (const [date, lineup] of Object.entries(inherited)) s = reducer(s, { type: 'setManual', date, override: exact(lineup) });
+    const team = {
+      roster: [...roster.map(entry), ...(star ? [{ playerId: 'd', onIr: false, preferred: true }] : [])],
+      events: star ? [{ playerId: 'd', date: null, status: 'out' as const }] : [],
+      overrides: Object.fromEntries(Object.entries(saved).map(([d, l]) => [d, exact(l)])),
+    };
+    return side === 'me' ? { ...s, matchup: { ...s.matchup, me: { ...s.matchup.me, ...team } } } : { ...s, matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, ...team } } };
+  }
+  const shown = (s: AppState, date: string) => day(s, side, date).lineup;
+  const savedDays = (s: AppState) => Object.keys(s.matchup[side].overrides).sort();
+  const guidedDrop = (name: string) => {
+    fireEvent.click(within(screen.getByText(name, { selector: '.guided-name' }).closest('li') as HTMLElement).getByRole('button', { name: 'Drop' }));
+    settle();
+    answer('Confirm');
+  };
+
+  it.each([['unstarred', false], ['★ starred', true]])('an %s player takes the open seat on the day and later saved days; nothing else moves and no day is added', (_, star) => {
+    const box = mount(savedWorld({ saved: { [D1]: OPEN, [D2]: OPEN }, star }));
+    addOn(side, D1, 'd');
+    for (const d of [D1, D2]) expect(shown(box.state, d)).toEqual({ ...OPEN, 'C#1': 'd' });
+    expect(savedDays(box.state)).toEqual([D1, D2]);
+  });
+
+  it('earlier days are untouched', () => {
+    const box = mount(savedWorld({ saved: { [D1]: OPEN, [D2]: OPEN } }));
+    addOn(side, D2, 'd');
+    expect(shown(box.state, D1)).toEqual(OPEN);
+    expect(shown(box.state, D2)).toEqual({ ...OPEN, 'C#1': 'd' });
+  });
+
+  it.each([['unstarred', false], ['★ starred', true]])('with no open seat an %s player joins the roster and the saved lineups are unchanged', (_, star) => {
+    const box = mount(savedWorld({ saved: { [D1]: FULL, [D2]: FULL }, star }));
+    addOn(side, D1, 'd');
+    for (const d of [D1, D2]) expect(shown(box.state, d)).toEqual(FULL);
+    expect(members(box.state, side, D2)).toContain('d');
+  });
+
+  it.each([['unstarred', false], ['★ starred', true]])('a later day without a saved lineup gives an %s player its open seat too, and stays unsaved', (_, star) => {
+    const box = mount(savedWorld({ roster: ['c', 'gk'], saved: { [D1]: OPEN }, star }));
+    addOn(side, D1, 'd');
+    expect(Object.values(shown(box.state, D2)).sort()).toEqual(['c', 'd', 'gk']);
+    expect(savedDays(box.state)).toEqual([D1]);
+  });
+
+  it('a player benched again by hand after the Add stays benched', () => {
+    const box = mount(savedWorld({ saved: { [D1]: OPEN }, star: true }));
+    addOn(side, D1, 'd');
+    const edited = reducer(box.state, { type: 'matchupSetOverride', team: side, date: D1, override: exact(OPEN) });
+    expect(shown(edited, D1)).toEqual(OPEN);
+    expect(members(edited, side, D1)).toContain('d');
+  });
+
+  it.each([['saved', 'saved'], ['inherited', 'inherited']] as const)('a guided Drop-and-Add on %s days gives the incoming player the opened seat from that day only', (_, kind) => {
+    if (side === 'opponent' && kind === 'inherited') return; // only my team inherits Games Optimizer's lineups
+    const lines = { [D1]: FULL, [D2]: FULL };
+    const box = mount(savedWorld({ [kind]: lines, size: 3 }));
+    addOn(side, D2, 'd');
+    guidedDrop('Bruno Baker');
+    expect(shown(box.state, D1)).toEqual(FULL);
+    expect(shown(box.state, D2)).toEqual({ ...FULL, 'C#1': 'd' });
+    expect(savedDays(box.state)).toEqual(kind === 'saved' ? [D1, D2] : []);
+  });
+
+  it.each([['unstarred', false], ['★ starred', true]])('an %s player takes the open seat of an inherited day and of a saved later day', (_, star) => {
+    if (side === 'opponent') return;
+    const box = mount(savedWorld({ inherited: { [D1]: OPEN }, saved: { [D2]: OPEN }, star }));
+    addOn(side, D1, 'd');
+    for (const d of [D1, D2]) expect(shown(box.state, d)).toEqual({ ...OPEN, 'C#1': 'd' });
+    expect(savedDays(box.state)).toEqual([D2]);
+  });
+});

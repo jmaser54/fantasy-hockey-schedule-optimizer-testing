@@ -133,9 +133,9 @@ export function teamDay(date: ISODate, team: TeamDayInput, seats: readonly Seat[
   const chosen = source === 'matchup' ? own : source === 'base' ? inherited : undefined;
   const moves = source === 'matchup' ? undefined : team.moves?.(date);
   const held = (moves?.held ?? []).filter((h) => !members.some((p) => p.id === h.id));
-  // A starred player is the user's own priority, and one a saved lineup already seats is placed by it: the optimizer treats both as usual.
+  // One a saved lineup already seats is placed by it. On an automatic day a starred player keeps their ★ priority; a saved lineup never refills by priority, so there a ★ player takes the open seat like anyone.
   const named = new Set(Object.values(chosen?.lineup ?? {}));
-  const joining = members.filter((p) => moves?.added.has(p.id) && !p.preferred && !named.has(p.id));
+  const joining = members.filter((p) => moves?.added.has(p.id) && !(source === 'automatic' && p.preferred) && !named.has(p.id));
   // Everyone else, in roster order (a held player keeps their own priority, so the lineup is the one shown before they left).
   const back = new Map(held.map((p) => [p.id, p]));
   const staying = held.length || joining.length ? team.roster.players.flatMap((p) => (back.get(p.id) ?? members.find((m) => m.id === p.id && !joining.includes(m)) ?? [])) : members;
