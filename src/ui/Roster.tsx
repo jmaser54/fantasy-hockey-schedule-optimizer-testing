@@ -4,11 +4,11 @@ import { irEligible } from '../domain/injury.ts';
 import { createPortal } from 'react-dom';
 import { CARD_ACTION_LABEL, requestFor, type CardAction } from '../domain/cardActions.ts';
 import { easternToday } from '../domain/dates.ts';
-import type { TransactionPlan } from '../domain/rosterTransactions.ts';
+import type { TransactionPlan, TransactionRequest } from '../domain/rosterTransactions.ts';
 import { extractRosterNames, type MatchResult } from '../domain/rosterImport.ts';
 import { describeIssue, effectivePositions, validateRoster } from '../domain/roster.ts';
 import type { Player, Position, RosterEntry } from '../domain/types.ts';
-import { useApp } from './context.ts';
+import { useApp, type AppCtx } from './context.ts';
 import { refusedOnlyForFullRoster } from '../domain/guidedAdd.ts';
 import { useGuidedAdd, useIrSwap } from './guidedAddContext.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr } from '../domain/irSwap.ts';
@@ -46,6 +46,10 @@ const INPUT_MODES: { id: InputMode; label: string }[] = [
 ];
 
 /** `onGoLineup` is optional: the Matchup Planner's opponent roster has no lineup page to go to (no button then). */
+/** An Add from this page. A Matchup Planner working roster's is team-wide: the player is on it for every date of the matchup (2027-01-02). My Team's and an Opponent Team's is dated today. */
+const addRequest = (playerId: string, allDates: boolean): TransactionRequest => ({ type: 'apply', ops: [{ kind: 'add', playerId, date: easternToday(), ...(allDates ? { allDates } : {}) }] });
+const isMatchupRoster = (team: AppCtx['team']) => !!team && !team.persistent;
+
 export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
   const { state, dispatch, resolve, toast, team, transact } = useApp();
   const guided = useGuidedAdd();
@@ -118,7 +122,7 @@ export function RosterView({ onGoLineup }: { onGoLineup?: () => void }) {
       if (other) return toast(`${p.name} is already on ${other}`);
     }
     // A search addition is a roster transaction (limits enforced); only paste and screenshot imports are warning-only `addPlayers` (on My Team).
-    const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] });
+    const plan = transact(addRequest(p.id, isMatchupRoster(team)));
     // A full roster opens the guided Add with this player instead of a notification, on every roster: My Team, Opponent Teams and the Matchup Planner's working rosters (each provides the screen for its own roster).
     if (guided && refusedOnlyForFullRoster(plan)) return guided.start(p.id);
     if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
@@ -396,7 +400,7 @@ function ImportReview(props: {
   /** The import left the roster over the league's limit: it is not finished, so there is no "Done" here until the roster is resolved. */
   unresolved?: boolean;
 }) {
-  const { teams, dispatch, toast, transact } = useApp();
+  const { teams, dispatch, toast, transact, team } = useApp();
   const guided = useGuidedAdd();
   const [creating, setCreating] = useState<string | null>(null);
   const owner = useApp().team?.labels?.owner ?? 'your';
@@ -422,7 +426,7 @@ function ImportReview(props: {
             if (onCreated) onCreated(p);
             else {
               // A single custom player the user just created is one addition: a roster transaction, limits enforced (on every roster).
-              const plan = transact({ type: 'apply', ops: [{ kind: 'add', playerId: p.id, date: easternToday() }] }, [p]);
+              const plan = transact(addRequest(p.id, isMatchupRoster(team)), [p]);
               if (plan.valid) {
                 dispatch({ type: 'rosterTransaction', plan });
               } else if (guided && refusedOnlyForFullRoster(plan)) guided.start(p.id); // the player was just stored above, so the guided screen resolves them
@@ -558,13 +562,15 @@ function RosterTable() {
   const [pending, setPending] = useState<{ id: string; action: CardAction; plan: TransactionPlan } | null>(null);
   const mine = !team || !!team.persistent; // the user's own roster and a persistent Opponent Team: planner transactions with confirmation (limits enforced). A scoped scenario pool (the Matchup opponent's) keeps its own scenario-only actions.
   const showStar = !team?.rosterLocked || !!team.starrable;
-  const teamName = state.teamName || 'Your Team';
+  const teamName = team?.name ?? (state.teamName || 'Your Team');
+  // A Matchup Planner working roster's Drop is team-wide (every date of the matchup).
+  const dropRequest = (playerId: string): TransactionRequest => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date: easternToday(), allDates: true }], enforceLimits: true });
   const rows = state.roster.map((e) => ({ e, p: resolve(e.playerId) }));
   const order = (r: { e: RosterEntry; p?: Player }) => (r.e.onIr ? 2 : r.p && effectivePositions(r.e, r.p).every((x) => x === 'G') ? 1 : 0);
   rows.sort((a, b) => order(a) - order(b));
   const guided = useGuidedAdd();
   const ask = (id: string, action: CardAction) => {
-    const plan = transact(requestFor(action, id, easternToday()));
+    const plan = transact(!mine && action === 'drop' ? dropRequest(id) : requestFor(action, id, easternToday()));
     // Activating a player when the active roster is full opens the guided screen (the same one an Add uses) instead of an error.
     if (action === 'activate' && guided && refusedOnlyForFullRoster(plan)) return guided.start(id);
     // Moving a player to IR when the IR is full (My Team and persistent Opponent Teams): pick a player on IR to activate instead; the swap is one transaction (2026-12-16).
@@ -609,7 +615,8 @@ function RosterTable() {
   const actions = (e: RosterEntry, p?: Player) => {
     const id = e.playerId;
     const run = (action: CardAction, scenario: () => void) => () => (mine ? ask(id, action) : scenario());
-    const out: React.ReactNode[] = [act('drop', run('drop', () => dispatch({ type: 'removePlayer', id })))];
+    // Drop always asks first, on every roster. Activate and Move to IR on a working roster act at once, as before.
+    const out: React.ReactNode[] = [act('drop', () => ask(id, 'drop'))];
     if (e.onIr) out.push(act('activate', swapOut ? () => swapIn(id) : run('activate', () => dispatch({ type: 'updateEntry', id, patch: { onIr: false } }))));
     else if (state.league.irSlots !== 0 && irEligible(p)) out.push(act('ir', run('ir', () => scenarioIr(id))));
     return out;
@@ -633,7 +640,7 @@ function RosterTable() {
             );
           }
           const pos = effectivePositions(e, p);
-          const confirming = mine && pending?.id === e.playerId ? pending : null;
+          const confirming = pending?.id === e.playerId && (mine || pending.action === 'drop') ? pending : null;
           return (
             <Fragment key={e.playerId}>
             {swapOut && e.playerId === firstIr && (
@@ -667,7 +674,7 @@ function RosterTable() {
               <span className="r-acts">{actions(e, p)}</span>
               {confirming && (
                 <div className="r-confirm">
-                  <ActionConfirm action={confirming.action} playerId={e.playerId} name={p.name} teamName={teamName} plan={confirming.plan} onCancel={() => setPending(null)} onDone={() => setPending(null)} />
+                  <ActionConfirm action={confirming.action} playerId={e.playerId} name={p.name} teamName={teamName} plan={confirming.plan} {...(mine ? {} : { request: () => dropRequest(e.playerId), changed: 'This roster changed. Please confirm again.' })} onCancel={() => setPending(null)} onDone={() => setPending(null)} />
                 </div>
               )}
             </li>

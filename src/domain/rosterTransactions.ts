@@ -34,6 +34,13 @@ export interface PlayerOp {
   playerId: string;
   /** The effective date (inclusive). */
   date: ISODate;
+  /**
+   * Team-wide Add or Drop (the Matchup Planner's Rosters tab, 2027-01-02): the player is on, or off, that working roster on EVERY date. It records no dated event: the player's own events and
+   * logged operations are removed with it (other players' are untouched). `date` is only the day it was made: the status check and the first date the limits are checked on.
+   */
+  allDates?: boolean;
+  /** Date-specific Drop from the Lineups tab: the seat the player held on `date` stays empty, also on a day whose lineup is automatic (it is saved as the lineup it had, without them). */
+  vacate?: boolean;
 }
 
 export type TransactionRequest =
@@ -169,6 +176,8 @@ export const basisOf = (i: PlanInputs): string => hash(JSON.stringify([i.side, i
 // Events (needs no schedule data: the reducer replays this part itself)
 
 interface OpWork {
+  /** The request's `vacate`. */
+  vacate?: boolean;
   op: OpRecord;
   before: RosterEvent[];
   after: RosterEvent[];
@@ -190,6 +199,8 @@ interface Replay {
   release: OpRecord[];
   /** Earliest date the request touches, and the dates the limits are checked on. */
   from: ISODate | null;
+  /** Team-wide operations: they change the roster but record no operation. */
+  wide: number;
 }
 
 const entryOf = (book: readonly RosterEntry[], id: string) => book.find((e) => e.playerId === id);
@@ -217,7 +228,7 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
   const bookAdds: RosterEntry[] = [];
   const bookRemoves: string[] = [];
   let log: TxLog = { ...inputs.log, txs: [...inputs.log.txs] };
-  const out = (extra: Partial<Replay> = {}): Replay => ({ events, book, bookAdds, bookRemoves, log, errors, notes, apply: [], release: [], from: null, ...extra });
+  const out = (extra: Partial<Replay> = {}): Replay => ({ events, book, bookAdds, bookRemoves, log, errors, notes, apply: [], release: [], from: null, wide: 0, ...extra });
 
   if (req.type === 'apply') {
     if (req.ops.length === 0) return out({ errors: [issue('empty', 'Nothing to change.')] });
@@ -226,6 +237,7 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
     const seen = new Set<string>();
     const ops: OpRecord[] = [];
     const apply: OpWork[] = [];
+    const wide: ISODate[] = [];
     req.ops.forEach((p, i) => {
       if (!TX_KINDS.includes(p.kind) || !/^\d{4}-\d{2}-\d{2}$/.test(p.date)) {
         errors.push(issue('bad-date', 'The date is not valid.', { playerId: p.playerId, date: p.date }));
@@ -243,6 +255,23 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
       seen.add(p.playerId);
       const entry = entryOf(book, p.playerId);
       const status = statusOn(events, entry, p.playerId, p.date);
+      if (p.allDates) {
+        if (p.kind === 'drop' ? !entry : p.kind !== 'add' || status !== 'out') {
+          errors.push(p.kind === 'drop' ? issue('not-rostered', 'That player is not on the roster.', { playerId: p.playerId }) : issue('already-rostered', 'That player is already on the roster.', { playerId: p.playerId }));
+          return;
+        }
+        events = events.filter((e) => e.playerId !== p.playerId);
+        book = book.filter((e) => e.playerId !== p.playerId);
+        if (entry) bookRemoves.push(p.playerId);
+        if (p.kind === 'add') {
+          const fresh: RosterEntry = { ...(entry ?? { playerId: p.playerId }), onIr: false };
+          book = [...book, fresh];
+          bookAdds.push(fresh);
+        }
+        log = { ...log, review: log.review.filter((r) => r.playerId !== p.playerId), txs: log.txs.map((t) => ({ ...t, ops: t.ops.filter((o) => o.playerId !== p.playerId) })).filter((t) => t.ops.length) };
+        wide.push(p.date);
+        return;
+      }
       const bad: Record<TxKind, [RosterStatus, IssueCode, string] | undefined> = {
         add: ['out', 'already-rostered', 'That player is already on the roster on that date.'],
         drop: undefined,
@@ -272,7 +301,7 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
       const idx = events.length - 1;
       const rec: OpRecord = { opId, kind: p.kind, playerId: p.playerId, date: p.date, eventIds: [ev.id!], span: spanOfIndex(events, idx), generated: [], ...(created ? { createdEntry: true as const } : {}), frozen: [] };
       ops.push(rec);
-      apply.push({ op: rec, before, after: events, book });
+      apply.push({ op: rec, before, after: events, book, ...(p.vacate ? { vacate: true } : {}) });
     });
     if (errors.length) return out({ errors });
     // Earlier operations' spans end where a later operation of the same transaction starts: recompute on the final events.
@@ -280,8 +309,8 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
       const idx = events.findIndex((e) => e.id === w.op.eventIds[0]);
       w.op.span = spanOfIndex(events, idx);
     }
-    log = { ...log, seq, txs: [...log.txs, { txId, ops }] };
-    return out({ log, apply, from: ops.map((o) => o.date).sort()[0] ?? null });
+    log = { ...log, seq, txs: ops.length ? [...log.txs, { txId, ops }] : log.txs };
+    return out({ log, apply, wide: wide.length, from: [...ops.map((o) => o.date), ...wide].sort()[0] ?? null });
   }
 
   const tx = log.txs.find((t) => t.txId === req.txId);
@@ -437,8 +466,9 @@ function applyOp(w: Work, inputs: PlanInputs, env: PlanEnv, seats: readonly Seat
     const now = statusOn(after, entry, op.playerId, date);
     if (was === now) continue;
     const past = date < inputs.today;
+    const hold = !!work.vacate && date === op.date;
     // A past automatic (or start/sit) day is saved as the exact lineup it had, so neither a drop nor an add rewrites it.
-    if (past && !w.lineups[date]?.lineup) {
+    if ((past || hold) && !w.lineups[date]?.lineup) {
       const base: DayOverride = w.lineups[date] ?? { start: [], sit: [] };
       const oldDay = optimizeDay(date, lineupPlayers(book, before, date, env), seats, env.schedule, isEmptyOverride(base) ? undefined : base);
       const newDay = optimizeDay(date, lineupPlayers(book, after, date, env), seats, env.schedule, isEmptyOverride(base) ? undefined : base);
@@ -535,6 +565,7 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
     effects: { events: [...inputs.events], bookAdds: [], bookRemoves: [], entryFlags: {}, lineups: {}, log: inputs.log },
   });
   if (rep.errors.length) return empty(rep.errors);
+  if (request.type === 'apply' && inputs.side !== 'mine' && inputs.side !== 'opponent' && request.ops.some((o) => o.allDates)) return empty([issue('not-editable', 'Only a Matchup Planner roster has team-wide changes.')]);
   // Fantasy IR needs an explicit injury designation (the effective status: ESPN's or the user's manual one). Judged here, where player data exists; the plan records what it saw for `checkPlan`.
   const irEligibility: NonNullable<TransactionPlan['irEligibility']> = {};
   const ineligible: PlanIssue[] = [];
@@ -553,7 +584,7 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
   const warnings: PlanIssue[] = enforce ? [] : limit;
 
   // Lineup effects: release what an edited or deleted operation generated, then compute the new operations' effects, in order.
-  const txId = request.type === 'apply' ? rep.log.txs[rep.log.txs.length - 1]!.txId : request.txId;
+  const txId = request.type === 'apply' ? `t${rep.log.seq}` : request.txId;
   const w: Work = { lineups: { ...inputs.lineups }, userSet: { ...inputs.log.userSet }, review: [...inputs.log.review], changes: [], newReview: [], txId };
   const carried: GeneratedSeat[] = [];
   for (const op of [...rep.release].reverse()) carried.push(...releaseOp(w, op, rep.events, rep.book));
@@ -628,7 +659,7 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
     request,
     today: inputs.today,
     basis,
-    valid: errors.length === 0 && ops.length + rep.release.length > 0,
+    valid: errors.length === 0 && ops.length + rep.release.length + rep.wide > 0,
     errors,
     warnings,
     advisories,

@@ -482,6 +482,7 @@ tbody.sg-group + tbody.sg-group .sg-group-row > * { border-top: 6px solid var(--
 .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Matchup Planner's move list (2026-12-22): position, who holds it, that player's game. The tinted chip is where the player is now. */
 .lu-dests { display: flex; flex-direction: column; }
+.lu-drop { align-self: flex-start; }
 .lu-dest { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; }
 .lu-dest:last-child { border-bottom: 0; }
 button.lu-dest { cursor: pointer; }

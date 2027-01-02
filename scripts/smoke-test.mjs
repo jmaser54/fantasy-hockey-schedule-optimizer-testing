@@ -3397,6 +3397,7 @@ try {
       if (w === 1280) {
         await pg.getByRole('button', { name: 'Rosters', exact: true }).click();
         await pg.getByRole('button', { name: 'Drop', exact: true }).first().click();
+        await pg.getByRole('region', { name: /^Confirm: Drop/ }).getByRole('button', { name: 'Confirm' }).click();
         await pg.getByRole('button', { name: 'Matchup Projections', exact: true }).click();
         if (!(await pg.locator('.tl-pending').count())) fail('edited matchup inputs replaced the last results or were not flagged');
         await pg.getByRole('button', { name: 'Simulate Again' }).click();
@@ -4871,7 +4872,7 @@ try {
     await p.waitForTimeout(500);
     if (!/#roster$/.test(await p.evaluate(() => location.hash))) fail('the Lineup warning\'s My Team button did not open My Team');
     const limit = await p.evaluate(() => { const w = [...document.querySelectorAll('.roster-limit')]; return { t: w.map((x) => x.textContent), next: w.at(-1)?.nextElementSibling?.className }; });
-    if (limit.t.join('|') !== 'Roster is over the limit. Drop or move a player to IR.' || limit.next !== 'roster-list') fail(`My Team's limit warning is wrong or not directly above the players: ${JSON.stringify(limit)}`);
+    if (!/^Roster is over the limit\. Drop or move (a player|\d+ players) to IR\.$/.test(limit.t.join('|')) || limit.next !== 'roster-list') fail(`My Team's limit warning is wrong or not directly above the players: ${JSON.stringify(limit)}`);
     await p.goto(`${base}#lineup`, { waitUntil: 'load' });
     await p.waitForTimeout(1000);
     await p.locator('.roster-mismatch').getByRole('button', { name: 'League Settings' }).click();

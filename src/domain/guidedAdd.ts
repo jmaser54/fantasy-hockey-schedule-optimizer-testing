@@ -15,12 +15,14 @@ export type GuidedPick = 'drop' | 'ir';
 export type GuidedPicks = Readonly<Record<string, GuidedPick>>;
 
 /** The planner request: drops, then IR moves, then the incoming add (roster order of `picks` is by insertion; the planner treats operations on one date together). */
-export function guidedRequest(incomingId: string, picks: GuidedPicks, today: ISODate, incoming: IncomingKind = 'add'): TransactionRequest {
+export function guidedRequest(incomingId: string, picks: GuidedPicks, today: ISODate, incoming: IncomingKind = 'add', allDates = false): TransactionRequest {
+  // `allDates`: opened from a Matchup Planner Rosters tab, whose Add and Drop are team-wide. Moving to IR and activating stay dated.
+  const wide = allDates ? { allDates } : {};
   const ids = Object.keys(picks);
   const ops: PlayerOp[] = [
-    ...ids.filter((id) => picks[id] === 'drop').map((playerId) => ({ kind: 'drop' as const, playerId, date: today })),
+    ...ids.filter((id) => picks[id] === 'drop').map((playerId) => ({ kind: 'drop' as const, playerId, date: today, ...wide })),
     ...ids.filter((id) => picks[id] === 'ir').map((playerId) => ({ kind: 'toIr' as const, playerId, date: today })),
-    { kind: incoming, playerId: incomingId, date: today },
+    { kind: incoming, playerId: incomingId, date: today, ...(incoming === 'add' ? wide : {}) },
   ];
   return { type: 'apply', ops, enforceLimits: true };
 }

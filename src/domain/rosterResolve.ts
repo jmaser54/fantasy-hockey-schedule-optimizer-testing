@@ -22,7 +22,7 @@ export const irExcess = (roster: readonly RosterEntry[], league: Pick<LeagueConf
 export const overLimit = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): boolean => activeExcess(roster, league) > 0 || irExcess(roster, league) > 0;
 
 /** The two limit warnings, in the owner's exact wording (2026-12-22): the same on My Team, every Opponent Team and both Matchup Planner rosters. */
-export const OVER_ROSTER_TEXT = 'Roster is over the limit. Drop or move a player to IR.';
+export const overRosterText = (excess: number): string => `Roster is over the limit. Drop or move ${excess === 1 ? 'a player' : `${excess} players`} to IR.`;
 export const OVER_IR_TEXT = 'Too many players are on IR. Activate a player from IR.';
 
 /**
@@ -30,7 +30,7 @@ export const OVER_IR_TEXT = 'Too many players are on IR. Activate a player from 
  * saved or restored before the settings changed is judged by the settings of today, in both directions.
  */
 export const limitWarnings = (roster: readonly RosterEntry[], league: Pick<LeagueConfig, 'rosterSize' | 'irSlots'>): string[] => [
-  ...(activeExcess(roster, league) > 0 ? [OVER_ROSTER_TEXT] : []),
+  ...(activeExcess(roster, league) > 0 ? [overRosterText(activeExcess(roster, league))] : []),
   ...(irExcess(roster, league) > 0 ? [OVER_IR_TEXT] : []),
 ];
 

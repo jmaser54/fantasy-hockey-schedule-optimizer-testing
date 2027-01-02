@@ -23,7 +23,7 @@ import { PlayerSearch } from './common.tsx';
 import { CUSTOM_DAYS_DEFAULT } from '../domain/productionRate.ts';
 import type { RateChoice } from './TradeImpact.tsx';
 import { Ctx, useApp } from './context.ts';
-import { DayLineup, FillSheet, FitSummary, PeriodOverview, PlayerSheet } from './Lineup.tsx';
+import { DayLineup, FillSheet, FitSummary, PeriodOverview, PlayerSheet, type LineupDrop } from './Lineup.tsx';
 import { MatchupResults } from './MatchupResults.tsx';
 import type { LeaveGuard } from './useLeaveGuard.ts';
 import { ScenarioBar } from './MatchupScenarios.tsx';
@@ -67,7 +67,7 @@ function remember(key: string, value: string | null) {
  */
 export function MatchupView(props: MatchupProps) {
   const root = useApp();
-  const [incoming, setIncoming] = useState<{ side: TeamKey; id: string } | null>(null);
+  const [incoming, setIncoming] = useState<{ side: TeamKey; id: string; allDates: boolean } | null>(null);
   useEffect(() => {
     if (incoming) window.scrollTo(0, 0);
   }, [incoming]);
@@ -75,11 +75,11 @@ export function MatchupView(props: MatchupProps) {
     <>
       {incoming && (
         <Ctx.Provider value={teamRosterCtx(root, incoming.side)}>
-          <GuidedAdd incomingId={incoming.id} onDone={() => setIncoming(null)} onCancel={() => setIncoming(null)} />
+          <GuidedAdd incomingId={incoming.id} allDates={incoming.allDates} onDone={() => setIncoming(null)} onCancel={() => setIncoming(null)} />
         </Ctx.Provider>
       )}
       <div style={{ display: incoming ? 'none' : 'contents' }}>
-        <MatchupPlanner {...props} onFull={(side, id) => setIncoming({ side, id })} />
+        <MatchupPlanner {...props} onFull={(side, id, allDates) => setIncoming({ side, id, allDates })} />
       </div>
     </>
   );
@@ -91,7 +91,7 @@ interface MatchupProps { onGoSettings: () => void; rateChoice?: RateChoice; onRa
  * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
  * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
  */
-function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, onFull }: MatchupProps & { /** An Add to this side's full working roster: opens the guided Add for the player. */ onFull: (side: TeamKey, playerId: string) => void }) {
+function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, onFull }: MatchupProps & { /** An Add to this side's full working roster: opens the guided Add for the player. */ onFull: (side: TeamKey, playerId: string, allDates: boolean) => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
@@ -267,7 +267,7 @@ function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, on
         {side === 'me' ? (
           <>
             <Ctx.Provider value={teamRosterCtx(root, 'me')}>
-              <GuidedAddCtx.Provider value={{ start: (id) => onFull('me', id) }}><RosterView key="me" /></GuidedAddCtx.Provider>
+              <GuidedAddCtx.Provider value={{ start: (id) => onFull('me', id, true) }}><RosterView key="me" /></GuidedAddCtx.Provider>
             </Ctx.Provider>
           </>
         ) : (
@@ -277,7 +277,7 @@ function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, on
             {mode !== null && !(mode === 'existing' && !opp.source && poolSize === 0) && (
               <div ref={rosterRef} className="mp-roster-area">
                 <Ctx.Provider value={opponentRosterCtx(root)}>
-                  <GuidedAddCtx.Provider value={{ start: (id) => onFull('opponent', id) }}><RosterView key="opponent" /></GuidedAddCtx.Provider>
+                  <GuidedAddCtx.Provider value={{ start: (id) => onFull('opponent', id, true) }}><RosterView key="opponent" /></GuidedAddCtx.Provider>
                 </Ctx.Provider>
               </div>
             )}
@@ -309,7 +309,7 @@ function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, on
           </div>
         </div>
       ) : (
-        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} onFull={(id) => onFull(side, id)} />
+        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} onFull={(id) => onFull(side, id, false)} />
       )}
       {cta(null, myCount === 0 ? 'Add your players on Rosters to simulate.' : 'Set the lineups, then simulate.')}
     </div>
@@ -412,6 +412,13 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
   const pool = side === 'me' ? { roster: state.matchup.me.roster ?? [], events: state.matchup.me.events } : state.matchup.opponent;
   const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], today).map((e) => e.playerId)), [pool.roster, pool.events, today]);
   const edited = dates.some((d) => model.input.overrides[d]);
+  // Drop from a lineup day (2027-01-02): dated at the day being viewed, so earlier days keep the player and later dated changes stand.
+  const drop: LineupDrop = {
+    teamName: side === 'me' ? state.teamName || 'Your Team' : teamName,
+    request: (playerId) => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date, vacate: true }] }),
+    transact: side === 'me' ? root.transactMine : root.transactOpponent,
+    commit: root.dispatch,
+  };
   return (
     <Ctx.Provider value={ctx}>
       <section className="tl-card mp-add">
@@ -438,7 +445,7 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
         <FitSummary window={{ ...selected, dates }} owner={side === 'me' ? 'your' : `${teamName}’s`} />
         <PeriodOverview window={{ ...selected, dates }} date={date} onDate={setPicked} part="calendar" />
         <DayLineup date={date} onPlayer={(id) => setSheet({ kind: 'player', id })} onFill={(seatKey) => setSheet({ kind: 'fill', seatKey })} />
-        {sheet?.kind === 'player' && <PlayerSheet playerId={sheet.id} date={date} onClose={() => setSheet(null)} />}
+        {sheet?.kind === 'player' && <PlayerSheet playerId={sheet.id} date={date} drop={drop} onClose={() => setSheet(null)} />}
         {sheet?.kind === 'fill' && <FillSheet date={date} seatKey={sheet.seatKey} onClose={() => setSheet(null)} />}
       </div>
       {edited && (

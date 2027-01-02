@@ -24,7 +24,7 @@ export const DOUBLE_TAP_MS = 350;
 /** What the user is asked to confirm; `basis` is the roster and lineups it was asked about. `swapFor`: the player waiting to go to IR, whom an activation makes room for. */
 interface Ask { action: GuidedAction; id: string; swapFor: string | null; basis: string; updated: boolean }
 
-export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string; onDone: () => void; onCancel: () => void }) {
+export function GuidedAdd({ incomingId, allDates = false, onDone, onCancel }: { incomingId: string; /** Team-wide Add and Drop (a Matchup Planner Rosters tab). */ allDates?: boolean; onDone: () => void; onCancel: () => void }) {
   const { state, transact, dispatch, resolve, team: scope } = useApp();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -46,13 +46,13 @@ export function GuidedAdd({ incomingId, onDone, onCancel }: { incomingId: string
   const rank = (e: RosterEntry) => (e.onIr ? 2 : isGoalie(e) ? 1 : 0); // the roster list's order: skaters, goalies, IR
   const rows = [...state.roster].sort((a, b) => rank(a) - rank(b));
   const firstIr = rows.find((e) => e.onIr)?.playerId;
-  const base = transact(guidedRequest(incomingId, {}, today, kind));
+  const base = transact(guidedRequest(incomingId, {}, today, kind, allDates));
   const others = otherErrors(base);
 
   const requestOf = (a: Pick<Ask, 'action' | 'id' | 'swapFor'>) => {
     const day = easternToday();
     if (a.action === 'activate') return a.swapFor ? irSwapRequest(a.swapFor, a.id, day) : requestFor('activate', a.id, day);
-    return guidedRequest(incomingId, a.action === 'incoming' ? {} : { [a.id]: a.action }, day, kind);
+    return guidedRequest(incomingId, a.action === 'incoming' ? {} : { [a.id]: a.action }, day, kind, allDates);
   };
   /** Why the planner refuses it, in the site's words. */
   const reasonOf = (plan: TransactionPlan) => otherErrors(plan)[0] ?? (refusedOnlyForFullIr(plan) ? IR_FULL_MESSAGE : ROSTER_FULL_MESSAGE);

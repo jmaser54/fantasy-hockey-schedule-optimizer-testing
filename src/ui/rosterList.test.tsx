@@ -217,11 +217,12 @@ describe('Matchup opponent roster: the same rows, scenario-only actions', () => 
     expect(btn(row('Xavier Xu'), 'Move to IR')).toBeTruthy();
     expect(btn(row('Xavier Xu'), /positions/)).toBeTruthy();
   });
-  it('Drop, Move to IR and Activate act on the scenario pool at once and never touch My Team', () => {
+  it('Drop, Move to IR and Activate act on the scenario pool (Drop after a confirmation) and never touch My Team', () => {
     const s0 = opp();
     const box = mount(s0, opponentRosterCtx);
     fireEvent.click(btn(row('Xavier Xu'), 'Drop'));
-    expect(screen.queryByRole('region', { name: /^Confirm:/ })).toBeNull(); // no confirmation
+    fireEvent.click(btn(screen.getByRole('region', { name: 'Confirm: Drop Xavier Xu' }), 'Confirm'));
+    expect(screen.queryByText('Xavier Xu')).toBeNull();
     fireEvent.click(btn(row('Yuri Young'), 'Move to IR'));
     expect(btn(row('Yuri Young'), 'Activate')).toBeTruthy();
     fireEvent.click(btn(row('Yuri Young'), 'Activate'));

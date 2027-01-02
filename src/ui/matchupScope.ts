@@ -77,7 +77,7 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
     transact: mineSide ? root.transactMine : root.transactOpponent,
     lineupPlayers: toLineupPlayers(oppToday, playersMap),
     days: new Map(),
-    team: { side: key, rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' }, ...(stale ? { sync: syncNow() } : {}) },
+    team: { side: key, name: mineSide ? root.state.teamName || 'Your Team' : root.state.matchup.opponent.name?.trim() || 'Opponent', rosterLocked: true, entryMode: 'search', labels: { owner: mineSide ? 'your' : 'the opponent’s' }, ...(stale ? { sync: syncNow() } : {}) },
   };
 }
 

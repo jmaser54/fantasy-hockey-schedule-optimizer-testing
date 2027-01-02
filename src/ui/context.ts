@@ -28,6 +28,8 @@ export interface TeamCaps {
   /** The override to store for a date from an edited lineup (null clears it, e.g. when it equals what the day would be without a matchup lineup). Default: Games Optimizer's `overrideFor`. */
   makeOverride?: (date: ISODate, next: Record<string, string | null>) => DayOverride | null;
   /** Hides the roster-level controls inside the day editor (★ and IR): the roster is edited elsewhere. */
+  /** A Matchup Planner working roster's name in its confirmations. */
+  name?: string;
   rosterLocked?: boolean;
   /** Keeps the ★ (Preferred) toggle in the day editor even though the roster is locked: the opponent's stars are the same roster-entry flag the optimizer already reads (2026-12-10). */
   starrable?: boolean;

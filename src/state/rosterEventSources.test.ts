@@ -20,12 +20,12 @@ describe('roster event sources: UI dispatch sites', () => {
     expect(count(/type: 'addPlayers'(?! \|)/g)).toEqual({ 'Roster.tsx': 1 }); // addImported: My Team's paste / screenshot / review import, every recognized player, over the limit too since 2026-12-21 (an Opponent Team's additions are planner transactions since 2026-12-16)
   });
   it('search, custom-player and opponent search additions are roster transactions', () => {
-    expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 3, 'Matchup.tsx': 1 }); // Roster.tsx's third (2026-12-21): an Opponent Team import, one planner transaction without the hard limit
+    expect(count(/kind: 'add'/g)).toEqual({ 'Roster.tsx': 2, 'Matchup.tsx': 1 }); // Roster.tsx: `addRequest` (search and custom player; team-wide on a Matchup Planner roster) and an Opponent Team import, one planner transaction without the hard limit
     // ActionConfirm.tsx (Batch 2, shared by the Player Card and the My Team list in Batch B): a My Team action, planned by the shared planner and committed only from its Confirm. GuidedAdd.tsx (Batch 3): the guided full-roster Add, one combined planner transaction committed only from its final Confirm. Roster.tsx's fourth (2026-12-16): the full-IR swap, one planner transaction (activate + Move to IR) committed when the user picks the player on IR.
-    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 5, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 1, 'GuidedAdd.tsx': 1 });
+    expect(count(/type: 'rosterTransaction'/g)).toEqual({ 'Roster.tsx': 5, 'Matchup.tsx': 1, 'ActionConfirm.tsx': 2, 'Lineup.tsx': 1, 'GuidedAdd.tsx': 1 }); // ActionConfirm.tsx's second and Lineup.tsx's are the Lineups Drop's `commit` types
   });
   it('legacy membership actions are dispatched only from the documented sites', () => {
-    expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 2 }); // the opponent's scenario Drop and the Missing-from-Player-Data ✕ (My Team's Drop is a confirmed planner transaction)
+    expect(count(/type: 'removePlayer'/g)).toEqual({ 'Roster.tsx': 1 }); // the Missing-from-Player-Data ✕ (every Drop is a confirmed planner transaction)
     expect(count(/type: 'applyIrChange'/g)).toEqual({ 'Lineup.tsx': 1 }); // routed to an IR move
     expect(count(/type: 'scenarioApply'/g)).toEqual({ 'Trades.tsx': 1 }); // routed to one multi-operation transaction
     expect(count(/type: 'clearRoster'/g)).toEqual({ 'Roster.tsx': 1 }); // a deliberate full reset; keeps history on a save with a timeline

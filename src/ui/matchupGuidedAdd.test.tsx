@@ -117,7 +117,7 @@ describe.each(ENTRIES)('a full roster: $entry', ({ side, add }) => {
     expect(screen.getByRole('alertdialog').textContent).toMatch(/^Roster not changed/);
   });
 
-  it('a cancelled Add is forgotten: a later ordinary Drop drops only that player, at once, and a later Add names its own player', () => {
+  it('a cancelled Add is forgotten: a later ordinary Drop (confirmed) drops only that player, and a later Add names its own player', () => {
     const box = mount();
     const before = ids(box.state, side);
     add();
@@ -125,7 +125,8 @@ describe.each(ENTRIES)('a full roster: $entry', ({ side, add }) => {
     expect(screen.queryByText(FULL)).toBeNull();
     show(side, 'Rosters');
     fireEvent.click(within(row(outName)).getByRole('button', { name: 'Drop' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(ids(box.state, side)).toEqual(before); // nothing changes before Confirm
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(ids(box.state, side)).toEqual(before.filter((id) => id !== outId));
     rosterAdd('Dmitri Dale'); // room now: added directly
     expect(ids(box.state, side)).toContain('d');

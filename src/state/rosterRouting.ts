@@ -35,7 +35,7 @@ export function routeRosterAction(state: AppState, action: Action, env: RouteEnv
     const plan = planFor(state, side, env, { type: 'apply', ops: [op], enforceLimits });
     return plan.valid ? [tx(plan)] : [];
   };
-  if (action.type === 'removePlayer') return one({ kind: 'drop', playerId: action.id, date: action.date ?? env.today });
+  if (action.type === 'removePlayer') return one({ kind: 'drop', playerId: action.id, date: action.date ?? env.today, ...(side === 'me' ? {} : { allDates: true }) }); // a Matchup Planner roster's Remove is team-wide (2027-01-02)
   if (action.type === 'updateEntry' && action.patch.onIr !== undefined) {
     const entry = inputs.book.find((e) => e.playerId === action.id);
     const date = action.date ?? env.today;

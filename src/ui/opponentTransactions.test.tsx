@@ -58,8 +58,10 @@ describe('the opponent’s transactions', () => {
     expect(c.state.roster.map((e) => e.playerId)).toEqual(['x']); // y is dropped today: not on the roster the entry shows
     c.dispatch({ type: 'removePlayer', id: 'x' });
     expect(r2.dispatched.at(-1)).toMatchObject({ type: 'rosterTransaction' });
-    expect(r2.box.state.matchup.opponent.roster).toHaveLength(2); // dated, never deleted
-    expect(r2.box.state.matchup.opponent.txLog!.txs).toHaveLength(2);
+    // The Rosters tab's Remove is team-wide (2027-01-02): x leaves every date; y's dated Drop and its record are untouched.
+    expect(r2.box.state.matchup.opponent.roster.map((e) => e.playerId)).toEqual(['y']);
+    expect(r2.box.state.matchup.opponent.events!.every((e) => e.playerId === 'y')).toBe(true);
+    expect(r2.box.state.matchup.opponent.txLog!.txs).toHaveLength(1);
   });
   it('the opponent’s membership by date follows its own events and nothing else', () => {
     const r = root((s) => reducer(s, { type: 'rosterTransaction', plan: planFor(s, 'opponent', env, { type: 'apply', ops: [{ kind: 'drop', playerId: 'x', date: today }] }), today }));

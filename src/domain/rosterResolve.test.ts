@@ -18,7 +18,7 @@ describe('rosterResolve', () => {
     const IR = 'Too many players are on IR. Activate a player from IR.';
     expect(limitWarnings(e(22, 2), league)).toEqual([]);
     expect(limitWarnings(e(23, 2), league)).toEqual([OVER]);
-    expect(limitWarnings(e(30, 2), league)).toEqual([OVER]);
+    expect(limitWarnings(e(30, 2), league)).toEqual(['Roster is over the limit. Drop or move 8 players to IR.']);
     expect(limitWarnings(e(22, 3), league)).toEqual([IR]);
     expect(limitWarnings(e(23, 3), league)).toEqual([OVER, IR]);
     // IR players are never part of the roster count, and an open IR slot never makes room: 20 + 4 is only over on IR.

@@ -25,6 +25,10 @@ import { opponent } from '../domain/schedule.ts';
 import type { Game, ISODate } from '../domain/types.ts';
 import { lineupGroupTotals } from '../domain/capacity.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { ActionConfirm } from './ActionConfirm.tsx';
+import { LOOK } from './CardActions.tsx';
+import type { Action } from '../state/appState.ts';
+import type { TransactionPlan, TransactionRequest } from '../domain/rosterTransactions.ts';
 import { useApp, type Window } from './context.ts';
 import { PosBadges, PreferredToggle, RosterMismatchNotice } from './common.tsx';
 import { validateRoster } from '../domain/roster.ts';
@@ -598,13 +602,22 @@ type IrStep = { kind: 'confirm' | 'done'; plan: IrPlan; toIr: boolean };
  * assignment, replacement and position options for that date, without the ★ and IR rows (★ is on the
  * grid row; IR belongs to the Lineup view), plus a way to open that day in the Lineup view.
  */
-export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void }) {
+/** The Matchup Planner's date-specific Drop: whose roster it is, and how to plan and commit it. Absent (Games Optimizer, the Teams pages): the sheet offers no Drop. */
+export interface LineupDrop {
+  teamName: string;
+  request: (playerId: string) => TransactionRequest;
+  transact: (request: TransactionRequest) => TransactionPlan;
+  commit: (action: Extract<Action, { type: 'rosterTransaction' }>) => void;
+}
+
+export function PlayerSheet({ playerId, date, onClose, onOpenInLineup, drop }: { playerId: string; date: ISODate; onClose: () => void; onOpenInLineup?: () => void; drop?: LineupDrop }) {
   const { state, days, dispatch, selected, data, teams, team, resolve } = useApp();
   const roster = useRosterOn(date);
   const seats = useSeats();
   const save = useSaveDay();
   const [pending, setPending] = useState<Pending | null>(null);
   const [irStep, setIrStep] = useState<IrStep | null>(null);
+  const [dropPlan, setDropPlan] = useState<TransactionPlan | null>(null);
   const swap = useIrSwap();
   const day = days.get(date)!;
   const byId = new Map(roster.map((x) => [x.id, x]));
@@ -658,6 +671,25 @@ export function PlayerSheet({ playerId, date, onClose, onOpenInLineup }: { playe
           })}
         </div>
         {!p.onIr && !seats.some((s) => canPlaySeat(p, s)) && <p className="small muted">No lineup slot in your league accepts {p.positions.join('/')}.</p>}
+        {drop &&
+          (dropPlan ? (
+            <ActionConfirm
+              action="drop"
+              playerId={playerId}
+              name={p.name}
+              teamName={drop.teamName}
+              plan={dropPlan}
+              note={`Effective ${when}. Earlier days keep this player.`}
+              request={() => drop.request(playerId)}
+              via={drop}
+              onCancel={() => setDropPlan(null)}
+              onDone={onClose}
+            />
+          ) : (
+            <button type="button" className={`${LOOK.drop.cls} lu-drop`} onClick={() => setDropPlan(drop.transact(drop.request(playerId)))}>
+              Drop
+            </button>
+          ))}
       </div>
     );
   } else if (pending) {

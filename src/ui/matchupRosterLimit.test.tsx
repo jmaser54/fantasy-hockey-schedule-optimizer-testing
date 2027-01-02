@@ -32,6 +32,7 @@ const STATUS: Record<string, string> = { s3: 'OUT', s9: 'INJURY_RESERVE', s5: 'D
 const league = (rosterSize: number, irSlots: number) => ({ ...harnessLeague, rosterSize, irSlots });
 /** The one exact warning (owner wording 2026-12-22): the same for one or several players over. */
 const OVER = 'Roster is over the limit. Drop or move a player to IR.';
+const OVER2 = 'Roster is over the limit. Drop or move 2 players to IR.';
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as never;
@@ -69,7 +70,11 @@ const importPaste = (text: string) => {
   fireEvent.click(screen.getAllByRole('button', { name: 'Add Players' }).at(-1)!);
 };
 /** The matchup working roster shown (the planner has no confirmation step on its rows). */
-const rowAct = (n: number, label: 'Drop' | 'Move to IR') => fireEvent.click(within(row(n)).getByRole('button', { name: label }));
+const rowAct = (n: number, label: 'Drop' | 'Move to IR') => {
+  fireEvent.click(within(row(n)).getByRole('button', { name: label }));
+  const ok = screen.queryByRole('button', { name: 'Confirm' }); // a Drop asks first (2027-01-02)
+  if (ok) fireEvent.click(ok);
+};
 const opp = (box: HarnessBox) => box.state.matchup.opponent;
 const oppIds = (box: HarnessBox) => opp(box).roster.map((e) => `${e.playerId}${e.onIr ? '*' : ''}`);
 const warning = (t: string) => screen.queryByText(t);
@@ -90,7 +95,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     expect(rows()).toHaveLength(24);
     expect(new Set(rows().map((r) => r.className)).size).toBe(1);
     expect(screen.queryByText('NEW')).toBeNull();
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     expect(opp(box).resolveImport).toBe(true);
     expect(oppIds(box)).toEqual(ids(1, 24));
@@ -108,7 +113,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     expect(screen.queryByLabelText(/^Lineup for/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Collapse|Close/ })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Paste Roster' })).toBeTruthy(); // the import tools stay open
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(box.state.matchup.sim).toBeUndefined();
   });
 
@@ -118,7 +123,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     expect(saved.matchup.opponent.resolveImport).toBe(true);
     const { box } = reload(first.box);
     expect(rows()).toHaveLength(24);
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(opp(box).resolveImport).toBe(true);
     expect(disabled('Lineups')).toBe(true);
     expect(disabled('Set Lineups')).toBe(true);
@@ -167,7 +172,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     const { box } = opponentOver();
     // s3 and s9 are Out / NHL IR yet still count as active players until moved.
     expect(oppIds(box).filter((x) => !x.endsWith('*'))).toHaveLength(24);
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     rowAct(3, 'Move to IR');
     expect(oppIds(box).filter((x) => !x.endsWith('*'))).toHaveLength(23);
   });
@@ -177,7 +182,7 @@ describe('Matchup Planner opponent (Rosters > Add New Opponent): 22 + 2 imported
     click('Add New Opponent');
     importPaste(paste(1, 22));
     importPaste(paste(23, 24));
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Move to IR' })).toBeNull();
     rowAct(1, 'Drop');
     expect(warning(OVER)).toBeTruthy();
@@ -237,7 +242,7 @@ describe('Matchup Planner My Team working roster', () => {
     expect(rows()).toHaveLength(22);
     importPaste(paste(23, 24));
     expect(rows()).toHaveLength(24);
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(box.state.matchup.me.resolveImport).toBe(true);
     expect(box.state.matchup.opponent.resolveImport).toBeUndefined();
     expect(disabled('Lineups')).toBe(true);
@@ -245,7 +250,7 @@ describe('Matchup Planner My Team working roster', () => {
     expect(disabled(/^Opponent$/)).toBe(true);
     const again = reload(box);
     expect(rows()).toHaveLength(24);
-    expect(warning(OVER)).toBeTruthy();
+    expect(warning(OVER2)).toBeTruthy();
     expect(disabled('Lineups')).toBe(true);
     rowAct(3, 'Move to IR');
     expect(warning(OVER)).toBeTruthy();

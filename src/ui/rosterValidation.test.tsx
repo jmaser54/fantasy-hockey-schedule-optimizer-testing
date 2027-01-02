@@ -21,6 +21,7 @@ vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSo
 vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
 
 const OVER = 'Roster is over the limit. Drop or move a player to IR.';
+const overBy = (n: number) => `Roster is over the limit. Drop or move ${n} players to IR.`;
 const IR = 'Too many players are on IR. Activate a player from IR.';
 const squad = (prefix: string, base: number): Player[] => Array.from({ length: 8 }, (_, i) => ({ id: `${prefix}${i + 1}`, name: `${prefix.toUpperCase()} Player${'ABCDEFGH'[i]}`, team: 'BBB', positions: ['C'], eligibilitySource: 'nhl', nhlId: base + i }));
 const EXTRA = [...squad('m', 100), ...squad('o', 200), ...squad('q', 300)];
@@ -132,7 +133,7 @@ describe('the warnings follow the current League Settings, the same on every tea
     settings(box, 3, 1);
     expect(warnings()).toEqual([]);
     pick('alpha');
-    expect(warnings()).toEqual([OVER]);
+    expect(warnings()).toEqual([overBy(2)]);
     pick('beta'); // not locked in: every team stays reachable and editable
     expect(warnings()).toEqual([OVER]);
     settings(box, 4, 1);
@@ -223,7 +224,7 @@ describe('nothing is corrected for the user', () => {
     settings(box, 2, 0);
     for (const id of ['me', 'alpha', 'beta']) {
       pick(id);
-      expect(warnings()).toEqual(id === 'beta' ? [OVER] : [OVER, IR]);
+      expect(warnings()).toEqual(id === 'beta' ? [overBy(4)] : [overBy(3), IR]);
     }
     const after = box.state;
     cleanup();
@@ -236,7 +237,7 @@ describe('nothing is corrected for the user', () => {
 
   it('IR placement and health status stay separate: only Out and IR players are offered Move to IR, over the limit or not', () => {
     const box = teams(world(limits(3, 1), entries('m', 5)));
-    expect(warnings()).toEqual([OVER]);
+    expect(warnings()).toEqual([overBy(2)]);
     const offered = [...document.querySelectorAll('.rrow')].filter((r) => r.querySelector('.r-act-ir')).map((r) => r.textContent!.match(/M Player[A-H]/)![0]);
     expect(offered.sort()).toEqual(['M PlayerA', 'M PlayerB']); // not the Day-to-day, Suspended (M PlayerC) or healthy player
     // A healthy player already on IR stays there, is counted against the slots, and keeps his status.
