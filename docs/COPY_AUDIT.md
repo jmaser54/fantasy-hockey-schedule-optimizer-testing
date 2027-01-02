@@ -133,7 +133,7 @@ File: `src/ui/Lineup.tsx`. Smoke-test blast radius: the headline regex `of \d+ s
 | LN-03 | `Team Schedule` / `Set Lineup` (group aria-label `View: Team Schedule or Set Lineup`) | View switcher, Lineup.tsx:120-125 | E | Keep | Asserted by smoke-test. Terminology: the sibling tab is `Schedules`, the other area `Teams`; see cross-site patterns. |
 | LN-04 | `{n} of {m}` + ` scheduled games fit your lineup` | Page heading (h2), Lineup.tsx:268-271 | E | Keep | **Asserted by smoke-test (lines 824, 843)**; also `aria-label` text on tiles. Slightly redundant "scheduled" but protected. |
 | LN-05 | `Skaters {a}/{b} · Goalies {c}/{d}` | Under heading, Lineup.tsx:275 | E | Keep | |
-| LN-06 | `{n} day has changes that no longer apply` / `{n} days have changes that no longer apply` | Warning badge/button, Lineup.tsx:283 | E | Keep | Clickable; takes the user to the first affected day (not stated). |
+| LN-06 | `Part of your saved lineup can’t be used on {n} day(s): {dates}` | Warning badge/button, Lineup.tsx:283 | E | Keep | Clickable; takes the user to the first affected day (not stated). |
 | LN-07 | `Reset {period name} to Optimal` | Button in your-changes bar, Lineup.tsx:292 | U | Keep | |
 | LN-08 | `confirm('Revert lineup changes?')` | Browser confirm after LN-07, Lineup.tsx:289 | E | Rewrite | Says "Revert" while the button says "Reset … to Optimal", and does not say how many days. Proposal: `Reset {n} changed day(s) in {period} to the optimal lineup? Your saved changes for those days will be lost.` |
 | LN-09 | `{Mon} {Mon d}: {n} of {m} games fit your lineup` / `no games` + `, {n} open spot(s)` / `, no room for {n} game(s)` + `, your changes` | Calendar tile aria-label AND native title, Lineup.tsx:302-304 | U | Keep | `title` duplicates the aria-label (a hover tooltip repeating the day-tile digits). |
@@ -145,7 +145,7 @@ File: `src/ui/Lineup.tsx`. Smoke-test blast radius: the headline regex `of \d+ s
 |---|---|---|---|---|---|
 | LN-11 | `Lineup for {Mon} {Mon d}` + ` · {n} of {m} games fit` | Daily panel heading, Lineup.tsx:409-412 | E | Keep | Same fact as the period headline but per day; fine. |
 | LN-12 | Badge `Your Changes` / `Optimized` | Daily head, Lineup.tsx:415 | E | Keep | Matchup Planner overrides via `team.labels`. |
-| LN-13 | `Some of your changes for this day no longer apply and are being ignored: {issues}` | Notice, Lineup.tsx:418 | E | Keep | |
+| LN-13 | `Some of your saved choices for this day can’t be used: {issues} The app is ignoring them and has not deleted your saved lineup. To clear this message, choose {reset}.` | Notice, Lineup.tsx:418 | E | Keep | |
 | LN-14 | `This day keeps your saved lineup; starring or unstarring players won’t change it. Choose Reset Day to Optimal to follow current stars.` | Under the badge when the day is manual, Lineup.tsx:421 | U | Rewrite | Long; and "starring/stars" vs the tooltip word "Preferred" (CM-06). Proposal: `This day keeps your saved lineup, so starring players won’t change it. Reset Day to Optimal to follow your stars again.` |
 | LN-15 | `Reset Day to Optimal` | Button, Lineup.tsx:423 | E | Keep | |
 | LN-16 | `Open spots` (h3) · `{name} {matchup}` · ` · fits at {seat}` · button `Add` (aria `Add {name} at {seat}`) | Open spots list, Lineup.tsx:429-441 | E | Keep | |

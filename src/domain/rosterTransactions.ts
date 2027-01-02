@@ -18,12 +18,14 @@
  */
 import { eachDate, addDays, formatShort } from './dates.ts';
 import { HEALTHY, injuryKeysOf, isIrEligibleStatus, overrideOf } from './injury.ts';
+import { repairVacancies } from './matchupLineup.ts';
 import { maxBipartiteMatching } from './matching.ts';
 import { canPlaySeat, expandSeats, freezeOverride, isEmptyOverride, optimizeDay, priorityOrder, type DayOverride, type LineupPlayer, type Seat } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
 import { entriesOn, statusOn, type RosterEvent, type RosterStatus } from './rosterTimeline.ts';
 import { playerGameOn, type ScheduleIndex } from './schedule.ts';
 import type { ISODate, LineupSlot, Player, RosterEntry } from './types.ts';
+import type { VacatedSeat } from '../state/matchupState.ts';
 import { TX_KINDS, emptyTxLog, type GeneratedSeat, type OpRecord, type ReviewItem, type TxKind, type TxLog } from './txLog.ts';
 
 /** 'mine': the user's hypothetical working roster inside the Matchup Planner (`matchup.me.roster`), a scenario pool like the opponent's. 'team': a persistent Opponent Team's plain roster (`teamRoster.ts`); such a plan is never committed by the `rosterTransaction` action. */
@@ -39,8 +41,8 @@ export interface PlayerOp {
    * logged operations are removed with it (other players' are untouched). `date` is only the day it was made: the status check and the first date the limits are checked on.
    */
   allDates?: boolean;
-  /** Date-specific Drop from the Lineups tab: the seat the player held on `date` stays empty, also on a day whose lineup is automatic (it is saved as the lineup it had, without them). */
-  vacate?: boolean;
+  /** A Lineups tab Add or Drop: the lineup shown on `date` is kept as it was (also one that is automatic or inherited). A dropped player's seat stays empty and an added player takes none. */
+  holdDay?: boolean;
 }
 
 export type TransactionRequest =
@@ -55,6 +57,9 @@ export interface PlanInputs {
   events: readonly RosterEvent[];
   /** The team's exact lineups: `manual` for the user, `matchup.opponent.overrides` for the opponent. */
   lineups: Readonly<Record<ISODate, DayOverride>>;
+  /** Matchup Planner My Team: the Games Optimizer lineups, in force on a date without a matchup lineup, and the vacancy records their repair uses. */
+  inherited?: Readonly<Record<ISODate, DayOverride>>;
+  vacated?: readonly VacatedSeat[];
   log: TxLog;
   limits: { roster: number; ir: number };
   today: ISODate;
@@ -170,14 +175,14 @@ function hash(s: string): string {
 }
 
 /** What a plan depends on in the saved state: the book, the events, the lineups, the log, the limits and today. */
-export const basisOf = (i: PlanInputs): string => hash(JSON.stringify([i.side, i.book, i.events, i.lineups, i.log, i.limits, i.today]));
+export const basisOf = (i: PlanInputs): string => hash(JSON.stringify([i.side, i.book, i.events, i.lineups, i.log, i.limits, i.today, i.inherited, i.vacated]));
 
 // ---------------------------------------------------------------------------
 // Events (needs no schedule data: the reducer replays this part itself)
 
 interface OpWork {
-  /** The request's `vacate`. */
-  vacate?: boolean;
+  /** The request's `holdDay`. */
+  holdDay?: boolean;
   op: OpRecord;
   before: RosterEvent[];
   after: RosterEvent[];
@@ -301,7 +306,7 @@ export function replayRequest(inputs: Pick<PlanInputs, 'book' | 'events' | 'log'
       const idx = events.length - 1;
       const rec: OpRecord = { opId, kind: p.kind, playerId: p.playerId, date: p.date, eventIds: [ev.id!], span: spanOfIndex(events, idx), generated: [], ...(created ? { createdEntry: true as const } : {}), frozen: [] };
       ops.push(rec);
-      apply.push({ op: rec, before, after: events, book, ...(p.vacate ? { vacate: true } : {}) });
+      apply.push({ op: rec, before, after: events, book, ...(p.holdDay ? { holdDay: true } : {}) });
     });
     if (errors.length) return out({ errors });
     // Earlier operations' spans end where a later operation of the same transaction starts: recompute on the final events.
@@ -453,6 +458,35 @@ function setSeat(w: Work, date: ISODate, seat: string, id: string | null): void 
   w.lineups[date] = { ...o, lineup: { ...o.lineup!, [seat]: id } };
 }
 
+/**
+ * A past day, and the date of a Lineups Add or Drop, keep the lineup they showed: a matchup lineup, else the inherited Games Optimizer lineup, else the automatic one. It is saved as an exact
+ * lineup only when the operation would otherwise change who sits where, so neither a drop nor an add rewrites it. An added player takes no seat.
+ */
+function keepShownLineup(w: Work, inputs: PlanInputs, env: PlanEnv, seats: readonly Seat[], work: OpWork, date: ISODate, adding: boolean): void {
+  const { op, before, after, book } = work;
+  const own = w.lineups[date];
+  if (own?.lineup) {
+    // A seat can still name a player removed team-wide; a Lineups Add does not put them back in it.
+    if (work.holdDay && adding) for (const s of seats) if (own.lineup[s.key] === op.playerId) setSeat(w, date, s.key, null);
+    return;
+  }
+  const inherited = own ? undefined : inputs.inherited?.[date];
+  const shown = (members: readonly LineupPlayer[]): DayOverride | undefined => {
+    if (inherited?.lineup) {
+      const { lineup } = repairVacancies(date, inherited.lineup, members, seats, inputs.vacated);
+      return { ...inherited, start: Object.values(lineup).filter((x): x is string => !!x), lineup };
+    }
+    const chosen = own ?? inherited;
+    return chosen && !isEmptyOverride(chosen) ? chosen : undefined;
+  };
+  const was = lineupPlayers(op.createdEntry ? book.filter((e) => e.playerId !== op.playerId) : book, before, date, env);
+  const will = lineupPlayers(book, after, date, env);
+  if (sig(optimizeDay(date, was, seats, env.schedule, shown(was))) === sig(optimizeDay(date, will, seats, env.schedule, shown(will)))) return;
+  w.lineups[date] = freezeOverride(date, was, seats, env.schedule, shown(was) ?? { start: [], sit: [] });
+  op.frozen.push(date);
+  w.changes.push({ date, seat: '', kind: 'freeze', opId: op.opId, note: 'Saved the lineup this day had so the correction does not rewrite it.' });
+}
+
 /** The lineup effects of one operation, onto the working lineups. */
 function applyOp(w: Work, inputs: PlanInputs, env: PlanEnv, seats: readonly Seat[], work: OpWork, final: { events: readonly RosterEvent[]; book: readonly RosterEntry[] }, lastDate: ISODate | undefined): void {
   const { op, before, after, book } = work;
@@ -462,22 +496,13 @@ function applyOp(w: Work, inputs: PlanInputs, env: PlanEnv, seats: readonly Seat
   const stop = end < lastDate ? end : lastDate;
   if (op.span.from > stop) return;
   for (const date of eachDate(op.span.from, stop)) {
-    const was = statusOn(before, entry, op.playerId, date);
+    // A player this operation puts on the roster was not on it before (without events, their new book entry would read as rostered on every date).
+    const was = op.createdEntry ? 'out' : statusOn(before, entry, op.playerId, date);
     const now = statusOn(after, entry, op.playerId, date);
     if (was === now) continue;
     const past = date < inputs.today;
-    const hold = !!work.vacate && date === op.date;
-    // A past automatic (or start/sit) day is saved as the exact lineup it had, so neither a drop nor an add rewrites it.
-    if ((past || hold) && !w.lineups[date]?.lineup) {
-      const base: DayOverride = w.lineups[date] ?? { start: [], sit: [] };
-      const oldDay = optimizeDay(date, lineupPlayers(book, before, date, env), seats, env.schedule, isEmptyOverride(base) ? undefined : base);
-      const newDay = optimizeDay(date, lineupPlayers(book, after, date, env), seats, env.schedule, isEmptyOverride(base) ? undefined : base);
-      if (sig(oldDay) !== sig(newDay)) {
-        w.lineups[date] = freezeOverride(date, lineupPlayers(book, before, date, env), seats, env.schedule, base);
-        op.frozen.push(date);
-        w.changes.push({ date, seat: '', kind: 'freeze', opId: op.opId, note: 'Saved the lineup this day had so the correction does not rewrite it.' });
-      }
-    }
+    const holds = !!work.holdDay && date === op.date;
+    if (past || holds) keepShownLineup(w, inputs, env, seats, work, date, now === 'active');
     const lineup = seatsOfLineup(w.lineups[date]);
     if (!lineup || now === 'active') continue;
     const held = seats.filter((s) => lineup[s.key] === op.playerId).map((s) => s.key);

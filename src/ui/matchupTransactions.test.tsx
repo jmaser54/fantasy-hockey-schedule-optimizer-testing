@@ -248,7 +248,7 @@ describe.each(SIDES)('%s: Rosters Add and Drop (every date of the matchup)', (si
     for (const d of [D1, D2]) expect(members(box.state, side, d)).toEqual(['b', 'c', 'd', 'gk']);
   });
 
-  it('a full roster: the guided Drop-and-Add from Lineups stays dated today', () => {
+  it('a full roster: the guided Drop-and-Add from Lineups is dated on the day being viewed (today by default)', () => {
     today(D2);
     const box = mount(world(4));
     lineupsAdd(side, 'd');
@@ -287,5 +287,161 @@ describe('persistence and saved scenarios', () => {
     const wide = reducer(dated, { type: 'matchupScenarioOpen', id: 's2' });
     expect(members(wide, 'opponent', D1)).toEqual(['a', 'c', 'gk']);
     expect(members(wide, 'opponent', D2)).toEqual(['c', 'gk']);
+  });
+});
+
+/** A Lineups day with no sheet open. */
+const showDay = (side: Side, date: string) => {
+  tab(side, 'Lineups');
+  const n = Number(date.slice(-2));
+  fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.lu button')].find((b) => new RegExp(`Mar\\s*${n}(?!\\d)`).test(`${b.getAttribute('aria-label') ?? ''} ${b.textContent}`))!);
+};
+const addOn = (side: Side, date: string, id: string) => {
+  showDay(side, date);
+  type('Find a player to add…', NAME[id]!);
+};
+/** My Team's saved Games Optimizer lineup on both days, deliberately not the automatic one: Carl and Bruno start in that order, Aaron sits. */
+const CUSTOM = { 'C#0': 'c', 'C#1': 'b', 'G#0': 'gk' };
+const inheritedWorld = (size = 6, ids: string[] = POOL): AppState => {
+  let s: AppState = { ...initialState(), teamName: 'Ice Hawks', league: { ...league, rosterSize: size, irSlots: 1 } };
+  s = reducer(s, { type: 'addPlayers', source: 'import', ids });
+  for (const date of [D1, D2]) s = reducer(s, { type: 'setManual', date, override: { start: Object.values(CUSTOM), sit: [], lineup: { ...CUSTOM } } });
+  s = reducer(s, { type: 'matchupCopyMyTeam' });
+  return { ...s, matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, name: 'Rivals', roster: POOL.map(entry) } } };
+};
+const lineupOn = (s: AppState, date: string) => day(s, 'me', date).lineup;
+
+describe('a Lineups Drop keeps an inherited Games Optimizer lineup (2027-01-02 defect)', () => {
+  it('the fixture is a genuinely inherited custom lineup, different from the automatic one', () => {
+    const s = inheritedWorld();
+    expect(s.matchup.me.overrides).toEqual({});
+    expect(lineupOn(s, D1)).toEqual(CUSTOM);
+    const automatic = day({ ...s, manual: {} }, 'me', D1).lineup;
+    expect(automatic).not.toEqual(CUSTOM);
+  });
+
+  it.each([
+    ['today', D1, D1],
+    ['a past day', D2, D1],
+    ['a future day', D1, D2],
+  ])('dropping a starter on %s empties only that seat, and Games Optimizer keeps its lineup', (_, now, date) => {
+    today(now);
+    const s = inheritedWorld();
+    const box = mount(s);
+    lineupsDrop('me', date, 'b');
+    expect(lineupOn(box.state, date)).toEqual({ ...CUSTOM, 'C#1': null });
+    if (date === D2) expect(lineupOn(box.state, D1)).toEqual(CUSTOM); // the earlier day
+    else expect(lineupOn(box.state, D2)).toEqual({ ...CUSTOM, 'C#1': null }); // the later inherited day keeps the other choices too
+    expect(box.state.manual).toEqual(s.manual); // so Games Optimizer can show no new warning
+  });
+
+  it('dropping a benched player changes nobody', () => {
+    const box = mount(inheritedWorld());
+    lineupsDrop('me', D1, 'a');
+    expect(lineupOn(box.state, D1)).toEqual(CUSTOM);
+    expect(box.state.matchup.me.overrides).toEqual({});
+  });
+
+  it('later automatic days are still optimized', () => {
+    const s = inheritedWorld();
+    const { [D2]: _gone, ...manual } = s.manual;
+    const box = mount({ ...s, manual });
+    lineupsDrop('me', D1, 'b');
+    expect(lineupOn(box.state, D1)).toEqual({ ...CUSTOM, 'C#1': null });
+    expect(box.state.matchup.me.overrides[D2]).toBeUndefined();
+    expect(Object.values(lineupOn(box.state, D2)).sort()).toEqual(['a', 'c', 'gk']); // Aaron, benched by the custom lineup, is picked up by the optimizer
+  });
+
+  it('a guided Drop-and-Add on another day keeps the other choices and leaves both days’ seats as asked', () => {
+    const box = mount(inheritedWorld(4));
+    addOn('me', D2, 'd');
+    fireEvent.click(within(screen.getByText('Bruno Baker', { selector: '.guided-name' }).closest('li') as HTMLElement).getByRole('button', { name: 'Drop' }));
+    settle();
+    answer('Confirm');
+    expect(lineupOn(box.state, D1)).toEqual(CUSTOM);
+    expect(lineupOn(box.state, D2)).toEqual({ ...CUSTOM, 'C#1': null });
+  });
+});
+
+describe.each(SIDES)('%s: Lineups Add is dated on the day being viewed', (side) => {
+  /** Bruno and the goalie only: one C seat is free, so an optimizer would seat a new C. */
+  const thin = (): AppState => {
+    const s = world();
+    const roster = ['b', 'gk'].map(entry);
+    return side === 'me' ? { ...s, matchup: { ...s.matchup, me: { ...s.matchup.me, roster } } } : { ...s, matchup: { ...s.matchup, opponent: { ...s.matchup.opponent, roster } } };
+  };
+
+  it.each([
+    ['today', D1, D1],
+    ['a past day', D2, D1],
+    ['a future day', D1, D2],
+  ])('added on %s: on the roster from that day, not before, and given no seat that day', (_, now, date) => {
+    today(now);
+    const s = thin();
+    const box = mount(s);
+    const before: Record<string, ReturnType<typeof day>> = { [D1]: day(box.state, side, D1), [D2]: day(box.state, side, D2) };
+    addOn(side, date, 'd');
+    expect(members(box.state, side, date)).toEqual(['b', 'd', 'gk']);
+    expect(day(box.state, side, date).lineup).toEqual(before[date]!.lineup);
+    if (date === D2) expect(day(box.state, side, D1)).toEqual(before[D1]);
+    else if (now === D1) {
+      expect(members(box.state, side, D2)).toContain('d');
+      expect(Object.values(day(box.state, side, D2).lineup)).toContain('d'); // a later automatic day is optimized as usual
+    } else expect(members(box.state, side, D2)).toContain('d');
+    const again = deserialize(serialize(box.state)).state;
+    expect(day(again, side, date)).toEqual(day(box.state, side, date));
+    expect(pool(again, other(side))).toEqual(pool(box.state, other(side)));
+  });
+
+  it('a later scheduled Drop stands', () => {
+    const box = mount(thin());
+    addOn(side, D1, 'd');
+    lineupsDrop(side, D2, 'd');
+    lineupsDrop(side, D1, 'd');
+    addOn(side, D1, 'd');
+    expect(members(box.state, side, D1)).toContain('d');
+    expect(members(box.state, side, D2)).not.toContain('d');
+  });
+
+  it('after a team-wide Drop, a dated Add does not put the player back into a lineup seat', () => {
+    const box = mount(world());
+    showDay(side, D1);
+    const seat = { date: D2, player: 'a' };
+    const s0 = reducer(box.state, { type: 'matchupOpponentRoster', team: side === 'me' ? 'me' : undefined, action: { type: 'addPlayers', source: 'import', ids: [] } });
+    cleanup();
+    const lineup = { 'C#0': seat.player, 'C#1': 'b', 'G#0': 'gk' };
+    const override = { start: Object.values(lineup), sit: [], lineup };
+    const seeded: AppState = side === 'me' ? { ...s0, matchup: { ...s0.matchup, me: { ...s0.matchup.me, overrides: { [D2]: override } } } } : { ...s0, matchup: { ...s0.matchup, opponent: { ...s0.matchup.opponent, overrides: { [D2]: override } } } };
+    const second = mount(seeded);
+    rostersDrop(side, 'a');
+    addOn(side, D2, 'a');
+    expect(members(second.state, side, D2)).toContain('a');
+    expect(day(second.state, side, D2).lineup).toEqual({ ...lineup, 'C#0': null });
+  });
+
+  it.each([
+    ['a past day', D2, D1],
+    ['a future day', D1, D2],
+  ])('the guided Drop-and-Add on %s is one dated transaction; Cancel and dismiss change nothing', (_, now, date) => {
+    today(now);
+    const box = mount(world(4));
+    addOn(side, date, 'd');
+    const before = box.state.matchup;
+    const drop = () => {
+      fireEvent.click(within(screen.getByText('Aaron Able', { selector: '.guided-name' }).closest('li') as HTMLElement).getByRole('button', { name: 'Drop' }));
+      settle();
+    };
+    drop();
+    answer('Cancel');
+    drop();
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(box.state.matchup).toBe(before);
+    drop();
+    answer('Confirm');
+    expect(members(box.state, side, date)).toEqual(['b', 'c', 'd', 'gk']);
+    if (date === D2) expect(members(box.state, side, D1)).toEqual(['a', 'b', 'c', 'gk']);
+    else expect(members(box.state, side, D2)).toEqual(['b', 'c', 'd', 'gk']);
+    expect(pool(box.state, side).events.filter((e) => e.date !== null).map((e) => `${e.playerId}:${e.date}:${e.status}`).sort()).toEqual([`a:${date}:out`, `d:${date}:active`]);
   });
 });

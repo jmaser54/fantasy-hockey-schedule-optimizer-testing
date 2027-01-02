@@ -337,7 +337,7 @@ export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanI
   // The user's hypothetical working roster (Matchup Planner, 2026-12-21): a working roster like the opponent's: the league's roster size and IR slots apply (2026-12-22), judged on the dated roster (`entriesOn`), not the whole book.
   if (side === 'mine') {
     const me = state.matchup.me;
-    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, log: me.txLog ?? emptyTxLog(), limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
+    return { side, book: me.roster ?? [], events: me.events ?? [], lineups: me.overrides, inherited: state.manual, vacated: me.vacated, log: me.txLog ?? emptyTxLog(), limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
   }
   const opp = state.matchup.opponent;
   // The opponent's working roster obeys the league's roster size and IR slots like every team, judged per date on its dated roster (a player dropped earlier does not count).

@@ -271,6 +271,10 @@ export function FitSummary({ window: w, owner }: { window: Window; owner: string
   );
 }
 
+/** The warning for days whose saved choices can't all be used: how many, and which. */
+const unusableText = (dates: readonly ISODate[]) =>
+  `Part of your saved lineup can’t be used on ${dates.length} day${dates.length === 1 ? '' : 's'}: ${dates.slice(0, 3).map(formatShort).join(', ')}${dates.length > 3 ? ` and ${dates.length - 3} more` : ''}`;
+
 /**
  * The period summary (headline, facts, the Team Schedule / Set Lineup switcher passed in as `switcher`, and the
  * your-changes bar; shown once above both views) or, with part="calendar", the day calendar (Set Lineup's day picker).
@@ -317,7 +321,7 @@ export function PeriodOverview({ window: w, date, onDate, part, switcher }: { wi
         <div className="lu-manual-bar">
           {perDay.some((d) => d.hasIssues) && (
             <button className="badge warn" style={{ border: 0, cursor: 'pointer' }} onClick={() => onDate(perDay.find((d) => d.hasIssues)!.date)}>
-              {perDay.filter((d) => d.hasIssues).length} day{perDay.filter((d) => d.hasIssues).length === 1 ? ' has' : 's have'} changes that no longer apply
+              {unusableText(perDay.filter((d) => d.hasIssues).map((d) => d.date))}
             </button>
           )}
           <button
@@ -455,7 +459,9 @@ export function DayLineup({ date, onPlayer, onFill }: { date: ISODate; onPlayer:
         {day.manual ? <span className="badge manual">{team?.labels?.changed ?? 'Your Changes'}</span> : <span className="badge good">{team?.labels?.optimized ?? 'Optimized'}</span>}
       </div>
       <div className="panel-body lu-daily-body">
-        {day.manualIssues.length > 0 && <div className="notice">Some of your changes for this day no longer apply and are being ignored: {day.manualIssues.join(' ')}</div>}
+        {day.manualIssues.length > 0 && <div className="notice">
+            Some of your saved choices for this day can’t be used: {day.manualIssues.join(' ')} The app is ignoring them and has not deleted your saved lineup. To clear this message, choose {team?.labels?.reset ?? 'Reset Day to Optimal'}.
+          </div>}
         {day.manual && (
           <div className="lu-manual-note">
             <p className="section-hint">{team?.labels?.note ?? 'This day keeps your saved lineup; starring or unstarring players won’t change it. Choose Reset Day to Optimal to follow current stars.'}</p>

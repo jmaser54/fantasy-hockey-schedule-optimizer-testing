@@ -2,7 +2,7 @@
  * Guided full-roster Add (Batch 3). Pure: no UI, no storage, no clock.
  *
  * When an Add cannot proceed because the active roster is full, the user drops a player or moves one to IR. That and the incoming add are ONE request to the shared transaction planner
- * (`planRosterTransaction`, limits enforced), effective today. The planner decides whether the combination is valid and the reducer commits it atomically (every operation or none).
+ * (`planRosterTransaction`, limits enforced), effective today (a Matchup Planner Lineups tab: on the day being viewed). The planner decides whether the combination is valid and the reducer commits it atomically (every operation or none).
  * This module only builds that request and words the confirmation; it has no roster rules of its own.
  */
 import type { PlayerOp, TransactionPlan, TransactionRequest } from './rosterTransactions.ts';
@@ -15,14 +15,16 @@ export type GuidedPick = 'drop' | 'ir';
 export type GuidedPicks = Readonly<Record<string, GuidedPick>>;
 
 /** The planner request: drops, then IR moves, then the incoming add (roster order of `picks` is by insertion; the planner treats operations on one date together). */
-export function guidedRequest(incomingId: string, picks: GuidedPicks, today: ISODate, incoming: IncomingKind = 'add', allDates = false): TransactionRequest {
+export function guidedRequest(incomingId: string, picks: GuidedPicks, today: ISODate, incoming: IncomingKind = 'add', allDates = false, holdDay = false): TransactionRequest {
   // `allDates`: opened from a Matchup Planner Rosters tab, whose Add and Drop are team-wide. Moving to IR and activating stay dated.
   const wide = allDates ? { allDates } : {};
+  // `holdDay`: opened from a Lineups tab, whose Add and Drop keep the day's lineup (the dropped player's seat stays empty, the added player takes none).
+  const held = holdDay ? { holdDay } : {};
   const ids = Object.keys(picks);
   const ops: PlayerOp[] = [
-    ...ids.filter((id) => picks[id] === 'drop').map((playerId) => ({ kind: 'drop' as const, playerId, date: today, ...wide })),
+    ...ids.filter((id) => picks[id] === 'drop').map((playerId) => ({ kind: 'drop' as const, playerId, date: today, ...wide, ...held })),
     ...ids.filter((id) => picks[id] === 'ir').map((playerId) => ({ kind: 'toIr' as const, playerId, date: today })),
-    { kind: incoming, playerId: incomingId, date: today, ...(incoming === 'add' ? wide : {}) },
+    { kind: incoming, playerId: incomingId, date: today, ...(incoming === 'add' ? { ...wide, ...held } : {}) },
   ];
   return { type: 'apply', ops, enforceLimits: true };
 }

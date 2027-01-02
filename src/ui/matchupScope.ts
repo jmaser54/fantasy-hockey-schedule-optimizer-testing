@@ -28,7 +28,7 @@ export function opponentRosterCtx(root: AppCtx): AppCtx {
 /**
  * The same for either side (2026-12-21): `'opponent'` is the opponent's pool, `'me'` the user's HYPOTHETICAL working roster (`matchup.me.roster`, copied from My Team). Both are scenario pools: the league's roster size and IR slots apply (2026-12-22), no paste/import queue, and every edit is routed to that side's own working copy, never to the saved My Team.
  */
-export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
+export function teamRosterCtx(root: AppCtx, key: TeamKey, date: ISODate = easternToday()): AppCtx {
   const mineSide = key === 'me';
   const opp = mineSide ? { roster: root.state.matchup.me.roster ?? [], events: root.state.matchup.me.events } : root.state.matchup.opponent;
   const planSide = mineSide ? 'mine' : 'opponent';
@@ -44,8 +44,8 @@ export function teamRosterCtx(root: AppCtx, key: TeamKey): AppCtx {
     const edited = rosterStamp(me.roster!) !== me.stamp || hypothetical;
     return edited ? { run, confirm: 'This replaces this matchup’s roster, edits and lineups with your current saved My Team. Your saved My Team is not changed.' } : { run };
   };
-  // The opponent's roster today: with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
-  const oppToday = entriesOn(opp.roster, opp.events ?? [], easternToday());
+  // The roster on `date` (today unless a Lineups tab Add is dated elsewhere): with roster events (Batch 2) a dropped player is not on it; without, the book is the roster, as before.
+  const oppToday = entriesOn(opp.roster, opp.events ?? [], date);
   const dispatch = (a: Action) => {
     // A planner plan for the opponent is committed as it is (it carries its own team); nothing else of the user's can pass.
     if (a.type === 'rosterTransaction') {

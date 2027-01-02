@@ -13,7 +13,7 @@ import { deserialize, initialState, reducer, serialize, type AppState } from '..
 import { planFor } from '../state/rosterRouting.ts';
 import { Ctx, useApp } from './context.ts';
 import { MatchupView } from './Matchup.tsx';
-import { answer, Host, league, schedule, settle, type HarnessBox } from './simHarness.tsx';
+import { D1, answer, Host, league, schedule, settle, type HarnessBox } from './simHarness.tsx';
 import type { ReactNode } from 'react';
 
 vi.mock('./usePlayerRater.ts', async (orig) => ({
@@ -24,8 +24,9 @@ vi.mock('./useRateSources.ts', () => ({ lastSeasonOf: () => undefined, useRateSo
 vi.mock('./gameLogs.ts', () => ({ useGameLogs: () => ({ ready: true, logOf: () => undefined }), loadCachedGameLog: async () => null, resetGameLogCache: () => {} }));
 
 const FULL = 'Roster is full. Drop or move a player to IR.';
-beforeEach(() => { window.scrollTo = vi.fn() as never; sessionStorage.clear(); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+// "Today" is the matchup's first day: a Lineups Add is dated on the day being viewed, and these tests read the rosters of that day.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${D1}T17:00:00Z`) }); window.scrollTo = vi.fn() as never; sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 type Side = 'me' | 'opponent';
 /** What the app's context has and the harness lacks: teams for the custom-player form, and custom players in every lookup. */

@@ -67,19 +67,19 @@ function remember(key: string, value: string | null) {
  */
 export function MatchupView(props: MatchupProps) {
   const root = useApp();
-  const [incoming, setIncoming] = useState<{ side: TeamKey; id: string; allDates: boolean } | null>(null);
+  const [incoming, setIncoming] = useState<{ side: TeamKey; id: string; allDates: boolean; date?: ISODate } | null>(null);
   useEffect(() => {
     if (incoming) window.scrollTo(0, 0);
   }, [incoming]);
   return (
     <>
       {incoming && (
-        <Ctx.Provider value={teamRosterCtx(root, incoming.side)}>
-          <GuidedAdd incomingId={incoming.id} allDates={incoming.allDates} onDone={() => setIncoming(null)} onCancel={() => setIncoming(null)} />
+        <Ctx.Provider value={teamRosterCtx(root, incoming.side, incoming.date)}>
+          <GuidedAdd incomingId={incoming.id} allDates={incoming.allDates} date={incoming.date} onDone={() => setIncoming(null)} onCancel={() => setIncoming(null)} />
         </Ctx.Provider>
       )}
       <div style={{ display: incoming ? 'none' : 'contents' }}>
-        <MatchupPlanner {...props} onFull={(side, id, allDates) => setIncoming({ side, id, allDates })} />
+        <MatchupPlanner {...props} onFull={(side, id, allDates, date) => setIncoming({ side, id, allDates, date })} />
       </div>
     </>
   );
@@ -91,7 +91,7 @@ interface MatchupProps { onGoSettings: () => void; rateChoice?: RateChoice; onRa
  * `rateChoice` / `onRateChoice` hold the production-rate selection in the app (in memory), so it survives leaving the planner and coming back; a new matchup resets it. Both are optional.
  * There are no detours to My Team or Games Optimizer (2026-12-21): both teams are edited here, in place.
  */
-function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, onFull }: MatchupProps & { /** An Add to this side's full working roster: opens the guided Add for the player. */ onFull: (side: TeamKey, playerId: string, allDates: boolean) => void }) {
+function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, onFull }: MatchupProps & { /** An Add to this side's full working roster: opens the guided Add for the player. */ onFull: (side: TeamKey, playerId: string, allDates: boolean, date?: ISODate) => void }) {
   const root = useApp();
   const { state, dispatch, selected, data, resolve, period, periodBar, setPeriodMode } = root;
   const sim = state.matchup.sim;
@@ -309,7 +309,7 @@ function MatchupPlanner({ onGoSettings, rateChoice, onRateChoice, leaveGuard, on
           </div>
         </div>
       ) : (
-        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} onFull={(id) => onFull(side, id, false)} />
+        <TeamLineup key={side} side={side} dates={dates} model={shown.model} days={shown.days} seats={seats} teamName={shown.name} onFull={(id, date) => onFull(side, id, false, date)} />
       )}
       {cta(null, myCount === 0 ? 'Add your players on Rosters to simulate.' : 'Set the lineups, then simulate.')}
     </div>
@@ -401,7 +401,7 @@ function SavedTeamPicker({ onUsed }: { onUsed?: () => void }) {
 }
 
 /** One team's day editor: add a player to its working roster, pick a date, edit the lineup (Set Lineup's editor, scoped to the team shown). */
-function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { side: TeamKey; dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; teamName: string; onFull: (playerId: string) => void }) {
+function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { side: TeamKey; dates: ISODate[]; model: TeamModel; days: TeamDay[]; seats: Seat[]; teamName: string; onFull: (playerId: string, date: ISODate) => void }) {
   const root = useApp();
   const { state, dispatch, selected, toast } = root;
   const today = easternToday();
@@ -410,12 +410,12 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
   const [sheet, setSheet] = useState<{ kind: 'player'; id: string } | { kind: 'fill'; seatKey: string } | null>(null);
   const ctx = teamEditorCtx(root, model, days, seats);
   const pool = side === 'me' ? { roster: state.matchup.me.roster ?? [], events: state.matchup.me.events } : state.matchup.opponent;
-  const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], today).map((e) => e.playerId)), [pool.roster, pool.events, today]);
+  const exclude = useMemo(() => new Set(entriesOn(pool.roster, pool.events ?? [], date).map((e) => e.playerId)), [pool.roster, pool.events, date]);
   const edited = dates.some((d) => model.input.overrides[d]);
   // Drop from a lineup day (2027-01-02): dated at the day being viewed, so earlier days keep the player and later dated changes stand.
   const drop: LineupDrop = {
     teamName: side === 'me' ? state.teamName || 'Your Team' : teamName,
-    request: (playerId) => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date, vacate: true }] }),
+    request: (playerId) => ({ type: 'apply', ops: [{ kind: 'drop', playerId, date, holdDay: true }] }),
     transact: side === 'me' ? root.transactMine : root.transactOpponent,
     commit: root.dispatch,
   };
@@ -431,10 +431,10 @@ function TeamLineup({ side, dates, model, days, seats, teamName, onFull }: { sid
           placeholder="Find a player to add…"
           alreadyIn={`on ${side === 'me' ? 'your' : `${teamName}’s`} roster.`}
           onPick={(p) => {
-            // The team's own working roster (the league's limits apply): a search addition is a transaction, not an import. A full roster opens the guided Add with this player.
-            const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date: easternToday() }] };
+            // The team's own working roster (the league's limits apply): a search addition is a transaction dated on the day being viewed, not an import. A full roster opens the guided Add with this player.
+            const req = { type: 'apply' as const, ops: [{ kind: 'add' as const, playerId: p.id, date, holdDay: true }] };
             const plan = side === 'me' ? root.transactMine(req) : root.transactOpponent(req);
-            if (refusedOnlyForFullRoster(plan)) return onFull(p.id);
+            if (refusedOnlyForFullRoster(plan)) return onFull(p.id, date);
             if (!plan.valid) return toast(plan.errors[0]?.message ?? `${p.name} could not be added`);
             dispatch({ type: 'rosterTransaction', plan });
             toast(`Added ${p.name}`);

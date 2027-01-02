@@ -268,7 +268,7 @@ export function optimizeDay(
     // Exact lineup: honored seat by seat, never re-optimized or refilled.
     const fits = Object.keys(lineup).length === seats.length && seats.every((seat) => seat.key in lineup);
     if (!fits) {
-      manualIssues.push('Your league’s lineup slots changed, so your changes for this day no longer apply.');
+      manualIssues.push('Your league’s lineup slots changed since this day was saved, so the automatic lineup is shown.');
       seatPlayer = assignAutomatically(playing, idle, seats);
     } else {
       const used = new Set<string>();

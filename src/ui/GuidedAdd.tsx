@@ -12,7 +12,7 @@ import { effectivePositions } from '../domain/roster.ts';
 import { IR_FULL_MESSAGE, irSwapRequest, refusedOnlyForFullIr, ROSTER_FULL_MESSAGE } from '../domain/irSwap.ts';
 import { guidedQuestion, guidedRequest, otherErrors, type GuidedAction, type IncomingKind } from '../domain/guidedAdd.ts';
 import type { TransactionPlan } from '../domain/rosterTransactions.ts';
-import type { RosterEntry } from '../domain/types.ts';
+import type { ISODate, RosterEntry } from '../domain/types.ts';
 import { LOOK } from './CardActions.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { InjuryTag } from './PlayerCard.tsx';
@@ -24,7 +24,7 @@ export const DOUBLE_TAP_MS = 350;
 /** What the user is asked to confirm; `basis` is the roster and lineups it was asked about. `swapFor`: the player waiting to go to IR, whom an activation makes room for. */
 interface Ask { action: GuidedAction; id: string; swapFor: string | null; basis: string; updated: boolean }
 
-export function GuidedAdd({ incomingId, allDates = false, onDone, onCancel }: { incomingId: string; /** Team-wide Add and Drop (a Matchup Planner Rosters tab). */ allDates?: boolean; onDone: () => void; onCancel: () => void }) {
+export function GuidedAdd({ incomingId, allDates = false, date, onDone, onCancel }: { incomingId: string; /** The day a Matchup Planner Lineups tab is showing: the whole transaction is dated there. Otherwise today. */ date?: ISODate; /** Team-wide Add and Drop (a Matchup Planner Rosters tab). */ allDates?: boolean; onDone: () => void; onCancel: () => void }) {
   const { state, transact, dispatch, resolve, team: scope } = useApp();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -37,7 +37,8 @@ export function GuidedAdd({ incomingId, allDates = false, onDone, onCancel }: { 
     if (swapFor) swapRow.current?.scrollIntoView?.({ block: 'center' });
   }, [swapFor]);
 
-  const today = easternToday();
+  const today = date ?? easternToday();
+  const dated = date !== undefined;
   const nameOf = (id: string) => resolve(id)?.name ?? id;
   const incoming = nameOf(incomingId);
   // A player on IR whose Activate found the active roster full: the same screen; the planner request ends with `activate` instead of `add`.
@@ -46,13 +47,13 @@ export function GuidedAdd({ incomingId, allDates = false, onDone, onCancel }: { 
   const rank = (e: RosterEntry) => (e.onIr ? 2 : isGoalie(e) ? 1 : 0); // the roster list's order: skaters, goalies, IR
   const rows = [...state.roster].sort((a, b) => rank(a) - rank(b));
   const firstIr = rows.find((e) => e.onIr)?.playerId;
-  const base = transact(guidedRequest(incomingId, {}, today, kind, allDates));
+  const base = transact(guidedRequest(incomingId, {}, today, kind, allDates, dated));
   const others = otherErrors(base);
 
   const requestOf = (a: Pick<Ask, 'action' | 'id' | 'swapFor'>) => {
-    const day = easternToday();
+    const day = date ?? easternToday();
     if (a.action === 'activate') return a.swapFor ? irSwapRequest(a.swapFor, a.id, day) : requestFor('activate', a.id, day);
-    return guidedRequest(incomingId, a.action === 'incoming' ? {} : { [a.id]: a.action }, day, kind, allDates);
+    return guidedRequest(incomingId, a.action === 'incoming' ? {} : { [a.id]: a.action }, day, kind, allDates, dated);
   };
   /** Why the planner refuses it, in the site's words. */
   const reasonOf = (plan: TransactionPlan) => otherErrors(plan)[0] ?? (refusedOnlyForFullIr(plan) ? IR_FULL_MESSAGE : ROSTER_FULL_MESSAGE);
