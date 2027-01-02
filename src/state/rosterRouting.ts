@@ -12,7 +12,7 @@ import { planRosterTransaction, type PlanEnv, type PlayerOp, type Side, type Tra
 import { statusOn } from '../domain/rosterTimeline.ts';
 import { irEligible } from '../domain/injury.ts';
 import type { ISODate, Player } from '../domain/types.ts';
-import { planInputsOf, type Action, type AppState } from './appState.ts';
+import { planInputsOf, planRefusal, type Action, type AppState } from './appState.ts';
 
 export interface RouteEnv extends PlanEnv {
   today: ISODate;
@@ -56,6 +56,13 @@ export function routeRosterAction(state: AppState, action: Action, env: RouteEnv
     return plan.valid ? [tx(plan, { trade: true })] : [];
   }
   return null;
+}
+
+/** Dispatches `action`, unless it is a transaction plan the reducer would refuse: then nothing changes and the user is told why (a refusal is never silent). `state` is the STORED state. */
+export function commitOrTell(state: AppState, action: Action, dispatch: (a: Action) => void, toast: (text: string) => void): void {
+  const why = planRefusal(state, action);
+  if (why) toast(`Roster not changed. ${why}`);
+  else dispatch(action);
 }
 
 /**

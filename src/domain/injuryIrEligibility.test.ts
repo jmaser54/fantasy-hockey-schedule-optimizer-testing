@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, reducer, type AppState } from '../state/appState.ts';
-import { planFor, refusesIr, type RouteEnv } from '../state/rosterRouting.ts';
+import { initialState, planRefusal, reducer, type Action, type AppState } from '../state/appState.ts';
+import { commitOrTell, planFor, refusesIr, type RouteEnv } from '../state/rosterRouting.ts';
 import { HEALTHY, applyInjuries, irEligible, isIrEligibleStatus, setInjuryOverride, type InjuryOverrides } from './injury.ts';
 import { checkPlan, type TransactionPlan, type TransactionRequest } from './rosterTransactions.ts';
 import { statusOn } from './rosterTimeline.ts';
@@ -53,7 +53,7 @@ describe('the planner (Opponent Team roster: side "team")', () => {
   it.each(QUALIFYING)('moves a player reported %s to IR', (s) => {
     const p = run({ a: s });
     expect(p.valid).toBe(true);
-    expect(p.irEligibility).toEqual({ a: { status: s, manual: false } });
+    expect(p.irEligibility).toEqual({ a: { status: s, manual: false, keys: ['a', 'a'] } });
   });
   it.each([...NOT_QUALIFYING.filter((s) => s), 'none'])('refuses a player reported "%s", naming the rule, and plans nothing', (s) => {
     const p = run(s === 'none' ? {} : { a: s });
@@ -67,7 +67,7 @@ describe('the planner (Opponent Team roster: side "team")', () => {
     expect(code(p)).toEqual(['not-ir-eligible']); // (wrong key: no override applies)
     const q = run({}, { a: 'OUT' });
     expect(q.valid).toBe(true);
-    expect(q.irEligibility).toEqual({ a: { status: 'OUT', manual: true } });
+    expect(q.irEligibility).toEqual({ a: { status: 'OUT', manual: true, keys: ['a', 'a'] } });
   });
   it('a manual Healthy beats ESPN’s qualifying status; clearing the override restores ESPN’s status and its eligibility', () => {
     const reported = { a: 'INJURY_RESERVE' };
@@ -135,8 +135,8 @@ describe('the reducer re-checks (stale, tampered and direct transactions)', () =
     const plan = planTeamRoster(roster, league(1), TODAY, (x) => dirOut.get(x), toIr('a'));
     const { irEligibility: _gone, ...bare } = plan;
     expect(checkPlan(teamPlanInputs(roster, league(1), TODAY), bare as TransactionPlan).ok).toBe(false);
-    expect(checkPlan(teamPlanInputs(roster, league(1), TODAY), { ...plan, irEligibility: { b: { status: 'OUT', manual: false } } }).ok).toBe(false);
-    expect(checkPlan(teamPlanInputs(roster, league(1), TODAY), { ...plan, irEligibility: { a: { status: 'DAY_TO_DAY', manual: false } } }).ok).toBe(false);
+    expect(checkPlan(teamPlanInputs(roster, league(1), TODAY), { ...plan, irEligibility: { b: { status: 'OUT', manual: false, keys: ['b'] } } }).ok).toBe(false);
+    expect(checkPlan(teamPlanInputs(roster, league(1), TODAY), { ...plan, irEligibility: { a: { status: 'DAY_TO_DAY', manual: false, keys: ['a'] } } }).ok).toBe(false);
   });
   it('a plan whose request was swapped to move an ineligible player is refused', () => {
     const plan = planTeamRoster(roster, league(1), TODAY, (x) => dirOut.get(x), toIr('a'));
@@ -248,5 +248,86 @@ describe('legacy unplanned IR actions (saves with no timeline) are gated where p
     expect(refusesIr({ type: 'updateEntry', id: 'b', patch: { onIr: false } }, resolve)).toBe(false);
     expect(refusesIr({ type: 'applyIrChange', id: 'b', onIr: false, manual: {} }, resolve)).toBe(false);
     expect(refusesIr({ type: 'updateEntry', id: 'b', patch: { starred: true } as never }, resolve)).toBe(false);
+  });
+});
+
+// A player the directory lists under an ESPN id who also has an NHL id: the manual status is saved under `nhl-<id>`, the roster entry is `espn-<id>` (regression 2027-01-02: the final check looked the
+// override up by the roster entry's id, took it for cleared and refused the move without a word).
+describe('a player with an NHL id and an ESPN id', () => {
+  const TWO = 'espn-77';
+  const KEY = 'nhl-900';
+  const two = (reported?: string) => ({ ...base(TWO, reported), nhlId: 900, espnId: 77 }) as Player;
+  const env = (reported: string | undefined, overrides: InjuryOverrides): RouteEnv => {
+    const p = applyInjuries([two(reported)], overrides)[0]!;
+    return { today: TODAY, schedule, slots: SLOTS, resolve: (id) => (id === TWO ? p : undefined) };
+  };
+  const only = (overrides: InjuryOverrides, onIr = false): AppState => {
+    const roster = [{ playerId: TWO, onIr }];
+    const s = initialState();
+    return { ...s, league: { ...s.league, rosterSize: 5, irSlots: 1, slots: SLOTS }, injuryOverrides: overrides, roster, opponents: [{ id: 't', name: 'T', roster }], matchup: { ...s.matchup, me: { ...s.matchup.me, roster }, opponent: { ...s.matchup.opponent, roster } } };
+  };
+  const SIDES = ['me', 'mine', 'opponent', 'team'] as const;
+  type AnySide = (typeof SIDES)[number];
+  const plan = (s: AppState, side: AnySide, e: RouteEnv) => (side === 'team' ? planTeamRoster(s.opponents[0]!.roster, s.league, TODAY, e.resolve, toIr(TWO)) : planFor(s, side, e, toIr(TWO)));
+  const commit = (side: AnySide, p: TransactionPlan): Action => (side === 'team' ? { type: 'opponentTransaction', id: 't', plan: p, today: TODAY } : { type: 'rosterTransaction', plan: p, today: TODAY });
+  const statusOf = (s: AppState, side: AnySide) => {
+    const t = side === 'me' ? { roster: s.roster, events: s.rosterEvents } : side === 'team' ? { roster: s.opponents[0]!.roster, events: [] } : s.matchup[side === 'mine' ? 'me' : 'opponent'];
+    return statusOn(t.events ?? [], t.roster!.find((x) => x.playerId === TWO), TWO, TODAY);
+  };
+
+  it('the override is saved under the NHL id', () => expect(setInjuryOverride({}, two('SUSPENSION'), 'OUT')).toEqual({ [KEY]: 'OUT' }));
+
+  it.each(SIDES)('%s: a manual Out over Suspended moves to IR', (side) => {
+    const s = only({ [KEY]: 'OUT' });
+    const p = plan(s, side, env('SUSPENSION', s.injuryOverrides));
+    expect(p.valid).toBe(true);
+    expect(planRefusal(s, commit(side, p))).toBeNull();
+    expect(statusOf(reducer(s, commit(side, p)), side)).toBe('ir');
+  });
+  it.each(SIDES)('%s: Suspended alone is refused when planned and at the final check', (side) => {
+    const s = only({});
+    const p = plan(s, side, env('SUSPENSION', {}));
+    expect(code(p)).toEqual(['not-ir-eligible']);
+    expect(reducer(s, commit(side, { ...p, valid: true }))).toBe(s);
+  });
+  it.each(SIDES)('%s: NHL injured reserve, reported or manual, moves to IR', (side) => {
+    for (const [reported, overrides] of [['INJURY_RESERVE', {}], ['SUSPENSION', { [KEY]: 'INJURY_RESERVE' }]] as const) {
+      const s = only(overrides);
+      expect(statusOf(reducer(s, commit(side, plan(s, side, env(reported, overrides)))), side)).toBe('ir');
+    }
+  });
+  it.each(SIDES)('%s: a plan is refused once the manual Out is cleared, or changed to an ineligible status, whichever key it is under', (side) => {
+    const s = only({ [KEY]: 'OUT' });
+    const p = plan(s, side, env('SUSPENSION', s.injuryOverrides));
+    for (const now of [{}, { [KEY]: HEALTHY }, { [KEY]: 'SUSPENSION' }, { [TWO]: 'DAY_TO_DAY' }]) {
+      const later = { ...s, injuryOverrides: now as InjuryOverrides };
+      expect(reducer(later, commit(side, p))).toBe(later);
+    }
+    const reported = only({});
+    const q = plan(reported, side, env('OUT', {}));
+    const healthy = { ...reported, injuryOverrides: { [KEY]: HEALTHY } };
+    expect(reducer(healthy, commit(side, q))).toBe(healthy); // a manual Healthy set after the plan also counts
+  });
+  it('a status change never moves anyone into or out of fantasy IR', () => {
+    for (const onIr of [true, false]) {
+      const s = only({ [KEY]: 'OUT' }, onIr);
+      for (const overrides of [{}, { [KEY]: HEALTHY }, { [KEY]: 'SUSPENSION' }, { [KEY]: 'INJURY_RESERVE' }] as InjuryOverrides[]) {
+        const next = reducer(s, { type: 'setInjuryOverrides', overrides });
+        for (const side of SIDES) expect(statusOf(next, side)).toBe(onIr ? 'ir' : 'active');
+      }
+    }
+  });
+  it('a refused transaction tells the user why and changes nothing; an accepted one says nothing', () => {
+    const s = only({ [KEY]: 'OUT' });
+    for (const side of SIDES) {
+      const a = commit(side, plan(s, side, env('SUSPENSION', s.injuryOverrides)));
+      const sent: Action[] = [];
+      const said: string[] = [];
+      const send = (state: AppState) => commitOrTell(state, a, (x) => sent.push(x), (t) => said.push(t));
+      send({ ...s, injuryOverrides: {} });
+      expect([sent, said]).toEqual([[], ['Roster not changed. A player in this plan is not eligible for IR.']]);
+      send(s);
+      expect([sent, said.length]).toEqual([[a], 1]);
+    }
   });
 });

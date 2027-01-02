@@ -17,7 +17,7 @@
  *    over the limit may still swap or drop). `enforceLimits: false` (the legacy single-player actions) reports the same findings as warnings.
  */
 import { eachDate, addDays, formatShort } from './dates.ts';
-import { HEALTHY, isIrEligibleStatus } from './injury.ts';
+import { HEALTHY, injuryKeysOf, isIrEligibleStatus, overrideOf } from './injury.ts';
 import { maxBipartiteMatching } from './matching.ts';
 import { canPlaySeat, expandSeats, freezeOverride, isEmptyOverride, optimizeDay, priorityOrder, type DayOverride, type LineupPlayer, type Seat } from './optimizer.ts';
 import { toLineupPlayers } from './roster.ts';
@@ -140,7 +140,7 @@ export interface TransactionPlan {
   rescoring: string | null;
   effects: PlanEffects;
   /** The effective injury status each player newly moved to IR had when the plan was made (`manual`: the user's own override), so the reducer can re-check eligibility without player data. */
-  irEligibility?: Record<string, { status: string; manual: boolean }>;
+  irEligibility?: Record<string, { status: string; manual: boolean; keys: string[] }>;
 }
 
 const statusOfKind = (k: TxKind): RosterStatus => (k === 'drop' ? 'out' : k === 'toIr' ? 'ir' : 'active');
@@ -536,12 +536,12 @@ export function planRosterTransaction(inputs: PlanInputs, env: PlanEnv, request:
   });
   if (rep.errors.length) return empty(rep.errors);
   // Fantasy IR needs an explicit injury designation (the effective status: ESPN's or the user's manual one). Judged here, where player data exists; the plan records what it saw for `checkPlan`.
-  const irEligibility: Record<string, { status: string; manual: boolean }> = {};
+  const irEligibility: NonNullable<TransactionPlan['irEligibility']> = {};
   const ineligible: PlanIssue[] = [];
   for (const id of newIrPlayers(inputs, request)) {
     const p = env.resolve(id);
     const status = p?.injuryStatus;
-    if (p && isIrEligibleStatus(status)) irEligibility[id] = { status: status!, manual: p.injurySource === 'manual' };
+    if (p && isIrEligibleStatus(status)) irEligibility[id] = { status: status!, manual: p.injurySource === 'manual', keys: injuryKeysOf(p) };
     else ineligible.push(issue('not-ir-eligible', irEligibilityMessage(p?.name ?? id), { playerId: id }));
   }
   if (ineligible.length) return empty(ineligible);
@@ -672,10 +672,11 @@ export function checkPlan(inputs: PlanInputs, plan: TransactionPlan, injuryOverr
   const rep = replayRequest(inputs, undefined, plan.request);
   if (rep.errors.length) return { ok: false, reason: rep.errors[0]!.message };
   // IR eligibility without player data: the plan must record a qualifying status for every player it newly moves to IR. A manual override in force now (when the caller knows the overrides) beats the
-  // recorded status, and a plan that relied on a manual status that has since been cleared is stale: it is refused rather than guessed.
+  // recorded status, and a plan that relied on a manual status that has since been cleared is stale: it is refused rather than guessed. The override is looked up by the player's recorded keys, never by
+  // the roster entry's id alone: a player rostered as `espn-<id>` who has an NHL id keeps his manual status under `nhl-<id>`.
   for (const id of newIrPlayers(inputs, plan.request)) {
     const seen = plan.irEligibility?.[id];
-    const now = injuryOverrides?.[id];
+    const now = seen && injuryOverrides ? overrideOf(seen.keys, injuryOverrides) : undefined;
     const status = now !== undefined ? (now === HEALTHY ? undefined : now) : seen?.status;
     if (!seen || !isIrEligibleStatus(status) || (injuryOverrides && now === undefined && seen.manual)) return { ok: false, reason: 'A player in this plan is not eligible for IR.' };
   }

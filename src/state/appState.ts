@@ -17,7 +17,7 @@ import { legacyRoster, renumber, takeOverRoster } from './rosterMerge.ts';
 import { openStore, type SafeStore, type SaveProblem } from './safeStore.ts';
 import { playerRate, setPlayerRate } from './playerRates.ts';
 import { blockedMatchupSide, overLimit } from '../domain/rosterResolve.ts';
-import { rosterAfterPlan } from '../domain/teamRoster.ts';
+import { rosterAfterPlan, teamPlanInputs } from '../domain/teamRoster.ts';
 import { checkPlan, type PlanInputs, type TransactionPlan, type Side } from '../domain/rosterTransactions.ts';
 import { clearUserSet, emptyTxLog, loadTxLog, renameLogPlayer, withUserSet, type TxLog } from '../domain/txLog.ts';
 import { appendEvent, entriesOn, hasEvents, isRosteredOn, loadEvents, renameEventPlayer, statusOn, type RosterEvent } from '../domain/rosterTimeline.ts';
@@ -344,6 +344,24 @@ export function planInputsOf(state: AppState, side: Side, today: ISODate): PlanI
   return { side, book: opp.roster, events: opp.events ?? [], lineups: opp.overrides, log: opp.txLog ?? emptyTxLog(), limits: { roster: state.league.rosterSize, ir: state.league.irSlots }, today };
 }
 
+/** Why the reducer will not commit a transaction plan (null: it will, or the action is not a plan). The reducer and the app's dispatch, which tells the user, both ask here. */
+export function planRefusal(state: AppState, action: Action): string | null {
+  if (action.type !== 'rosterTransaction' && action.type !== 'opponentTransaction') return null;
+  const { plan } = action;
+  const today = action.today ?? easternToday();
+  if (action.type === 'rosterTransaction') {
+    if (plan.side === 'team') return 'The plan is for the other team.'; // an Opponent Team's plan is committed by `opponentTransaction` only
+    const check = checkPlan(planInputsOf(state, plan.side, today), plan, state.injuryOverrides);
+    return check.ok ? null : check.reason;
+  }
+  const team = state.opponents.find((t) => t.id === action.id);
+  if (!team) return 'The team no longer exists.';
+  const check = checkPlan(teamPlanInputs(team.roster, state.league, today), plan, state.injuryOverrides);
+  if (!check.ok) return check.reason;
+  const taken = claimedPlayerIds(state, today, team.id);
+  return plan.ops.some((o) => o.kind === 'add' && taken.has(o.playerId)) ? 'A player is already on another team.' : null; // a player is on one persistent team at a time
+}
+
 /** The user-set seats of a date after a lineup is saved by hand: seats that changed, seats named explicitly and seats already marked stay protected; a reset day forgets its markers. The same log when nothing changes. */
 function markUserSeats(log: TxLog, date: ISODate, prev: DayOverride | undefined, next: DayOverride | null, seats: readonly string[] = []): TxLog {
   if (!next || isEmptyOverride(next)) return log.userSet[date] || log.review.some((r) => r.date === date) ? clearUserSet(log, [date]) : log;
@@ -581,12 +599,10 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return state.opponents.some((t) => t.id === action.id) ? { ...state, opponents: state.opponents.filter((t) => t.id !== action.id) } : state;
     case 'opponentTransaction': {
       const team = state.opponents.find((t) => t.id === action.id);
-      if (!team || action.plan.side !== 'team') return state;
+      if (!team || planRefusal(state, action)) return state; // invalid, stale or tampered: nothing changes
       const today = action.today ?? easternToday();
       const roster = rosterAfterPlan(team.roster, state.league, today, action.plan, state.injuryOverrides);
-      if (!roster) return state; // invalid, stale or tampered: nothing changes
-      const taken = claimedPlayerIds(state, today, team.id);
-      if (action.plan.ops.some((o) => o.kind === 'add' && taken.has(o.playerId))) return state; // a player is on one persistent team at a time
+      if (!roster) return state;
       return { ...state, opponents: state.opponents.map((t) => (t.id === team.id ? { ...t, roster } : t)) };
     }
     case 'opponentRoster': {
@@ -621,9 +637,8 @@ export function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, roster: proposedRoster(state), manual, scenario: EMPTY_SCENARIO, tradeSim: null };
     }
     case 'rosterTransaction': {
-      if (action.plan.side === 'team') return state; // an Opponent Team's plan is committed by `opponentTransaction` only
+      if (action.plan.side === 'team' || planRefusal(state, action)) return state; // invalid, stale or tampered: nothing changes
       const inputs = planInputsOf(state, action.plan.side, action.today ?? easternToday());
-      if (!checkPlan(inputs, action.plan, state.injuryOverrides).ok) return state; // invalid, stale or tampered: nothing changes
       const fx = action.plan.effects;
       const gone = new Set(fx.bookRemoves);
       const book = [...inputs.book.filter((e) => !gone.has(e.playerId)), ...fx.bookAdds].map((e) => (e.playerId in fx.entryFlags && e.onIr !== fx.entryFlags[e.playerId] ? { ...e, onIr: fx.entryFlags[e.playerId]! } : e));

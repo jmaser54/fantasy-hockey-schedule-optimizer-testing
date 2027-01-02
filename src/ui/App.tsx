@@ -15,7 +15,7 @@ import { entriesOn, timelineRosters } from '../domain/rosterTimeline.ts';
 import { blockedRoster, leaveText, type Blocked } from '../domain/rosterResolve.ts';
 import type { ISODate, Player, RosterEntry } from '../domain/types.ts';
 import type { TransactionRequest } from '../domain/rosterTransactions.ts';
-import { planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
+import { commitOrTell, planFor, refusesIr, routeRosterAction, type RouteEnv } from '../state/rosterRouting.ts';
 import { useToday } from './useToday.ts';
 import type { SaveProblem } from '../state/safeStore.ts';
 import { OLD_STORAGE_KEY, SAVE_PROBLEM_NOTICE, STORAGE_KEY, openSavedState, reducer, type Action, type AppState, leagueSetupGaps, setupNeeds, effectiveState } from '../state/appState.ts';
@@ -597,12 +597,12 @@ function Ready(props: {
       // A legacy roster action on a save with a timeline becomes a planner transaction here, where the schedule is known.
       const routed = routeRosterAction(storedRef.current, a, { ...planEnvRef.current, today: easternToday() });
       if (routed) {
-        for (const r of routed) baseDispatch(r);
+        for (const r of routed) commitOrTell(storedRef.current, r, baseDispatch, toast);
         return;
       }
-      baseDispatch(a);
+      commitOrTell(storedRef.current, a, baseDispatch, toast);
     },
-    [mode, baseDispatch, chosePeriod],
+    [mode, baseDispatch, chosePeriod, toast],
   );
   // The period a feature saved with its work follows the period bar while that feature is shown (once the default it applied is on screen).
   const savedPeriod = selected ? savedPeriodOf(mode, chosenRound, selected) : undefined;

@@ -46,14 +46,18 @@ export const injuryBadge = (status: string | undefined): string => (status ? SHO
  */
 export const isOutStatus = (status: string | undefined): boolean => !!status && (status === 'OUT' || status === 'INJURY_RESERVE' || status === 'SUSPENSION' || /_DL$/.test(status));
 
-const keysOf = (p: Pick<Player, 'id' | 'nhlId' | 'espnId'>): string[] => [eligibilityKey(p), p.id, ...(p.nhlId !== undefined ? [`nhl-${p.nhlId}`] : []), ...(p.espnId !== undefined ? [`espn-${p.espnId}`] : [])];
+/** Every key a player's manual status may be saved under, in the order they are read. */
+export const injuryKeysOf = (p: Pick<Player, 'id' | 'nhlId' | 'espnId'>): string[] => [eligibilityKey(p), p.id, ...(p.nhlId !== undefined ? [`nhl-${p.nhlId}`] : []), ...(p.espnId !== undefined ? [`espn-${p.espnId}`] : [])];
+
+/** The manual status saved under any of a player's keys (`injuryKeysOf`), or undefined: the one way an override is read, by the directory and by a transaction's final check. */
+export const overrideOf = (keys: readonly string[], overrides: Readonly<InjuryOverrides>): string | undefined => keys.map((k) => overrides[k]).find((v) => v !== undefined);
 
 /** The status ESPN reports for a player, whether or not an override is applied (undefined: healthy or unknown). */
 export const reportedStatusOf = (p: Pick<Player, 'injuryStatus' | 'injurySource' | 'reportedInjuryStatus'>): string | undefined => (p.injurySource === 'manual' ? p.reportedInjuryStatus : p.injuryStatus);
 
 /** The player with his manual status applied; unchanged when there is none or it equals what ESPN reports. */
 export function withInjury(p: Player, overrides: InjuryOverrides): Player {
-  const found = keysOf(p).map((k) => overrides[k]).find((v) => v !== undefined);
+  const found = overrideOf(injuryKeysOf(p), overrides);
   if (found === undefined) return p;
   const reported = p.injuryStatus;
   if ((found === HEALTHY ? undefined : found) === reported) return p;
@@ -69,7 +73,7 @@ export function applyInjuries(players: readonly Player[], overrides: InjuryOverr
 /** Set one player's manual status, or clear it (`status` null) to return to ESPN's. A status equal to ESPN's reported one is the same as clearing. */
 export function setInjuryOverride(overrides: InjuryOverrides, p: Player, status: string | null): InjuryOverrides {
   const next = { ...overrides };
-  for (const k of keysOf(p)) delete next[k];
+  for (const k of injuryKeysOf(p)) delete next[k];
   if (status === null) return next;
   if ((status === HEALTHY ? undefined : status) === reportedStatusOf(p)) return next;
   next[eligibilityKey(p)] = status;
